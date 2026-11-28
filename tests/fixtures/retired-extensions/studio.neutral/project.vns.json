@@ -1,0 +1,2045 @@
+{
+  "schemaVersion": 18,
+  "id": "pkg_el9wbq",
+  "name": "中性基础界面",
+  "version": "1.0.0",
+  "extensions": {
+    "formatVersion": 2,
+    "installed": [],
+    "adoptions": [],
+    "credits": [
+      {
+        "id": "studio.neutral",
+        "name": "中性基础界面",
+        "version": "1.0.2",
+        "author": "叙事工坊",
+        "license": "本包的原创布局和入门示例可在作品中使用、修改和分享。不含第三方图片、音频或字体文件；显示文字使用编辑器运行时已有的字体。",
+        "resourceIds": [
+          "neutral_main_title_owner",
+          "neutral_main_caption_owner",
+          "neutral_main_start_owner",
+          "neutral_main_load_owner",
+          "neutral_main_preferences_owner",
+          "neutral_main_chapterselect_owner",
+          "neutral_main_flowchart_owner",
+          "neutral_main_gallery_owner",
+          "neutral_main_music_owner",
+          "neutral_main_voicecollection_owner",
+          "neutral_main_staff_owner",
+          "neutral_main_quit_owner",
+          "neutral_main_title",
+          "neutral_main_caption",
+          "neutral_main_start_visual",
+          "neutral_main_start_text",
+          "neutral_main_start",
+          "neutral_main_load_visual",
+          "neutral_main_load_text",
+          "neutral_main_load",
+          "neutral_main_preferences_visual",
+          "neutral_main_preferences_text",
+          "neutral_main_preferences",
+          "neutral_main_chapterselect_visual",
+          "neutral_main_chapterselect_text",
+          "neutral_main_chapterselect",
+          "neutral_main_flowchart_visual",
+          "neutral_main_flowchart_text",
+          "neutral_main_flowchart",
+          "neutral_main_gallery_visual",
+          "neutral_main_gallery_text",
+          "neutral_main_gallery",
+          "neutral_main_music_visual",
+          "neutral_main_music_text",
+          "neutral_main_music",
+          "neutral_main_voicecollection_visual",
+          "neutral_main_voicecollection_text",
+          "neutral_main_voicecollection",
+          "neutral_main_staff_visual",
+          "neutral_main_staff_text",
+          "neutral_main_staff",
+          "neutral_main_quit_visual",
+          "neutral_main_quit_text",
+          "neutral_main_quit",
+          "studio_ui_main_owner",
+          "neutral_say_panel_owner",
+          "neutral_say_speaker_owner",
+          "neutral_say_dialogue_owner",
+          "neutral_say_rollback_owner",
+          "neutral_say_history_owner",
+          "neutral_say_skip_owner",
+          "neutral_say_auto_owner",
+          "neutral_say_save_owner",
+          "neutral_say_load_owner",
+          "neutral_say_preferences_owner",
+          "neutral_say_panel",
+          "neutral_say_speaker",
+          "neutral_say_dialogue",
+          "neutral_say_rollback_visual",
+          "neutral_say_rollback_text",
+          "neutral_say_rollback",
+          "neutral_say_history_visual",
+          "neutral_say_history_text",
+          "neutral_say_history",
+          "neutral_say_skip_visual",
+          "neutral_say_skip_text",
+          "neutral_say_skip",
+          "neutral_say_auto_visual",
+          "neutral_say_auto_text",
+          "neutral_say_auto",
+          "neutral_say_save_visual",
+          "neutral_say_save_text",
+          "neutral_say_save",
+          "neutral_say_load_visual",
+          "neutral_say_load_text",
+          "neutral_say_load",
+          "neutral_say_preferences_visual",
+          "neutral_say_preferences_text",
+          "neutral_say_preferences",
+          "studio_ui_say_owner",
+          "studio_ui_say_text",
+          "neutral_choice_panel_owner",
+          "neutral_choice_items_owner",
+          "neutral_choice_panel",
+          "neutral_choice_items",
+          "studio_ui_choice_owner",
+          "studio_dialogue_presentation"
+        ],
+        "pages": [
+          {
+            "schemeId": "base",
+            "slot": "main"
+          },
+          {
+            "schemeId": "base",
+            "slot": "say"
+          },
+          {
+            "schemeId": "base",
+            "slot": "choice"
+          }
+        ]
+      }
+    ]
+  },
+  "resourceSettings": {
+    "importMode": "copy",
+    "syncFolders": true,
+    "directory": "assets"
+  },
+  "width": 1280,
+  "height": 720,
+  "assets": [],
+  "characters": [],
+  "variables": [],
+  "effects": [],
+  "blueprints": [
+    {
+      "id": "studio_dialogue_presentation",
+      "kind": "function",
+      "name": "对白呈现",
+      "nodes": [],
+      "links": [],
+      "exposedInputs": [
+        {
+          "id": "speaker",
+          "name": "说话人文字",
+          "direction": "input",
+          "dataType": "component",
+          "required": false
+        },
+        {
+          "id": "dialogue",
+          "name": "对白正文",
+          "direction": "input",
+          "dataType": "component",
+          "required": false
+        },
+        {
+          "id": "stage_display",
+          "name": "演出显示",
+          "direction": "input",
+          "dataType": "component",
+          "required": false
+        }
+      ],
+      "exposedOutputs": [],
+      "componentDefinition": {
+        "version": 1,
+        "routes": {
+          "speaker": {
+            "kind": "text",
+            "binding": "speaker"
+          },
+          "dialogue": {
+            "kind": "text",
+            "binding": "dialogue"
+          },
+          "stage_display": {
+            "kind": "stageDisplay"
+          }
+        },
+        "targets": {
+          "speaker": "text",
+          "dialogue": "text",
+          "stage_display": "stageDisplay"
+        }
+      }
+    }
+  ],
+  "timelinePresets": [],
+  "minigames": [],
+  "chapters": [
+    {
+      "id": "pkg_chapter_el9wbq",
+      "name": "第一章"
+    }
+  ],
+  "scenes": [
+    {
+      "id": "pkg_scene_el9wbq",
+      "name": "开场",
+      "chapterId": "pkg_chapter_el9wbq"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "pkg_start_el9wbq",
+      "name": "开始",
+      "sceneId": "pkg_scene_el9wbq",
+      "x": 40,
+      "y": 120,
+      "kind": "start",
+      "next": "pkg_passage_el9wbq"
+    },
+    {
+      "id": "pkg_passage_el9wbq",
+      "name": "第一段",
+      "sceneId": "pkg_scene_el9wbq",
+      "x": 300,
+      "y": 120,
+      "kind": "passage",
+      "lines": [
+        {
+          "id": "pkg_line_el9wbq",
+          "text": "",
+          "actions": []
+        }
+      ],
+      "next": "pkg_end_el9wbq"
+    },
+    {
+      "id": "pkg_end_el9wbq",
+      "name": "返回标题界面",
+      "sceneId": "pkg_scene_el9wbq",
+      "x": 580,
+      "y": 120,
+      "kind": "end"
+    }
+  ],
+  "entryId": "pkg_start_el9wbq",
+  "ui": {
+    "accent": "#1b8a78",
+    "background": "#141819",
+    "textColor": "#f5f7f7",
+    "fontSize": 28,
+    "dialogueHeight": 0.27,
+    "dialogueOpacity": 0.88,
+    "pages": {
+      "main": {
+        "appearance": {
+          "accent": "#849EB6",
+          "textColor": "#EDF0F4",
+          "fontSize": 28,
+          "fontAssetId": "",
+          "hoverSoundId": "",
+          "clickSoundId": ""
+        },
+        "layout": "custom",
+        "background": "#1D2229",
+        "backgroundOpacity": 1
+      },
+      "say": {
+        "appearance": {
+          "accent": "#849EB6",
+          "textColor": "#EDF0F4",
+          "fontSize": 28,
+          "fontAssetId": "",
+          "hoverSoundId": "",
+          "clickSoundId": ""
+        },
+        "layout": "custom",
+        "showQuickMenu": false
+      },
+      "choice": {
+        "appearance": {
+          "accent": "#849EB6",
+          "textColor": "#EDF0F4",
+          "fontSize": 28,
+          "fontAssetId": "",
+          "hoverSoundId": "",
+          "clickSoundId": ""
+        },
+        "layout": "custom"
+      }
+    },
+    "components": [
+      {
+        "id": "neutral_main_title_owner",
+        "page": "main",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "作品标题",
+        "x": 0.12,
+        "y": 0.17,
+        "width": 0.76,
+        "height": 0.13
+      },
+      {
+        "id": "neutral_main_caption_owner",
+        "page": "main",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "标题副文案",
+        "x": 0.2,
+        "y": 0.31,
+        "width": 0.6,
+        "height": 0.06
+      },
+      {
+        "id": "neutral_main_start_owner",
+        "page": "main",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "开始游戏",
+        "x": 0.36,
+        "y": 0.43,
+        "width": 0.28,
+        "height": 0.073
+      },
+      {
+        "id": "neutral_main_load_owner",
+        "page": "main",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "读取存档",
+        "x": 0.36,
+        "y": 0.52,
+        "width": 0.28,
+        "height": 0.073
+      },
+      {
+        "id": "neutral_main_preferences_owner",
+        "page": "main",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "设置",
+        "x": 0.36,
+        "y": 0.61,
+        "width": 0.28,
+        "height": 0.073
+      },
+      {
+        "id": "neutral_main_chapterselect_owner",
+        "page": "main",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "章节选择",
+        "x": 0.1,
+        "y": 0.82,
+        "width": 0.104,
+        "height": 0.058
+      },
+      {
+        "id": "neutral_main_flowchart_owner",
+        "page": "main",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "剧情图",
+        "x": 0.21600000000000003,
+        "y": 0.82,
+        "width": 0.104,
+        "height": 0.058
+      },
+      {
+        "id": "neutral_main_gallery_owner",
+        "page": "main",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "画廊",
+        "x": 0.332,
+        "y": 0.82,
+        "width": 0.104,
+        "height": 0.058
+      },
+      {
+        "id": "neutral_main_music_owner",
+        "page": "main",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "音乐室",
+        "x": 0.44800000000000006,
+        "y": 0.82,
+        "width": 0.104,
+        "height": 0.058
+      },
+      {
+        "id": "neutral_main_voicecollection_owner",
+        "page": "main",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "语音收藏",
+        "x": 0.5640000000000001,
+        "y": 0.82,
+        "width": 0.104,
+        "height": 0.058
+      },
+      {
+        "id": "neutral_main_staff_owner",
+        "page": "main",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "制作人员",
+        "x": 0.68,
+        "y": 0.82,
+        "width": 0.104,
+        "height": 0.058
+      },
+      {
+        "id": "neutral_main_quit_owner",
+        "page": "main",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "退出游戏",
+        "x": 0.796,
+        "y": 0.82,
+        "width": 0.104,
+        "height": 0.058
+      },
+      {
+        "id": "neutral_main_title",
+        "page": "main",
+        "name": "文字",
+        "kind": "text",
+        "text": "",
+        "style": {
+          "fontSize": 46,
+          "textColor": "#EDF0F4",
+          "align": "center"
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "neutral_main_title_owner"
+      },
+      {
+        "id": "neutral_main_caption",
+        "page": "main",
+        "name": "文字",
+        "kind": "text",
+        "text": "故事从这里开始。",
+        "style": {
+          "fontSize": 22,
+          "textColor": "#BBC5D0",
+          "align": "center"
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "neutral_main_caption_owner"
+      },
+      {
+        "id": "neutral_main_start_visual",
+        "kind": "panel",
+        "name": "底板",
+        "objectId": "neutral_main_start_owner",
+        "page": "main",
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "text": "",
+        "style": {
+          "background": "#29313B",
+          "hoverBackground": "#435568",
+          "pressedBackground": "#344352",
+          "selectedBackground": "#435568",
+          "disabledBackground": "#252B33"
+        }
+      },
+      {
+        "id": "neutral_main_start_text",
+        "kind": "text",
+        "name": "文字",
+        "objectId": "neutral_main_start_owner",
+        "page": "main",
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "text": "开始游戏",
+        "style": {
+          "fontSize": 22,
+          "textColor": "#EDF0F4",
+          "hoverTextColor": "#FFFFFF",
+          "selectedTextColor": "#FFFFFF",
+          "disabledTextColor": "#7F8996",
+          "align": "center",
+          "textBox": "caption"
+        }
+      },
+      {
+        "id": "neutral_main_start",
+        "page": "main",
+        "name": "点击交互",
+        "kind": "button",
+        "text": "",
+        "hoverSoundId": null,
+        "clickSoundId": null,
+        "style": {
+          "background": "#00000000",
+          "hoverBackground": "#00000000",
+          "pressedBackground": "#00000000",
+          "selectedBackground": "#00000000",
+          "disabledBackground": "#00000000",
+          "borderWidth": 0
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "neutral_main_start_owner",
+        "buttonBehaviors": {
+          "tooltipFromText": false
+        },
+        "skin": {
+          "hideText": true
+        }
+      },
+      {
+        "id": "neutral_main_load_visual",
+        "kind": "panel",
+        "name": "底板",
+        "objectId": "neutral_main_load_owner",
+        "page": "main",
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "text": "",
+        "style": {
+          "background": "#29313B",
+          "hoverBackground": "#435568",
+          "pressedBackground": "#344352",
+          "selectedBackground": "#435568",
+          "disabledBackground": "#252B33"
+        }
+      },
+      {
+        "id": "neutral_main_load_text",
+        "kind": "text",
+        "name": "文字",
+        "objectId": "neutral_main_load_owner",
+        "page": "main",
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "text": "读取存档",
+        "style": {
+          "fontSize": 22,
+          "textColor": "#EDF0F4",
+          "hoverTextColor": "#FFFFFF",
+          "selectedTextColor": "#FFFFFF",
+          "disabledTextColor": "#7F8996",
+          "align": "center",
+          "textBox": "caption"
+        }
+      },
+      {
+        "id": "neutral_main_load",
+        "page": "main",
+        "name": "点击交互",
+        "kind": "button",
+        "text": "",
+        "hoverSoundId": null,
+        "clickSoundId": null,
+        "style": {
+          "background": "#00000000",
+          "hoverBackground": "#00000000",
+          "pressedBackground": "#00000000",
+          "selectedBackground": "#00000000",
+          "disabledBackground": "#00000000",
+          "borderWidth": 0
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "neutral_main_load_owner",
+        "buttonBehaviors": {
+          "tooltipFromText": false
+        },
+        "skin": {
+          "hideText": true
+        }
+      },
+      {
+        "id": "neutral_main_preferences_visual",
+        "kind": "panel",
+        "name": "底板",
+        "objectId": "neutral_main_preferences_owner",
+        "page": "main",
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "text": "",
+        "style": {
+          "background": "#29313B",
+          "hoverBackground": "#435568",
+          "pressedBackground": "#344352",
+          "selectedBackground": "#435568",
+          "disabledBackground": "#252B33"
+        }
+      },
+      {
+        "id": "neutral_main_preferences_text",
+        "kind": "text",
+        "name": "文字",
+        "objectId": "neutral_main_preferences_owner",
+        "page": "main",
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "text": "设置",
+        "style": {
+          "fontSize": 22,
+          "textColor": "#EDF0F4",
+          "hoverTextColor": "#FFFFFF",
+          "selectedTextColor": "#FFFFFF",
+          "disabledTextColor": "#7F8996",
+          "align": "center",
+          "textBox": "caption"
+        }
+      },
+      {
+        "id": "neutral_main_preferences",
+        "page": "main",
+        "name": "点击交互",
+        "kind": "button",
+        "text": "",
+        "hoverSoundId": null,
+        "clickSoundId": null,
+        "style": {
+          "background": "#00000000",
+          "hoverBackground": "#00000000",
+          "pressedBackground": "#00000000",
+          "selectedBackground": "#00000000",
+          "disabledBackground": "#00000000",
+          "borderWidth": 0
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "neutral_main_preferences_owner",
+        "buttonBehaviors": {
+          "tooltipFromText": false
+        },
+        "skin": {
+          "hideText": true
+        }
+      },
+      {
+        "id": "neutral_main_chapterselect_visual",
+        "kind": "panel",
+        "name": "底板",
+        "objectId": "neutral_main_chapterselect_owner",
+        "page": "main",
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "text": "",
+        "style": {
+          "background": "#29313B",
+          "hoverBackground": "#435568",
+          "pressedBackground": "#344352",
+          "selectedBackground": "#435568",
+          "disabledBackground": "#252B33"
+        }
+      },
+      {
+        "id": "neutral_main_chapterselect_text",
+        "kind": "text",
+        "name": "文字",
+        "objectId": "neutral_main_chapterselect_owner",
+        "page": "main",
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "text": "章节选择",
+        "style": {
+          "fontSize": 18,
+          "textColor": "#EDF0F4",
+          "hoverTextColor": "#FFFFFF",
+          "selectedTextColor": "#FFFFFF",
+          "disabledTextColor": "#7F8996",
+          "align": "center",
+          "textBox": "caption"
+        }
+      },
+      {
+        "id": "neutral_main_chapterselect",
+        "page": "main",
+        "name": "点击交互",
+        "kind": "button",
+        "text": "",
+        "hoverSoundId": null,
+        "clickSoundId": null,
+        "style": {
+          "background": "#00000000",
+          "hoverBackground": "#00000000",
+          "pressedBackground": "#00000000",
+          "selectedBackground": "#00000000",
+          "disabledBackground": "#00000000",
+          "borderWidth": 0
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "neutral_main_chapterselect_owner",
+        "buttonBehaviors": {
+          "tooltipFromText": false
+        },
+        "skin": {
+          "hideText": true
+        }
+      },
+      {
+        "id": "neutral_main_flowchart_visual",
+        "kind": "panel",
+        "name": "底板",
+        "objectId": "neutral_main_flowchart_owner",
+        "page": "main",
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "text": "",
+        "style": {
+          "background": "#29313B",
+          "hoverBackground": "#435568",
+          "pressedBackground": "#344352",
+          "selectedBackground": "#435568",
+          "disabledBackground": "#252B33"
+        }
+      },
+      {
+        "id": "neutral_main_flowchart_text",
+        "kind": "text",
+        "name": "文字",
+        "objectId": "neutral_main_flowchart_owner",
+        "page": "main",
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "text": "剧情图",
+        "style": {
+          "fontSize": 18,
+          "textColor": "#EDF0F4",
+          "hoverTextColor": "#FFFFFF",
+          "selectedTextColor": "#FFFFFF",
+          "disabledTextColor": "#7F8996",
+          "align": "center",
+          "textBox": "caption"
+        }
+      },
+      {
+        "id": "neutral_main_flowchart",
+        "page": "main",
+        "name": "点击交互",
+        "kind": "button",
+        "text": "",
+        "hoverSoundId": null,
+        "clickSoundId": null,
+        "style": {
+          "background": "#00000000",
+          "hoverBackground": "#00000000",
+          "pressedBackground": "#00000000",
+          "selectedBackground": "#00000000",
+          "disabledBackground": "#00000000",
+          "borderWidth": 0
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "neutral_main_flowchart_owner",
+        "buttonBehaviors": {
+          "tooltipFromText": false
+        },
+        "skin": {
+          "hideText": true
+        }
+      },
+      {
+        "id": "neutral_main_gallery_visual",
+        "kind": "panel",
+        "name": "底板",
+        "objectId": "neutral_main_gallery_owner",
+        "page": "main",
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "text": "",
+        "style": {
+          "background": "#29313B",
+          "hoverBackground": "#435568",
+          "pressedBackground": "#344352",
+          "selectedBackground": "#435568",
+          "disabledBackground": "#252B33"
+        }
+      },
+      {
+        "id": "neutral_main_gallery_text",
+        "kind": "text",
+        "name": "文字",
+        "objectId": "neutral_main_gallery_owner",
+        "page": "main",
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "text": "画廊",
+        "style": {
+          "fontSize": 18,
+          "textColor": "#EDF0F4",
+          "hoverTextColor": "#FFFFFF",
+          "selectedTextColor": "#FFFFFF",
+          "disabledTextColor": "#7F8996",
+          "align": "center",
+          "textBox": "caption"
+        }
+      },
+      {
+        "id": "neutral_main_gallery",
+        "page": "main",
+        "name": "点击交互",
+        "kind": "button",
+        "text": "",
+        "hoverSoundId": null,
+        "clickSoundId": null,
+        "style": {
+          "background": "#00000000",
+          "hoverBackground": "#00000000",
+          "pressedBackground": "#00000000",
+          "selectedBackground": "#00000000",
+          "disabledBackground": "#00000000",
+          "borderWidth": 0
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "neutral_main_gallery_owner",
+        "buttonBehaviors": {
+          "tooltipFromText": false
+        },
+        "skin": {
+          "hideText": true
+        }
+      },
+      {
+        "id": "neutral_main_music_visual",
+        "kind": "panel",
+        "name": "底板",
+        "objectId": "neutral_main_music_owner",
+        "page": "main",
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "text": "",
+        "style": {
+          "background": "#29313B",
+          "hoverBackground": "#435568",
+          "pressedBackground": "#344352",
+          "selectedBackground": "#435568",
+          "disabledBackground": "#252B33"
+        }
+      },
+      {
+        "id": "neutral_main_music_text",
+        "kind": "text",
+        "name": "文字",
+        "objectId": "neutral_main_music_owner",
+        "page": "main",
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "text": "音乐室",
+        "style": {
+          "fontSize": 18,
+          "textColor": "#EDF0F4",
+          "hoverTextColor": "#FFFFFF",
+          "selectedTextColor": "#FFFFFF",
+          "disabledTextColor": "#7F8996",
+          "align": "center",
+          "textBox": "caption"
+        }
+      },
+      {
+        "id": "neutral_main_music",
+        "page": "main",
+        "name": "点击交互",
+        "kind": "button",
+        "text": "",
+        "hoverSoundId": null,
+        "clickSoundId": null,
+        "style": {
+          "background": "#00000000",
+          "hoverBackground": "#00000000",
+          "pressedBackground": "#00000000",
+          "selectedBackground": "#00000000",
+          "disabledBackground": "#00000000",
+          "borderWidth": 0
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "neutral_main_music_owner",
+        "buttonBehaviors": {
+          "tooltipFromText": false
+        },
+        "skin": {
+          "hideText": true
+        }
+      },
+      {
+        "id": "neutral_main_voicecollection_visual",
+        "kind": "panel",
+        "name": "底板",
+        "objectId": "neutral_main_voicecollection_owner",
+        "page": "main",
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "text": "",
+        "style": {
+          "background": "#29313B",
+          "hoverBackground": "#435568",
+          "pressedBackground": "#344352",
+          "selectedBackground": "#435568",
+          "disabledBackground": "#252B33"
+        }
+      },
+      {
+        "id": "neutral_main_voicecollection_text",
+        "kind": "text",
+        "name": "文字",
+        "objectId": "neutral_main_voicecollection_owner",
+        "page": "main",
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "text": "语音收藏",
+        "style": {
+          "fontSize": 18,
+          "textColor": "#EDF0F4",
+          "hoverTextColor": "#FFFFFF",
+          "selectedTextColor": "#FFFFFF",
+          "disabledTextColor": "#7F8996",
+          "align": "center",
+          "textBox": "caption"
+        }
+      },
+      {
+        "id": "neutral_main_voicecollection",
+        "page": "main",
+        "name": "点击交互",
+        "kind": "button",
+        "text": "",
+        "hoverSoundId": null,
+        "clickSoundId": null,
+        "style": {
+          "background": "#00000000",
+          "hoverBackground": "#00000000",
+          "pressedBackground": "#00000000",
+          "selectedBackground": "#00000000",
+          "disabledBackground": "#00000000",
+          "borderWidth": 0
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "neutral_main_voicecollection_owner",
+        "buttonBehaviors": {
+          "tooltipFromText": false
+        },
+        "skin": {
+          "hideText": true
+        }
+      },
+      {
+        "id": "neutral_main_staff_visual",
+        "kind": "panel",
+        "name": "底板",
+        "objectId": "neutral_main_staff_owner",
+        "page": "main",
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "text": "",
+        "style": {
+          "background": "#29313B",
+          "hoverBackground": "#435568",
+          "pressedBackground": "#344352",
+          "selectedBackground": "#435568",
+          "disabledBackground": "#252B33"
+        }
+      },
+      {
+        "id": "neutral_main_staff_text",
+        "kind": "text",
+        "name": "文字",
+        "objectId": "neutral_main_staff_owner",
+        "page": "main",
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "text": "制作人员",
+        "style": {
+          "fontSize": 18,
+          "textColor": "#EDF0F4",
+          "hoverTextColor": "#FFFFFF",
+          "selectedTextColor": "#FFFFFF",
+          "disabledTextColor": "#7F8996",
+          "align": "center",
+          "textBox": "caption"
+        }
+      },
+      {
+        "id": "neutral_main_staff",
+        "page": "main",
+        "name": "点击交互",
+        "kind": "button",
+        "text": "",
+        "hoverSoundId": null,
+        "clickSoundId": null,
+        "style": {
+          "background": "#00000000",
+          "hoverBackground": "#00000000",
+          "pressedBackground": "#00000000",
+          "selectedBackground": "#00000000",
+          "disabledBackground": "#00000000",
+          "borderWidth": 0
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "neutral_main_staff_owner",
+        "buttonBehaviors": {
+          "tooltipFromText": false
+        },
+        "skin": {
+          "hideText": true
+        }
+      },
+      {
+        "id": "neutral_main_quit_visual",
+        "kind": "panel",
+        "name": "底板",
+        "objectId": "neutral_main_quit_owner",
+        "page": "main",
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "text": "",
+        "style": {
+          "background": "#29313B",
+          "hoverBackground": "#435568",
+          "pressedBackground": "#344352",
+          "selectedBackground": "#435568",
+          "disabledBackground": "#252B33"
+        }
+      },
+      {
+        "id": "neutral_main_quit_text",
+        "kind": "text",
+        "name": "文字",
+        "objectId": "neutral_main_quit_owner",
+        "page": "main",
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "text": "退出游戏",
+        "style": {
+          "fontSize": 18,
+          "textColor": "#EDF0F4",
+          "hoverTextColor": "#FFFFFF",
+          "selectedTextColor": "#FFFFFF",
+          "disabledTextColor": "#7F8996",
+          "align": "center",
+          "textBox": "caption"
+        }
+      },
+      {
+        "id": "neutral_main_quit",
+        "page": "main",
+        "name": "点击交互",
+        "kind": "button",
+        "text": "",
+        "hoverSoundId": null,
+        "clickSoundId": null,
+        "style": {
+          "background": "#00000000",
+          "hoverBackground": "#00000000",
+          "pressedBackground": "#00000000",
+          "selectedBackground": "#00000000",
+          "disabledBackground": "#00000000",
+          "borderWidth": 0
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "neutral_main_quit_owner",
+        "buttonBehaviors": {
+          "tooltipFromText": false
+        },
+        "skin": {
+          "hideText": true
+        }
+      },
+      {
+        "id": "studio_ui_main_owner",
+        "page": "main",
+        "kind": "panel",
+        "objectRoot": true,
+        "text": "",
+        "name": "标题控制器",
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0,
+        "controller": {
+          "version": 1,
+          "routes": [
+            {
+              "kind": "text",
+              "targetId": "neutral_main_title",
+              "binding": "title"
+            },
+            {
+              "targetId": "neutral_main_start",
+              "kind": "action",
+              "action": "start"
+            },
+            {
+              "targetId": "neutral_main_load",
+              "kind": "action",
+              "action": "load"
+            },
+            {
+              "targetId": "neutral_main_preferences",
+              "kind": "action",
+              "action": "preferences"
+            },
+            {
+              "targetId": "neutral_main_chapterselect",
+              "kind": "action",
+              "action": "chapterSelect"
+            },
+            {
+              "targetId": "neutral_main_flowchart",
+              "kind": "action",
+              "action": "flowchart"
+            },
+            {
+              "targetId": "neutral_main_gallery",
+              "kind": "action",
+              "action": "gallery"
+            },
+            {
+              "targetId": "neutral_main_music",
+              "kind": "action",
+              "action": "music"
+            },
+            {
+              "targetId": "neutral_main_voicecollection",
+              "kind": "action",
+              "action": "voiceCollection"
+            },
+            {
+              "targetId": "neutral_main_staff",
+              "kind": "action",
+              "action": "staff"
+            },
+            {
+              "targetId": "neutral_main_quit",
+              "kind": "action",
+              "action": "quit"
+            }
+          ]
+        }
+      },
+      {
+        "layer": 0,
+        "id": "neutral_say_panel_owner",
+        "page": "say",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "对白底板",
+        "x": 0.055,
+        "y": 0.655,
+        "width": 0.89,
+        "height": 0.27,
+        "style": {
+          "opacity": 0.96,
+          "playerOpacity": true
+        }
+      },
+      {
+        "layer": 1,
+        "id": "neutral_say_speaker_owner",
+        "page": "say",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "说话人",
+        "x": 0.085,
+        "y": 0.677,
+        "width": 0.83,
+        "height": 0.058
+      },
+      {
+        "layer": 2,
+        "id": "neutral_say_dialogue_owner",
+        "page": "say",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "对白正文",
+        "x": 0.085,
+        "y": 0.747,
+        "width": 0.83,
+        "height": 0.145
+      },
+      {
+        "id": "neutral_say_rollback_owner",
+        "page": "say",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "回退",
+        "x": 0.205,
+        "y": 0.945,
+        "width": 0.078,
+        "height": 0.037
+      },
+      {
+        "id": "neutral_say_history_owner",
+        "page": "say",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "历史",
+        "x": 0.291,
+        "y": 0.945,
+        "width": 0.078,
+        "height": 0.037
+      },
+      {
+        "id": "neutral_say_skip_owner",
+        "page": "say",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "跳过",
+        "x": 0.377,
+        "y": 0.945,
+        "width": 0.078,
+        "height": 0.037
+      },
+      {
+        "id": "neutral_say_auto_owner",
+        "page": "say",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "自动",
+        "x": 0.46299999999999997,
+        "y": 0.945,
+        "width": 0.078,
+        "height": 0.037
+      },
+      {
+        "id": "neutral_say_save_owner",
+        "page": "say",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "存档",
+        "x": 0.5489999999999999,
+        "y": 0.945,
+        "width": 0.078,
+        "height": 0.037
+      },
+      {
+        "id": "neutral_say_load_owner",
+        "page": "say",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "读档",
+        "x": 0.6349999999999999,
+        "y": 0.945,
+        "width": 0.078,
+        "height": 0.037
+      },
+      {
+        "id": "neutral_say_preferences_owner",
+        "page": "say",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "设置",
+        "x": 0.721,
+        "y": 0.945,
+        "width": 0.078,
+        "height": 0.037
+      },
+      {
+        "id": "neutral_say_panel",
+        "page": "say",
+        "name": "面板",
+        "kind": "panel",
+        "text": "",
+        "style": {
+          "background": "#1D2229"
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "neutral_say_panel_owner"
+      },
+      {
+        "id": "neutral_say_speaker",
+        "page": "say",
+        "name": "文字",
+        "kind": "text",
+        "text": "",
+        "style": {
+          "fontSize": 24,
+          "textColor": "#849EB6"
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "neutral_say_speaker_owner"
+      },
+      {
+        "id": "neutral_say_dialogue",
+        "page": "say",
+        "name": "文字",
+        "kind": "text",
+        "text": "",
+        "style": {
+          "fontSize": 28,
+          "textColor": "#EDF0F4"
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "neutral_say_dialogue_owner"
+      },
+      {
+        "id": "neutral_say_rollback_visual",
+        "kind": "panel",
+        "name": "底板",
+        "objectId": "neutral_say_rollback_owner",
+        "page": "say",
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "text": "",
+        "style": {
+          "background": "#29313B",
+          "hoverBackground": "#435568",
+          "pressedBackground": "#344352",
+          "selectedBackground": "#435568",
+          "disabledBackground": "#252B33"
+        }
+      },
+      {
+        "id": "neutral_say_rollback_text",
+        "kind": "text",
+        "name": "文字",
+        "objectId": "neutral_say_rollback_owner",
+        "page": "say",
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "text": "回退",
+        "style": {
+          "fontSize": 16,
+          "textColor": "#EDF0F4",
+          "hoverTextColor": "#FFFFFF",
+          "selectedTextColor": "#FFFFFF",
+          "disabledTextColor": "#7F8996",
+          "align": "center",
+          "textBox": "caption"
+        }
+      },
+      {
+        "id": "neutral_say_rollback",
+        "page": "say",
+        "name": "点击交互",
+        "kind": "button",
+        "text": "",
+        "hoverSoundId": null,
+        "clickSoundId": null,
+        "style": {
+          "background": "#00000000",
+          "hoverBackground": "#00000000",
+          "pressedBackground": "#00000000",
+          "selectedBackground": "#00000000",
+          "disabledBackground": "#00000000",
+          "borderWidth": 0
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "neutral_say_rollback_owner",
+        "buttonBehaviors": {
+          "tooltipFromText": false
+        },
+        "skin": {
+          "hideText": true
+        }
+      },
+      {
+        "id": "neutral_say_history_visual",
+        "kind": "panel",
+        "name": "底板",
+        "objectId": "neutral_say_history_owner",
+        "page": "say",
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "text": "",
+        "style": {
+          "background": "#29313B",
+          "hoverBackground": "#435568",
+          "pressedBackground": "#344352",
+          "selectedBackground": "#435568",
+          "disabledBackground": "#252B33"
+        }
+      },
+      {
+        "id": "neutral_say_history_text",
+        "kind": "text",
+        "name": "文字",
+        "objectId": "neutral_say_history_owner",
+        "page": "say",
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "text": "历史",
+        "style": {
+          "fontSize": 16,
+          "textColor": "#EDF0F4",
+          "hoverTextColor": "#FFFFFF",
+          "selectedTextColor": "#FFFFFF",
+          "disabledTextColor": "#7F8996",
+          "align": "center",
+          "textBox": "caption"
+        }
+      },
+      {
+        "id": "neutral_say_history",
+        "page": "say",
+        "name": "点击交互",
+        "kind": "button",
+        "text": "",
+        "hoverSoundId": null,
+        "clickSoundId": null,
+        "style": {
+          "background": "#00000000",
+          "hoverBackground": "#00000000",
+          "pressedBackground": "#00000000",
+          "selectedBackground": "#00000000",
+          "disabledBackground": "#00000000",
+          "borderWidth": 0
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "neutral_say_history_owner",
+        "buttonBehaviors": {
+          "tooltipFromText": false
+        },
+        "skin": {
+          "hideText": true
+        }
+      },
+      {
+        "id": "neutral_say_skip_visual",
+        "kind": "panel",
+        "name": "底板",
+        "objectId": "neutral_say_skip_owner",
+        "page": "say",
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "text": "",
+        "style": {
+          "background": "#29313B",
+          "hoverBackground": "#435568",
+          "pressedBackground": "#344352",
+          "selectedBackground": "#435568",
+          "disabledBackground": "#252B33"
+        }
+      },
+      {
+        "id": "neutral_say_skip_text",
+        "kind": "text",
+        "name": "文字",
+        "objectId": "neutral_say_skip_owner",
+        "page": "say",
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "text": "跳过",
+        "style": {
+          "fontSize": 16,
+          "textColor": "#EDF0F4",
+          "hoverTextColor": "#FFFFFF",
+          "selectedTextColor": "#FFFFFF",
+          "disabledTextColor": "#7F8996",
+          "align": "center",
+          "textBox": "caption"
+        }
+      },
+      {
+        "id": "neutral_say_skip",
+        "page": "say",
+        "name": "点击交互",
+        "kind": "button",
+        "text": "",
+        "hoverSoundId": null,
+        "clickSoundId": null,
+        "style": {
+          "background": "#00000000",
+          "hoverBackground": "#00000000",
+          "pressedBackground": "#00000000",
+          "selectedBackground": "#00000000",
+          "disabledBackground": "#00000000",
+          "borderWidth": 0
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "neutral_say_skip_owner",
+        "buttonBehaviors": {
+          "tooltipFromText": false
+        },
+        "skin": {
+          "hideText": true
+        }
+      },
+      {
+        "id": "neutral_say_auto_visual",
+        "kind": "panel",
+        "name": "底板",
+        "objectId": "neutral_say_auto_owner",
+        "page": "say",
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "text": "",
+        "style": {
+          "background": "#29313B",
+          "hoverBackground": "#435568",
+          "pressedBackground": "#344352",
+          "selectedBackground": "#435568",
+          "disabledBackground": "#252B33"
+        }
+      },
+      {
+        "id": "neutral_say_auto_text",
+        "kind": "text",
+        "name": "文字",
+        "objectId": "neutral_say_auto_owner",
+        "page": "say",
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "text": "自动",
+        "style": {
+          "fontSize": 16,
+          "textColor": "#EDF0F4",
+          "hoverTextColor": "#FFFFFF",
+          "selectedTextColor": "#FFFFFF",
+          "disabledTextColor": "#7F8996",
+          "align": "center",
+          "textBox": "caption"
+        }
+      },
+      {
+        "id": "neutral_say_auto",
+        "page": "say",
+        "name": "点击交互",
+        "kind": "button",
+        "text": "",
+        "hoverSoundId": null,
+        "clickSoundId": null,
+        "style": {
+          "background": "#00000000",
+          "hoverBackground": "#00000000",
+          "pressedBackground": "#00000000",
+          "selectedBackground": "#00000000",
+          "disabledBackground": "#00000000",
+          "borderWidth": 0
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "neutral_say_auto_owner",
+        "buttonBehaviors": {
+          "tooltipFromText": false
+        },
+        "skin": {
+          "hideText": true
+        }
+      },
+      {
+        "id": "neutral_say_save_visual",
+        "kind": "panel",
+        "name": "底板",
+        "objectId": "neutral_say_save_owner",
+        "page": "say",
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "text": "",
+        "style": {
+          "background": "#29313B",
+          "hoverBackground": "#435568",
+          "pressedBackground": "#344352",
+          "selectedBackground": "#435568",
+          "disabledBackground": "#252B33"
+        }
+      },
+      {
+        "id": "neutral_say_save_text",
+        "kind": "text",
+        "name": "文字",
+        "objectId": "neutral_say_save_owner",
+        "page": "say",
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "text": "存档",
+        "style": {
+          "fontSize": 16,
+          "textColor": "#EDF0F4",
+          "hoverTextColor": "#FFFFFF",
+          "selectedTextColor": "#FFFFFF",
+          "disabledTextColor": "#7F8996",
+          "align": "center",
+          "textBox": "caption"
+        }
+      },
+      {
+        "id": "neutral_say_save",
+        "page": "say",
+        "name": "点击交互",
+        "kind": "button",
+        "text": "",
+        "hoverSoundId": null,
+        "clickSoundId": null,
+        "style": {
+          "background": "#00000000",
+          "hoverBackground": "#00000000",
+          "pressedBackground": "#00000000",
+          "selectedBackground": "#00000000",
+          "disabledBackground": "#00000000",
+          "borderWidth": 0
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "neutral_say_save_owner",
+        "buttonBehaviors": {
+          "tooltipFromText": false
+        },
+        "skin": {
+          "hideText": true
+        }
+      },
+      {
+        "id": "neutral_say_load_visual",
+        "kind": "panel",
+        "name": "底板",
+        "objectId": "neutral_say_load_owner",
+        "page": "say",
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "text": "",
+        "style": {
+          "background": "#29313B",
+          "hoverBackground": "#435568",
+          "pressedBackground": "#344352",
+          "selectedBackground": "#435568",
+          "disabledBackground": "#252B33"
+        }
+      },
+      {
+        "id": "neutral_say_load_text",
+        "kind": "text",
+        "name": "文字",
+        "objectId": "neutral_say_load_owner",
+        "page": "say",
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "text": "读档",
+        "style": {
+          "fontSize": 16,
+          "textColor": "#EDF0F4",
+          "hoverTextColor": "#FFFFFF",
+          "selectedTextColor": "#FFFFFF",
+          "disabledTextColor": "#7F8996",
+          "align": "center",
+          "textBox": "caption"
+        }
+      },
+      {
+        "id": "neutral_say_load",
+        "page": "say",
+        "name": "点击交互",
+        "kind": "button",
+        "text": "",
+        "hoverSoundId": null,
+        "clickSoundId": null,
+        "style": {
+          "background": "#00000000",
+          "hoverBackground": "#00000000",
+          "pressedBackground": "#00000000",
+          "selectedBackground": "#00000000",
+          "disabledBackground": "#00000000",
+          "borderWidth": 0
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "neutral_say_load_owner",
+        "buttonBehaviors": {
+          "tooltipFromText": false
+        },
+        "skin": {
+          "hideText": true
+        }
+      },
+      {
+        "id": "neutral_say_preferences_visual",
+        "kind": "panel",
+        "name": "底板",
+        "objectId": "neutral_say_preferences_owner",
+        "page": "say",
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "text": "",
+        "style": {
+          "background": "#29313B",
+          "hoverBackground": "#435568",
+          "pressedBackground": "#344352",
+          "selectedBackground": "#435568",
+          "disabledBackground": "#252B33"
+        }
+      },
+      {
+        "id": "neutral_say_preferences_text",
+        "kind": "text",
+        "name": "文字",
+        "objectId": "neutral_say_preferences_owner",
+        "page": "say",
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "text": "设置",
+        "style": {
+          "fontSize": 16,
+          "textColor": "#EDF0F4",
+          "hoverTextColor": "#FFFFFF",
+          "selectedTextColor": "#FFFFFF",
+          "disabledTextColor": "#7F8996",
+          "align": "center",
+          "textBox": "caption"
+        }
+      },
+      {
+        "id": "neutral_say_preferences",
+        "page": "say",
+        "name": "点击交互",
+        "kind": "button",
+        "text": "",
+        "hoverSoundId": null,
+        "clickSoundId": null,
+        "style": {
+          "background": "#00000000",
+          "hoverBackground": "#00000000",
+          "pressedBackground": "#00000000",
+          "selectedBackground": "#00000000",
+          "disabledBackground": "#00000000",
+          "borderWidth": 0
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "neutral_say_preferences_owner",
+        "buttonBehaviors": {
+          "tooltipFromText": false
+        },
+        "skin": {
+          "hideText": true
+        }
+      },
+      {
+        "id": "studio_ui_say_owner",
+        "page": "say",
+        "kind": "panel",
+        "objectRoot": true,
+        "text": "",
+        "name": "对话控制器",
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0,
+        "controller": {
+          "version": 1,
+          "routes": [
+            {
+              "targetId": "neutral_say_rollback",
+              "kind": "action",
+              "action": "rollback"
+            },
+            {
+              "targetId": "neutral_say_history",
+              "kind": "action",
+              "action": "history"
+            },
+            {
+              "targetId": "neutral_say_skip",
+              "kind": "action",
+              "action": "skip"
+            },
+            {
+              "targetId": "neutral_say_auto",
+              "kind": "action",
+              "action": "auto"
+            },
+            {
+              "targetId": "neutral_say_save",
+              "kind": "action",
+              "action": "save"
+            },
+            {
+              "targetId": "neutral_say_load",
+              "kind": "action",
+              "action": "load"
+            },
+            {
+              "targetId": "neutral_say_preferences",
+              "kind": "action",
+              "action": "preferences"
+            }
+          ]
+        }
+      },
+      {
+        "id": "studio_ui_say_text",
+        "page": "say",
+        "kind": "panel",
+        "objectRoot": true,
+        "text": "",
+        "name": "对白呈现",
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0,
+        "scriptBehaviors": [
+          {
+            "id": "studio_ui_say_interaction",
+            "graphId": "studio_dialogue_presentation",
+            "event": "show",
+            "inputs": {
+              "speaker": {
+                "source": "component",
+                "componentId": "neutral_say_speaker"
+              },
+              "dialogue": {
+                "source": "component",
+                "componentId": "neutral_say_dialogue"
+              }
+            },
+            "definition": true
+          }
+        ]
+      },
+      {
+        "layer": 0,
+        "id": "neutral_choice_panel_owner",
+        "page": "choice",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "选项底板",
+        "x": 0.225,
+        "y": 0.31,
+        "width": 0.55,
+        "height": 0.4,
+        "style": {
+          "opacity": 0.96
+        }
+      },
+      {
+        "layer": 1,
+        "id": "neutral_choice_items_owner",
+        "page": "choice",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "剧情选项",
+        "x": 0.25,
+        "y": 0.35,
+        "width": 0.5,
+        "height": 0.32
+      },
+      {
+        "id": "neutral_choice_panel",
+        "page": "choice",
+        "name": "面板",
+        "kind": "panel",
+        "text": "",
+        "style": {
+          "background": "#1D2229"
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "neutral_choice_panel_owner"
+      },
+      {
+        "id": "neutral_choice_items",
+        "page": "choice",
+        "name": "选项列表",
+        "kind": "panel",
+        "text": "",
+        "list": {
+          "gapY": 12,
+          "itemHeight": 54
+        },
+        "hoverSoundId": null,
+        "clickSoundId": null,
+        "style": {
+          "fontSize": 24,
+          "textColor": "#EDF0F4",
+          "hoverTextColor": "#FFFFFF",
+          "disabledTextColor": "#7F8996",
+          "background": "#29313B",
+          "hoverBackground": "#435568",
+          "pressedBackground": "#344352",
+          "disabledBackground": "#252B33",
+          "align": "center"
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "neutral_choice_items_owner"
+      },
+      {
+        "id": "studio_ui_choice_owner",
+        "page": "choice",
+        "kind": "panel",
+        "objectRoot": true,
+        "text": "",
+        "name": "选项控制器",
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0,
+        "controller": {
+          "version": 1,
+          "routes": [
+            {
+              "kind": "view",
+              "targetId": "neutral_choice_items",
+              "view": "choiceList"
+            }
+          ]
+        }
+      }
+    ],
+    "customPages": []
+  }
+}

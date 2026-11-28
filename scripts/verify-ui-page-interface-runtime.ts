@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { defaultPageParts } from './lib/default-page-parts';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { createUiPageInterfaceFixture, pageInterfacePng } from './lib/ui-page-interface-fixture';
@@ -38,7 +39,7 @@ try {
   const defaults = '    assert eval (vn_var_result_number == -7 and vn_var_result_flag is True and vn_var_result_text == "输出默认")';
   const owned = py([f.parent.id, f.child.id, ...f.menus.map(page => page.pageId)]);
   const clean = ['    assert eval (not any(record["page"] in ' + owned + ' for record in vn_ui_interface_records.values()))', '    assert eval (not vn_ui_open_pages and not vn_ui_state_records and not vn_bp_live_frames and vn_bp_frame is None and vn_bp_wait is None)', '    assert eval (len(renpy.game.contexts) == 1 and not vn_ui_lifecycle_failures)'];
-  const closeParent = [click(f.parent.components[1].id), '    pause until "页面接口验收已返回。"', ...clean];
+  const closeParent = [click(defaultPageParts(f.parent).closeInput.id), '    pause until "页面接口验收已返回。"', ...clean];
   const expectedOutputs = py(Object.fromEntries(Object.entries(f.supplied).map(([id, value]) => [id + '_result', value])));
   const probes = [
     "testsuite global:", "    before testcase:", "        $ _test.timeout = 18.0", "        $ _test.transition_timeout = 0.05", "        $ _test.screenshot_directory = \"tests/screenshots\"", "        $ preferences.text_cps = 0", "    after testcase:", "        if eval not main_menu:", "            run MainMenu(confirm=False)", "        pause until screen \"main_menu\"", "    teardown:", "        exit", "",

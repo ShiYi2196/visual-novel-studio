@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { defaultPageParts } from './lib/default-page-parts';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { createUiPageInterfaceFixture, pageInterfacePng } from './lib/ui-page-interface-fixture';
@@ -82,7 +83,7 @@ try {
   const start = ['    pause until screen "main_menu"', '    click id "vn_main_start" pos (0.5, 0.5)', '    pause until "准备验收统一页面接口。"'];
   const parent = ['    run Jump(' + q('vn_node_' + f.interactive.id) + ')', '    pause until eval (' + q(f.parent.id) + ' in vn_ui_open_pages)'];
   const child = [click('pi_open_child'), '    pause until eval (vn_var_focus_count == 1)'];
-  const closeParent = [click(f.parent.components[1].id), '    pause until "页面接口验收已返回。"', '    assert eval (not vn_ui_open_pages and not vn_ui_state_records and not vn_bp_live_frames and not vn_ui_lifecycle_failures)'];
+  const closeParent = [click(defaultPageParts(f.parent).closeInput.id), '    pause until "页面接口验收已返回。"', '    assert eval (not vn_ui_open_pages and not vn_ui_state_records and not vn_bp_live_frames and not vn_ui_lifecycle_failures)'];
   const probes = [
     'testsuite global:', '    before testcase:', '        $ _test.timeout = 18.0', '        $ _test.transition_timeout = 0.05',
     '        $ _test.screenshot_directory = "tests/screenshots"', '        $ preferences.text_cps = 0',

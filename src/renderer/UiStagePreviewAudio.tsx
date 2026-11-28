@@ -1,6 +1,6 @@
 import { useContext, useEffect, useRef, useState } from 'react';
 import { CompositionEditingContext } from './CompositionEditingContext';
-import { previewAudioAt, previewAudioKey, previewAudioGain, previewClipGain } from '../core/preview-audio';
+import { previewAudioAt, previewAudioKey, previewAudioGain, previewClipGain, previewMusicGain } from '../core/preview-audio';
 import type { previewUiLogic } from '../core/ui-logic-preview';
 import type { AssetUrl } from './StageEditor';
 
@@ -20,7 +20,7 @@ export function UiStagePreviewAudio({preview,playing,assetUrl}:{preview:ReturnTy
    const {source,stop,stopGain}=active,audio=track.audio;
    const channel=source.channel==='music'?'musicVolume':source.channel==='voice'?'voiceVolume':'soundVolume';
    const gain=(preview.muted||latest.current.editing?.audioEnabled?.(key,source.id)===false?0:1)*Number(preview.preferences.masterVolume)*Number(preview.preferences[channel])*(source.volume??1);
-   audio.volume=Math.max(0,Math.min(1,gain*previewAudioGain(time,source.at,source.fade??0,stop?.at,stop?.fade??0,stopGain)*previewClipGain(time,source)));
+   audio.volume=Math.max(0,Math.min(1,gain*previewAudioGain(time,source.at,source.fade??0,stop?.at,stop?.fade??0,stopGain)*previewClipGain(time,source)*previewMusicGain(preview.stage.audio,time,source)));
    if(audio.readyState<1)return;
    let position=Math.max(0,(time-source.at+(source.offset??0))/1000);
    if(Number.isFinite(audio.duration)&&audio.duration>0){if(audio.loop)position%=audio.duration;else if(position>=audio.duration){audio.pause();return;}}

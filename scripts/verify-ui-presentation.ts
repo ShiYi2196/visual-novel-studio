@@ -58,10 +58,10 @@ try {
   await uiPage('对话');
   await expect(page.locator('.sidebar')).not.toBeVisible();
   checks.push('界面工作区显示层级、画布和属性；资源页与各编辑页同排，剧情目录只出现在剧本和文本内。');
-  await expect(page.getByRole('complementary', { name: '控件层级' })).toBeVisible();
+  await expect(page.getByRole('complementary', { name: '对象层级', exact: true })).toBeVisible();
   await row(dialogue.id).click();
   await expect(widget(dialogue.id)).toHaveClass(/selected/);
-  await expect(page.getByLabel('控件名称', { exact: true })).toBeVisible();
+  await expect(page.locator('.ui-inspector').getByLabel('控件显示名称', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: '新建界面实例', exact: true }).click();
   await row(dialogue.id).click();
   await row(dialogue.id).press('F2');
@@ -71,9 +71,9 @@ try {
   let project = await snapshot();
   expect(project.ui.components.find(c => c.id === dialogue.id)?.name).toBeUndefined();
   expect(project.ui.instances?.at(-1)?.components.find(c => c.id === dialogue.id)?.name).toBe('对白正文 · 测试');
-  await page.getByLabel('搜索控件', { exact: true }).fill('对白正文');
+  await page.getByLabel('搜索对象或组件', { exact: true }).fill('对白正文');
   await expect(page.locator('.ui-hierarchy-row')).toHaveCount(1);
-  await page.getByLabel('搜索控件', { exact: true }).fill('');
+  await page.getByLabel('搜索对象或组件', { exact: true }).fill('');
   await row(dialogue.id).getByRole('button', { name: /在画布隐藏/ }).click();
   await expect(widget(dialogue.id)).toHaveCount(0);
   project = await snapshot();

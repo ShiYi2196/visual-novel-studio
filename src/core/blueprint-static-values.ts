@@ -1,14 +1,16 @@
 import { evaluateBlueprintChoice, blueprintChoiceDefinition, blueprintChoicePinId, validBlueprintChoiceValue } from './blueprint-choice';
 import { evaluateBlueprintNumeric, isBlueprintNumericType } from './blueprint-numeric';
 import { blueprintInputValue } from './blueprint';
-import type { BlueprintGraph, BlueprintNode, Project, VariableValue } from './model';
+import type { BlueprintGraph, BlueprintNode, Project, BlueprintValue, UiTransform } from './model';
+import { equalBlueprintValues, isUiTransform } from './ui-transform-value';
+import { blueprintTransformFields } from './blueprint-ui-transform';
 
 /** Unknown runtime data is different from an absent argument (which may use a default). */
 export const unknownBlueprintValue = Symbol('unknown blueprint value');
-export type StaticBlueprintValue = VariableValue | undefined | typeof unknownBlueprintValue;
+export type StaticBlueprintValue = BlueprintValue | undefined | typeof unknownBlueprintValue;
 type Value = StaticBlueprintValue;
 const unknown: typeof unknownBlueprintValue = unknownBlueprintValue;
-export const staticTruth = (value: Value): boolean | undefined => value === unknown ? undefined : !!value;
+export const staticTruth = (value: Value): boolean | undefined => value === unknown ? undefined : typeof value === 'object' ? Object.keys(value).length !== 0 : !!value;
 const pyString = (value: Exclude<Value, typeof unknown>) => value === undefined ? 'None' : typeof value === 'boolean' ? value ? 'True' : 'False' : String(value);
 const numeric = (value: Value) => typeof value === 'number' || typeof value === 'boolean' ? Number(value) : undefined;
 
@@ -45,10 +47,20 @@ export function blueprintStaticOutput(context: StaticValueContext, source: Bluep
   }
   switch (source.type) {
     case 'literal': return source.properties.value ?? source.properties.text ?? source.pins.find(pin => pin.id === pinId)?.defaultValue;
+    case 'makeUiTransform': {
+      const values: UiTransform = {};
+      let known = true;
+      for (const field of blueprintTransformFields(source)) {
+        const value = read(field);
+        if (typeof value === 'number') values[field] = value;
+        else if (value !== undefined) known = false;
+      }
+      return known && isUiTransform(values) ? values : unknown;
+    }
     case 'getInput': return inputs.has(String(source.properties.inputId)) ? inputs.get(String(source.properties.inputId))! : unknown;
     case 'getPageInput': case 'getPageOutput': read('pageId'); return unknown;
     case 'getVariable': case 'getMinigameValue': case 'eventPage': case 'eventValueChanged': case 'eventTextCommitted': case 'eventImage': case 'eventVideo': case 'eventSpine': return unknown;
-    case 'focusUiComponent': case 'startTask': case 'debounce': case 'cancelTask': case 'waitTask': case 'callFunction': case 'callMacro': case 'showUiPage': case 'forLoop':
+    case 'focusUiComponent': case 'startTask': case 'debounce': case 'cancelTask': case 'waitTask': case 'callFunction': case 'callMacro': case 'showUiPage': case 'confirmMessage': case 'forLoop':
       // Reading an output does not execute the source node or its module.
       return results.has(key) ? results.get(key)! : unknown;
     case 'taskStatus': read('handle'); return unknown;
@@ -86,7 +98,7 @@ export function blueprintStaticOutput(context: StaticValueContext, source: Bluep
       const a = read('a'), b = read('b');
       if (a === unknown || b === unknown) return unknown;
       const na = numeric(a), nb = numeric(b), operator = String(source.properties.operator ?? 'eq');
-      const equal = na !== undefined && nb !== undefined ? na === nb : a === b;
+      const equal = na !== undefined && nb !== undefined ? na === nb : equalBlueprintValues(a, b);
       if (operator === 'eq') return equal;
       if (operator === 'ne') return !equal;
       // Keep unsupported Python comparisons dynamic rather than prune a real route.
@@ -113,7 +125,7 @@ export function blueprintStaticOutput(context: StaticValueContext, source: Bluep
       if (format === unknown || value === unknown) return unknown;
       // This abstraction does not retain Python's int/float distinction: 1 / 1
       // formats as '1.0', unlike JavaScript's String(1). Never prune on that guess.
-      if (typeof format === 'number' || typeof value === 'number') return unknown;
+      if (typeof format === 'number' || typeof value === 'number' || typeof format === 'object' || typeof value === 'object') return unknown;
       return pyString(format).replaceAll('{value}', pyString(value));
     }
     case 'getUiProperty': case 'getUiDefault': return context.uiValue(source, read('componentId'), source.type === 'getUiDefault');

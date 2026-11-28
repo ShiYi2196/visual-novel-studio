@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { projectSchema } from '../src/core/model';
 import { validateProject } from '../src/core/validate';
 import { UnityUi } from './lib/unity-ui';
+import { requireLegacyAihongLayout } from './lib/aihong-legacy-layout';
 
 const ui = await UnityUi.load('artifacts/aihong-ui-inspection/2026-09-10-layout');
 const regular = [...ui.nodes].find(([name, node]) => name.startsWith('Canvas-AdvUI/UI_PlotMap/') && ui.components(node).some(c => c.class === 'UI_PlotChapterElement') && ui.localizedSprite(node)?.data.m_Name === 'flowchart_data_bg_J')!;
@@ -16,6 +17,7 @@ for (const directory of ['resources/templates/aihong', 'artifacts/aihong-templat
   const file = path.join(directory, 'project.vns.json');
   const project = projectSchema.parse(JSON.parse(await fs.readFile(file, 'utf8')));
   assert.equal(project.id, 'project_aihong_ui_template');
+  requireLegacyAihongLayout(project);
   const flow = project.ui.components.find(c => c.id === 'ai_flowchart_items')!;
   flow.list!.flowCurrentMarker = { assetId: asset.id, rect: { x: (markerRect.x - parentRect.x) / parentRect.width, y: (markerRect.y - parentRect.y) / parentRect.height, width: markerRect.width / parentRect.width, height: markerRect.height / parentRect.height } };
   for (const skin of [flow.skin, flow.list!.flowChapterSkin, flow.list!.flowEndSkin]) if (skin) skin.brightness = { ...skin.brightness, selected: 1 };

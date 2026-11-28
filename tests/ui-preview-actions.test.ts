@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { defaultPageParts } from '../scripts/lib/default-page-parts';
 import assert from 'node:assert/strict';
 import { createProject } from '../src/core/model';
 import { createBlueprintGraph } from '../src/core/blueprint';
@@ -34,13 +35,13 @@ test('base and derived schemes resolve explicitly without changing the project a
 });
 
 test('an owned event graph cannot be redirected by an unrelated component callback binding', () => {
-  const f = createBlueprintTraceFixture(); f.child.components[1].events = { onClick: f.rootGraph.id };
+  const f = createBlueprintTraceFixture(); defaultPageParts(f.child).closeInput.events = { onClick: f.rootGraph.id };
   assert.throws(() => checkedUiPreviewAction(f.project, { kind: 'locate', projectId: f.project.id, graphId: f.rootGraph.id, pageId: f.child.id }), /不属于原页面/);
 });
 
 test('legacy shared event graphs use the observed page instead of guessing a unique owner', () => {
   const f = createBlueprintTraceFixture(), legacy = createBlueprintGraph('ui', '旧共用事件图'); f.project.blueprints.push(legacy);
-  f.root.components[1].events = { onClick: legacy.id }; f.child.components[1].events = { onClick: legacy.id };
+  defaultPageParts(f.root).closeInput.events = { onClick: legacy.id }; defaultPageParts(f.child).closeInput.events = { onClick: legacy.id };
   assert.throws(() => checkedUiPreviewAction(f.project, { kind: 'locate', projectId: f.project.id, graphId: legacy.id }), /多个页面/);
   assert.deepEqual(resolveUiPreviewAction(f.project, { kind: 'locate', projectId: f.project.id, graphId: legacy.id, pageId: f.child.id }).ui, { page: 'custom', customPageId: f.child.id });
 });

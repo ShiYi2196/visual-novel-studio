@@ -1,12 +1,16 @@
 import { allUiComponents, declaredUiComponents, type Project } from '../core/model';
 import { uiLayoutDefaults, uiLayoutPropertyFields, uiLayoutObservationProperties } from '../core/ui-layout';
+import { projectUiObjectComponents } from '../core/ui-object-projection';
+import { uiPropertyApplies } from '../core/ui-properties';
+import { isUiPageMedia } from '../core/ui-page-media';
 import { pythonLiteral } from './literals';
 
 /** Registered before screen parsing; mutations only happen in the event phase. */
 export const uiLayoutEarly = `    class VnUiLayoutChildren(renpy.display.layout.MultiBox):
-        def __init__(self, vn_component_id, vn_rows, vn_background=False, **properties):
+        def __init__(self, vn_component_id, vn_rows, vn_background=False, vn_object_content=False, **properties):
             super(VnUiLayoutChildren, self).__init__(layout="fixed", **properties)
             self.vn_component_id, self.vn_rows, self.vn_background = vn_component_id, vn_rows, vn_background
+            self.vn_object_content = vn_object_content
             self.vn_task = None
 
         def per_interact(self):
@@ -16,7 +20,7 @@ export const uiLayoutEarly = `    class VnUiLayoutChildren(renpy.display.layout.
         def vn_clip(self):
             row = self.vn_rows[self.vn_component_id]
             if not row["layout"]["clip"] and row["layout"]["scroll"] == "none": return None
-            return (0, 0, row["width"], row["height"]) if self.vn_background else row["content"]
+            return (0, 0, row["width"], row["height"]) if self.vn_background or self.vn_object_content else row["content"]
 
         def render(self, width, height, st, at):
             # An offscreen parent may still have an overflowing visible descendant.
@@ -38,7 +42,7 @@ export const uiLayoutEarly = `    class VnUiLayoutChildren(renpy.display.layout.
             # so a drag cannot activate an overflowing child or leave a stuck grab.
             result = super(VnUiLayoutChildren, self).event(ev, x if inside or not pointer else -1e12, y if inside or not pointer else -1e12, st)
             if result is not None: return result
-            if not inside or self.vn_background or ev.type != vn_ui_pygame.MOUSEBUTTONDOWN or ev.button not in (4, 5, 6, 7): return None
+            if not inside or self.vn_background or self.vn_object_content or ev.type != vn_ui_pygame.MOUSEBUTTONDOWN or ev.button not in (4, 5, 6, 7): return None
             row = self.vn_rows[self.vn_component_id]
             if not (0 <= x < row["width"] and 0 <= y < row["height"]): return None
             dx, dy = (0, -40) if ev.button == 4 else (0, 40) if ev.button == 5 else (-40, 0) if ev.button == 6 else (40, 0)
@@ -46,17 +50,18 @@ export const uiLayoutEarly = `    class VnUiLayoutChildren(renpy.display.layout.
             if vn_ui_layout_scroll(self.vn_component_id, dx, dy, self.vn_task):
                 raise renpy.IgnoreEvent()
 
-    renpy.register_sl_displayable("vn_layout_children", VnUiLayoutChildren, "fixed", nchildren="many").copy_properties("fixed").add_property("vn_component_id").add_property("vn_rows").add_property("vn_background")
+    renpy.register_sl_displayable("vn_layout_children", VnUiLayoutChildren, "fixed", nchildren="many").copy_properties("fixed").add_property("vn_component_id").add_property("vn_rows").add_property("vn_background").add_property("vn_object_content")
 `;
 
 export function createUiLayoutRuntime(project: Project): string {
-  const components = declaredUiComponents(project);
+  const components = projectUiObjectComponents(declaredUiComponents(project).filter(component => !isUiPageMedia(component))).filter(component => uiPropertyApplies(component, 'visible', project));
   const owners = new Map(project.ui.customPages.flatMap(page => page.components.map(c => [c.id, page.id] as const)));
   const pageFor = (c: (typeof components)[number]) => c.page === 'custom' ? owners.get(c.id)! : 'ui:' + c.page;
-  const meta = Object.fromEntries(components.map((c,rank)=>[c.id,{version:c.layout?.version??1,background:c.childLayer==='background',rank,saveMode:c.page==='save'?c.saveMode:undefined}]));
+  const meta = Object.fromEntries(components.map((c,rank)=>[c.id,{version:c.layout?.version??1,background:c.childLayer==='background',attachment:!!c.objectId,rank,saveMode:c.page==='save'?c.saveMode:undefined}]));
   const pages: Record<string,string[]> = {};
-  for (const c of allUiComponents(project)) (pages[pageFor(c)] ??= []).push(c.id);
+  for (const c of allUiComponents(project)) if (!isUiPageMedia(c) && uiPropertyApplies(c, 'visible', project)) (pages[pageFor(c)] ??= []).push(c.id);
   return `    vn_ui_layout_meta = ${pythonLiteral(meta)}
+    vn_ui_parents = ${pythonLiteral(Object.fromEntries(components.filter(component => component.parentId).map(component => [component.id, component.parentId])))}
     vn_ui_layout_pages = ${pythonLiteral(pages)}
     vn_ui_layout_defaults = ${pythonLiteral(uiLayoutDefaults)}
     vn_ui_layout_fields = ${pythonLiteral(uiLayoutPropertyFields)}
@@ -119,12 +124,12 @@ export function createUiLayoutRuntime(project: Project): string {
 
     def vn_ui_layout_values(component_id, get=None):
         get = get or vn_ui_get
-        if vn_ui_layout_meta[component_id]["version"] != 1: return dict(vn_ui_layout_defaults)
+        if vn_ui_layout_meta[component_id]["version"] != 1 or vn_ui_layout_meta[component_id]["attachment"]: return dict(vn_ui_layout_defaults)
         return {field: get(component_id, prop, None, True) for prop,field in vn_ui_layout_fields.items()}
 
     def vn_ui_layout_own_visible(component_id, get=None):
         get = get or vn_ui_get
-        if not get(component_id, "visible"): return False
+        if not get(component_id, "active") or not get(component_id, "visible"): return False
         mode = vn_ui_layout_meta[component_id].get("saveMode")
         return not mode or renpy.get_screen(mode) is not None
 
@@ -141,15 +146,17 @@ export function createUiLayoutRuntime(project: Project): string {
             group.sort(key=lambda identity: (layouts[identity]["order"], vn_ui_layout_meta[identity]["rank"]))
         unit = (1,0,0,1,0,0)
         def make(identity, basis, slot, parent_visible, legacy, seen):
-            if identity in seen or len(seen) >= 32: return None
+            if identity in seen or not vn_ui_layout_meta[identity]["attachment"] and len(seen) >= 32: return None
             l = layouts[identity]
-            w, h = max(0,get(identity,"width")*basis[2]), max(0,get(identity,"height")*basis[3])
+            attachment = vn_ui_layout_meta[identity]["attachment"]
+            w, h = max(0,(1 if attachment else get(identity,"width"))*basis[2]), max(0,(1 if attachment else get(identity,"height"))*basis[3])
             shown = parent_visible and vn_ui_layout_own_visible(identity, get)
+            if shown and not seen and identity in vn_ui_parents: shown = vn_ui_component_visual(identity, get)
             angle = l["rotation"]*pi/180
             co, si = cos(angle), sin(angle)
             a, b, c, d = co*l["scaleX"], si*l["scaleX"], -si*l["scaleY"], co*l["scaleY"]
-            x = basis[0]+(get(identity,"x")+l["anchorX"])*basis[2]+slot[0]
-            y = basis[1]+(get(identity,"y")+l["anchorY"])*basis[3]+slot[1]
+            x = basis[0]+((0 if attachment else get(identity,"x"))+l["anchorX"])*basis[2]+slot[0]
+            y = basis[1]+((0 if attachment else get(identity,"y"))+l["anchorY"])*basis[3]+slot[1]
             local = (a,b,c,d,x-a*l["pivotX"]*w-c*l["pivotY"]*h,y-b*l["pivotX"]*w-d*l["pivotY"]*h)
             sx, sy = min(1,w/(l["paddingLeft"]+l["paddingRight"] or 1)), min(1,h/(l["paddingTop"]+l["paddingBottom"] or 1))
             content = (l["paddingLeft"]*sx,l["paddingTop"]*sy,max(0,w-(l["paddingLeft"]+l["paddingRight"])*sx),max(0,h-(l["paddingTop"]+l["paddingBottom"])*sy))
@@ -157,7 +164,7 @@ export function createUiLayoutRuntime(project: Project): string {
             frame = dict(id=identity,layout=l,width=w,height=h,visible=shown,content=content,basis=basis,slot=slot,local=local,overflow=outer,children=[],legacy=legacy and all(key=="order" or l[key]==value for key,value in vn_ui_layout_defaults.items()))
             cursor, extent = 0, content
             for child in children.get(identity, ()):
-                background = vn_ui_layout_meta[child]["background"]
+                background = vn_ui_layout_meta[child]["background"] or vn_ui_layout_meta[child]["attachment"]
                 child_slot = (cursor if not background and l["flow"]=="horizontal" else 0, cursor if not background and l["flow"]=="vertical" else 0)
                 nested = make(child, outer if background else content, child_slot, shown, frame["legacy"], seen | {identity})
                 if nested is None: continue
@@ -173,7 +180,7 @@ export function createUiLayoutRuntime(project: Project): string {
             frame["contentWidth"] = content[2]+frame["scrollMaximumX"]-frame["scrollMinimumX"]
             frame["contentHeight"] = content[3]+frame["scrollMaximumY"]-frame["scrollMinimumY"]
             for child in frame["children"]:
-                background = vn_ui_layout_meta[child["id"]]["background"]
+                background = vn_ui_layout_meta[child["id"]]["background"] or vn_ui_layout_meta[child["id"]]["attachment"]
                 if not background: child["local"] = vn_ui_matrix_multiply((1,0,0,1,-frame["scrollX"],-frame["scrollY"]),child["local"])
                 if not child["visible"]: continue
                 overflow = vn_ui_matrix_bounds(child["local"],child["overflow"])
@@ -192,7 +199,7 @@ export function createUiLayoutRuntime(project: Project): string {
             row.update(matrix=matrix,renderMatrix=render_matrix,inverse=inverse,localRenderMatrix=vn_ui_matrix_multiply(vn_ui_matrix_inverse(parent_render) or unit,render_matrix),bounds=vn_ui_matrix_bounds(matrix,outer),clipPolygons=clips,visiblePolygon=polygon,clippedOut=inverse is None or abs(vn_ui_polygon_area(polygon))<1e-8)
             result[frame["id"]] = row
             for child in frame["children"]:
-                rect = outer if vn_ui_layout_meta[child["id"]]["background"] else frame["content"]
+                rect = outer if vn_ui_layout_meta[child["id"]]["background"] or vn_ui_layout_meta[child["id"]]["attachment"] else frame["content"]
                 next_clips = clips + [[vn_ui_matrix_point(render_matrix,p) for p in vn_ui_rect_polygon(rect)]] if frame["layout"]["clip"] or frame["layout"]["scroll"] != "none" else clips
                 place(child,matrix,render_matrix,next_clips)
         for identity in children.get(None, ()):
@@ -225,7 +232,7 @@ export function createUiLayoutRuntime(project: Project): string {
         row = rows[component_id]
         # Zero-area/singular frames have no painted descendants. A merely
         # clipped own rectangle does not imply its overflowing subtree is empty.
-        return row["width"] > 0 and row["height"] > 0 and row["inverse"] is not None
+        return row["visible"] and row["width"] > 0 and row["height"] > 0 and row["inverse"] is not None
 
     def vn_ui_layout_size(component_id, axis, rows):
         return max(1,int(rows[component_id][axis]+.5))

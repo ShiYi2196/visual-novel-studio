@@ -1,4 +1,5 @@
 import { openUiPageOptions } from './lib/ui-design-controls';
+import { defaultPageParts } from './lib/default-page-parts';
 import { expect, type ElectronApplication, type Page } from '@playwright/test';
 import { createServer } from 'vite';
 import { promises as fs } from 'node:fs';
@@ -97,7 +98,7 @@ try {
   record('调用链中的返回调用点实际定位到父模块的原调用节点，只读跳转不重新执行或修改工程。');
 
   phase = 'unsupported and cancelled execution'; await pageEditor(); await openPreview(); await runValues();
-  await panel().getByRole('button', { name: '返回画面', exact: true }).click(); await preview.locator('[data-preview-component="' + f.root.components[1].id + '"]').click(); await showTrace(); await filter('problems');
+  await panel().getByRole('button', { name: '返回画面', exact: true }).click(); await preview.locator('[data-preview-component="' + defaultPageParts(f.root).closeInput.id + '"]').click(); await showTrace(); await filter('problems');
   await expect(panel().locator('.blueprint-trace-entries')).toContainText('页面实例关闭');
   await preview.getByRole('button', { name: '恢复测试值', exact: true }).click(); await runValues(f.unsupported.id); await filter('problems');
   await expect(panel().locator('.blueprint-trace-entries')).toContainText('需要实际试玩'); await row('stop', f.unsupportedNode.id).first().click();

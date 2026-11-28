@@ -3,6 +3,8 @@ import { uiLayoutProblem } from './ui-layout';
 import { bindingNames } from './ui-names';
 import { uiProperties, uiPropertyApplies, uiPropertyDefault, uiPropertyValueProblem, type UiProperty, type UiPropertyDefinition } from './ui-properties';
 import { uiSpineSkinProblem } from './ui-spine';
+import { templateTitleDefault } from './ui-component-templates';
+import { uiButtonTooltipFollowsText } from './ui-button-behavior-state';
 
 /** Design fields are deliberate: runtime observations, transient values and
  * ranges/source changes that must be edited atomically keep dedicated editors. */
@@ -65,6 +67,7 @@ function definition(property: UiProperty): UiPropertyDefinition {
 export function uiDesignPropertyApplies(component: UiComponent, property: UiProperty, project?: Project): boolean {
   if (!designProperties.has(property) || !Object.hasOwn(uiProperties, property)) return false;
   const info = uiProperties[property];
+  if (component.objectRoot) return info.writable && info.path.length > 0 && uiPropertyApplies(component, property, project);
   return info.writable && info.path.length > 0 &&
     (staticDesignKinds[property]?.includes(component.kind) === true || uiPropertyApplies(component, property, project));
 }
@@ -103,7 +106,7 @@ function fieldContainer(component: UiComponent, path: readonly string[], create:
 /** Writes only the authored field; callers own drafts, undo and persistence. */
 export function applyUiDesignProperty(project: Project, component: UiComponent, property: UiProperty, value: VariableValue): boolean {
   const info = editableDefinition(component, property, project);
-  if (property === 'text' && component.binding) throw new Error('此文字由“' + bindingNames[component.binding] + '”提供，请先将文字内容切换为“固定文字”。');
+  if (property === 'text' && component.binding) throw new Error(`此文字由“${bindingNames[component.binding]}”提供。如需输入固定文字，请先在文字属性中点“解除旧绑定”。`);
   const problem = uiPropertyValueProblem(project, property, value);
   if (problem) throw new Error(problem);
   if (info.path[0] === 'layout') {
@@ -116,21 +119,33 @@ export function applyUiDesignProperty(project: Project, component: UiComponent, 
   }
   // Optional resource IDs cannot store an empty ID in the project schema.
   if (info.resource && value === '') return resetUiDesignProperty(component, property);
-  if (Object.is(fieldValue(component, info.path), value)) return false;
+  const wasTemplateSize = property === 'fontSize' && component.templateFontSize !== undefined;
+  if (wasTemplateSize) delete component.templateFontSize;
+  if (Object.is(fieldValue(component, info.path), value)) return wasTemplateSize;
   fieldContainer(component, info.path, true)![info.path.at(-1)!] = value;
   return true;
 }
 
 /** Never clear a group: siblings, recovery data and future fields survive. */
-export function resetUiDesignProperty(component: UiComponent, property: UiProperty): boolean {
+export function resetUiDesignProperty(component: UiComponent, property: UiProperty, project?: Project): boolean {
   const info = editableDefinition(component, property);
   if (requiredFields.has(property)) throw new Error(info.name + '需要保留明确的设计值，请直接修改。');
   if (info.path[0] === 'layout') {
     const layoutProblem = uiLayoutProblem(component);
     if (layoutProblem) throw new Error(layoutProblem);
   }
+  if (property === 'fontSize' && project) {
+    const shared = templateTitleDefault(project, component);
+    if (shared !== undefined) {
+      if (component.templateFontSize === shared && component.style?.fontSize === shared) return false;
+      (component.style ??= {}).fontSize = shared;
+      component.templateFontSize = shared;
+      return true;
+    }
+  }
   const target = fieldContainer(component, info.path, false), key = info.path.at(-1)!;
   if (!target || !Object.hasOwn(target, key)) return false;
+  if (property === 'fontSize') delete component.templateFontSize;
   delete target[key];
   return true;
 }
@@ -147,7 +162,7 @@ function defaultSource(component: UiComponent, property: UiProperty, value: Vari
   if (property === 'disabledBackground' && component.kind !== 'button' && style?.background != null) return '沿用普通状态';
   if ((component.kind === 'button' && ['hoverBackground', 'pressedBackground', 'selectedBackground'].includes(property)) || (component.kind === 'progress' && property === 'selectedBackground')) return '页面默认';
   if (property === 'sliderFillColor' && !component.slider?.trackId) return '页面默认';
-  if (property === 'tooltip' && component.skin?.hideText) return '沿用按钮文字';
+  if (property === 'tooltip' && uiButtonTooltipFollowsText(component)) return '沿用按钮文字';
   if (property === 'layer') return '同级顺序';
   if (uiProperties[property].color && typeof value === 'string' && /^#[0-9a-f]{6}00$/i.test(value)) return '默认透明';
   if (uiProperties[property].resource) return '未设置';
@@ -161,6 +176,9 @@ export function readUiDesignProperty(project: Project, component: UiComponent, p
   const raw = fieldValue(component, info.path);
   const localValue = typeof raw === 'string' || typeof raw === 'number' || typeof raw === 'boolean' ? raw
     : raw === null && info.resource === 'audio' ? '' : undefined;
+  if (property === 'fontSize' && component.templateFontSize !== undefined && component.templateFontSize === raw) {
+    return { value: component.templateFontSize, localValue: undefined, source: '沿用模板字号', canReset: false, applies };
+  }
   const canReset = !requiredFields.has(property) && raw !== undefined && !(info.path[0] === 'layout' && uiLayoutProblem(component));
   const imageFallbacks = stateImageFallbacks[property];
   if (imageFallbacks && !raw) {

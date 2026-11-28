@@ -14,20 +14,31 @@ import { nativeEnvironment } from './process-env';
 import { androidAssets } from './android-assets';
 import { exportSettings } from '../core/export-settings';
 import { projectForExport } from '../core/export-assets';
+import { extensionMediaDirectory, extensionMediaDigest } from '../core/extension-package';
+import { createHash } from 'node:crypto';
+import { isResolvedSharedMedia } from '../desktop/shared-extension-media';
+import { verifyProjectExtensionMedia } from '../desktop/extension-library';
+import { shippedExtensionOrigins } from '../core/extension-provenance';
+import { prepareRuntimeExtensions, type RuntimeExtensionSnapshot } from '../desktop/runtime-extension-library';
+import { runtimeExtensionCodeDirectory } from '../core/runtime-extension-schema';
 
-// Keep attribution available in exported games without depending on the editor layout.
-const SAMPLE_CREDITS = `# 示例素材来源
+export function sampleCredits(project: Project): string {
+  const lines = ['# 素材来源与许可', '', '请依据实际使用的素材及其授权条款填写来源和许可。', ''];
+  for (const extension of shippedExtensionOrigins(project).sort((left, right) => left.name.localeCompare(right.name, 'zh-CN'))) {
+    lines.push(`## ${extension.name} ${extension.version}`, '', `来源包：${extension.id}`, `作者：${extension.author}`, `许可：${extension.license}`, '');
+  }
+  for (const extension of project.runtimeExtensions ?? []) lines.push(`## ${extension.name} ${extension.version}`, '', `高级代码包：${extension.id}`, `作者：${extension.author}`, `许可：${extension.license}`, '运行环境：Windows / Ren’Py 8.5', '');
+  return lines.join('\n') + '\n';
+}
 
-示例工程中的背景、截图、缩略图和音乐来自用户提供的《哀鸿》素材目录：
-\`E:/Project/Model/SLY/T/Assets\`。素材会复制到游戏包的 \`game/assets/\`，运行时不依赖原始绝对路径。
+export async function clearGeneratedGameFolders(gameRoot: string): Promise<void> {
+  for (const folder of ['assets', 'scripts', extensionMediaDirectory, runtimeExtensionCodeDirectory]) await fs.rm(containedPath(gameRoot, folder), { recursive: true, force: true });
+}
 
-- 场景背景：东关街忆晴、茶舍忆昼、郊外晴
-- 角色演示图：\`Resources/screenshot.png\`、\`thumbnail/琼华离去.png\`
-- 音乐：\`starveling/sound/BGM/哀鸿_葬花埋香.ogg\`
-
-素材版权和再分发范围以《哀鸿》项目授权条款为准。本文件不将其声明为公共领域或本项目原创。
-示例故事、项目数据和编辑器代码由本项目生成。
-`;
+export async function clearRuntimeExtensionBuild(gameRoot: string) {
+  await fs.rm(containedPath(gameRoot, runtimeExtensionCodeDirectory), { recursive: true, force: true });
+  for (const file of ['00-vn-native-extensions.rpy', '00-vn-native-extensions.rpyc']) await fs.rm(containedPath(gameRoot, file), { force: true });
+}
 
 export interface BuildOptions { project: Project; projectDir?: string; sdkRoot: string; spineRuntimeDir?: string; outputDir: string; development?: boolean; preview?: PreviewOptions; previewHost?: boolean; signal?: AbortSignal }
 export function spawnRenpy(sdkRoot: string, projectDir: string, command: string[], options: { savedir?: string; onData?: (text: string) => void; env?: Record<string, string>; signal?: AbortSignal } = {}): ChildProcess {
@@ -59,6 +70,13 @@ export function runRenpy(sdkRoot: string, projectDir: string, command: string[],
 
 export async function buildProject(options: BuildOptions): Promise<RunResult> {
   const { projectDir, sdkRoot, outputDir } = options;
+  const gameRoot = containedPath(outputDir, 'game');
+  await clearRuntimeExtensionBuild(gameRoot);
+  let runtimeExtensions: RuntimeExtensionSnapshot[];
+  try {
+    if (options.project.runtimeExtensions?.length && options.development === false && exportSettings(options.project).platform !== 'windows') throw new Error('高级代码扩展仅支持 Windows 游戏，请移除高级代码扩展后再导出 Android。');
+    runtimeExtensions = await prepareRuntimeExtensions(options.project, projectDir);
+  } catch (error) { return { ok: false, diagnostics: [{ severity: 'error', message: error instanceof Error ? error.message : String(error) }], log: '' }; }
   const selectedProject = options.development === false ? projectForExport(options.project) : options.project;
   const sourceProject = projectDir ? await withPortraitMetadata(selectedProject, projectDir) : selectedProject;
   const android = options.development === false && exportSettings(sourceProject).platform === 'android' ? androidAssets(sourceProject) : undefined;
@@ -75,10 +93,11 @@ export async function buildProject(options: BuildOptions): Promise<RunResult> {
         const source = assetSourcePath(projectDir, asset, relative);
         const realSource = await fs.realpath(source);
         const external = asset.externalFiles?.[relative] ?? (relative === asset.path ? asset.externalPath : undefined);
-        if (!external && !realSource.toLowerCase().startsWith(realRoot.toLowerCase())) throw new Error('资源链接离开项目目录。');
+        if (!external && !realSource.toLowerCase().startsWith(realRoot.toLowerCase()) && !isResolvedSharedMedia(projectDir, relative, realSource)) throw new Error('资源链接离开项目目录。');
         await fs.access(source);
+        await verifyProjectExtensionMedia(projectDir, [relative]);
       }
-    } catch { diagnostics.push({ severity: 'error', message: `找不到素材：${asset.name}`, assetId: asset.id }); }
+    } catch (error) { diagnostics.push({ severity: 'error', message: `无法读取素材“${asset.name}”：${error instanceof Error ? error.message : String(error)}`, assetId: asset.id }); }
   }
   if (diagnostics.some(d => d.severity === 'error')) return { ok: false, diagnostics, log: '' };
   const needsSpine = requiresSpineRuntime(project);
@@ -89,8 +108,7 @@ export async function buildProject(options: BuildOptions): Promise<RunResult> {
   }
   await fs.mkdir(outputDir, { recursive: true });
   // A reused build directory must not retain assets removed from the project.
-  const gameRoot = containedPath(outputDir, 'game');
-  for (const folder of ['assets', 'scripts']) await fs.rm(containedPath(gameRoot, folder), { recursive: true, force: true });
+  await clearGeneratedGameFolders(gameRoot);
   for (const [relative, content] of Object.entries(compiled.files)) await atomicWrite(containedPath(outputDir, relative), content);
   for (const file of ['00-vn-android-assets.rpy', '00-vn-android-assets.rpyc']) await fs.rm(containedPath(gameRoot, file), { force: true });
   if (android?.runtime) await atomicWrite(path.join(gameRoot, '00-vn-android-assets.rpy'), android.runtime);
@@ -103,6 +121,22 @@ export async function buildProject(options: BuildOptions): Promise<RunResult> {
     const destination = containedPath(path.join(outputDir, 'game'), relative);
     await fs.mkdir(path.dirname(destination), { recursive: true });
     await fs.copyFile(assetSourcePath(projectDir!, sourceAssets.get(source)!, source), destination);
+    const expected = extensionMediaDigest(source);
+    if (expected && createHash('sha256').update(await fs.readFile(destination)).digest('hex') !== expected) return { ok: false, diagnostics: [...diagnostics, { severity: 'error', message: `复制扩展素材时文件已改变：${source}。请检查原扩展后重试。` }], log: '' };
+  }
+  try {
+    for (const extension of runtimeExtensions) for (const file of extension.files) {
+      options.signal?.throwIfAborted();
+      const destination = containedPath(gameRoot, `${runtimeExtensionCodeDirectory}/${extension.fingerprint}/${file.path}`);
+      await fs.mkdir(path.dirname(destination), { recursive: true });
+      await fs.writeFile(destination, file.bytes, { flag: 'wx' });
+      const expected = extension.manifest.files.find(entry => entry.path === file.path)!.sha256;
+      if (createHash('sha256').update(await fs.readFile(destination)).digest('hex') !== expected) throw new Error(`高级代码复制后校验失败：${extension.manifest.name} / ${file.path}`);
+    }
+    await prepareRuntimeExtensions(options.project, projectDir);
+  } catch (error) {
+    await clearRuntimeExtensionBuild(gameRoot);
+    return { ok: false, diagnostics: [...diagnostics, { severity: 'error', message: error instanceof Error ? error.message : String(error) }], log: '' };
   }
   if (needsSpine) {
     const python = path.join(outputDir, 'game/python-packages');
@@ -115,9 +149,11 @@ export async function buildProject(options: BuildOptions): Promise<RunResult> {
   await fs.mkdir(path.join(outputDir, 'game', 'fonts'), { recursive: true });
   await fs.copyFile(path.join(sdkRoot, 'sdk-fonts', 'SourceHanSansLite.ttf'), path.join(outputDir, 'game', 'fonts', 'SourceHanSansLite.ttf'));
   await fs.copyFile(path.join(sdkRoot, 'LICENSE.txt'), path.join(outputDir, 'LICENSE-RenPy.txt'));
-  await atomicWrite(path.join(outputDir, 'SAMPLE-CREDITS.md'), SAMPLE_CREDITS);
+  await atomicWrite(path.join(outputDir, 'SAMPLE-CREDITS.md'), sampleCredits(project));
   await atomicWrite(path.join(outputDir, 'source-map.json'), JSON.stringify(compiled.sourceMap, null, 2));
-  await atomicWrite(path.join(outputDir, 'build-manifest.json'), JSON.stringify({ projectId: project.id, projectVersion: project.version, schemaVersion: project.schemaVersion, compilerVersion: '1.0.0', runtimeVersion: '8.5.3', assets: project.assets.map(a => ({ id: a.id, path: a.path, files: assetFiles(a) })) }, null, 2));
+  await atomicWrite(path.join(outputDir, 'build-manifest.json'), JSON.stringify({ projectId: project.id, projectVersion: project.version, schemaVersion: project.schemaVersion, compilerVersion: '1.0.0', runtimeVersion: '8.5.3', runtimeExtensions: runtimeExtensions.map(({ manifest, fingerprint }) => ({ id: manifest.id, version: manifest.version, fingerprint })), assets: project.assets.map(a => ({ id: a.id, path: a.path, files: assetFiles(a) })) }, null, 2));
+  try { await prepareRuntimeExtensions(options.project, projectDir); }
+  catch (error) { await clearRuntimeExtensionBuild(gameRoot); return { ok: false, diagnostics: [...diagnostics, { severity: 'error', message: error instanceof Error ? error.message : String(error) }], log: '' }; }
   const result = await runRenpy(sdkRoot, outputDir, ['compile'], { signal: options.signal });
   let log = result.log;
   if (sourceProject.assets.length < options.project.assets.length) log += `\n导出已省略 ${options.project.assets.length - sourceProject.assets.length} 个未引用素材，保留 ${sourceProject.assets.length} 个素材。\n`;
@@ -131,6 +167,7 @@ export async function buildProject(options: BuildOptions): Promise<RunResult> {
 
 export async function preserveCompiledGame(buildDir: string, baselineDir: string): Promise<void> {
   const sourceRoot = path.join(buildDir, 'game');
+  await clearRuntimeExtensionBuild(baselineDir);
   async function visit(dir: string) {
     for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
       const source = path.join(dir, entry.name);

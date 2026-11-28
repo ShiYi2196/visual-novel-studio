@@ -3,10 +3,13 @@ import type { Project, UiComponent } from '../core/model';
 import type { UiPreviewClickFeedback } from '../core/ui-logic-preview';
 import { declaredUiComponents } from '../core/model';
 import { uiHoverSound } from '../core/ui-sound';
+import { uiButtonPropertyRemoved } from '../core/ui-button-behavior-state';
 import type { AssetUrl } from './StageEditor';
 
 /** Interaction preview only: editing/selecting a widget never plays UI feedback. */
-export function useUiHoverSound(project: Project, assetUrl: AssetUrl, gain: number, components?: readonly UiComponent[], click?: UiPreviewClickFeedback) {
+type SoundLayer = { components: readonly {component: UiComponent}[]; sounds: {hoverSoundId?: string} };
+
+export function useUiHoverSound(project: Project, assetUrl: AssetUrl, gain: number, components?: readonly UiComponent[], click?: UiPreviewClickFeedback, layerFor?: (instance: number) => SoundLayer | undefined) {
   const audio = useRef<HTMLAudioElement | null>(null), handledClick = useRef(0);
   const byId = useMemo(() => new Map((components ?? declaredUiComponents(project)).map(component => [component.id, component])), [components, project]);
   useEffect(() => () => { if (audio.current) { audio.current.pause(); audio.current.removeAttribute('src'); audio.current.load(); } }, []);
@@ -33,6 +36,11 @@ export function useUiHoverSound(project: Project, assetUrl: AssetUrl, gain: numb
     if (!button || !event.currentTarget.contains(button) || button.closest('[inert],[hidden],[aria-disabled="true"],:disabled')) return;
     if (event.relatedTarget instanceof Node && button.contains(event.relatedTarget)) return;
     const id = button.closest('[data-preview-component]')?.getAttribute('data-preview-component');
-    play(uiHoverSound(project, id ? byId.get(id) : undefined, button.closest('[data-preview-page]')?.getAttribute('data-preview-page') ?? undefined));
+    const layer = layerFor?.(Number(button.closest('[data-preview-instance]')?.getAttribute('data-preview-instance')));
+    const component = id ? (layer ? layer.components.find(row => row.component.id === id)?.component : byId.get(id)) : undefined;
+    if (layer && component?.hoverSoundId === undefined) {
+      const sound = layer.sounds.hoverSoundId;
+      if (sound && (!component || !uiButtonPropertyRemoved(component,'hoverSound')) && project.assets.some(asset => asset.id === sound && asset.kind === 'audio')) play(sound);
+    } else play(uiHoverSound(project, component, button.closest('[data-preview-page]')?.getAttribute('data-preview-page') ?? undefined));
   };
 }

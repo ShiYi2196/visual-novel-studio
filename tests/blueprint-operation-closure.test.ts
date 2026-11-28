@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { defaultPageParts } from '../scripts/lib/default-page-parts';
 import assert from 'node:assert/strict';
 import { createBlueprintTaskBoundaryFixture } from '../scripts/lib/blueprint-task-boundary-fixture';
 import { blueprintPin } from '../src/core/blueprint';
@@ -16,7 +17,7 @@ function collect(f: ReturnType<typeof fixture>, root: BlueprintGraph = f.root) {
 test('task restrictions prune constant branches and ignore unrelated event entry points', () => {
   const f = fixture(), branch = f.node(f.root, 'branch', { condition: false }); f.wire(f.root, f.root.nodes[0], branch);
   const unsafe = f.node(f.root, 'showUiPage', { pageId: f.page.id }); f.wire(f.root, branch, unsafe, 'true');
-  f.wire(f.root, f.node(f.root, 'eventClick', { componentId: f.page.components[1].id }), f.node(f.root, 'confirmMessage'));
+  f.wire(f.root, f.node(f.root, 'eventClick', { componentId: defaultPageParts(f.page).closeInput.id }), f.node(f.root, 'confirmMessage'));
   assert.deepEqual(blueprintTaskProblems(f.project, f.root.id), []);
   branch.properties.condition = true; assert.ok(blueprintTaskProblems(f.project, f.root.id).some(issue => issue.nodeId === unsafe.id));
 });
@@ -47,7 +48,7 @@ test('a stable Switch selects only its actual route', () => {
 
 test('AND and OR audit only operands that can actually be read', () => {
   for (const type of ['and', 'or'] as const) {
-    const f = fixture(), logic = f.node(f.root, type, { a: type === 'or' }), branch = f.node(f.root, 'branch'), read = f.node(f.root, 'getUiProperty', { componentId: f.page.components[0].id, property: 'visible' });
+    const f = fixture(), logic = f.node(f.root, type, { a: type === 'or' }), branch = f.node(f.root, 'branch'), read = f.node(f.root, 'getUiProperty', { componentId: defaultPageParts(f.page).titleText.id, property: 'visible' });
     f.wire(f.root, f.root.nodes[0], branch); f.wire(f.root, logic, branch, 'result', 'condition'); f.wire(f.root, read, logic, 'value', 'b');
     assert.ok(!collect(f).reads.includes(read.id)); logic.properties.a = type !== 'or'; assert.ok(collect(f).reads.includes(read.id));
   }
@@ -55,7 +56,7 @@ test('AND and OR audit only operands that can actually be read', () => {
 
 test('Select By Key and Select audit the selected data rather than every connected value', () => {
   const f = fixture(), selected = f.node(f.root, 'selectByKey', { key: 'A', valueType: 'boolean', case_a: true }), branch = f.node(f.root, 'branch');
-  const read = f.node(f.root, 'getUiProperty', { componentId: f.page.components[0].id, property: 'visible' });
+  const read = f.node(f.root, 'getUiProperty', { componentId: defaultPageParts(f.page).titleText.id, property: 'visible' });
   f.wire(f.root, f.root.nodes[0], branch); f.wire(f.root, selected, branch, 'result', 'condition'); f.wire(f.root, read, selected, 'value', 'case_b');
   assert.ok(!collect(f).reads.includes(read.id)); selected.properties.key = 'B'; assert.ok(collect(f).reads.includes(read.id));
   const ordinary = f.node(f.root, 'select', { condition: false, false_value: false });
@@ -68,7 +69,7 @@ test('reading an unexecuted call output never executes its module or reads its a
   const f = fixture(), unsafe = f.graph('未执行模块'); unsafe.exposedInputs = [blueprintPin('arg', '参数', 'input', 'boolean', false)]; unsafe.exposedOutputs = [blueprintPin('result', '返回值', 'output', 'boolean', false)];
   f.wire(unsafe, unsafe.nodes[0], f.node(unsafe, 'showUiPage', { pageId: f.page.id }));
   const call = f.node(f.root, 'callFunction', { graphId: unsafe.id }), branch = f.node(f.root, 'branch');
-  const read = f.node(f.root, 'getUiProperty', { componentId: f.page.components[0].id, property: 'visible' });
+  const read = f.node(f.root, 'getUiProperty', { componentId: defaultPageParts(f.page).titleText.id, property: 'visible' });
   f.wire(f.root, read, call, 'value', 'arg_arg'); f.wire(f.root, call, branch, 'out_result', 'condition'); f.wire(f.root, f.root.nodes[0], branch);
   assert.deepEqual(blueprintTaskProblems(f.project, f.root.id), []); assert.ok(!collect(f).reads.includes(read.id)); assert.ok(!collect(f).executions.includes(call.id));
 });

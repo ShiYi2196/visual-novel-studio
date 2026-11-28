@@ -20,7 +20,7 @@ export function selectedTextChapter(chapters: TextChapter[], choice: { key: stri
 
 /** Source ranges retain the separators between chapters, even after select-all. */
 export function textChapters(source: string, chapters: Project['chapters'] = []): TextChapter[] {
-  const rows = source.split(/\r\n|\r|\n/), separators = [...source.matchAll(/\r\n|\r|\n/g)];
+  const rows = source.split(/\r\n|\r|\n/);
   const headings: { start: number; line: number; name: string; id?: string }[] = [];
   let offset = 0, definition = false;
   rows.forEach((row, index) => {
@@ -31,12 +31,13 @@ export function textChapters(source: string, chapters: Project['chapters'] = [])
       const name = row.slice(heading.nameFrom), ref = name.trim().match(/^(.*?)【([a-z][a-z0-9_]{0,63})】$/);
       headings.push({ start: offset, line: index + 1, name: (ref?.[1] ?? name).trim() || '未命名章节', id: ref?.[2] });
     }
-    offset += row.length + (separators[index]?.[0].length ?? 0);
+    offset += row.length;
+    if (offset < source.length) offset += source.startsWith('\r\n', offset) ? 2 : 1;
   });
   if (!headings.length) return [{ key: 'unsectioned', name: '未分章文本', start: 0, end: source.length, firstLine: 1, lastLine: rows.length }];
   const result: TextChapter[] = [], occurrences = new Map<string, number>();
   if (source.slice(0, headings[0].start).trim()) {
-    result.push({ key: 'frontmatter', name: '序言与全局设置', start: 0, end: headings[0].start - (source.slice(0, headings[0].start).endsWith('\r\n') ? 2 : 1), firstLine: 1, lastLine: headings[0].line - 1 });
+    result.push({ key: 'frontmatter', name: '序言与全局设置', start: 0, end: headings[0].start - (source.endsWith('\r\n', headings[0].start) ? 2 : 1), firstLine: 1, lastLine: headings[0].line - 1 });
   }
   headings.forEach((heading, index) => {
     const next = headings[index + 1], occurrence = occurrences.get(heading.id ?? '') ?? 0;
@@ -46,7 +47,7 @@ export function textChapters(source: string, chapters: Project['chapters'] = [])
       key: heading.id ? `chapter:${heading.id}:${occurrence}` : `chapter:${index}`,
       chapterId: heading.id ?? chapters.find(chapter => chapter.name === heading.name)?.id,
       name: heading.name,
-      start, end: next ? next.start - (source.slice(0, next.start).endsWith('\r\n') ? 2 : 1) : source.length,
+      start, end: next ? next.start - (source.endsWith('\r\n', next.start) ? 2 : 1) : source.length,
       firstLine: start === 0 ? 1 : heading.line, lastLine: next ? next.line - 1 : rows.length,
     });
   });
@@ -54,5 +55,12 @@ export function textChapters(source: string, chapters: Project['chapters'] = [])
 }
 
 export function textChapterAtLine(chapters: TextChapter[], line: number): TextChapter | undefined {
-  return chapters.find(chapter => line >= chapter.firstLine && line <= chapter.lastLine);
+  let lower = 0, upper = chapters.length;
+  while (lower < upper) {
+    const middle = (lower + upper) >>> 1;
+    if (chapters[middle].lastLine < line) lower = middle + 1;
+    else upper = middle;
+  }
+  const candidate = chapters[lower];
+  return candidate && line >= candidate.firstLine ? candidate : undefined;
 }

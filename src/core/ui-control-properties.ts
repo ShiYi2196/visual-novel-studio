@@ -3,6 +3,7 @@ import { parameterRange } from './parameter-sets';
 import { playerPreferences, playerPreferenceOptions, preferenceInfo } from './preferences';
 import { uiTextInput } from './ui-control-events';
 import { uiControlOptionMatches, type UiControlOption } from './ui-control-options';
+import { uiControllerPageOutput, type UiControllerPageOutputBinding } from './ui-controller-page-ports';
 
 export interface UiControlRange { min: number; max: number; step: number }
 
@@ -10,6 +11,7 @@ export interface UiControlDefinition {
   type: 'number' | 'string' | 'boolean';
   initial: VariableValue;
   parameterId?: string;
+  pageOutput?: UiControllerPageOutputBinding;
   preference?: UiComponent['preference'];
   characterId?: string;
   /** Effective authored range; runtime copies replace only this field. */
@@ -64,6 +66,13 @@ export function uiControlTravel(info: UiControlDefinition): { start: number; spa
 /** One shared description of a control's binding. Build once per runtime/preview snapshot. */
 export function uiControlDefinition(project: Project, component: UiComponent): UiControlDefinition | undefined {
   if (!['preference', 'preferenceChoice'].includes(component.kind)) return;
+  const pageOutput = uiControllerPageOutput(component);
+  if (pageOutput) {
+    const { type, initial } = pageOutput;
+    const options = type === 'string' ? component.selector?.options ?? [] : [];
+    const range = type === 'number' ? component.controlRange ?? { min: Math.min(0, Number(initial)), max: Math.max(1, Number(initial)), step: .01 } : undefined;
+    return { type, initial, pageOutput, range, sourceRange: range, slider: type === 'number', textInput: type === 'string' && !options.length, choice: !!options.length, options };
+  }
   if (component.parameterId) {
     const parameter = project.variables.find(item => item.id === component.parameterId);
     // Asset parameters have no player-facing control.

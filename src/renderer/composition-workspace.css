@@ -12,15 +12,28 @@
 .composition-view-tools input[type="range"] { width:70px; }
 .composition-grid { position:relative; min-width:100%; min-height:100%; overflow:clip; touch-action:none; user-select:none; }
 .composition-ruler-main { height:30px; position:sticky; top:0; z-index:9; background:var(--editor-panel); color:var(--muted); font-size:10px; border-bottom:1px solid var(--border); cursor:crosshair; }
-.composition-ruler-main > span { display:block; position:sticky; left:0; width:168px; height:100%; padding:7px 10px; background:var(--editor-panel); border-right:1px solid var(--border); z-index:2; }
-.composition-ruler-main > i { position:absolute; top:7px; font-style:normal; border-left:1px solid var(--border); padding-left:4px; }
-.composition-track-row { height:62px; position:relative; border-bottom:1px solid var(--border); background-image:linear-gradient(to right,var(--border) 1px,transparent 1px); background-size:var(--composition-tick) 100%; background-position-x:168px; }
+.composition-ruler-main > .composition-layer-heading { position:sticky; left:0; width:var(--composition-label-width); height:100%; display:flex; align-items:center; gap:6px; padding:0 6px 0 10px; background:var(--editor-panel); border-right:1px solid var(--border); z-index:8; cursor:default; }
+.composition-layer-heading strong { color:var(--editor-text); font-size:11px; font-weight:600; }
+.composition-layer-heading small { color:var(--editor-muted); font-size:10px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.composition-layer-filter { margin-left:auto; height:23px; display:inline-flex; align-items:center; justify-content:center; gap:4px; padding:0 5px; border:0; border-radius:4px; background:transparent; color:var(--editor-muted); font-size:10px; white-space:nowrap; }
+.composition-layer-filter:not(:disabled):hover, .composition-layer-filter[aria-pressed="true"] { color:var(--editor-text); background:var(--editor-selection); }
+.composition-layer-filter[aria-pressed="true"] svg { color:var(--editor-accent); }
+.composition-track-row { height:62px; position:relative; border-bottom:1px solid var(--border); background-image:linear-gradient(to right,var(--border) 1px,transparent 1px); background-size:var(--composition-tick) 100%; background-position-x:var(--composition-label-width); }
 .composition-track-row.selected { background-color:color-mix(in srgb,var(--editor-accent) 7%,transparent); }
 .composition-track-row.drop-target { box-shadow:inset 0 3px var(--editor-accent); }
-.composition-track-head { position:sticky; left:0; width:168px; height:100%; display:flex; align-items:center; padding:4px; gap:2px; z-index:7; background:var(--editor-panel); border-right:1px solid var(--border); }
+.composition-track-head { position:sticky; left:0; width:var(--composition-label-width); height:100%; display:flex; align-items:center; padding:4px; gap:2px; z-index:7; background:var(--editor-panel); border-right:1px solid var(--border); }
 .selected > .composition-track-head { background:var(--editor-selection); }
 .composition-track-head button { border:0; background:transparent; }
+.composition-track-head > .track-preview-controls { opacity:0; }
+.composition-track-head:is(:hover, :focus-within) > .track-preview-controls,
+.composition-track-head > .track-preview-controls:has([aria-pressed="true"]) { opacity:1; }
+@media (hover:none), (any-pointer:coarse) {
+  .composition-track-head > .track-preview-controls { opacity:1; }
+}
 .composition-track-grip { padding:2px 0; width:16px; flex:none; cursor:grab; color:var(--muted); }
+.composition-track-grip:disabled { opacity:1; cursor:default; }
+.composition-track-grip:disabled > svg { display:none; }
+.timeline-scroll .composition-track-head .composition-track-grip:disabled > .lane-index { opacity:1; }
 .composition-track-label { display:grid; text-align:left; gap:4px; flex:1; min-width:0; padding:5px 3px; }
 .composition-track-label strong { font-weight:500; font-size:11px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .composition-track-label small { color:var(--muted); font-size:10px; }
@@ -46,12 +59,10 @@
 .composition-trim.end { right:0; border-left:1px solid #ffffff22; }
 .composition-trim:hover { background:#b8e7ff88; }
 .composition-visible-end { position:absolute; top:30px; bottom:0; width:0; border-left:1px dashed #bec6d477; z-index:3; pointer-events:none; }
-.composition-playhead { position:absolute; top:0; bottom:0; width:2px; background:#f2bb60; pointer-events:none; z-index:8; }
-.composition-playhead::before { content:''; position:absolute; top:0; left:-5px; border:6px solid transparent; border-top-color:#f2bb60; }
 .composition-tail { height:36px; }
 .composition-empty { position:sticky; left:0; max-width:100%; padding:28px 20px; font-size:12px; color:var(--muted); }
 .composition-property-row { height:28px; position:relative; background:color-mix(in srgb,var(--editor-panel) 60%,transparent); border-bottom:1px solid var(--border); }
-.composition-property-row > span { position:sticky; left:0; display:block; width:168px; height:28px; font-size:10px; padding:7px 8px 7px 23px; background:var(--editor-panel); border-right:1px solid var(--border); z-index:7; }
+.composition-property-row > span { position:sticky; left:0; display:block; width:var(--composition-label-width); height:28px; font-size:10px; padding:7px 8px 7px 23px; background:var(--editor-panel); border-right:1px solid var(--border); z-index:7; }
 .composition-property-row > .property-frame-timeline { position:absolute; inset:0; }
 .composition-property-row .property-frame-track { height:28px; }
 .composition-inspector .composition-open-button { display:flex; width:100%; align-items:center; justify-content:center; gap:8px; padding:10px; margin:10px 0; color:var(--editor-accent); }

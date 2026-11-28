@@ -221,11 +221,13 @@ async function openProperty(property: 'opacity' | 'visible') {
 async function openBindings(property: string) {
   await page!.getByLabel('界面编辑模式', { exact: true }).getByRole('button', { name: '事件图', exact: true }).click();
   await page!.getByLabel('事件图页面', { exact: true }).selectOption('ui:main');
-  const toggle = button('参数绑定'); if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
-  await page!.getByLabel('联动组件', { exact: true }).selectOption(property === 'visible' ? 'pg_button' : 'pg_title');
-  await page!.getByLabel('联动属性', { exact: true }).selectOption(property);
-  await page!.getByLabel('属性控制方式', { exact: true }).selectOption('follow');
-  await button('新建参数并联动').click(); return page!.getByRole('form', { name: '新建联动参数', exact: true });
+  const bindings = page!.getByRole('navigation', { name: '事件图设置' }).getByRole('button', { name: '属性关联', exact: true });
+  await bindings.click(); await expect(bindings).toHaveAttribute('aria-pressed', 'true');
+  const panel = page!.locator('.ui-event-detail:visible');
+  await panel.getByLabel('联动组件', { exact: true }).selectOption(property === 'visible' ? 'pg_button' : 'pg_title');
+  await panel.getByLabel('联动属性', { exact: true }).selectOption(property);
+  await panel.getByLabel('属性控制方式', { exact: true }).selectOption('follow');
+  await panel.getByRole('button', { name: '新建参数并联动', exact: true }).click(); return panel.getByRole('form', { name: '新建联动参数', exact: true });
 }
 async function assertFits(target: Locator, description: string) {
   const result = await target.evaluate(element => {
@@ -398,7 +400,8 @@ try {
       await detail().getByLabel('目标界面', { exact: true }).selectOption(target);
       await expect(detail().locator('[data-parameter-control-action="create"]')).toHaveCount(0);
       await detail().locator('[data-parameter-control-action="locate"]').click();
-      await expect(page!.locator(`[data-hierarchy-id="${addedControl.id}"]`)).toHaveAttribute('aria-selected', 'true');
+      assert.ok(addedControl.objectId && components(saved).some(owner => owner.id === addedControl.objectId && owner.objectRoot));
+      await expect(page!.locator(`[data-hierarchy-id="${addedControl.objectId}"]`)).toHaveAttribute('aria-selected', 'true');
       assert.equal(components(await read()).filter(item => item.parameterId === addedBooleanId).length, createdIds.length);
     }
     (evidence.controls as unknown[]).push({ parameterId: addedBooleanId, ids: createdIds, pages: ['ui:main', 'ui:preferences', 'pg_custom'] });

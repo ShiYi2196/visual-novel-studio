@@ -10,6 +10,7 @@ export function blueprintComparisonOperations(type: BlueprintPin['dataType']): R
 }
 export type BlueprintNodeFamily = 'event' | 'value' | 'module' | 'action' | 'annotation';
 export function blueprintNodePresentation(node: BlueprintNode): { family: BlueprintNodeFamily; compact: boolean } {
+  if (node.type === 'uiComponentRoute') return { family: 'action', compact: false };
   const family: BlueprintNodeFamily = node.type === 'comment' ? 'annotation' : node.type.startsWith('event') ? 'event' : ['callFunction', 'callMacro', 'startTask', 'debounce', 'waitTask'].includes(node.type) ? 'module' : node.pins.every(pin => pin.dataType !== 'exec') ? 'value' : 'action';
   return { family, compact: family === 'value' && (isBlueprintNumericType(node.type) || ['not', 'and', 'or', 'xor', 'math', 'compare', 'select', 'selectByKey', 'literal'].includes(node.type)) };
 }
@@ -38,7 +39,8 @@ export function blueprintNumericPresentation(node: BlueprintNode, pinId: string)
   if (node.type === 'forLoop' && ['first_index', 'last_index'].includes(pinId)) return { min: -100000, max: 100000, step: 1 };
   if (['throttle', 'startTask', 'debounce'].includes(node.type) && pinId === 'seconds') return { min: 0, step: .01, unit: '秒' };
   if (node.type === 'delay' && pinId === 'seconds') return { min: 0, step: .1, unit: '秒' };
-  if (['playMusic', 'stopMusic'].includes(node.type) && pinId === 'fade') return { min: 0, step: .1, unit: '秒' };
+  if (['playMusic', 'stopMusic', 'setMusicVolume'].includes(node.type) && pinId === 'fade') return { min: 0, step: .1, unit: '秒' };
+  if (node.type === 'setMusicVolume' && pinId === 'volume') return { min: 0, max: 1, step: .05 };
   if (['camera', 'shake', 'showChapter', 'switchScene', 'showCharacter', 'hideCharacter', 'animateUiProperty'].includes(node.type) && pinId === 'duration') return { min: 0, step: .1, unit: '秒' };
   if (node.type === 'camera' && pinId === 'zoom') return { min: .01, unit: '倍' };
   if (node.type === 'camera' && pinId === 'rotation') return { unit: '°' };

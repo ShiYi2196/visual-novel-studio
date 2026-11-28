@@ -38,7 +38,7 @@ async function button(name: string, action: string, x: number, y: number, width 
   await page!.getByRole('button', { name: '添加按钮', exact: true }).click();
   const id = await selectedComponent();
   await page!.getByLabel('文字', { exact: true }).fill(name);
-  await page!.getByLabel('点击行为', { exact: true }).selectOption(action);
+  await page!.getByLabel('点击动作', { exact: true }).selectOption(action);
   await bounds(x, y, width, 8);
   return id;
 }
@@ -155,7 +155,7 @@ try {
   await page.screenshot({ path: path.join(output, 'authored-blueprint.png') });
   await page.getByRole('button', { name: '界面', exact: true }).click(); await uiPage('设置');
   await page.locator('.ui-hierarchy-row').filter({ hasText: '询问并静音' }).click();
-  await page.getByLabel('点击行为', { exact: true }).selectOption('blueprint'); await page.getByLabel('调用蓝图', { exact: true }).selectOption(ids.graph);
+  await page.getByLabel('点击动作', { exact: true }).selectOption('blueprint'); await page.getByLabel('调用蓝图', { exact: true }).selectOption(ids.graph);
   const saved = await save();
   expect(saved.playerDefaults?.musicVolume).toBe(0.65); expect(saved.playerDefaults?.characterVolume).toBe(0.75);
   expect(saved.blueprints![0].links).toHaveLength(4); expect(saved.ui.components.find(c => c.id === ids.character)?.preferenceCharacterId).toBe('char_yu');

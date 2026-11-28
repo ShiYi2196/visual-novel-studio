@@ -1,4 +1,5 @@
-import { chapterSource } from '../core/chapter';
+import { legacyGlyphParticleClock, legacyGlyphParticleProfile, legacyGlyphParticleProjection } from '../core/legacy-glyph-particle-profile';
+import { defaultParticleEmissionRect, particleNumberSpecs } from '../core/particle-authoring';
 import { visualTransitionsRuntime } from './visual-transitions';
 import { textEasings, textOrders } from '../core/model';
 import { entranceAnimations, exitAnimations } from '../core/text-animation';
@@ -16,6 +17,8 @@ init python:
     from builtins import list as vn_visual_list, dict as vn_visual_dict
     vn_visual_glyph_cache = {}
     vn_visual_particle_cache = {}
+    vn_visual_default_particle_rect = ${pythonLiteral(defaultParticleEmissionRect)}
+    vn_visual_particle_inputs = {tuple(path): (name, minimum, maximum, positive, integer) for path, name, minimum, maximum, positive, integer in ${pythonLiteral(Object.values(particleNumberSpecs).map(spec => [spec.path, spec.name, spec.min, spec.max ?? (spec.integer ? Number.MAX_SAFE_INTEGER : undefined), !!spec.positive, !!spec.integer]))}}
 
     class VNVisualStatic(renpy.Displayable):
         """Share immutable artwork without cloning its render tree each frame."""
@@ -36,7 +39,7 @@ init python:
                 vn_visual_particle_cache.pop(next(iter(vn_visual_particle_cache)))
             sprite = Solid(color, xysize=(size, size))
             if glyph:
-                sprite = Transform(sprite, mesh=True, shader="vn.chapter_particle")
+                sprite = Transform(sprite, mesh=True, shader="vn.glyph_particle")
             vn_visual_particle_cache[key] = VNVisualStatic(sprite)
         return vn_visual_particle_cache[key]
 
@@ -121,18 +124,16 @@ init python:
     @vn_visual_functools.lru_cache(maxsize=128)
     def vn_visual_glyph_seeds(emission_start, time_scale, user_seed, count):
         result = vn_visual_list()
-        for seed in vn_chapter_seeded_particles(user_seed)[:count]:
+        for seed in vn_glyph_seeded_particles(user_seed)[:count]:
             particle = vn_visual_dict(seed)
-            particle["delay"] += emission_start * time_scale - ${chapterSource.timing.move + chapterSource.timing.holdTitle}
+            particle["delay"] += emission_start * time_scale - ${legacyGlyphParticleClock.preRoll[0] + legacyGlyphParticleClock.preRoll[1]}
             result.append(particle)
         return tuple(result)
 
     @vn_visual_functools.lru_cache(maxsize=32)
     def vn_visual_glyph_motion(time, emission_start, time_scale, user_seed, count):
-        # The chapter's text regions use the same motion with different glyph
-        # positions. Share that calculation while preserving every authored seed.
-        elapsed = time * time_scale / ${chapterSource.timing.duration}
-        return tuple((p, vn_chapter_particle_frame(p, elapsed)) for p in vn_visual_glyph_seeds(emission_start, time_scale, user_seed, count))
+        elapsed = time * time_scale / ${legacyGlyphParticleClock.span} * ${legacyGlyphParticleClock.span}
+        return tuple((p, vn_glyph_particle_frame(p, elapsed)) for p in vn_visual_glyph_seeds(emission_start, time_scale, user_seed, count))
 
     def vn_skip_chapter_visuals():
         global vn_chapter_visual_tags
@@ -219,10 +220,28 @@ init python:
         forward(data, ())
         for path, value in sorted(entries.items(), key=lambda pair: -len(pair[0])):
             target = data
+            if path[-3:-1] == ("keyframes", 0) and path[-1] in ("x", "y", "scale", "scaleX", "scaleY", "rotation", "opacity"):
+                for part in path[:-3]:
+                    target = target[part]
+                key = path[-1]
+                frames = target["keyframes"]
+                if isinstance(value, (int, float)) and not isinstance(value, bool) and vn_visual_math.isfinite(value) and not (target.get("curves") or {}).get(key) and all(frame.get(key, 1) == frames[0].get(key, 1) for frame in frames):
+                    for frame in frames:
+                        frame[key] = max(0.0, min(1.0, value)) if key == "opacity" else value
+                continue
             for part in path[:-1]:
                 if isinstance(target, dict) and target.get(part) is None:
-                    target[part] = {}
+                    target[part] = dict(vn_visual_default_particle_rect) if part == "rect" and path[-3:-1] == ("particles", "rect") else {}
                 target = target[part]
+            if len(path) >= 2 and path[-2] in ("particles", "glyphParticles", "rect"):
+                spec = vn_visual_particle_inputs.get(path[-3:]) or vn_visual_particle_inputs.get(path[-2:])
+                if spec:
+                    name, minimum, maximum, positive, integer = spec
+                    value = vn_bp_number(value, minimum, maximum, name)
+                    if (positive and value <= 0) or (integer and int(value) != value):
+                        raise Exception(name + "超出允许范围。")
+                    if integer:
+                        value = int(value)
             if path[-1] == "fontAssetId" and value == "":
                 continue
             if value == "" and (path[-1] == "maskAssetId" or path[-1] == "assetId" and target.get("content") != "video"):
@@ -260,8 +279,7 @@ init python:
         if key not in vn_visual_glyph_cache:
             surface = renpy.render_to_surface(vn_visual_text(data, tw, th, "#ffffff"), tw, th, resize=True) if text_mode else renpy.load_surface(path)
             sw, sh = surface.get_size()
-            step = max(1, int(min(sw, sh) / 80))
-            points = [(float(x + .5) / sw, float(y + .5) / sh) for y in range(0, sh, step) for x in range(0, sw, step) if surface.get_at((x, y))[3] > 80]
+            points = vn_glyph_points(surface)
             if len(vn_visual_glyph_cache) >= 64:
                 vn_visual_glyph_cache.pop(next(iter(vn_visual_glyph_cache)))
             vn_visual_glyph_cache[key] = (sw, sh, points)
@@ -278,9 +296,9 @@ init python:
         # These samples are transient render data, not save/rollback state.
         result = vn_visual_list()
         user_seed = g.get("seed", 0)
-        pixels_per_unit = height / ${chapterSource.projection.cameraOrthographicSize * 2}
+        pixels_per_unit = height / ${legacyGlyphParticleProjection.worldHeight}
         motion_x, motion_y = pixels_per_unit / width * g["motionScale"], pixels_per_unit / height * g["motionScale"]
-        size_scale = factor * ${chapterSource.projection.spritePixelsPerUnit} * g["sizeScale"]
+        size_scale = factor * ${legacyGlyphParticleProjection.spritePixelsPerUnit} * g["sizeScale"]
         origin_x, origin_y = rect["x"] + (rect["width"] - iw) / 2, rect["y"] + (rect["height"] - ih) / 2
         size_curve = {"curves": {"x": curves["size"]}} if curves.get("size") else None
         opacity_curve = {"curves": {"x": curves["opacity"]}} if curves.get("opacity") else None
@@ -291,8 +309,8 @@ init python:
             if visible_only and alpha <= 0:
                 continue
             u, v = points[(index * 7919 + user_seed * 104729) % len(points)]
-            age = max(0, min(1, (time * g["timeScale"] - p["delay"]) * ${chapterSource.timing.simulationSpeed} / p["life"])) if curves else 0
-            life = p["life"] / (${chapterSource.timing.simulationSpeed} * g["timeScale"]) if curves else 0
+            age = max(0, min(1, (time * g["timeScale"] - p["delay"]) * ${legacyGlyphParticleProfile.simulationSpeed} / p["life"])) if curves else 0
+            life = p["life"] / (${legacyGlyphParticleProfile.simulationSpeed} * g["timeScale"]) if curves else 0
             x = force_x(age) * life ** 2 if curves.get("forceX") else dx * motion_x
             y = force_y(age) * life ** 2 if curves.get("forceY") else dy * motion_y
             result.append(vn_visual_dict(x=origin_x + u * iw + x, y=origin_y + v * ih + y,
@@ -387,6 +405,7 @@ init python:
         p = data.get("particles")
         if not p:
             return []
+        rect = p.get("rect") or vn_visual_default_particle_rect
         def random(index, channel):
             value = (p["seed"] ^ ((index + 1) * 374761393) ^ ((channel + 1) * 668265263)) & 0xffffffff
             value = ((value ^ (value >> 13)) * 1274126177) & 0xffffffff
@@ -401,8 +420,8 @@ init python:
             angle = (p["direction"] + (random(i, 1) - .5) * p["spread"]) * vn_visual_math.pi / 180
             travelled = distance(t) * p["lifetime"] if distance else p["speed"] * age
             color = vn_particle_life_color(data["color"], curves, t)
-            result.append(dict(x=random(i, 2) + vn_visual_math.cos(angle) * travelled + force_x(t) * p["lifetime"] ** 2,
-                y=random(i, 3) + vn_visual_math.sin(angle) * travelled + force_y(t) * p["lifetime"] ** 2, color=color,
+            result.append(dict(x=rect["x"] + random(i, 2) * rect["width"] + vn_visual_math.cos(angle) * travelled + force_x(t) * p["lifetime"] ** 2,
+                y=rect["y"] + random(i, 3) * rect["height"] + vn_visual_math.sin(angle) * travelled + force_y(t) * p["lifetime"] ** 2, color=color,
                 size=max(0, vn_visual_curve({"curves": {"x": curves.get("size")}}, "x", t, p["size"] + (p["endSize"] - p["size"]) * t)),
                 opacity=max(0, min(1, vn_visual_curve({"curves": {"x": curves.get("opacity")}}, "x", t, vn_visual_math.sin(vn_visual_math.pi * t))))))
         return result

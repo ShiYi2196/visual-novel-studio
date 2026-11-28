@@ -1,0 +1,21 @@
+.behavior-script-editor { min-height: 0; flex: 1; display: flex; flex-direction: column; gap: 12px; padding: 20px; overflow: auto; background: var(--panel-bg, #202126); }
+.behavior-script-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.behavior-script-heading p, .behavior-script-editor details p { color: var(--text-muted, #aab0bc); line-height: 1.65; margin: 6px 0; }
+.behavior-script-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.behavior-script-source { flex: 1; min-height: 280px; resize: vertical; padding: 18px; border: 1px solid var(--border, #42444d); border-radius: 8px; background: #15171d; color: #d8e3fa; font: 14px/1.75 Consolas, "Microsoft YaHei", monospace; tab-size: 2; }
+.behavior-script-status { white-space: pre-wrap; color: var(--text-muted, #adb5c6); }
+.behavior-script-impacts { max-height: 160px; overflow: auto; margin: 0; color: #e6bc77; }
+.ui-script-behavior { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--border, #42444d); border-radius: 7px; margin: 8px 0; }
+.ui-script-behavior header { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+.ui-script-input { border-top: 1px solid var(--border, #42444d); padding-top: 6px; }
+.ui-custom-component-instances { min-width: 0; padding: 0; margin: 0; border: 0; }
+.ui-component-definition, .ui-definition-pin, .ui-script-input { min-width: 0; display: grid; gap: 6px; }
+.ui-definition-pin { margin: 0; padding: 4px 0 8px; border: 0; border-bottom: 1px solid var(--border, #42444d); }
+.ui-definition-pin legend { max-width: 100%; padding: 0; font-weight: 600; overflow-wrap: anywhere; }
+.ui-script-behavior header > div { display: flex; align-items: center; gap: 4px; }
+.ui-component-definition select, .ui-script-input select { min-width: 0; max-width: 100%; }
+.ui-behavior-preserved { min-width: 0; overflow-wrap: anywhere; }
+.ui-behavior-preserved dl { margin: 4px 0 0; }
+.ui-behavior-preserved dl > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; padding: 4px 0; border-top: 1px solid var(--border, #42444d); }
+.ui-behavior-preserved dd { grid-column: 1; margin: 0; color: var(--text-muted, #aab0bc); }
+.ui-behavior-preserved button { grid-column: 2; grid-row: 1 / 3; align-self: center; }

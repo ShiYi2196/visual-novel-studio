@@ -144,8 +144,9 @@ init python:
 
     @renpy.pure
     class VnPreferenceValue(BarValue, DictEquality):
-        def __init__(self, key, character_id=None, reverse=False, component_id=None, screen_available=None):
+        def __init__(self, key, character_id=None, reverse=False, component_id=None, screen_available=None, page_key=None):
             self.component_id, self.screen_available = component_id, screen_available
+            self.page_key = page_key
             self.key, self.character_id = key, character_id
             self.reverse = reverse
             info = vn_preference_info[key]
@@ -162,6 +163,8 @@ init python:
             return ui.adjustment(adjustable=True, range=1.0, value=ratio, changed=self.changed, step=min(1.0, self.range["step"] / travel) if travel > 0 else 1.0)
 
         def changed(self, value):
+            page_key = getattr(self, "page_key", None)
+            if self.component_id and page_key is not None: return vn_ui_control_bar_changed(self.component_id, value, self.reverse, page_key)
             if self.component_id: return vn_ui_control_bar_changed(self.component_id, value, self.reverse)
             ratio = 1.0 - value if self.reverse else value
             vn_preference_set(self.key, vn_ui_range_user_value(self.range, ratio, self.key == "textSpeed"), self.character_id)

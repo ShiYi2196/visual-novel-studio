@@ -7,6 +7,7 @@ import { createServer } from 'vite';
 import { createProject } from '../src/core/model';
 import { blueprintNodeDefaults, createBlueprintGraph } from '../src/core/blueprint';
 import { launchDesktopFixture } from './lib/desktop-fixture';
+import { resourceTilePayload } from './lib/resource-drag';
 const root=path.resolve('.'), output=path.join(root,'artifacts/drop-theme',new Date().toISOString().replaceAll(':','-'));
 await fs.mkdir(output,{recursive:true});
 const project=createProject('拖放与主题验收'), graph=createBlueprintGraph('effect','拖放测试');
@@ -22,12 +23,13 @@ try {
  await page.locator('[data-workspace-tab="blueprint"]').click();
  await page.getByRole('button',{name:'框选全部节点',exact:true}).click();
  await page.waitForTimeout(300);
+ const payload = await resourceTilePayload(page, 'drop_audio');
  for(let i=0;i<2;i++) {
   if(i) {await page.getByRole('button',{name:'缩小画布',exact:true}).click();await page.waitForTimeout(200);}
   const canvas=page.locator('.generic-blueprint-workspace .flow-container');
   const point=await page.locator('.react-flow__node').first().evaluate(el=>{const b=el.getBoundingClientRect();return {x:Math.round(b.x+20),y:Math.round(b.y+20)};});
   const expected=await page.locator('.react-flow__viewport').evaluate((el,p)=>{const matrix=new DOMMatrix(getComputedStyle(el).transform);const b=el.closest('.react-flow')!.getBoundingClientRect();return {x:(p.x-b.x-matrix.e)/matrix.a,y:(p.y-b.y-matrix.f)/matrix.d};},point);
-  await canvas.evaluate((el,p)=>{const data=new DataTransfer();data.setData('application/vns-asset','drop_audio');el.dispatchEvent(new DragEvent('drop',{bubbles:true,clientX:p.x,clientY:p.y,dataTransfer:data}));},point);
+  await canvas.evaluate((el,{point,payload})=>{const data=new DataTransfer();for(const [type,value] of Object.entries(payload))data.setData(type,value);el.dispatchEvent(new DragEvent('drop',{bubbles:true,clientX:point.x,clientY:point.y,dataTransfer:data}));},{point,payload});
   await page.getByRole('button',{name:'保存工程',exact:true}).click();await expect(page.locator('.dirty-dot')).toHaveCount(0);
   const saved=JSON.parse(await fs.readFile(projectFile,'utf8'));const node=saved.blueprints.find((g:any)=>g.id===graph.id).nodes.at(-1);
   assert.ok(Math.abs(node.x-expected.x)<1 && Math.abs(node.y-expected.y)<1,JSON.stringify({node,expected}));

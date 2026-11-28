@@ -1,0 +1,21 @@
+{
+  "format": "vns-extension",
+  "formatVersion": 2,
+  "id": "studio.attribute-check",
+  "name": "属性检定",
+  "version": "2.0.0",
+  "author": "叙事工坊",
+  "license": "本示例蓝图可在作品中使用、修改和分享；不含第三方素材。",
+  "description": "比较属性值和难度，返回是否通过及相差多少。可用于胆识、好感、物资等数值，不改作品变量。",
+  "dependencies": [],
+  "bindings": [],
+  "provides": [
+    {
+      "kind": "blueprint",
+      "id": "check",
+      "name": "属性检定"
+    }
+  ],
+  "project": "e703cd5a1fc7ea2581da3cb0aef6dd542c07303fa205f071618e3ef3d77c90e7",
+  "files": []
+}

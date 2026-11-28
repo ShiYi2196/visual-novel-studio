@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { projectSchema, type Asset, type UiSkin } from '../src/core/model';
 import { validateProject } from '../src/core/validate';
 import { prepareAihongAuthoring } from './lib/aihong-authoring';
+import { requireLegacyAihongLayout } from './lib/aihong-legacy-layout';
 import { addAihongMenus } from './lib/aihong-menus';
 import { addAihongPortraits } from './lib/aihong-portraits';
 import { refineAihongFidelity } from './lib/aihong-fidelity';
@@ -21,6 +22,7 @@ for (const relative of ['resources/templates/aihong', 'artifacts/aihong-template
   const output = path.join(root, relative), file = path.join(output, 'project.vns.json');
   const project = projectSchema.parse(JSON.parse(await fs.readFile(file, 'utf8')));
   if (project.id !== 'project_aihong_ui_template') throw new Error(`不是内置模板：${file}`);
+  requireLegacyAihongLayout(project);
   const used = new Map<string, Asset>();
   const asset = (record: UnityObject | undefined) => {
     const found = record && bySource.get(ui.key(record));

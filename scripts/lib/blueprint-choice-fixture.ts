@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { defaultPageParts } from './default-page-parts';
+import { silentUiSounds } from '../../src/core/ui-button-behavior-state';
 import { createProject, newNode, type BlueprintGraph, type BlueprintNode, type VariableValue } from '../../src/core/model';
 import { blueprintNodeDefaults, blueprintPin, callablePins, connectBlueprintPins, createBlueprintGraph, synchronizeBlueprintSignatures } from '../../src/core/blueprint';
 import { blueprintChoicePinId, type BlueprintChoiceKeyType, type BlueprintChoiceValueType } from '../../src/core/blueprint-choice';
@@ -34,12 +36,13 @@ export function createBlueprintChoiceFixture() {
     graph.nodes.forEach((node, index) => { node.x = index % 4 * 400; node.y = Math.floor(index / 4) * 520; });
     return { ...definition, graph, read, select, branch, write, routes, resultVariable, routeVariable };
   });
-  const page = createCustomUiPage(project, '多路节点页面'); page.components[0].y = .04; page.components[1].y = .88;
+  const page = createCustomUiPage(project, '多路节点页面'), parts = defaultPageParts(page);
+  parts.titleObject.y = .04; parts.closeObject.y = .88;
   const pageGraph = project.blueprints.find(graph => graph.uiPageId === page.id)!;
   let ordinal = 0;
   const cases = groups.flatMap(group => group.examples.map((example, index) => {
     const id = group.id + '_' + index, buttonId = 'choice_button_' + id;
-    page.components.push({ ...page.components[1], id: buttonId, name: id, text: id, x: .05 + (ordinal % 3) * .31, y: .23 + Math.floor(ordinal++ / 3) * .15, width: .28, height: .10 });
+    page.components.push({ kind: 'button', page: 'custom', ...silentUiSounds, id: buttonId, name: id, text: id, x: .05 + (ordinal % 3) * .31, y: .23 + Math.floor(ordinal++ / 3) * .15, width: .28, height: .10 });
     const click = blueprintNodeDefaults('eventClick'), call = blueprintNodeDefaults('callFunction'); click.properties.componentId = buttonId;
     call.properties = { graphId: group.graph.id, arg_key: example.key }; call.pins = callablePins(group.graph);
     pageGraph.nodes.push(click, call); wire(pageGraph, click, 'exec', call, 'exec_in');

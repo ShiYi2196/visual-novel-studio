@@ -1,12 +1,14 @@
 import { promises as fs } from 'node:fs';
 import { projectSchema } from '../src/core/model';
 import { validateProject } from '../src/core/validate';
+import { requireLegacyAihongLayout } from './lib/aihong-legacy-layout';
 
 // Only generated templates; preserve story, resources and player data.
 for (const directory of ['resources/templates/aihong', 'artifacts/aihong-template']) {
   const file = `${directory}/project.vns.json`;
   const project = projectSchema.parse(JSON.parse(await fs.readFile(file, 'utf8')));
   if (project.id !== 'project_aihong_ui_template') throw new Error(`Unexpected template: ${file}`);
+  requireLegacyAihongLayout(project);
   const components = project.ui.components;
   const title = components.find(c => c.id === 'ai_settings_title');
   const background = components.findIndex(c => c.id === 'ai_voice_background');

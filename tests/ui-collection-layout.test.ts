@@ -4,7 +4,8 @@ import { createProject, type Project, type UiComponent } from '../src/core/model
 import { galleryLayout, type CollectionRect } from '../src/core/gallery-layout';
 import { musicCollectionLayout } from '../src/core/music-preview';
 import { voiceCollectionLayout } from '../src/core/voice-preview';
-import { collectionLayoutValues, collectionPartDefaultRect, collectionSupports, isCollectionRect, saveSlotLayout } from '../src/core/ui-collection-layout';
+import { collectionComponentAtSize, collectionLayoutValues, collectionPartDefaultRect, collectionSupports, isCollectionRect, saveSlotLayout, type CollectionPart } from '../src/core/ui-collection-layout';
+import { resolveUiHierarchy } from '../src/core/ui-hierarchy';
 
 function project(): Project {
   const project = createProject('列表属性几何');
@@ -24,6 +25,38 @@ function pixels(rect: CollectionRect, width: number, height: number): Collection
 function nearRect(actual: CollectionRect, expected: CollectionRect) {
   for (const key of ['x', 'y', 'width', 'height'] as const) assert.ok(Math.abs(actual[key] - expected[key]) < 1e-8, `${key}: ${actual[key]} != ${expected[key]}`);
 }
+
+test('nested collection fields and preview parts use local layout pixels, not full-owner fractions, rotated bounds or clipped pixels', () => {
+  const design = project();
+  const cases: [UiComponent['kind'], CollectionPart][] = [['galleryGrid', 'thumbnail'], ['saveSlots', 'navigationRect'], ['musicTrackList', 'navigationRect'],
+    ['voiceCollection', 'voiceFavoriteRect'], ['chapterList', 'navigationRect'], ['choiceList', 'caption'], ['historyList', 'historyScrollbar']];
+  for (const [kind, part] of cases) {
+    const member = collection(kind, { id: 'member', objectId: 'list_owner', x: 0, width: 1, height: 1, list: { rows: 3, columns: 2 } });
+    const container: UiComponent = { ...member, id: 'container', kind: 'panel', objectId: undefined, objectRoot: true, width: .6, height: .8, list: undefined, layout: { version: 1, clip: true } };
+    const owner: UiComponent = { ...container, id: 'list_owner', parentId: container.id, x: .85, width: .5, height: .5, layout: { version: 1, rotation: 30, pivotX: 0, pivotY: 0 } };
+    const rendered = resolveUiHierarchy([container, owner, member], { viewport: design }).find(row => row.component.id === member.id)!;
+    const geometry = rendered.geometry!, expected = { ...member, objectId: undefined, width: .3, height: .4 };
+    assert.deepEqual([geometry.width, geometry.height], [300, 240]);
+    assert.notEqual(geometry.bounds.width, geometry.width);
+    assert.ok(geometry.visiblePolygon.length && Math.max(...geometry.visiblePolygon.map(point => point.x)) - Math.min(...geometry.visiblePolygon.map(point => point.x)) < geometry.bounds.width);
+    assert.strictEqual(collectionComponentAtSize(design, rendered.component, geometry), rendered.component);
+    assert.deepEqual(collectionLayoutValues(design, member, geometry), collectionLayoutValues(design, expected));
+    nearRect(collectionPartDefaultRect(design, member, part, geometry), collectionPartDefaultRect(design, expected, part));
+    if (kind === 'galleryGrid') assert.deepEqual(galleryLayout(design, member, geometry), galleryLayout(design, expected));
+    if (kind === 'saveSlots') assert.deepEqual(saveSlotLayout(design, member, geometry), saveSlotLayout(design, expected));
+    assert.deepEqual([member.width, member.height], [1, 1]);
+  }
+});
+
+test('old top-level collections retain their existing geometry with or without the canvas snapshot', () => {
+  const design = project(), legacy = collection('galleryGrid', { width: .5, height: .5, list: { layout: 'staggered', staggerX: 60 } });
+  const row = resolveUiHierarchy([legacy], { viewport: design })[0];
+  assert.strictEqual(collectionComponentAtSize(design, legacy, row.geometry), legacy);
+  assert.strictEqual(collectionComponentAtSize(design, legacy), legacy);
+  assert.deepEqual(collectionLayoutValues(design, legacy, row.geometry), collectionLayoutValues(design, legacy));
+  assert.deepEqual(galleryLayout(design, legacy, row.geometry), galleryLayout(design, legacy));
+  nearRect(collectionPartDefaultRect(design, legacy, 'navigationRect', row.geometry), collectionPartDefaultRect(design, legacy, 'navigationRect'));
+});
 
 test('collection fields expose effective gallery pagination and omit controls unused by history and choices', () => {
   const p = project(), gallery = collection('galleryGrid'), before = structuredClone(p);
@@ -137,12 +170,12 @@ test('page typography determines effective choice and music height, and choice c
 test('history custom scrollbar starts at the native right edge and save overlays have distinct locations', () => {
   const p = project();
   nearRect(pixels(collectionPartDefaultRect(p, collection('historyList'), 'historyScrollbar'), 900, 600), { x: 880, y: 0, width: 20, height: 600 });
-  const parts = (['chapter', 'caption', 'number', 'slotAction'] as const).map(part => collectionPartDefaultRect(p, collection('saveSlots'), part));
+  const parts = (['chapter', 'caption', 'number', 'slotAction', 'date'] as const).map(part => collectionPartDefaultRect(p, collection('saveSlots'), part));
   for (const part of parts) assert.ok(isCollectionRect(part));
   assert.equal(new Set(parts.map(rect => JSON.stringify(rect))).size, parts.length);
-  const [chapter, caption, number, action] = parts;
+  const [chapter, caption, number, action, date] = parts;
   assert.ok(chapter.x + chapter.width <= number.x);
-  assert.ok(chapter.y + chapter.height <= caption.y); assert.ok(caption.y + caption.height <= action.y);
+  assert.ok(chapter.y + chapter.height <= caption.y); assert.ok(caption.y + caption.height <= date.y); assert.ok(date.y + date.height <= action.y);
 });
 
 test('seeding preserves authored offsets without mutating or silently repairing stored values', () => {

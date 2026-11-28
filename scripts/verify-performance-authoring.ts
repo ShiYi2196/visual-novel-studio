@@ -105,6 +105,7 @@ const initial = applyTextScript(project, source); expect(initial.issues).toEqual
   await select(`${character.name}：第一句，天快亮了。`, '旁白：雨停在屋檐上。');
   await input.evaluate(element => element.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 430, clientY: 300 })));
   await page.getByRole('menuitem', { name: '为选中台词添加演出…', exact: true }).click();
+  await page.getByText('高级：批量添加其他演出', { exact: true }).click();
   await page.getByLabel('批量演出类型', { exact: true }).selectOption('blueprint');
   await page.getByLabel('批量演出蓝图', { exact: true }).selectOption(showCharacterFixtureId);
   await expect(page.getByLabel('包含旁白')).not.toBeChecked();
@@ -138,11 +139,14 @@ const initial = applyTextScript(project, source); expect(initial.issues).toEqual
   checks.push('右键只处理选中台词：包含旁白开关正确计算范围，默认只添加选中的发言句，不影响旁白和未选台词；一次撤销恢复。');
 
   phase = 'batch speaker and individual override';
-  await page.getByRole('button', { name: '批量演出', exact: true }).click(); await expect(page.getByLabel('包含旁白')).not.toBeChecked();
+  await page.getByRole('button', { name: '快捷演出', exact: true }).click();
+  await page.getByLabel('添加范围', { exact: true }).selectOption('chapter');
+  await page.getByText('高级：批量添加其他演出', { exact: true }).click();
+  await expect(page.getByLabel('包含旁白')).not.toBeChecked();
   await page.getByLabel('批量演出类型', { exact: true }).selectOption('blueprint');
   await page.getByLabel('批量演出蓝图', { exact: true }).selectOption(showCharacterFixtureId);
   await page.getByRole('button', { name: '添加到 2 句台词', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: '批量添加演出' })).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: '快捷演出' })).toHaveCount(0);
   expect((await input.inputValue()).match(/@跟随发言人测试/g)).toHaveLength(2);
   await openStoryMode(page, 'script');
   const second = page.locator('.story-line').filter({ hasText: '跟随发言人测试' }).last();

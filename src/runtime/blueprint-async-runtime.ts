@@ -84,9 +84,11 @@ init python:
             record = vn_bp_frame
             key = node_id
         else:
+            if (vn_bp_task or {}).get("componentInstance") and vn_bp_task.get("page") != page_id:
+                raise Exception("自定义组件的冷却时间只能属于挂载页面。")
             task, owner = vn_ui_state_owner(page_id)
             record = vn_ui_state_records.get(owner, {})
-            key = (graph_id, node_id)
+            key = (graph_id, node_id) + tuple(task.get("componentInstance") or ())
         values = dict(record.get("temporal", {}))
         until = values.get(key)
         output = "updated" if entry == "reset" else "blocked" if until is not None and now < until else "exec_out"
@@ -188,6 +190,8 @@ init python:
             return isinstance(value, bool)
         if kind == "number":
             return not isinstance(value, bool) and isinstance(value, (int, float)) and __import__("math").isfinite(value)
+        if kind == "uiTransform" or kind == "any" and isinstance(value, dict):
+            return vn_ui_interface_valid("uiTransform", value)
         if kind == "any":
             return isinstance(value, (str, bool)) or isinstance(value, (int, float)) and __import__("math").isfinite(value)
         return kind in ("string", "asset", "scene", "character", "ui", "component") and isinstance(value, str)
@@ -214,15 +218,19 @@ init python:
         seconds = vn_bp_number(seconds, 0, None, "任务延后秒数")
         inputs = vn_bp_async_inputs(graph_id, arguments)
         if scope == "page":
+            if (vn_bp_task or {}).get("componentInstance") and vn_bp_task.get("page") != page_id:
+                raise Exception("自定义组件的后台任务不能脱离挂载页面的生命周期。")
             task, owner = vn_ui_state_owner(page_id)
             owner_frame = None
+            if (vn_bp_task or {}).get("componentLeases") and task is not vn_bp_task:
+                task = dict(task, componentParent={key: value for key, value in vn_bp_task.items() if key != "async"}, componentLeases=vn_bp_task["componentLeases"])
         else:
             vn_bp_require_frame(source_graph)
             task, owner_frame = vn_bp_task or vn_bp_task_create(), vn_bp_frame["id"]
             owner = ("call", owner_frame)
         # Page scope explicitly detaches from a launching task, never its page.
         task = {key: value for key, value in task.items() if key != "async"}
-        group = (owner, source_graph, node_id)
+        group = (owner, source_graph, node_id) + tuple(task.get("componentInstance") or ())
         vn_bp_async_prune()
         previous = [(handle, record) for handle, record in vn_bp_async_tasks.items() if record.get("group") == group and vn_bp_async_active(record)]
         if previous and conflict == "ignore":
@@ -294,6 +302,8 @@ init python:
             return False
         if wait.get("kind") == "task" and vn_bp_async_result(wait["handle"], wait.get("graph"))["status"] in ("queued", "running", "waiting"):
             return False
+        if wait.get("kind") == "confirm" and "completion" not in wait:
+            return False
         record = dict(record, status="running", wait=None, stack=list(record["stack"]), steps=record["steps"] + 1)
         if record["steps"] > 100000:
             vn_bp_async_finish(handle, "failed", "stepLimit")
@@ -313,7 +323,14 @@ init python:
             # Publish before helpers create/cancel children. The frame itself is
             # then copied back; callbacks never retain an unserializable generator.
             vn_bp_async_put(handle, record)
-            command = vn_bp_async_steps[(frame["graph"], node_id)](entry)
+            if wait.get("kind") == "confirm" and entry == "__confirm":
+                result = wait["completion"]
+                for key, default in wait["defaults"].items():
+                    vn_bp_capture_local("vn_bp_page_out_" + key + "_" + node_id, result["outputs"].get(key, default))
+                command = ("next", ["yes" if result["confirmed"] else "no"])
+            else:
+                command = vn_bp_async_steps[(frame["graph"], node_id)](entry)
+            record["steps"] = max(record["steps"], vn_bp_async_tasks.get(handle, {}).get("steps", 0))
             frame = dict(vn_bp_frame)
             if not vn_bp_async_active(vn_bp_async_tasks.get(handle, {})):
                 return True
@@ -325,6 +342,9 @@ init python:
                 todo = list(command[1]) + todo
             elif op in ("next", "time", "animation", "call"):
                 todo = vn_bp_async_successors(frame["graph"], node_id, command[1]) + todo
+            elif op == "confirm":
+                todo = [(node_id, "__confirm")] + todo
+                record = dict(record, status="waiting", wait=dict(kind="confirm", ticket=__import__("uuid").uuid4().hex, message=command[1], page=command[2], inputs=command[3], defaults=command[4]))
             elif op == "await":
                 result = vn_bp_async_result(command[1], command[2])
                 if result["status"] in ("queued", "running", "waiting"):
@@ -368,6 +388,26 @@ init python:
         now = vn_bp_temporal_clock.get("elapsed", 0.0)
         return any(vn_bp_async_active(record) for record in vn_bp_async_tasks.values()) or any(record.get("until", 0.0) > now for record in vn_bp_live_frames.values()) or any(until > now for record in vn_ui_state_records.values() for until in record.get("temporal", {}).values())
 
+    def vn_bp_async_confirm_pending():
+        if getattr(vn_bp_async_confirm_pending, "presenting", False) or renpy.get_screen("confirm"):
+            return
+        for handle, record in sorted(vn_bp_async_tasks.items(), key=lambda item: item[1]["serial"]):
+            wait = record.get("wait") or {}
+            if wait.get("kind") != "confirm" or "completion" in wait or not vn_bp_async_owner_alive(record):
+                continue
+            vn_bp_async_confirm_pending.presenting = True
+            try:
+                result = renpy.call_in_new_context("vn_bp_async_confirmation", wait["message"], wait["page"], wait["inputs"], dict(record["task"], **{"async": handle}), _clear_layers=False)
+                current = vn_bp_async_tasks.get(handle, {})
+                if (current.get("wait") or {}).get("ticket") == wait["ticket"] and vn_bp_async_owner_alive(current):
+                    vn_bp_async_put(handle, dict(current, wait=dict(wait, completion=vn_bp_confirmation_result(result))))
+                    renpy.restart_interaction()
+            except Exception as error:
+                vn_bp_async_finish(handle, "failed", str(error)[:1000])
+            finally:
+                vn_bp_async_confirm_pending.presenting = False
+            return
+
     def vn_bp_async_tick():
         global vn_bp_async_cursor
         if getattr(vn_bp_async_tick, "busy", False):
@@ -396,4 +436,9 @@ init python:
                 renpy.restart_interaction()
         finally:
             vn_bp_async_tick.busy = False
+        vn_bp_async_confirm_pending()
+
+label vn_bp_async_confirmation(_vn_confirm_message, _vn_confirm_page, _vn_confirm_inputs, vn_bp_task, vn_bp_wait=None):
+    call vn_confirm_prompt(_vn_confirm_message, _vn_confirm_page, _vn_confirm_inputs) from vn_bp_async_confirmation_result
+    return _return
 `;

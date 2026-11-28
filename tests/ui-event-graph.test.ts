@@ -23,7 +23,12 @@ test('scheme events respect inheritance, including buttons inherited with the sa
  for(const [scheme,active] of [['a',true],['b',false],['child',true]] as const){p.ui.activeInstanceId=scheme;assert.equal(uiPageGraphs(p,'ui:main').some(x=>x.id===g.id),active);const result=previewUiLogic(p,uiPageComponents(p,'ui:main'),'ui:main',{},[{kind:'click',componentId:'switch'}]);assert.equal(result.components.find(c=>c.component.id==='text')?.visible,!active);const screens=compileProject(p).files['game/screens.rpy'];assert.equal(screens.includes('Function(vn_run_blueprint, "'+g.id+'", "'+click.id+'", page_id="ui:main")'),active);}
 });
 test('custom page show events work without a component and legacy click graphs retain their page association',()=>{
- const p=fixture();p.ui.customPages.push({id:'empty',name:'空页面',modal:false,components:[]});const g=createUiEventGraph(p,'empty','空页面');const legacy=createBlueprintGraph('ui','旧点击');const click=blueprintNodeDefaults('eventClick');click.properties.componentId='switch';legacy.nodes.push(click);p.blueprints.push(legacy);assert.ok(uiPageGraphs(p,'ui:main').includes(legacy));assert.ok(!uiPageGraphs(p,'ui:preferences').includes(legacy));assert.ok(compileProject(p).files['game/screens.rpy'].includes('on "show" action Function(vn_run_ui_show, "'+g.id+'", page_id="empty")'));assert.throws(()=>ensureUiClickEvent(p,g,'switch','empty'));
+ const p=fixture();p.ui.customPages.push({id:'empty',name:'空页面',modal:false,components:[]});const g=createUiEventGraph(p,'empty','空页面');const legacy=createBlueprintGraph('ui','旧点击');const click=blueprintNodeDefaults('eventClick');click.properties.componentId='switch';legacy.nodes.push(click);p.blueprints.push(legacy);assert.ok(uiPageGraphs(p,'ui:main').includes(legacy));assert.ok(!uiPageGraphs(p,'ui:preferences').includes(legacy));
+ const screens=compileProject(p).files['game/screens.rpy'];
+ assert.ok(screens.includes('on "show" action VnUiActions("empty", [Function(vn_script_page_show, "empty"), Function(vn_run_ui_show, "'+g.id+'", page_id="empty")])'));
+ assert.ok(screens.includes('timer 0.001 action Function(vn_ui_page_shown, "empty", _vn_session["token"], ["'+g.id+'"])'));
+ assert.ok(screens.includes('Function(vn_run_blueprint, "'+legacy.id+'", "'+click.id+'", page_id="ui:main")'));
+ assert.throws(()=>ensureUiClickEvent(p,g,'switch','empty'));
 });
 
 test('removing the page-show entry cannot turn a click event into a show event',()=>{

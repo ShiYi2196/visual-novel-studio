@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createProject, projectSchema, type ParameterDefaults } from '../src/core/model';
-import { addParameter, addParameterSet, changeParameterSetDefaults, createParameterControl, gameParametersId, moveParameter, parameterControlPageProblem, parameterResetsWithSettings, parameterSetDefaults, parameterSetFor, parameterSets, parametersResetWithSettings, removeParameterSet, renameParameterSet, setParameterKind, storyParametersId } from '../src/core/parameter-sets';
+import { createProject, projectSchema, uiComponentLimit, type ParameterDefaults, type UiComponent } from '../src/core/model';
+import { addParameter, addParameterSet, changeParameterSetDefaults, gameParametersId, moveParameter, parameterResetsWithSettings, parameterSetDefaults, parameterSetFor, parameterSets, parametersResetWithSettings, removeParameterSet, renameParameterSet, setParameterKind, storyParametersId } from '../src/core/parameter-sets';
+import { createParameterControl, parameterControlPageProblem, parameterControlPlacement } from '../src/core/ui-parameter-object-authoring';
 import { shareProjectBranches } from '../src/core/project-history';
 import { applyTextScript, projectToText } from '../src/core/text-script';
 import { compileProject } from '../src/runtime/compiler';
@@ -12,6 +13,20 @@ test('existing state belongs to the story set without allocating duplicate varia
   assert.equal(parameterSetFor(project, project.variables.at(-1)!).id, storyParametersId);
   assert.equal(parameterSets(project).length, 2);
   assert.equal(project.parameterSets, undefined);
+});
+
+test('parameter placement reuses legacy receivers without migration and needs space for both new records', () => {
+  const project = createProject(), variable = addParameter(project, storyParametersId, 'boolean');
+  const legacy: UiComponent = { id: 'existing_receiver', page: 'main', kind: 'preference', parameterId: variable, text: '', x: 0, y: 0, width: .5, height: .12 };
+  project.ui.components = [legacy];
+  const before = structuredClone(project);
+  assert.equal(createParameterControl(project, variable, 'ui:main'), legacy.id);
+  assert.deepEqual(project, before);
+  project.ui.components = Array.from({ length: uiComponentLimit - 1 }, (_, index) => ({ ...legacy, id: `original_${index}`, parameterId: undefined, kind: 'panel' }));
+  assert.equal(parameterControlPlacement(project, 'ui:main', variable).full, true);
+  const original = structuredClone(project);
+  assert.throws(() => createParameterControl(project, variable, 'ui:main'), /上限/);
+  assert.deepEqual(project, original);
 });
 test('removing a group preserves IDs, values and persistence', () => {
   const project = createProject();
@@ -28,7 +43,9 @@ test('custom settings bind to native controls and the same blueprint-visible sto
   const variable = project.variables.find(variable => variable.id === id)!; variable.name = '减少闪烁';
   const control = createParameterControl(project, id);
   assert.equal(createParameterControl(project, id), control);
-  assert.equal(project.ui.components.find(component => component.id === control)?.parameterId, id);
+  const receiver = project.ui.components.find(component => component.id === control)!;
+  assert.equal(receiver.parameterId, id);
+  assert.ok(project.ui.components.some(owner => owner.objectRoot && owner.id === receiver.objectId && owner.name === '减少闪烁'));
   assert.equal(parametersResetWithSettings(project).length, 1);
   assert.equal(projectSchema.safeParse(project).success, true);
   const output = compileProject(project);

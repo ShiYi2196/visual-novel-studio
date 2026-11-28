@@ -20,13 +20,7 @@ export function createUiImageRuntime(project: Project): string {
         return session.get("mediaOwner", session) if session is not None else None
 
     def vn_ui_image_visible(component_id, get=None):
-        get = get or vn_ui_get
-        current, seen = component_id, set()
-        while current and current not in seen:
-            seen.add(current)
-            if not get(current, "visible"): return False
-            current = vn_ui_parents.get(current)
-        return True
+        return vn_ui_component_visual(component_id, get)
 
     def vn_ui_image_record_valid(record):
         return (isinstance(record, dict) and type(record.get("version")) is int and record["version"] == 1
@@ -72,7 +66,7 @@ export function createUiImageRuntime(project: Project): string {
 
     def vn_ui_image_snapshot(component_id):
         base_id = vn_ui_get(component_id, "image") or ""
-        task = vn_bp_task_create(vn_ui_images[component_id]["pageId"], create_native=False)
+        task = vn_ui_component_bind_task(vn_bp_task_create(vn_ui_images[component_id]["pageId"], create_native=False), component_id)
         owner = vn_ui_image_owner(task)
         revision = vn_ui_image_revision(component_id)
         live = vn_ui_image_live().get(component_id)
@@ -169,7 +163,7 @@ export function createUiImageRuntime(project: Project): string {
         def per_interact(self):
             # Prediction never calls per_interact. Establish a live surface without
             # creating page state from screen evaluation or rendering.
-            self.task = vn_bp_task_create(vn_ui_images[self.component_id]["pageId"], create_native=False)
+            self.task = vn_ui_component_bind_task(vn_bp_task_create(vn_ui_images[self.component_id]["pageId"], create_native=False), self.component_id)
             vn_ui_image_live()[self.component_id] = self.identity()
             renpy.redraw(self, 0)
 
@@ -231,7 +225,7 @@ export function createUiImageRuntime(project: Project): string {
                 rendered = renpy.render(self.surface, self.width, self.height, st, at)
             if vn_ui_image_live().get(self.component_id, {}).get("marker") is self.marker:
                 # Native on-show may establish its token after per_interact.
-                if not vn_bp_task_alive(self.task): self.task = vn_bp_task_create(vn_ui_images[self.component_id]["pageId"], create_native=False)
+                if not vn_bp_task_alive(self.task) and vn_ui_component_task_alive(self.task): self.task = vn_ui_component_bind_task(vn_bp_task_create(vn_ui_images[self.component_id]["pageId"], create_native=False), self.component_id)
                 identity = self.identity()
                 vn_ui_image_live()[self.component_id] = identity
                 if identity["owner"] is not None and self.result and self.result["status"] != "empty":

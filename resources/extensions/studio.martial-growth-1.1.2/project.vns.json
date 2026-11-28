@@ -1,0 +1,4115 @@
+{
+  "schemaVersion": 18,
+  "id": "pkg_stojx5",
+  "name": "松风手札 · 日程与检定",
+  "version": "1.0.0",
+  "extensions": {
+    "formatVersion": 2,
+    "installed": [],
+    "adoptions": [],
+    "credits": [
+      {
+        "id": "studio.martial-growth",
+        "name": "松风手札 · 日程与检定",
+        "version": "1.1.1",
+        "author": "叙事工坊",
+        "license": "本包的原创布局、玩法蓝图和示例文字以 CC0-1.0 提供，可使用、修改和分享。不包含第三方游戏素材。",
+        "resourceIds": [
+          "wayfarer_say_paper_owner",
+          "wayfarer_say_nameplate_owner",
+          "wayfarer_say_speaker_owner",
+          "wayfarer_say_dialogue_owner",
+          "wayfarer_say_quick_rollback_owner",
+          "wayfarer_say_quick_history_owner",
+          "wayfarer_say_quick_skip_owner",
+          "wayfarer_say_quick_auto_owner",
+          "wayfarer_say_quick_save_owner",
+          "wayfarer_say_quick_load_owner",
+          "wayfarer_say_quick_preferences_owner",
+          "martial_card_day_part_0_owner",
+          "martial_card_day_part_1_owner",
+          "martial_card_day_part_2_owner",
+          "martial_card_courage_part_0_owner",
+          "martial_card_courage_part_1_owner",
+          "martial_card_courage_part_2_owner",
+          "martial_card_skill_part_0_owner",
+          "martial_card_skill_part_1_owner",
+          "martial_card_skill_part_2_owner",
+          "martial_trial_result_owner",
+          "martial_trial_caption_owner",
+          "wayfarer_say_trial_total_label_owner",
+          "martial_trial_total_owner",
+          "wayfarer_say_trial_once_owner",
+          "martial_incompatible_panel_owner",
+          "martial_incompatible_text_owner",
+          "wayfarer_say_paper",
+          "wayfarer_say_nameplate",
+          "wayfarer_say_speaker",
+          "wayfarer_say_dialogue",
+          "wayfarer_say_quick_rollback_visual",
+          "wayfarer_say_quick_rollback_text",
+          "wayfarer_say_quick_rollback",
+          "wayfarer_say_quick_history_visual",
+          "wayfarer_say_quick_history_text",
+          "wayfarer_say_quick_history",
+          "wayfarer_say_quick_skip_visual",
+          "wayfarer_say_quick_skip_text",
+          "wayfarer_say_quick_skip",
+          "wayfarer_say_quick_auto_visual",
+          "wayfarer_say_quick_auto_text",
+          "wayfarer_say_quick_auto",
+          "wayfarer_say_quick_save_visual",
+          "wayfarer_say_quick_save_text",
+          "wayfarer_say_quick_save",
+          "wayfarer_say_quick_load_visual",
+          "wayfarer_say_quick_load_text",
+          "wayfarer_say_quick_load",
+          "wayfarer_say_quick_preferences_visual",
+          "wayfarer_say_quick_preferences_text",
+          "wayfarer_say_quick_preferences",
+          "martial_card_day_part_0",
+          "martial_card_day_part_1",
+          "martial_card_day_part_2",
+          "martial_card_courage_part_0",
+          "martial_card_courage_part_1",
+          "martial_card_courage_part_2",
+          "martial_card_skill_part_0",
+          "martial_card_skill_part_1",
+          "martial_card_skill_part_2",
+          "martial_trial_result",
+          "martial_trial_caption",
+          "wayfarer_say_trial_total_label",
+          "martial_trial_total",
+          "wayfarer_say_trial_once",
+          "martial_incompatible_panel",
+          "martial_incompatible_text",
+          "studio_ui_say_owner",
+          "studio_ui_say_text",
+          "martial_advance_day",
+          "martial_resolve_trial",
+          "martial_attribute_card",
+          "studio_dialogue_presentation"
+        ],
+        "pages": [
+          {
+            "schemeId": "base",
+            "slot": "say"
+          }
+        ]
+      }
+    ]
+  },
+  "resourceSettings": {
+    "importMode": "copy",
+    "syncFolders": true,
+    "directory": "assets"
+  },
+  "width": 1600,
+  "height": 900,
+  "assets": [],
+  "characters": [],
+  "variables": [
+    {
+      "id": "martial_day",
+      "name": "手札 · 当前日程",
+      "type": "number",
+      "initial": 1,
+      "persistent": false
+    },
+    {
+      "id": "martial_courage",
+      "name": "手札 · 胆识",
+      "type": "number",
+      "initial": 3,
+      "persistent": false
+    },
+    {
+      "id": "martial_skill",
+      "name": "手札 · 身法",
+      "type": "number",
+      "initial": 2,
+      "persistent": false
+    },
+    {
+      "id": "martial_roll",
+      "name": "手札 · 已保存的骰点",
+      "type": "number",
+      "initial": 0,
+      "persistent": false
+    },
+    {
+      "id": "martial_score",
+      "name": "手札 · 检定总值",
+      "type": "number",
+      "initial": 0,
+      "persistent": false
+    },
+    {
+      "id": "martial_passed",
+      "name": "手札 · 是否通过",
+      "type": "boolean",
+      "initial": false,
+      "persistent": false
+    },
+    {
+      "id": "martial_settled",
+      "name": "手札 · 是否已经结算",
+      "type": "boolean",
+      "initial": false,
+      "persistent": false
+    },
+    {
+      "id": "martial_settlements",
+      "name": "手札 · 结算次数",
+      "type": "number",
+      "initial": 0,
+      "persistent": false
+    },
+    {
+      "id": "martial_state_version",
+      "name": "手札 · 状态版本（当前为1）",
+      "type": "number",
+      "initial": 1,
+      "persistent": false
+    },
+    {
+      "id": "martial_result_text",
+      "name": "手札 · 结果文字",
+      "type": "string",
+      "initial": "尚未进行山门检定",
+      "persistent": false
+    }
+  ],
+  "effects": [],
+  "blueprints": [
+    {
+      "description": "状态版本1。每次明确调用推进一天，增加传入的胆识与身法；显示或关闭页面不调用此函数。未知状态版本保持原值。",
+      "id": "martial_advance_day",
+      "name": "日程推进",
+      "kind": "function",
+      "nodes": [
+        {
+          "id": "martial_advance_day_start",
+          "type": "event",
+          "name": "事件开始",
+          "x": 80,
+          "y": 80,
+          "pins": [
+            {
+              "id": "exec",
+              "name": "开始",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {},
+          "collapsed": false
+        },
+        {
+          "id": "martial_advance_day_read_martial_state_version",
+          "type": "getVariable",
+          "name": "读取状态",
+          "x": 500,
+          "y": 80,
+          "pins": [
+            {
+              "id": "value",
+              "name": "值",
+              "direction": "output",
+              "dataType": "number",
+              "required": false
+            }
+          ],
+          "properties": {
+            "scope": "project",
+            "variableId": "martial_state_version"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "martial_advance_day_version_supported",
+          "type": "compare",
+          "name": "比较",
+          "x": 920,
+          "y": 80,
+          "pins": [
+            {
+              "id": "a",
+              "name": "第一个值",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "b",
+              "name": "第二个值",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "result",
+              "name": "是否满足",
+              "direction": "output",
+              "dataType": "boolean",
+              "required": false
+            }
+          ],
+          "properties": {
+            "operator": "eq",
+            "b": 1
+          },
+          "collapsed": false
+        },
+        {
+          "id": "martial_advance_day_version_guard",
+          "type": "branch",
+          "name": "条件分支",
+          "x": 80,
+          "y": 700,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "condition",
+              "name": "条件",
+              "direction": "input",
+              "dataType": "boolean",
+              "required": false,
+              "defaultValue": true
+            },
+            {
+              "id": "true",
+              "name": "满足",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "false",
+              "name": "不满足",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {},
+          "collapsed": false
+        },
+        {
+          "id": "martial_advance_day_read_martial_day",
+          "type": "getVariable",
+          "name": "读取状态",
+          "x": 500,
+          "y": 700,
+          "pins": [
+            {
+              "id": "value",
+              "name": "值",
+              "direction": "output",
+              "dataType": "number",
+              "required": false
+            }
+          ],
+          "properties": {
+            "scope": "project",
+            "variableId": "martial_day"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "martial_advance_day_day_add",
+          "type": "math",
+          "name": "数学运算",
+          "x": 920,
+          "y": 700,
+          "pins": [
+            {
+              "id": "a",
+              "name": "第一个数",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "b",
+              "name": "第二个数",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "result",
+              "name": "结果",
+              "direction": "output",
+              "dataType": "number",
+              "required": false
+            }
+          ],
+          "properties": {
+            "operation": "add",
+            "b": 1
+          },
+          "collapsed": false
+        },
+        {
+          "id": "martial_advance_day_write_martial_day",
+          "type": "setVariable",
+          "name": "设置状态",
+          "x": 80,
+          "y": 1320,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "新值",
+              "direction": "input",
+              "dataType": "number",
+              "required": false
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "scope": "project",
+            "variableId": "martial_day",
+            "value": 0
+          },
+          "collapsed": false
+        },
+        {
+          "id": "martial_advance_day_read_martial_courage",
+          "type": "getVariable",
+          "name": "读取状态",
+          "x": 500,
+          "y": 1320,
+          "pins": [
+            {
+              "id": "value",
+              "name": "值",
+              "direction": "output",
+              "dataType": "number",
+              "required": false
+            }
+          ],
+          "properties": {
+            "scope": "project",
+            "variableId": "martial_courage"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "martial_advance_day_courage_add",
+          "type": "math",
+          "name": "数学运算",
+          "x": 920,
+          "y": 1320,
+          "pins": [
+            {
+              "id": "a",
+              "name": "第一个数",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "b",
+              "name": "第二个数",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "result",
+              "name": "结果",
+              "direction": "output",
+              "dataType": "number",
+              "required": false
+            }
+          ],
+          "properties": {
+            "operation": "add",
+            "b": 1
+          },
+          "collapsed": false
+        },
+        {
+          "id": "martial_advance_day_write_martial_courage",
+          "type": "setVariable",
+          "name": "设置状态",
+          "x": 80,
+          "y": 1940,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "新值",
+              "direction": "input",
+              "dataType": "number",
+              "required": false
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "scope": "project",
+            "variableId": "martial_courage",
+            "value": 0
+          },
+          "collapsed": false
+        },
+        {
+          "id": "martial_advance_day_courage_input",
+          "type": "getInput",
+          "name": "读取输入",
+          "x": 500,
+          "y": 1940,
+          "pins": [
+            {
+              "id": "value",
+              "name": "值",
+              "direction": "output",
+              "dataType": "number",
+              "required": false
+            }
+          ],
+          "properties": {
+            "inputId": "courage_gain"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "martial_advance_day_read_martial_skill",
+          "type": "getVariable",
+          "name": "读取状态",
+          "x": 920,
+          "y": 1940,
+          "pins": [
+            {
+              "id": "value",
+              "name": "值",
+              "direction": "output",
+              "dataType": "number",
+              "required": false
+            }
+          ],
+          "properties": {
+            "scope": "project",
+            "variableId": "martial_skill"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "martial_advance_day_skill_add",
+          "type": "math",
+          "name": "数学运算",
+          "x": 80,
+          "y": 2560,
+          "pins": [
+            {
+              "id": "a",
+              "name": "第一个数",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "b",
+              "name": "第二个数",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "result",
+              "name": "结果",
+              "direction": "output",
+              "dataType": "number",
+              "required": false
+            }
+          ],
+          "properties": {
+            "operation": "add",
+            "b": 1
+          },
+          "collapsed": false
+        },
+        {
+          "id": "martial_advance_day_write_martial_skill",
+          "type": "setVariable",
+          "name": "设置状态",
+          "x": 500,
+          "y": 2560,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "新值",
+              "direction": "input",
+              "dataType": "number",
+              "required": false
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "scope": "project",
+            "variableId": "martial_skill",
+            "value": 0
+          },
+          "collapsed": false
+        },
+        {
+          "id": "martial_advance_day_skill_input",
+          "type": "getInput",
+          "name": "读取输入",
+          "x": 920,
+          "y": 2560,
+          "pins": [
+            {
+              "id": "value",
+              "name": "值",
+              "direction": "output",
+              "dataType": "number",
+              "required": false
+            }
+          ],
+          "properties": {
+            "inputId": "skill_gain"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "martial_advance_day_day_output",
+          "type": "setOutput",
+          "name": "写入输出",
+          "x": 80,
+          "y": 3180,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "输出值",
+              "direction": "input",
+              "dataType": "number",
+              "required": false
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "outputId": "day"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "martial_advance_day_read_final_day",
+          "type": "getVariable",
+          "name": "读取状态",
+          "x": 500,
+          "y": 3180,
+          "pins": [
+            {
+              "id": "value",
+              "name": "值",
+              "direction": "output",
+              "dataType": "number",
+              "required": false
+            }
+          ],
+          "properties": {
+            "scope": "project",
+            "variableId": "martial_day"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "martial_advance_day_incompatible",
+          "type": "confirmMessage",
+          "name": "显示确认框",
+          "x": 920,
+          "y": 3180,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "message",
+              "name": "提示文字",
+              "direction": "input",
+              "dataType": "string",
+              "required": false,
+              "defaultValue": "确认继续吗？"
+            },
+            {
+              "id": "yes",
+              "name": "确定",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "no",
+              "name": "取消",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "message": "这份手札的状态版本与当前玩法不兼容，已暂停日程和检定。原有数值与存档不会被转换；请使用匹配的玩法版本，或联系作品作者。"
+          },
+          "collapsed": false
+        }
+      ],
+      "links": [
+        {
+          "id": "martial_advance_day_wire_0",
+          "fromNodeId": "martial_advance_day_read_martial_state_version",
+          "fromPinId": "value",
+          "toNodeId": "martial_advance_day_version_supported",
+          "toPinId": "a"
+        },
+        {
+          "id": "martial_advance_day_wire_1",
+          "fromNodeId": "martial_advance_day_version_supported",
+          "fromPinId": "result",
+          "toNodeId": "martial_advance_day_version_guard",
+          "toPinId": "condition"
+        },
+        {
+          "id": "martial_advance_day_wire_2",
+          "fromNodeId": "martial_advance_day_start",
+          "fromPinId": "exec",
+          "toNodeId": "martial_advance_day_version_guard",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "martial_advance_day_wire_3",
+          "fromNodeId": "martial_advance_day_read_martial_day",
+          "fromPinId": "value",
+          "toNodeId": "martial_advance_day_day_add",
+          "toPinId": "a"
+        },
+        {
+          "id": "martial_advance_day_wire_4",
+          "fromNodeId": "martial_advance_day_day_add",
+          "fromPinId": "result",
+          "toNodeId": "martial_advance_day_write_martial_day",
+          "toPinId": "value"
+        },
+        {
+          "id": "martial_advance_day_wire_5",
+          "fromNodeId": "martial_advance_day_version_guard",
+          "fromPinId": "true",
+          "toNodeId": "martial_advance_day_write_martial_day",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "martial_advance_day_wire_6",
+          "fromNodeId": "martial_advance_day_read_martial_courage",
+          "fromPinId": "value",
+          "toNodeId": "martial_advance_day_courage_add",
+          "toPinId": "a"
+        },
+        {
+          "id": "martial_advance_day_wire_7",
+          "fromNodeId": "martial_advance_day_courage_input",
+          "fromPinId": "value",
+          "toNodeId": "martial_advance_day_courage_add",
+          "toPinId": "b"
+        },
+        {
+          "id": "martial_advance_day_wire_8",
+          "fromNodeId": "martial_advance_day_courage_add",
+          "fromPinId": "result",
+          "toNodeId": "martial_advance_day_write_martial_courage",
+          "toPinId": "value"
+        },
+        {
+          "id": "martial_advance_day_wire_9",
+          "fromNodeId": "martial_advance_day_write_martial_day",
+          "fromPinId": "exec_out",
+          "toNodeId": "martial_advance_day_write_martial_courage",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "martial_advance_day_wire_10",
+          "fromNodeId": "martial_advance_day_read_martial_skill",
+          "fromPinId": "value",
+          "toNodeId": "martial_advance_day_skill_add",
+          "toPinId": "a"
+        },
+        {
+          "id": "martial_advance_day_wire_11",
+          "fromNodeId": "martial_advance_day_skill_input",
+          "fromPinId": "value",
+          "toNodeId": "martial_advance_day_skill_add",
+          "toPinId": "b"
+        },
+        {
+          "id": "martial_advance_day_wire_12",
+          "fromNodeId": "martial_advance_day_skill_add",
+          "fromPinId": "result",
+          "toNodeId": "martial_advance_day_write_martial_skill",
+          "toPinId": "value"
+        },
+        {
+          "id": "martial_advance_day_wire_13",
+          "fromNodeId": "martial_advance_day_write_martial_courage",
+          "fromPinId": "exec_out",
+          "toNodeId": "martial_advance_day_write_martial_skill",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "martial_advance_day_wire_14",
+          "fromNodeId": "martial_advance_day_read_final_day",
+          "fromPinId": "value",
+          "toNodeId": "martial_advance_day_day_output",
+          "toPinId": "value"
+        },
+        {
+          "id": "martial_advance_day_wire_15",
+          "fromNodeId": "martial_advance_day_write_martial_skill",
+          "fromPinId": "exec_out",
+          "toNodeId": "martial_advance_day_day_output",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "martial_advance_day_wire_16",
+          "fromNodeId": "martial_advance_day_version_guard",
+          "fromPinId": "false",
+          "toNodeId": "martial_advance_day_incompatible",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "martial_advance_day_wire_17",
+          "fromNodeId": "martial_advance_day_incompatible",
+          "fromPinId": "yes",
+          "toNodeId": "martial_advance_day_day_output",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "martial_advance_day_wire_18",
+          "fromNodeId": "martial_advance_day_incompatible",
+          "fromPinId": "no",
+          "toNodeId": "martial_advance_day_day_output",
+          "toPinId": "exec_in"
+        }
+      ],
+      "exposedInputs": [
+        {
+          "id": "courage_gain",
+          "name": "胆识增量",
+          "direction": "input",
+          "dataType": "number",
+          "required": false,
+          "defaultValue": 0
+        },
+        {
+          "id": "skill_gain",
+          "name": "身法增量",
+          "direction": "input",
+          "dataType": "number",
+          "required": false,
+          "defaultValue": 0
+        }
+      ],
+      "exposedOutputs": [
+        {
+          "id": "day",
+          "name": "推进后的日程",
+          "direction": "output",
+          "dataType": "number",
+          "required": false,
+          "defaultValue": 1
+        }
+      ]
+    },
+    {
+      "description": "状态版本1。首次调用保存1至6的骰点，再以胆识＋身法＋骰点与难度比较；后续调用只返回已保存的结果。开始新事件时由作者显式重置已结算标记。未知状态版本不结算。",
+      "id": "martial_resolve_trial",
+      "name": "一次性属性检定",
+      "kind": "function",
+      "nodes": [
+        {
+          "id": "martial_resolve_trial_start",
+          "type": "event",
+          "name": "事件开始",
+          "x": 80,
+          "y": 80,
+          "pins": [
+            {
+              "id": "exec",
+              "name": "开始",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {},
+          "collapsed": false
+        },
+        {
+          "id": "martial_resolve_trial_version_supported",
+          "type": "compare",
+          "name": "比较",
+          "x": 500,
+          "y": 80,
+          "pins": [
+            {
+              "id": "a",
+              "name": "第一个值",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "b",
+              "name": "第二个值",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "result",
+              "name": "是否满足",
+              "direction": "output",
+              "dataType": "boolean",
+              "required": false
+            }
+          ],
+          "properties": {
+            "operator": "eq",
+            "b": 1
+          },
+          "collapsed": false
+        },
+        {
+          "id": "martial_resolve_trial_read_martial_state_version",
+          "type": "getVariable",
+          "name": "读取状态",
+          "x": 920,
+          "y": 80,
+          "pins": [
+            {
+              "id": "value",
+              "name": "值",
+              "direction": "output",
+              "dataType": "number",
+              "required": false
+            }
+          ],
+          "properties": {
+            "scope": "project",
+            "variableId": "martial_state_version"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "martial_resolve_trial_version_guard",
+          "type": "branch",
+          "name": "条件分支",
+          "x": 80,
+          "y": 700,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "condition",
+              "name": "条件",
+              "direction": "input",
+              "dataType": "boolean",
+              "required": false,
+              "defaultValue": true
+            },
+            {
+              "id": "true",
+              "name": "满足",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "false",
+              "name": "不满足",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {},
+          "collapsed": false
+        },
+        {
+          "id": "martial_resolve_trial_settled_guard",
+          "type": "branch",
+          "name": "条件分支",
+          "x": 500,
+          "y": 700,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "condition",
+              "name": "条件",
+              "direction": "input",
+              "dataType": "boolean",
+              "required": false,
+              "defaultValue": true
+            },
+            {
+              "id": "true",
+              "name": "满足",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "false",
+              "name": "不满足",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {},
+          "collapsed": false
+        },
+        {
+          "id": "martial_resolve_trial_read_martial_settled",
+          "type": "getVariable",
+          "name": "读取状态",
+          "x": 920,
+          "y": 700,
+          "pins": [
+            {
+              "id": "value",
+              "name": "值",
+              "direction": "output",
+              "dataType": "boolean",
+              "required": false
+            }
+          ],
+          "properties": {
+            "scope": "project",
+            "variableId": "martial_settled"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "martial_resolve_trial_roll",
+          "type": "random",
+          "name": "随机数",
+          "x": 80,
+          "y": 1320,
+          "pins": [
+            {
+              "id": "min",
+              "name": "起点",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "max",
+              "name": "终点",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 1
+            },
+            {
+              "id": "value",
+              "name": "随机值",
+              "direction": "output",
+              "dataType": "number",
+              "required": false
+            }
+          ],
+          "properties": {
+            "min": 1,
+            "max": 6.999999
+          },
+          "collapsed": false
+        },
+        {
+          "id": "martial_resolve_trial_whole_roll",
+          "type": "round",
+          "name": "取整（Round）",
+          "x": 500,
+          "y": 1320,
+          "pins": [
+            {
+              "id": "value",
+              "name": "数值",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "result",
+              "name": "结果",
+              "direction": "output",
+              "dataType": "number",
+              "required": false
+            }
+          ],
+          "properties": {
+            "mode": "floor"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "martial_resolve_trial_write_martial_roll",
+          "type": "setVariable",
+          "name": "设置状态",
+          "x": 920,
+          "y": 1320,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "新值",
+              "direction": "input",
+              "dataType": "number",
+              "required": false
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "scope": "project",
+            "variableId": "martial_roll",
+            "value": 0
+          },
+          "collapsed": false
+        },
+        {
+          "id": "martial_resolve_trial_attributes",
+          "type": "math",
+          "name": "数学运算",
+          "x": 80,
+          "y": 1940,
+          "pins": [
+            {
+              "id": "a",
+              "name": "第一个数",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "b",
+              "name": "第二个数",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "result",
+              "name": "结果",
+              "direction": "output",
+              "dataType": "number",
+              "required": false
+            }
+          ],
+          "properties": {
+            "operation": "add"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "martial_resolve_trial_read_martial_courage",
+          "type": "getVariable",
+          "name": "读取状态",
+          "x": 500,
+          "y": 1940,
+          "pins": [
+            {
+              "id": "value",
+              "name": "值",
+              "direction": "output",
+              "dataType": "number",
+              "required": false
+            }
+          ],
+          "properties": {
+            "scope": "project",
+            "variableId": "martial_courage"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "martial_resolve_trial_read_martial_skill",
+          "type": "getVariable",
+          "name": "读取状态",
+          "x": 920,
+          "y": 1940,
+          "pins": [
+            {
+              "id": "value",
+              "name": "值",
+              "direction": "output",
+              "dataType": "number",
+              "required": false
+            }
+          ],
+          "properties": {
+            "scope": "project",
+            "variableId": "martial_skill"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "martial_resolve_trial_total",
+          "type": "math",
+          "name": "数学运算",
+          "x": 80,
+          "y": 2560,
+          "pins": [
+            {
+              "id": "a",
+              "name": "第一个数",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "b",
+              "name": "第二个数",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "result",
+              "name": "结果",
+              "direction": "output",
+              "dataType": "number",
+              "required": false
+            }
+          ],
+          "properties": {
+            "operation": "add"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "martial_resolve_trial_read_saved_roll",
+          "type": "getVariable",
+          "name": "读取状态",
+          "x": 500,
+          "y": 2560,
+          "pins": [
+            {
+              "id": "value",
+              "name": "值",
+              "direction": "output",
+              "dataType": "number",
+              "required": false
+            }
+          ],
+          "properties": {
+            "scope": "project",
+            "variableId": "martial_roll"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "martial_resolve_trial_write_martial_score",
+          "type": "setVariable",
+          "name": "设置状态",
+          "x": 920,
+          "y": 2560,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "新值",
+              "direction": "input",
+              "dataType": "number",
+              "required": false
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "scope": "project",
+            "variableId": "martial_score",
+            "value": 0
+          },
+          "collapsed": false
+        },
+        {
+          "id": "martial_resolve_trial_threshold",
+          "type": "compare",
+          "name": "比较",
+          "x": 80,
+          "y": 3180,
+          "pins": [
+            {
+              "id": "a",
+              "name": "第一个值",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "b",
+              "name": "第二个值",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "result",
+              "name": "是否满足",
+              "direction": "output",
+              "dataType": "boolean",
+              "required": false
+            }
+          ],
+          "properties": {
+            "operator": "gte"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "martial_resolve_trial_read_saved_score",
+          "type": "getVariable",
+          "name": "读取状态",
+          "x": 500,
+          "y": 3180,
+          "pins": [
+            {
+              "id": "value",
+              "name": "值",
+              "direction": "output",
+              "dataType": "number",
+              "required": false
+            }
+          ],
+          "properties": {
+            "scope": "project",
+            "variableId": "martial_score"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "martial_resolve_trial_difficulty",
+          "type": "getInput",
+          "name": "读取输入",
+          "x": 920,
+          "y": 3180,
+          "pins": [
+            {
+              "id": "value",
+              "name": "值",
+              "direction": "output",
+              "dataType": "number",
+              "required": false
+            }
+          ],
+          "properties": {
+            "inputId": "difficulty"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "martial_resolve_trial_write_martial_passed",
+          "type": "setVariable",
+          "name": "设置状态",
+          "x": 80,
+          "y": 3800,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "新值",
+              "direction": "input",
+              "dataType": "boolean",
+              "required": false
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "scope": "project",
+            "variableId": "martial_passed",
+            "value": false
+          },
+          "collapsed": false
+        },
+        {
+          "id": "martial_resolve_trial_caption",
+          "type": "select",
+          "name": "选择值",
+          "x": 500,
+          "y": 3800,
+          "pins": [
+            {
+              "id": "condition",
+              "name": "条件",
+              "direction": "input",
+              "dataType": "boolean",
+              "required": false,
+              "defaultValue": false
+            },
+            {
+              "id": "true_value",
+              "name": "满足时的值",
+              "direction": "input",
+              "dataType": "any",
+              "required": false,
+              "defaultValue": ""
+            },
+            {
+              "id": "false_value",
+              "name": "不满足时的值",
+              "direction": "input",
+              "dataType": "any",
+              "required": false,
+              "defaultValue": ""
+            },
+            {
+              "id": "result",
+              "name": "选中的值",
+              "direction": "output",
+              "dataType": "any",
+              "required": false
+            }
+          ],
+          "properties": {
+            "true_value": "稳住山门，通过考验",
+            "false_value": "尚需磨炼，来日再试"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "martial_resolve_trial_read_saved_passed",
+          "type": "getVariable",
+          "name": "读取状态",
+          "x": 920,
+          "y": 3800,
+          "pins": [
+            {
+              "id": "value",
+              "name": "值",
+              "direction": "output",
+              "dataType": "boolean",
+              "required": false
+            }
+          ],
+          "properties": {
+            "scope": "project",
+            "variableId": "martial_passed"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "martial_resolve_trial_write_martial_result_text",
+          "type": "setVariable",
+          "name": "设置状态",
+          "x": 80,
+          "y": 4420,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "新值",
+              "direction": "input",
+              "dataType": "string",
+              "required": false
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "scope": "project",
+            "variableId": "martial_result_text",
+            "value": ""
+          },
+          "collapsed": false
+        },
+        {
+          "id": "martial_resolve_trial_count",
+          "type": "math",
+          "name": "数学运算",
+          "x": 500,
+          "y": 4420,
+          "pins": [
+            {
+              "id": "a",
+              "name": "第一个数",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "b",
+              "name": "第二个数",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "result",
+              "name": "结果",
+              "direction": "output",
+              "dataType": "number",
+              "required": false
+            }
+          ],
+          "properties": {
+            "operation": "add",
+            "b": 1
+          },
+          "collapsed": false
+        },
+        {
+          "id": "martial_resolve_trial_read_martial_settlements",
+          "type": "getVariable",
+          "name": "读取状态",
+          "x": 920,
+          "y": 4420,
+          "pins": [
+            {
+              "id": "value",
+              "name": "值",
+              "direction": "output",
+              "dataType": "number",
+              "required": false
+            }
+          ],
+          "properties": {
+            "scope": "project",
+            "variableId": "martial_settlements"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "martial_resolve_trial_write_martial_settlements",
+          "type": "setVariable",
+          "name": "设置状态",
+          "x": 80,
+          "y": 5040,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "新值",
+              "direction": "input",
+              "dataType": "number",
+              "required": false
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "scope": "project",
+            "variableId": "martial_settlements",
+            "value": 0
+          },
+          "collapsed": false
+        },
+        {
+          "id": "martial_resolve_trial_write_settled",
+          "type": "setVariable",
+          "name": "设置状态",
+          "x": 500,
+          "y": 5040,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "新值",
+              "direction": "input",
+              "dataType": "boolean",
+              "required": false
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "scope": "project",
+            "variableId": "martial_settled",
+            "value": true
+          },
+          "collapsed": false
+        },
+        {
+          "id": "martial_resolve_trial_score_output",
+          "type": "setOutput",
+          "name": "写入输出",
+          "x": 920,
+          "y": 5040,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "输出值",
+              "direction": "input",
+              "dataType": "number",
+              "required": false
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "outputId": "score"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "martial_resolve_trial_passed_output",
+          "type": "setOutput",
+          "name": "写入输出",
+          "x": 80,
+          "y": 5660,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "输出值",
+              "direction": "input",
+              "dataType": "boolean",
+              "required": false
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "outputId": "passed"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "martial_resolve_trial_read_return_score",
+          "type": "getVariable",
+          "name": "读取状态",
+          "x": 500,
+          "y": 5660,
+          "pins": [
+            {
+              "id": "value",
+              "name": "值",
+              "direction": "output",
+              "dataType": "number",
+              "required": false
+            }
+          ],
+          "properties": {
+            "scope": "project",
+            "variableId": "martial_score"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "martial_resolve_trial_read_return_passed",
+          "type": "getVariable",
+          "name": "读取状态",
+          "x": 920,
+          "y": 5660,
+          "pins": [
+            {
+              "id": "value",
+              "name": "值",
+              "direction": "output",
+              "dataType": "boolean",
+              "required": false
+            }
+          ],
+          "properties": {
+            "scope": "project",
+            "variableId": "martial_passed"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "martial_resolve_trial_incompatible",
+          "type": "confirmMessage",
+          "name": "显示确认框",
+          "x": 80,
+          "y": 6280,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "message",
+              "name": "提示文字",
+              "direction": "input",
+              "dataType": "string",
+              "required": false,
+              "defaultValue": "确认继续吗？"
+            },
+            {
+              "id": "yes",
+              "name": "确定",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "no",
+              "name": "取消",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "message": "这份手札的状态版本与当前玩法不兼容，已暂停日程和检定。原有数值与存档不会被转换；请使用匹配的玩法版本，或联系作品作者。"
+          },
+          "collapsed": false
+        }
+      ],
+      "links": [
+        {
+          "id": "martial_resolve_trial_wire_0",
+          "fromNodeId": "martial_resolve_trial_read_martial_state_version",
+          "fromPinId": "value",
+          "toNodeId": "martial_resolve_trial_version_supported",
+          "toPinId": "a"
+        },
+        {
+          "id": "martial_resolve_trial_wire_1",
+          "fromNodeId": "martial_resolve_trial_version_supported",
+          "fromPinId": "result",
+          "toNodeId": "martial_resolve_trial_version_guard",
+          "toPinId": "condition"
+        },
+        {
+          "id": "martial_resolve_trial_wire_2",
+          "fromNodeId": "martial_resolve_trial_start",
+          "fromPinId": "exec",
+          "toNodeId": "martial_resolve_trial_version_guard",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "martial_resolve_trial_wire_3",
+          "fromNodeId": "martial_resolve_trial_read_martial_settled",
+          "fromPinId": "value",
+          "toNodeId": "martial_resolve_trial_settled_guard",
+          "toPinId": "condition"
+        },
+        {
+          "id": "martial_resolve_trial_wire_4",
+          "fromNodeId": "martial_resolve_trial_version_guard",
+          "fromPinId": "true",
+          "toNodeId": "martial_resolve_trial_settled_guard",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "martial_resolve_trial_wire_5",
+          "fromNodeId": "martial_resolve_trial_roll",
+          "fromPinId": "value",
+          "toNodeId": "martial_resolve_trial_whole_roll",
+          "toPinId": "value"
+        },
+        {
+          "id": "martial_resolve_trial_wire_6",
+          "fromNodeId": "martial_resolve_trial_whole_roll",
+          "fromPinId": "result",
+          "toNodeId": "martial_resolve_trial_write_martial_roll",
+          "toPinId": "value"
+        },
+        {
+          "id": "martial_resolve_trial_wire_7",
+          "fromNodeId": "martial_resolve_trial_settled_guard",
+          "fromPinId": "false",
+          "toNodeId": "martial_resolve_trial_write_martial_roll",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "martial_resolve_trial_wire_8",
+          "fromNodeId": "martial_resolve_trial_read_martial_courage",
+          "fromPinId": "value",
+          "toNodeId": "martial_resolve_trial_attributes",
+          "toPinId": "a"
+        },
+        {
+          "id": "martial_resolve_trial_wire_9",
+          "fromNodeId": "martial_resolve_trial_read_martial_skill",
+          "fromPinId": "value",
+          "toNodeId": "martial_resolve_trial_attributes",
+          "toPinId": "b"
+        },
+        {
+          "id": "martial_resolve_trial_wire_10",
+          "fromNodeId": "martial_resolve_trial_attributes",
+          "fromPinId": "result",
+          "toNodeId": "martial_resolve_trial_total",
+          "toPinId": "a"
+        },
+        {
+          "id": "martial_resolve_trial_wire_11",
+          "fromNodeId": "martial_resolve_trial_read_saved_roll",
+          "fromPinId": "value",
+          "toNodeId": "martial_resolve_trial_total",
+          "toPinId": "b"
+        },
+        {
+          "id": "martial_resolve_trial_wire_12",
+          "fromNodeId": "martial_resolve_trial_total",
+          "fromPinId": "result",
+          "toNodeId": "martial_resolve_trial_write_martial_score",
+          "toPinId": "value"
+        },
+        {
+          "id": "martial_resolve_trial_wire_13",
+          "fromNodeId": "martial_resolve_trial_write_martial_roll",
+          "fromPinId": "exec_out",
+          "toNodeId": "martial_resolve_trial_write_martial_score",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "martial_resolve_trial_wire_14",
+          "fromNodeId": "martial_resolve_trial_read_saved_score",
+          "fromPinId": "value",
+          "toNodeId": "martial_resolve_trial_threshold",
+          "toPinId": "a"
+        },
+        {
+          "id": "martial_resolve_trial_wire_15",
+          "fromNodeId": "martial_resolve_trial_difficulty",
+          "fromPinId": "value",
+          "toNodeId": "martial_resolve_trial_threshold",
+          "toPinId": "b"
+        },
+        {
+          "id": "martial_resolve_trial_wire_16",
+          "fromNodeId": "martial_resolve_trial_threshold",
+          "fromPinId": "result",
+          "toNodeId": "martial_resolve_trial_write_martial_passed",
+          "toPinId": "value"
+        },
+        {
+          "id": "martial_resolve_trial_wire_17",
+          "fromNodeId": "martial_resolve_trial_write_martial_score",
+          "fromPinId": "exec_out",
+          "toNodeId": "martial_resolve_trial_write_martial_passed",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "martial_resolve_trial_wire_18",
+          "fromNodeId": "martial_resolve_trial_read_saved_passed",
+          "fromPinId": "value",
+          "toNodeId": "martial_resolve_trial_caption",
+          "toPinId": "condition"
+        },
+        {
+          "id": "martial_resolve_trial_wire_19",
+          "fromNodeId": "martial_resolve_trial_caption",
+          "fromPinId": "result",
+          "toNodeId": "martial_resolve_trial_write_martial_result_text",
+          "toPinId": "value"
+        },
+        {
+          "id": "martial_resolve_trial_wire_20",
+          "fromNodeId": "martial_resolve_trial_write_martial_passed",
+          "fromPinId": "exec_out",
+          "toNodeId": "martial_resolve_trial_write_martial_result_text",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "martial_resolve_trial_wire_21",
+          "fromNodeId": "martial_resolve_trial_read_martial_settlements",
+          "fromPinId": "value",
+          "toNodeId": "martial_resolve_trial_count",
+          "toPinId": "a"
+        },
+        {
+          "id": "martial_resolve_trial_wire_22",
+          "fromNodeId": "martial_resolve_trial_count",
+          "fromPinId": "result",
+          "toNodeId": "martial_resolve_trial_write_martial_settlements",
+          "toPinId": "value"
+        },
+        {
+          "id": "martial_resolve_trial_wire_23",
+          "fromNodeId": "martial_resolve_trial_write_martial_result_text",
+          "fromPinId": "exec_out",
+          "toNodeId": "martial_resolve_trial_write_martial_settlements",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "martial_resolve_trial_wire_24",
+          "fromNodeId": "martial_resolve_trial_write_martial_settlements",
+          "fromPinId": "exec_out",
+          "toNodeId": "martial_resolve_trial_write_settled",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "martial_resolve_trial_wire_25",
+          "fromNodeId": "martial_resolve_trial_read_return_score",
+          "fromPinId": "value",
+          "toNodeId": "martial_resolve_trial_score_output",
+          "toPinId": "value"
+        },
+        {
+          "id": "martial_resolve_trial_wire_26",
+          "fromNodeId": "martial_resolve_trial_read_return_passed",
+          "fromPinId": "value",
+          "toNodeId": "martial_resolve_trial_passed_output",
+          "toPinId": "value"
+        },
+        {
+          "id": "martial_resolve_trial_wire_27",
+          "fromNodeId": "martial_resolve_trial_write_settled",
+          "fromPinId": "exec_out",
+          "toNodeId": "martial_resolve_trial_score_output",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "martial_resolve_trial_wire_28",
+          "fromNodeId": "martial_resolve_trial_score_output",
+          "fromPinId": "exec_out",
+          "toNodeId": "martial_resolve_trial_passed_output",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "martial_resolve_trial_wire_29",
+          "fromNodeId": "martial_resolve_trial_settled_guard",
+          "fromPinId": "true",
+          "toNodeId": "martial_resolve_trial_score_output",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "martial_resolve_trial_wire_30",
+          "fromNodeId": "martial_resolve_trial_version_guard",
+          "fromPinId": "false",
+          "toNodeId": "martial_resolve_trial_incompatible",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "martial_resolve_trial_wire_31",
+          "fromNodeId": "martial_resolve_trial_incompatible",
+          "fromPinId": "yes",
+          "toNodeId": "martial_resolve_trial_score_output",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "martial_resolve_trial_wire_32",
+          "fromNodeId": "martial_resolve_trial_incompatible",
+          "fromPinId": "no",
+          "toNodeId": "martial_resolve_trial_score_output",
+          "toPinId": "exec_in"
+        }
+      ],
+      "exposedInputs": [
+        {
+          "id": "difficulty",
+          "name": "难度",
+          "direction": "input",
+          "dataType": "number",
+          "required": false,
+          "defaultValue": 10
+        }
+      ],
+      "exposedOutputs": [
+        {
+          "id": "score",
+          "name": "已保存总值",
+          "direction": "output",
+          "dataType": "number",
+          "required": false,
+          "defaultValue": 0
+        },
+        {
+          "id": "passed",
+          "name": "是否通过",
+          "direction": "output",
+          "dataType": "boolean",
+          "required": false,
+          "defaultValue": false
+        }
+      ]
+    },
+    {
+      "id": "studio_dialogue_presentation",
+      "kind": "function",
+      "name": "对白呈现",
+      "nodes": [],
+      "links": [],
+      "exposedInputs": [
+        {
+          "id": "speaker",
+          "name": "说话人文字",
+          "direction": "input",
+          "dataType": "component",
+          "required": false
+        },
+        {
+          "id": "dialogue",
+          "name": "对白正文",
+          "direction": "input",
+          "dataType": "component",
+          "required": false
+        },
+        {
+          "id": "stage_display",
+          "name": "演出显示",
+          "direction": "input",
+          "dataType": "component",
+          "required": false
+        }
+      ],
+      "exposedOutputs": [],
+      "componentDefinition": {
+        "version": 1,
+        "routes": {
+          "speaker": {
+            "kind": "text",
+            "binding": "speaker"
+          },
+          "dialogue": {
+            "kind": "text",
+            "binding": "dialogue"
+          },
+          "stage_display": {
+            "kind": "stageDisplay"
+          }
+        },
+        "targets": {
+          "speaker": "text",
+          "dialogue": "text",
+          "stage_display": "stageDisplay"
+        }
+      }
+    }
+  ],
+  "timelinePresets": [],
+  "minigames": [],
+  "chapters": [
+    {
+      "id": "pkg_chapter_stojx5",
+      "name": "第一章"
+    }
+  ],
+  "scenes": [
+    {
+      "id": "pkg_scene_stojx5",
+      "name": "开场",
+      "chapterId": "pkg_chapter_stojx5"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "pkg_start_stojx5",
+      "name": "开始",
+      "sceneId": "pkg_scene_stojx5",
+      "x": 40,
+      "y": 120,
+      "kind": "start",
+      "next": "pkg_passage_stojx5"
+    },
+    {
+      "id": "pkg_passage_stojx5",
+      "name": "第一段",
+      "sceneId": "pkg_scene_stojx5",
+      "x": 300,
+      "y": 120,
+      "kind": "passage",
+      "lines": [
+        {
+          "id": "pkg_line_stojx5",
+          "text": "",
+          "actions": []
+        }
+      ],
+      "next": "pkg_end_stojx5"
+    },
+    {
+      "id": "pkg_end_stojx5",
+      "name": "返回标题界面",
+      "sceneId": "pkg_scene_stojx5",
+      "x": 580,
+      "y": 120,
+      "kind": "end"
+    }
+  ],
+  "entryId": "pkg_start_stojx5",
+  "ui": {
+    "prefabs": [
+      {
+        "version": 1,
+        "id": "martial_attribute_card",
+        "name": "手札 · 数值卡片",
+        "revision": 3,
+        "rootId": "martial_attribute_card_part_0_owner",
+        "components": [
+          {
+            "id": "martial_attribute_card_part_0_owner",
+            "page": "say",
+            "objectRoot": true,
+            "name": "日程卡片",
+            "kind": "panel",
+            "text": "",
+            "x": 0.045,
+            "y": 0.06,
+            "width": 0.16,
+            "height": 0.14
+          },
+          {
+            "id": "martial_attribute_card_part_1_owner",
+            "page": "say",
+            "objectRoot": true,
+            "parentId": "martial_attribute_card_part_0_owner",
+            "name": "项目名称",
+            "kind": "panel",
+            "text": "",
+            "x": 0.07,
+            "y": 0.09,
+            "width": 0.86,
+            "height": 0.3
+          },
+          {
+            "id": "martial_attribute_card_part_2_owner",
+            "page": "say",
+            "objectRoot": true,
+            "parentId": "martial_attribute_card_part_0_owner",
+            "name": "项目数值",
+            "kind": "panel",
+            "text": "",
+            "x": 0.07,
+            "y": 0.43,
+            "width": 0.86,
+            "height": 0.46
+          },
+          {
+            "id": "martial_attribute_card_part_0",
+            "page": "say",
+            "objectId": "martial_attribute_card_part_0_owner",
+            "name": "图像",
+            "kind": "image",
+            "text": "",
+            "style": {
+              "background": "#203B38",
+              "borderColor": "#D3B276",
+              "borderWidth": 1,
+              "radius": 4
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "martial_attribute_card_part_1",
+            "page": "say",
+            "objectId": "martial_attribute_card_part_1_owner",
+            "name": "文字",
+            "kind": "text",
+            "text": "日程",
+            "style": {
+              "fontSize": 19,
+              "textColor": "#BCBDA9"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "martial_attribute_card_part_2",
+            "page": "say",
+            "objectId": "martial_attribute_card_part_2_owner",
+            "name": "文字",
+            "kind": "text",
+            "text": "",
+            "propertyControls": {
+              "text": {
+                "mode": "follow",
+                "parameterId": "martial_day",
+                "format": {
+                  "version": 1,
+                  "decimals": 0
+                }
+              }
+            },
+            "style": {
+              "fontSize": 32,
+              "textColor": "#F4ECD9"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          }
+        ],
+        "graphs": [],
+        "animations": [],
+        "bindings": [
+          {
+            "id": "martial_day",
+            "name": "手札 · 当前日程",
+            "type": "number",
+            "access": "read"
+          }
+        ],
+        "exposed": [
+          {
+            "id": "label",
+            "name": "项目名称",
+            "componentId": "martial_attribute_card_part_1",
+            "path": "text"
+          },
+          {
+            "id": "color",
+            "name": "底板颜色",
+            "componentId": "martial_attribute_card_part_0",
+            "path": "style.background"
+          }
+        ]
+      }
+    ],
+    "prefabInstances": [
+      {
+        "id": "martial_card_day",
+        "prefabId": "martial_attribute_card",
+        "pageId": "ui:say",
+        "uiInstanceId": "base",
+        "rootId": "martial_card_day_part_0_owner",
+        "ids": {
+          "martial_attribute_card_part_0_owner": "martial_card_day_part_0_owner",
+          "martial_attribute_card_part_1_owner": "martial_card_day_part_1_owner",
+          "martial_attribute_card_part_2_owner": "martial_card_day_part_2_owner",
+          "martial_attribute_card_part_0": "martial_card_day_part_0",
+          "martial_attribute_card_part_1": "martial_card_day_part_1",
+          "martial_attribute_card_part_2": "martial_card_day_part_2"
+        },
+        "bindings": {
+          "martial_day": "martial_day"
+        },
+        "baseline": {
+          "version": 1,
+          "id": "martial_attribute_card",
+          "name": "手札 · 数值卡片",
+          "revision": 3,
+          "rootId": "martial_attribute_card_part_0_owner",
+          "components": [
+            {
+              "id": "martial_attribute_card_part_0_owner",
+              "page": "say",
+              "objectRoot": true,
+              "name": "日程卡片",
+              "kind": "panel",
+              "text": "",
+              "x": 0.045,
+              "y": 0.06,
+              "width": 0.16,
+              "height": 0.14
+            },
+            {
+              "id": "martial_attribute_card_part_1_owner",
+              "page": "say",
+              "objectRoot": true,
+              "parentId": "martial_attribute_card_part_0_owner",
+              "name": "项目名称",
+              "kind": "panel",
+              "text": "",
+              "x": 0.07,
+              "y": 0.09,
+              "width": 0.86,
+              "height": 0.3
+            },
+            {
+              "id": "martial_attribute_card_part_2_owner",
+              "page": "say",
+              "objectRoot": true,
+              "parentId": "martial_attribute_card_part_0_owner",
+              "name": "项目数值",
+              "kind": "panel",
+              "text": "",
+              "x": 0.07,
+              "y": 0.43,
+              "width": 0.86,
+              "height": 0.46
+            },
+            {
+              "id": "martial_attribute_card_part_0",
+              "page": "say",
+              "objectId": "martial_attribute_card_part_0_owner",
+              "name": "图像",
+              "kind": "image",
+              "text": "",
+              "style": {
+                "background": "#203B38",
+                "borderColor": "#D3B276",
+                "borderWidth": 1,
+                "radius": 4
+              },
+              "x": 0,
+              "y": 0,
+              "width": 1,
+              "height": 1
+            },
+            {
+              "id": "martial_attribute_card_part_1",
+              "page": "say",
+              "objectId": "martial_attribute_card_part_1_owner",
+              "name": "文字",
+              "kind": "text",
+              "text": "日程",
+              "style": {
+                "fontSize": 19,
+                "textColor": "#BCBDA9"
+              },
+              "x": 0,
+              "y": 0,
+              "width": 1,
+              "height": 1
+            },
+            {
+              "id": "martial_attribute_card_part_2",
+              "page": "say",
+              "objectId": "martial_attribute_card_part_2_owner",
+              "name": "文字",
+              "kind": "text",
+              "text": "",
+              "propertyControls": {
+                "text": {
+                  "mode": "follow",
+                  "parameterId": "martial_day",
+                  "format": {
+                    "version": 1,
+                    "decimals": 0
+                  }
+                }
+              },
+              "style": {
+                "fontSize": 32,
+                "textColor": "#F4ECD9"
+              },
+              "x": 0,
+              "y": 0,
+              "width": 1,
+              "height": 1
+            }
+          ],
+          "graphs": [],
+          "animations": [],
+          "bindings": [
+            {
+              "id": "martial_day",
+              "name": "手札 · 当前日程",
+              "type": "number",
+              "access": "read"
+            }
+          ],
+          "exposed": [
+            {
+              "id": "label",
+              "name": "项目名称",
+              "componentId": "martial_attribute_card_part_1",
+              "path": "text"
+            },
+            {
+              "id": "color",
+              "name": "底板颜色",
+              "componentId": "martial_attribute_card_part_0",
+              "path": "style.background"
+            }
+          ]
+        }
+      },
+      {
+        "id": "martial_card_courage",
+        "prefabId": "martial_attribute_card",
+        "pageId": "ui:say",
+        "uiInstanceId": "base",
+        "rootId": "martial_card_courage_part_0_owner",
+        "ids": {
+          "martial_attribute_card_part_0_owner": "martial_card_courage_part_0_owner",
+          "martial_attribute_card_part_1_owner": "martial_card_courage_part_1_owner",
+          "martial_attribute_card_part_2_owner": "martial_card_courage_part_2_owner",
+          "martial_attribute_card_part_0": "martial_card_courage_part_0",
+          "martial_attribute_card_part_1": "martial_card_courage_part_1",
+          "martial_attribute_card_part_2": "martial_card_courage_part_2"
+        },
+        "bindings": {
+          "martial_day": "martial_courage"
+        },
+        "baseline": {
+          "version": 1,
+          "id": "martial_attribute_card",
+          "name": "手札 · 数值卡片",
+          "revision": 3,
+          "rootId": "martial_attribute_card_part_0_owner",
+          "components": [
+            {
+              "id": "martial_attribute_card_part_0_owner",
+              "page": "say",
+              "objectRoot": true,
+              "name": "日程卡片",
+              "kind": "panel",
+              "text": "",
+              "x": 0.045,
+              "y": 0.06,
+              "width": 0.16,
+              "height": 0.14
+            },
+            {
+              "id": "martial_attribute_card_part_1_owner",
+              "page": "say",
+              "objectRoot": true,
+              "parentId": "martial_attribute_card_part_0_owner",
+              "name": "项目名称",
+              "kind": "panel",
+              "text": "",
+              "x": 0.07,
+              "y": 0.09,
+              "width": 0.86,
+              "height": 0.3
+            },
+            {
+              "id": "martial_attribute_card_part_2_owner",
+              "page": "say",
+              "objectRoot": true,
+              "parentId": "martial_attribute_card_part_0_owner",
+              "name": "项目数值",
+              "kind": "panel",
+              "text": "",
+              "x": 0.07,
+              "y": 0.43,
+              "width": 0.86,
+              "height": 0.46
+            },
+            {
+              "id": "martial_attribute_card_part_0",
+              "page": "say",
+              "objectId": "martial_attribute_card_part_0_owner",
+              "name": "图像",
+              "kind": "image",
+              "text": "",
+              "style": {
+                "background": "#203B38",
+                "borderColor": "#D3B276",
+                "borderWidth": 1,
+                "radius": 4
+              },
+              "x": 0,
+              "y": 0,
+              "width": 1,
+              "height": 1
+            },
+            {
+              "id": "martial_attribute_card_part_1",
+              "page": "say",
+              "objectId": "martial_attribute_card_part_1_owner",
+              "name": "文字",
+              "kind": "text",
+              "text": "日程",
+              "style": {
+                "fontSize": 19,
+                "textColor": "#BCBDA9"
+              },
+              "x": 0,
+              "y": 0,
+              "width": 1,
+              "height": 1
+            },
+            {
+              "id": "martial_attribute_card_part_2",
+              "page": "say",
+              "objectId": "martial_attribute_card_part_2_owner",
+              "name": "文字",
+              "kind": "text",
+              "text": "",
+              "propertyControls": {
+                "text": {
+                  "mode": "follow",
+                  "parameterId": "martial_day",
+                  "format": {
+                    "version": 1,
+                    "decimals": 0
+                  }
+                }
+              },
+              "style": {
+                "fontSize": 32,
+                "textColor": "#F4ECD9"
+              },
+              "x": 0,
+              "y": 0,
+              "width": 1,
+              "height": 1
+            }
+          ],
+          "graphs": [],
+          "animations": [],
+          "bindings": [
+            {
+              "id": "martial_day",
+              "name": "手札 · 当前日程",
+              "type": "number",
+              "access": "read"
+            }
+          ],
+          "exposed": [
+            {
+              "id": "label",
+              "name": "项目名称",
+              "componentId": "martial_attribute_card_part_1",
+              "path": "text"
+            },
+            {
+              "id": "color",
+              "name": "底板颜色",
+              "componentId": "martial_attribute_card_part_0",
+              "path": "style.background"
+            }
+          ]
+        }
+      },
+      {
+        "id": "martial_card_skill",
+        "prefabId": "martial_attribute_card",
+        "pageId": "ui:say",
+        "uiInstanceId": "base",
+        "rootId": "martial_card_skill_part_0_owner",
+        "ids": {
+          "martial_attribute_card_part_0_owner": "martial_card_skill_part_0_owner",
+          "martial_attribute_card_part_1_owner": "martial_card_skill_part_1_owner",
+          "martial_attribute_card_part_2_owner": "martial_card_skill_part_2_owner",
+          "martial_attribute_card_part_0": "martial_card_skill_part_0",
+          "martial_attribute_card_part_1": "martial_card_skill_part_1",
+          "martial_attribute_card_part_2": "martial_card_skill_part_2"
+        },
+        "bindings": {
+          "martial_day": "martial_skill"
+        },
+        "baseline": {
+          "version": 1,
+          "id": "martial_attribute_card",
+          "name": "手札 · 数值卡片",
+          "revision": 3,
+          "rootId": "martial_attribute_card_part_0_owner",
+          "components": [
+            {
+              "id": "martial_attribute_card_part_0_owner",
+              "page": "say",
+              "objectRoot": true,
+              "name": "日程卡片",
+              "kind": "panel",
+              "text": "",
+              "x": 0.045,
+              "y": 0.06,
+              "width": 0.16,
+              "height": 0.14
+            },
+            {
+              "id": "martial_attribute_card_part_1_owner",
+              "page": "say",
+              "objectRoot": true,
+              "parentId": "martial_attribute_card_part_0_owner",
+              "name": "项目名称",
+              "kind": "panel",
+              "text": "",
+              "x": 0.07,
+              "y": 0.09,
+              "width": 0.86,
+              "height": 0.3
+            },
+            {
+              "id": "martial_attribute_card_part_2_owner",
+              "page": "say",
+              "objectRoot": true,
+              "parentId": "martial_attribute_card_part_0_owner",
+              "name": "项目数值",
+              "kind": "panel",
+              "text": "",
+              "x": 0.07,
+              "y": 0.43,
+              "width": 0.86,
+              "height": 0.46
+            },
+            {
+              "id": "martial_attribute_card_part_0",
+              "page": "say",
+              "objectId": "martial_attribute_card_part_0_owner",
+              "name": "图像",
+              "kind": "image",
+              "text": "",
+              "style": {
+                "background": "#203B38",
+                "borderColor": "#D3B276",
+                "borderWidth": 1,
+                "radius": 4
+              },
+              "x": 0,
+              "y": 0,
+              "width": 1,
+              "height": 1
+            },
+            {
+              "id": "martial_attribute_card_part_1",
+              "page": "say",
+              "objectId": "martial_attribute_card_part_1_owner",
+              "name": "文字",
+              "kind": "text",
+              "text": "日程",
+              "style": {
+                "fontSize": 19,
+                "textColor": "#BCBDA9"
+              },
+              "x": 0,
+              "y": 0,
+              "width": 1,
+              "height": 1
+            },
+            {
+              "id": "martial_attribute_card_part_2",
+              "page": "say",
+              "objectId": "martial_attribute_card_part_2_owner",
+              "name": "文字",
+              "kind": "text",
+              "text": "",
+              "propertyControls": {
+                "text": {
+                  "mode": "follow",
+                  "parameterId": "martial_day",
+                  "format": {
+                    "version": 1,
+                    "decimals": 0
+                  }
+                }
+              },
+              "style": {
+                "fontSize": 32,
+                "textColor": "#F4ECD9"
+              },
+              "x": 0,
+              "y": 0,
+              "width": 1,
+              "height": 1
+            }
+          ],
+          "graphs": [],
+          "animations": [],
+          "bindings": [
+            {
+              "id": "martial_day",
+              "name": "手札 · 当前日程",
+              "type": "number",
+              "access": "read"
+            }
+          ],
+          "exposed": [
+            {
+              "id": "label",
+              "name": "项目名称",
+              "componentId": "martial_attribute_card_part_1",
+              "path": "text"
+            },
+            {
+              "id": "color",
+              "name": "底板颜色",
+              "componentId": "martial_attribute_card_part_0",
+              "path": "style.background"
+            }
+          ]
+        }
+      }
+    ],
+    "accent": "#1b8a78",
+    "background": "#141819",
+    "textColor": "#f5f7f7",
+    "fontSize": 28,
+    "dialogueHeight": 0.27,
+    "dialogueOpacity": 0.88,
+    "pages": {
+      "say": {
+        "appearance": {
+          "accent": "#D3B276",
+          "textColor": "#F4ECD9",
+          "fontSize": 27,
+          "fontAssetId": "",
+          "hoverSoundId": "",
+          "clickSoundId": ""
+        },
+        "layout": "custom",
+        "showQuickMenu": false
+      }
+    },
+    "components": [
+      {
+        "id": "wayfarer_say_paper_owner",
+        "page": "say",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "paper",
+        "x": 0.045,
+        "y": 0.715,
+        "width": 0.91,
+        "height": 0.215
+      },
+      {
+        "id": "wayfarer_say_nameplate_owner",
+        "page": "say",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "nameplate",
+        "x": 0.045,
+        "y": 0.653,
+        "width": 0.19,
+        "height": 0.062
+      },
+      {
+        "id": "wayfarer_say_speaker_owner",
+        "page": "say",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "发言人",
+        "x": 0.06,
+        "y": 0.661,
+        "width": 0.16,
+        "height": 0.045
+      },
+      {
+        "id": "wayfarer_say_dialogue_owner",
+        "page": "say",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "台词",
+        "x": 0.075,
+        "y": 0.745,
+        "width": 0.85,
+        "height": 0.15
+      },
+      {
+        "id": "wayfarer_say_quick_rollback_owner",
+        "page": "say",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "回退",
+        "x": 0.35,
+        "y": 0.945,
+        "width": 0.078,
+        "height": 0.037
+      },
+      {
+        "id": "wayfarer_say_quick_history_owner",
+        "page": "say",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "历史",
+        "x": 0.43599999999999994,
+        "y": 0.945,
+        "width": 0.078,
+        "height": 0.037
+      },
+      {
+        "id": "wayfarer_say_quick_skip_owner",
+        "page": "say",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "跳过",
+        "x": 0.522,
+        "y": 0.945,
+        "width": 0.078,
+        "height": 0.037
+      },
+      {
+        "id": "wayfarer_say_quick_auto_owner",
+        "page": "say",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "自动",
+        "x": 0.608,
+        "y": 0.945,
+        "width": 0.078,
+        "height": 0.037
+      },
+      {
+        "id": "wayfarer_say_quick_save_owner",
+        "page": "say",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "存档",
+        "x": 0.694,
+        "y": 0.945,
+        "width": 0.078,
+        "height": 0.037
+      },
+      {
+        "id": "wayfarer_say_quick_load_owner",
+        "page": "say",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "读档",
+        "x": 0.7799999999999999,
+        "y": 0.945,
+        "width": 0.078,
+        "height": 0.037
+      },
+      {
+        "id": "wayfarer_say_quick_preferences_owner",
+        "page": "say",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "设置",
+        "x": 0.866,
+        "y": 0.945,
+        "width": 0.078,
+        "height": 0.037
+      },
+      {
+        "editor": {
+          "hidden": false,
+          "locked": false,
+          "listOrder": 1
+        },
+        "id": "martial_card_day_part_0_owner",
+        "page": "say",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "日程卡片",
+        "x": 0.045,
+        "y": 0.06,
+        "width": 0.16,
+        "height": 0.14
+      },
+      {
+        "parentId": "martial_card_day_part_0_owner",
+        "editor": {
+          "hidden": false,
+          "locked": false
+        },
+        "id": "martial_card_day_part_1_owner",
+        "page": "say",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "项目名称",
+        "x": 0.07,
+        "y": 0.09,
+        "width": 0.86,
+        "height": 0.3
+      },
+      {
+        "parentId": "martial_card_day_part_0_owner",
+        "editor": {
+          "hidden": false,
+          "locked": false
+        },
+        "id": "martial_card_day_part_2_owner",
+        "page": "say",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "日程数值",
+        "x": 0.07,
+        "y": 0.43,
+        "width": 0.86,
+        "height": 0.46
+      },
+      {
+        "editor": {
+          "hidden": false,
+          "locked": false,
+          "listOrder": 2
+        },
+        "id": "martial_card_courage_part_0_owner",
+        "page": "say",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "胆识卡片",
+        "x": 0.22499999999999998,
+        "y": 0.06,
+        "width": 0.16,
+        "height": 0.14
+      },
+      {
+        "parentId": "martial_card_courage_part_0_owner",
+        "editor": {
+          "hidden": false,
+          "locked": false
+        },
+        "id": "martial_card_courage_part_1_owner",
+        "page": "say",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "项目名称",
+        "x": 0.07,
+        "y": 0.09,
+        "width": 0.86,
+        "height": 0.3
+      },
+      {
+        "parentId": "martial_card_courage_part_0_owner",
+        "editor": {
+          "hidden": false,
+          "locked": false
+        },
+        "id": "martial_card_courage_part_2_owner",
+        "page": "say",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "胆识数值",
+        "x": 0.07,
+        "y": 0.43,
+        "width": 0.86,
+        "height": 0.46
+      },
+      {
+        "editor": {
+          "hidden": false,
+          "locked": false,
+          "listOrder": 3
+        },
+        "id": "martial_card_skill_part_0_owner",
+        "page": "say",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "身法卡片",
+        "x": 0.40499999999999997,
+        "y": 0.06,
+        "width": 0.16,
+        "height": 0.14
+      },
+      {
+        "parentId": "martial_card_skill_part_0_owner",
+        "editor": {
+          "hidden": false,
+          "locked": false
+        },
+        "id": "martial_card_skill_part_1_owner",
+        "page": "say",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "项目名称",
+        "x": 0.07,
+        "y": 0.09,
+        "width": 0.86,
+        "height": 0.3
+      },
+      {
+        "parentId": "martial_card_skill_part_0_owner",
+        "editor": {
+          "hidden": false,
+          "locked": false
+        },
+        "id": "martial_card_skill_part_2_owner",
+        "page": "say",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "身法数值",
+        "x": 0.07,
+        "y": 0.43,
+        "width": 0.86,
+        "height": 0.46
+      },
+      {
+        "visibleWhen": {
+          "kind": "compare",
+          "variableId": "martial_settled",
+          "operator": "eq",
+          "value": true
+        },
+        "id": "martial_trial_result_owner",
+        "page": "say",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "已保存的检定结果",
+        "x": 0.64,
+        "y": 0.06,
+        "width": 0.315,
+        "height": 0.28
+      },
+      {
+        "parentId": "martial_trial_result_owner",
+        "id": "martial_trial_caption_owner",
+        "page": "say",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "trial_caption",
+        "x": 0.05,
+        "y": 0.08,
+        "width": 0.9,
+        "height": 0.32
+      },
+      {
+        "parentId": "martial_trial_result_owner",
+        "id": "wayfarer_say_trial_total_label_owner",
+        "page": "say",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "总值",
+        "x": 0.06,
+        "y": 0.5,
+        "width": 0.24,
+        "height": 0.2
+      },
+      {
+        "parentId": "martial_trial_result_owner",
+        "id": "martial_trial_total_owner",
+        "page": "say",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "trial_total",
+        "x": 0.32,
+        "y": 0.46,
+        "width": 0.21,
+        "height": 0.3
+      },
+      {
+        "parentId": "martial_trial_result_owner",
+        "id": "wayfarer_say_trial_once_owner",
+        "page": "say",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "一次检定 · 随存档保存",
+        "x": 0.06,
+        "y": 0.79,
+        "width": 0.88,
+        "height": 0.15
+      },
+      {
+        "visibleWhen": {
+          "kind": "compare",
+          "variableId": "martial_state_version",
+          "operator": "ne",
+          "value": 1
+        },
+        "id": "martial_incompatible_panel_owner",
+        "page": "say",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "玩法版本不兼容提示",
+        "x": 0.045,
+        "y": 0.39,
+        "width": 0.91,
+        "height": 0.16
+      },
+      {
+        "parentId": "martial_incompatible_panel_owner",
+        "id": "martial_incompatible_text_owner",
+        "page": "say",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "这份手札的状态版本与当前玩法不兼容，已暂停日程和检定。原有数值与存档不会被转换；请使用匹配的玩法版本，或联系作品作者。",
+        "x": 0.035,
+        "y": 0.17,
+        "width": 0.93,
+        "height": 0.68
+      },
+      {
+        "id": "wayfarer_say_paper",
+        "page": "say",
+        "name": "图像",
+        "kind": "image",
+        "text": "",
+        "style": {
+          "background": "#EDE4CF"
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "wayfarer_say_paper_owner"
+      },
+      {
+        "id": "wayfarer_say_nameplate",
+        "page": "say",
+        "name": "图像",
+        "kind": "image",
+        "text": "",
+        "style": {
+          "background": "#203B38"
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "wayfarer_say_nameplate_owner"
+      },
+      {
+        "id": "wayfarer_say_speaker",
+        "page": "say",
+        "name": "文字",
+        "kind": "text",
+        "text": "",
+        "style": {
+          "fontSize": 24,
+          "textColor": "#F4ECD9"
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "wayfarer_say_speaker_owner"
+      },
+      {
+        "id": "wayfarer_say_dialogue",
+        "page": "say",
+        "name": "文字",
+        "kind": "text",
+        "text": "",
+        "style": {
+          "fontSize": 29,
+          "textColor": "#243B35"
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "wayfarer_say_dialogue_owner"
+      },
+      {
+        "id": "wayfarer_say_quick_rollback_visual",
+        "kind": "image",
+        "name": "图像",
+        "objectId": "wayfarer_say_quick_rollback_owner",
+        "page": "say",
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "text": "",
+        "style": {
+          "background": "#00000000",
+          "hoverBackground": "#00000000",
+          "pressedBackground": "#D3B276",
+          "selectedBackground": "#D3B276",
+          "disabledBackground": "#22282a"
+        }
+      },
+      {
+        "id": "wayfarer_say_quick_rollback_text",
+        "kind": "text",
+        "name": "文字",
+        "objectId": "wayfarer_say_quick_rollback_owner",
+        "page": "say",
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "text": "回退",
+        "style": {
+          "fontSize": 16,
+          "textColor": "#F4ECD9",
+          "hoverTextColor": "#D3B276",
+          "align": "center",
+          "textBox": "caption"
+        }
+      },
+      {
+        "id": "wayfarer_say_quick_rollback",
+        "page": "say",
+        "name": "点击交互",
+        "kind": "button",
+        "text": "",
+        "hoverSoundId": null,
+        "clickSoundId": null,
+        "style": {
+          "background": "#00000000",
+          "hoverBackground": "#00000000",
+          "pressedBackground": "#00000000",
+          "selectedBackground": "#00000000",
+          "disabledBackground": "#00000000",
+          "borderWidth": 0
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "wayfarer_say_quick_rollback_owner",
+        "buttonBehaviors": {
+          "tooltipFromText": false
+        },
+        "skin": {
+          "hideText": true
+        }
+      },
+      {
+        "id": "wayfarer_say_quick_history_visual",
+        "kind": "image",
+        "name": "图像",
+        "objectId": "wayfarer_say_quick_history_owner",
+        "page": "say",
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "text": "",
+        "style": {
+          "background": "#00000000",
+          "hoverBackground": "#00000000",
+          "pressedBackground": "#D3B276",
+          "selectedBackground": "#D3B276",
+          "disabledBackground": "#22282a"
+        }
+      },
+      {
+        "id": "wayfarer_say_quick_history_text",
+        "kind": "text",
+        "name": "文字",
+        "objectId": "wayfarer_say_quick_history_owner",
+        "page": "say",
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "text": "历史",
+        "style": {
+          "fontSize": 16,
+          "textColor": "#F4ECD9",
+          "hoverTextColor": "#D3B276",
+          "align": "center",
+          "textBox": "caption"
+        }
+      },
+      {
+        "id": "wayfarer_say_quick_history",
+        "page": "say",
+        "name": "点击交互",
+        "kind": "button",
+        "text": "",
+        "hoverSoundId": null,
+        "clickSoundId": null,
+        "style": {
+          "background": "#00000000",
+          "hoverBackground": "#00000000",
+          "pressedBackground": "#00000000",
+          "selectedBackground": "#00000000",
+          "disabledBackground": "#00000000",
+          "borderWidth": 0
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "wayfarer_say_quick_history_owner",
+        "buttonBehaviors": {
+          "tooltipFromText": false
+        },
+        "skin": {
+          "hideText": true
+        }
+      },
+      {
+        "id": "wayfarer_say_quick_skip_visual",
+        "kind": "image",
+        "name": "图像",
+        "objectId": "wayfarer_say_quick_skip_owner",
+        "page": "say",
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "text": "",
+        "style": {
+          "background": "#00000000",
+          "hoverBackground": "#00000000",
+          "pressedBackground": "#D3B276",
+          "selectedBackground": "#D3B276",
+          "disabledBackground": "#22282a"
+        }
+      },
+      {
+        "id": "wayfarer_say_quick_skip_text",
+        "kind": "text",
+        "name": "文字",
+        "objectId": "wayfarer_say_quick_skip_owner",
+        "page": "say",
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "text": "跳过",
+        "style": {
+          "fontSize": 16,
+          "textColor": "#F4ECD9",
+          "hoverTextColor": "#D3B276",
+          "align": "center",
+          "textBox": "caption"
+        }
+      },
+      {
+        "id": "wayfarer_say_quick_skip",
+        "page": "say",
+        "name": "点击交互",
+        "kind": "button",
+        "text": "",
+        "hoverSoundId": null,
+        "clickSoundId": null,
+        "style": {
+          "background": "#00000000",
+          "hoverBackground": "#00000000",
+          "pressedBackground": "#00000000",
+          "selectedBackground": "#00000000",
+          "disabledBackground": "#00000000",
+          "borderWidth": 0
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "wayfarer_say_quick_skip_owner",
+        "buttonBehaviors": {
+          "tooltipFromText": false
+        },
+        "skin": {
+          "hideText": true
+        }
+      },
+      {
+        "id": "wayfarer_say_quick_auto_visual",
+        "kind": "image",
+        "name": "图像",
+        "objectId": "wayfarer_say_quick_auto_owner",
+        "page": "say",
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "text": "",
+        "style": {
+          "background": "#00000000",
+          "hoverBackground": "#00000000",
+          "pressedBackground": "#D3B276",
+          "selectedBackground": "#D3B276",
+          "disabledBackground": "#22282a"
+        }
+      },
+      {
+        "id": "wayfarer_say_quick_auto_text",
+        "kind": "text",
+        "name": "文字",
+        "objectId": "wayfarer_say_quick_auto_owner",
+        "page": "say",
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "text": "自动",
+        "style": {
+          "fontSize": 16,
+          "textColor": "#F4ECD9",
+          "hoverTextColor": "#D3B276",
+          "align": "center",
+          "textBox": "caption"
+        }
+      },
+      {
+        "id": "wayfarer_say_quick_auto",
+        "page": "say",
+        "name": "点击交互",
+        "kind": "button",
+        "text": "",
+        "hoverSoundId": null,
+        "clickSoundId": null,
+        "style": {
+          "background": "#00000000",
+          "hoverBackground": "#00000000",
+          "pressedBackground": "#00000000",
+          "selectedBackground": "#00000000",
+          "disabledBackground": "#00000000",
+          "borderWidth": 0
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "wayfarer_say_quick_auto_owner",
+        "buttonBehaviors": {
+          "tooltipFromText": false
+        },
+        "skin": {
+          "hideText": true
+        }
+      },
+      {
+        "id": "wayfarer_say_quick_save_visual",
+        "kind": "image",
+        "name": "图像",
+        "objectId": "wayfarer_say_quick_save_owner",
+        "page": "say",
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "text": "",
+        "style": {
+          "background": "#00000000",
+          "hoverBackground": "#00000000",
+          "pressedBackground": "#D3B276",
+          "selectedBackground": "#D3B276",
+          "disabledBackground": "#22282a"
+        }
+      },
+      {
+        "id": "wayfarer_say_quick_save_text",
+        "kind": "text",
+        "name": "文字",
+        "objectId": "wayfarer_say_quick_save_owner",
+        "page": "say",
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "text": "存档",
+        "style": {
+          "fontSize": 16,
+          "textColor": "#F4ECD9",
+          "hoverTextColor": "#D3B276",
+          "align": "center",
+          "textBox": "caption"
+        }
+      },
+      {
+        "id": "wayfarer_say_quick_save",
+        "page": "say",
+        "name": "点击交互",
+        "kind": "button",
+        "text": "",
+        "hoverSoundId": null,
+        "clickSoundId": null,
+        "style": {
+          "background": "#00000000",
+          "hoverBackground": "#00000000",
+          "pressedBackground": "#00000000",
+          "selectedBackground": "#00000000",
+          "disabledBackground": "#00000000",
+          "borderWidth": 0
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "wayfarer_say_quick_save_owner",
+        "buttonBehaviors": {
+          "tooltipFromText": false
+        },
+        "skin": {
+          "hideText": true
+        }
+      },
+      {
+        "id": "wayfarer_say_quick_load_visual",
+        "kind": "image",
+        "name": "图像",
+        "objectId": "wayfarer_say_quick_load_owner",
+        "page": "say",
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "text": "",
+        "style": {
+          "background": "#00000000",
+          "hoverBackground": "#00000000",
+          "pressedBackground": "#D3B276",
+          "selectedBackground": "#D3B276",
+          "disabledBackground": "#22282a"
+        }
+      },
+      {
+        "id": "wayfarer_say_quick_load_text",
+        "kind": "text",
+        "name": "文字",
+        "objectId": "wayfarer_say_quick_load_owner",
+        "page": "say",
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "text": "读档",
+        "style": {
+          "fontSize": 16,
+          "textColor": "#F4ECD9",
+          "hoverTextColor": "#D3B276",
+          "align": "center",
+          "textBox": "caption"
+        }
+      },
+      {
+        "id": "wayfarer_say_quick_load",
+        "page": "say",
+        "name": "点击交互",
+        "kind": "button",
+        "text": "",
+        "hoverSoundId": null,
+        "clickSoundId": null,
+        "style": {
+          "background": "#00000000",
+          "hoverBackground": "#00000000",
+          "pressedBackground": "#00000000",
+          "selectedBackground": "#00000000",
+          "disabledBackground": "#00000000",
+          "borderWidth": 0
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "wayfarer_say_quick_load_owner",
+        "buttonBehaviors": {
+          "tooltipFromText": false
+        },
+        "skin": {
+          "hideText": true
+        }
+      },
+      {
+        "id": "wayfarer_say_quick_preferences_visual",
+        "kind": "image",
+        "name": "图像",
+        "objectId": "wayfarer_say_quick_preferences_owner",
+        "page": "say",
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "text": "",
+        "style": {
+          "background": "#00000000",
+          "hoverBackground": "#00000000",
+          "pressedBackground": "#D3B276",
+          "selectedBackground": "#D3B276",
+          "disabledBackground": "#22282a"
+        }
+      },
+      {
+        "id": "wayfarer_say_quick_preferences_text",
+        "kind": "text",
+        "name": "文字",
+        "objectId": "wayfarer_say_quick_preferences_owner",
+        "page": "say",
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "text": "设置",
+        "style": {
+          "fontSize": 16,
+          "textColor": "#F4ECD9",
+          "hoverTextColor": "#D3B276",
+          "align": "center",
+          "textBox": "caption"
+        }
+      },
+      {
+        "id": "wayfarer_say_quick_preferences",
+        "page": "say",
+        "name": "点击交互",
+        "kind": "button",
+        "text": "",
+        "hoverSoundId": null,
+        "clickSoundId": null,
+        "style": {
+          "background": "#00000000",
+          "hoverBackground": "#00000000",
+          "pressedBackground": "#00000000",
+          "selectedBackground": "#00000000",
+          "disabledBackground": "#00000000",
+          "borderWidth": 0
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "wayfarer_say_quick_preferences_owner",
+        "buttonBehaviors": {
+          "tooltipFromText": false
+        },
+        "skin": {
+          "hideText": true
+        }
+      },
+      {
+        "id": "martial_card_day_part_0",
+        "page": "say",
+        "name": "图像",
+        "kind": "image",
+        "text": "",
+        "style": {
+          "background": "#203B38",
+          "borderColor": "#D3B276",
+          "borderWidth": 1,
+          "radius": 4
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "martial_card_day_part_0_owner"
+      },
+      {
+        "id": "martial_card_day_part_1",
+        "page": "say",
+        "name": "文字",
+        "kind": "text",
+        "text": "日程",
+        "style": {
+          "fontSize": 19,
+          "textColor": "#BCBDA9"
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "martial_card_day_part_1_owner"
+      },
+      {
+        "id": "martial_card_day_part_2",
+        "page": "say",
+        "name": "文字",
+        "kind": "text",
+        "text": "",
+        "style": {
+          "fontSize": 32,
+          "textColor": "#F4ECD9"
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "martial_card_day_part_2_owner",
+        "propertyControls": {
+          "text": {
+            "mode": "follow",
+            "parameterId": "martial_day",
+            "format": {
+              "version": 1,
+              "decimals": 0
+            }
+          }
+        }
+      },
+      {
+        "id": "martial_card_courage_part_0",
+        "page": "say",
+        "name": "图像",
+        "kind": "image",
+        "text": "",
+        "style": {
+          "background": "#203B38",
+          "borderColor": "#D3B276",
+          "borderWidth": 1,
+          "radius": 4
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "martial_card_courage_part_0_owner"
+      },
+      {
+        "id": "martial_card_courage_part_1",
+        "page": "say",
+        "name": "文字",
+        "kind": "text",
+        "text": "胆识",
+        "style": {
+          "fontSize": 19,
+          "textColor": "#BCBDA9"
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "martial_card_courage_part_1_owner"
+      },
+      {
+        "id": "martial_card_courage_part_2",
+        "page": "say",
+        "name": "文字",
+        "kind": "text",
+        "text": "",
+        "style": {
+          "fontSize": 32,
+          "textColor": "#F4ECD9"
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "martial_card_courage_part_2_owner",
+        "propertyControls": {
+          "text": {
+            "mode": "follow",
+            "parameterId": "martial_courage",
+            "format": {
+              "version": 1,
+              "decimals": 0
+            }
+          }
+        }
+      },
+      {
+        "id": "martial_card_skill_part_0",
+        "page": "say",
+        "name": "图像",
+        "kind": "image",
+        "text": "",
+        "style": {
+          "background": "#203B38",
+          "borderColor": "#D3B276",
+          "borderWidth": 1,
+          "radius": 4
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "martial_card_skill_part_0_owner"
+      },
+      {
+        "id": "martial_card_skill_part_1",
+        "page": "say",
+        "name": "文字",
+        "kind": "text",
+        "text": "身法",
+        "style": {
+          "fontSize": 19,
+          "textColor": "#BCBDA9"
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "martial_card_skill_part_1_owner"
+      },
+      {
+        "id": "martial_card_skill_part_2",
+        "page": "say",
+        "name": "文字",
+        "kind": "text",
+        "text": "",
+        "style": {
+          "fontSize": 32,
+          "textColor": "#F4ECD9"
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "martial_card_skill_part_2_owner",
+        "propertyControls": {
+          "text": {
+            "mode": "follow",
+            "parameterId": "martial_skill",
+            "format": {
+              "version": 1,
+              "decimals": 0
+            }
+          }
+        }
+      },
+      {
+        "id": "martial_trial_result",
+        "page": "say",
+        "name": "图像",
+        "kind": "image",
+        "text": "",
+        "style": {
+          "background": "#203B38"
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "martial_trial_result_owner"
+      },
+      {
+        "id": "martial_trial_caption",
+        "page": "say",
+        "name": "文字",
+        "kind": "text",
+        "text": "",
+        "style": {
+          "fontSize": 25,
+          "textColor": "#F4ECD9"
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "martial_trial_caption_owner",
+        "propertyControls": {
+          "text": {
+            "mode": "follow",
+            "parameterId": "martial_result_text"
+          }
+        }
+      },
+      {
+        "id": "wayfarer_say_trial_total_label",
+        "page": "say",
+        "name": "文字",
+        "kind": "text",
+        "text": "总值",
+        "style": {
+          "fontSize": 20,
+          "textColor": "#F4ECD9"
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "wayfarer_say_trial_total_label_owner"
+      },
+      {
+        "id": "martial_trial_total",
+        "page": "say",
+        "name": "文字",
+        "kind": "text",
+        "text": "",
+        "style": {
+          "fontSize": 34,
+          "textColor": "#F4ECD9"
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "martial_trial_total_owner",
+        "propertyControls": {
+          "text": {
+            "mode": "follow",
+            "parameterId": "martial_score",
+            "format": {
+              "version": 1,
+              "decimals": 0
+            }
+          }
+        }
+      },
+      {
+        "id": "wayfarer_say_trial_once",
+        "page": "say",
+        "name": "文字",
+        "kind": "text",
+        "text": "一次检定 · 随存档保存",
+        "style": {
+          "fontSize": 17,
+          "textColor": "#F4ECD9"
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "wayfarer_say_trial_once_owner"
+      },
+      {
+        "id": "martial_incompatible_panel",
+        "page": "say",
+        "name": "图像",
+        "kind": "image",
+        "text": "",
+        "style": {
+          "background": "#60362D"
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "martial_incompatible_panel_owner"
+      },
+      {
+        "id": "martial_incompatible_text",
+        "page": "say",
+        "name": "文字",
+        "kind": "text",
+        "text": "这份手札的状态版本与当前玩法不兼容，已暂停日程和检定。原有数值与存档不会被转换；请使用匹配的玩法版本，或联系作品作者。",
+        "style": {
+          "fontSize": 24,
+          "textColor": "#F4ECD9"
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "martial_incompatible_text_owner"
+      },
+      {
+        "id": "studio_ui_say_owner",
+        "page": "say",
+        "kind": "panel",
+        "objectRoot": true,
+        "text": "",
+        "name": "对话控制器",
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0,
+        "controller": {
+          "version": 1,
+          "routes": [
+            {
+              "targetId": "wayfarer_say_quick_rollback",
+              "kind": "action",
+              "action": "rollback"
+            },
+            {
+              "targetId": "wayfarer_say_quick_history",
+              "kind": "action",
+              "action": "history"
+            },
+            {
+              "targetId": "wayfarer_say_quick_skip",
+              "kind": "action",
+              "action": "skip"
+            },
+            {
+              "targetId": "wayfarer_say_quick_auto",
+              "kind": "action",
+              "action": "auto"
+            },
+            {
+              "targetId": "wayfarer_say_quick_save",
+              "kind": "action",
+              "action": "save"
+            },
+            {
+              "targetId": "wayfarer_say_quick_load",
+              "kind": "action",
+              "action": "load"
+            },
+            {
+              "targetId": "wayfarer_say_quick_preferences",
+              "kind": "action",
+              "action": "preferences"
+            }
+          ]
+        }
+      },
+      {
+        "id": "studio_ui_say_text",
+        "page": "say",
+        "kind": "panel",
+        "objectRoot": true,
+        "text": "",
+        "name": "对白呈现",
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0,
+        "scriptBehaviors": [
+          {
+            "id": "studio_ui_say_interaction",
+            "graphId": "studio_dialogue_presentation",
+            "event": "show",
+            "inputs": {
+              "speaker": {
+                "source": "component",
+                "componentId": "wayfarer_say_speaker"
+              },
+              "dialogue": {
+                "source": "component",
+                "componentId": "wayfarer_say_dialogue"
+              }
+            },
+            "definition": true
+          }
+        ]
+      }
+    ],
+    "customPages": []
+  }
+}

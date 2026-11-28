@@ -6,6 +6,11 @@ export function visualRule(object: VisualObject, phase: keyof VisualTransitions)
   return object.visualTransitions?.[phase] ?? (phase === 'replace' ? object.visualTransitions?.enter : undefined) ?? noVisualTransition;
 }
 export const visualTransitionSeconds = (rule?: ActorTransitionRule): number => rule && rule.mode !== 'none' ? rule.duration : 0;
+export function isStaticVisualLeaf(object: VisualObject) {
+  return (object.content === 'solid' || object.content === 'image' || object.content === 'text') &&
+    object.keyframes.length === 1 && !object.curves && !object.ripple && !object.dissolve && !object.textMotion &&
+    !visualTransitionSeconds(object.visualTransitions?.enter) && !visualTransitionSeconds(object.visualTransitions?.exit);
+}
 export function visualLifetime(object: VisualObject): number {
   return object.persistent ? Infinity : object.content === 'video' && !object.loop && object.sourceDuration !== undefined
     ? Math.min(object.duration, Math.max(0, object.sourceDuration - (object.mediaOffset ?? 0))) : object.duration;

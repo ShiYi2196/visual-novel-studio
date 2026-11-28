@@ -1,4 +1,4 @@
-import type { BlueprintGraph, BlueprintNode, Project, VariableValue } from './model';
+import type { BlueprintGraph, BlueprintNode, BlueprintValue, Project } from './model';
 import { blueprintInputSource, blueprintInputValue, blueprintOutputLabel } from './blueprint';
 import { blueprintChoiceDefinition, blueprintChoicePinId } from './blueprint-choice';
 import { blueprintExecutionOutputs } from './blueprint-execution-ports';
@@ -29,7 +29,13 @@ export interface UiFlowRoutePath {
 export interface UiFlowRouteAnalysis { limited: boolean }
 
 const maxPaths = 4, maxSteps = 32, maxVisits = 2048;
-const literal = (value: VariableValue | undefined) => value === undefined ? '未设置' : typeof value === 'boolean' ? value ? '开启' : '关闭' : typeof value === 'string' ? value ? '“' + value.slice(0, 160) + (value.length > 160 ? '…' : '') + '”' : '空文字' : String(value);
+function literal(value: BlueprintValue | undefined): string {
+  if (value === undefined) return '未设置';
+  if (typeof value === 'boolean') return value ? '开启' : '关闭';
+  if (typeof value === 'string') return value ? '“' + value.slice(0, 160) + (value.length > 160 ? '…' : '') + '”' : '空文字';
+  const text = typeof value === 'object' ? JSON.stringify(value) : String(value);
+  return text.slice(0, 160) + (text.length > 160 ? '…' : '');
+}
 
 function append(path: UiFlowRoutePath, step: UiFlowRouteStep): UiFlowRoutePath {
   const steps = [...path.steps, step], limited = path.limited || steps.length > maxSteps;

@@ -67,7 +67,7 @@ const drag = async (target: Locator, dx: number, dy = 0) => {
   await page.mouse.move(x, y); await page.mouse.down();
   await page.mouse.move(x + dx, y + dy, { steps: 10 }); await page.mouse.up();
 };
-const parameter = (name: string) => page.locator('.timeline-parameter').filter({ has: page.locator(':scope > span', { hasText: name }) });
+const parameter = (key: string) => page.locator(`.timeline-parameter[data-parameter-key="${key}"]`);
 const waveformHeight = async (clip: Locator, from: number, to: number) => clip.locator('.timeline-audio-waveform canvas').evaluate((canvas: HTMLCanvasElement, range) => {
   const data = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data;
   const left = Math.floor(range[0] * canvas.width), right = Math.ceil(range[1] * canvas.width);
@@ -108,8 +108,11 @@ try {
   await drag(music.locator('.timeline-fade-in'), 60); await expect(field('音频淡入秒数')).toHaveValue('1');
   await drag(music.locator('.timeline-fade-out'), -60); await expect(field('音频淡出秒数')).toHaveValue('1');
   await expect(music.locator('.timeline-fade-region')).toHaveCount(2);
-  await parameter('音频素材').getByRole('button', { name: '设为素材参数', exact: true }).click();
-  await parameter('淡出秒数').getByRole('button', { name: '设为参数', exact: true }).click();
+  const parameters = page.locator('.timeline-clip-parameters');
+  if (!await parameters.evaluate(element => (element as HTMLDetailsElement).open)) await parameters.locator(':scope > summary').click();
+  await parameters.getByLabel('属性来源筛选', { exact: true }).selectOption('all');
+  await parameter('clip_assetId').getByRole('button', { name: '设为时间轴变量', exact: true }).click();
+  await parameter('clip_fadeOut').getByRole('button', { name: '设为时间轴变量', exact: true }).click();
   await drag(music.locator('.timeline-fade-out'), -60);
   await expect(music.locator('.timeline-fade-out')).toHaveAttribute('aria-valuenow', '2');
   let stored = await save(), graph = stored.blueprints.find(item => item.id === timeline.id)!;
@@ -117,7 +120,7 @@ try {
   assert.equal(audioInput.defaultValue, 'music');
   assert.equal(performanceTimeline(stored, graph).actionsByNode.get(musicId)?.find(action => action.kind === 'audioClip')?.fadeOut, 2);
   await page.getByRole('tab', { name: '时间轴组件', exact: true }).click();
-  const audioDefault = page.locator('.timeline-public-parameter').filter({ has: page.getByLabel('参数名称 ' + audioInput.name, { exact: true }) }).getByRole('combobox');
+  const audioDefault = page.locator('.timeline-public-parameter').filter({ has: page.getByLabel('变量名称 ' + audioInput.name, { exact: true }) }).getByRole('combobox');
   await audioDefault.fill('替换音乐'); await page.getByRole('option').filter({ hasText: '替换音乐' }).click();
   await expect(waveform).toHaveAttribute('data-waveform-state', 'ready');
   await expect.poll(() => waveformHeight(music, 1.4 / 5, 1.6 / 5)).toBeLessThanOrEqual(2);
@@ -158,8 +161,9 @@ try {
   await expect(field('片段显示时长')).toHaveValue('3');
   await drag(video.locator('.timeline-fade-in'), 60); await expect(field('淡入 秒')).toHaveValue('1');
   await drag(video.locator('.timeline-fade-out'), -60); await expect(field('淡出 秒')).toHaveValue('1');
-  await page.locator('.visual-clip-inspector').getByRole('tab', { name: '可替换参数', exact: true }).click();
-  await page.locator('.visual-parameter-row[data-parameter-key="assetId"]').getByRole('button', { name: '公开到时间轴', exact: true }).click();
+  await page.locator('.visual-clip-inspector').getByRole('tab', { name: '变量', exact: true }).click();
+  await page.getByLabel('属性来源筛选', { exact: true }).selectOption('all');
+  await page.locator('.visual-parameter-row[data-parameter-key="assetId"]').getByRole('button', { name: '设为时间轴变量', exact: true }).click();
   await page.locator('.visual-clip-inspector').getByRole('tab', { name: '基础', exact: true }).click();
   await field('音量 %').fill('35'); await field('音量 %').press('Tab');
   await page.mouse.click(ruler.x + 130 + 1.5 * 60, ruler.y + 12);

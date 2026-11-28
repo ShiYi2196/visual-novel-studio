@@ -10,7 +10,7 @@ import { pythonLiteral } from './literals';
 import { flowPageOpening } from '../core/ui-page-opening';
 import { gameFlowTransitionRuntime } from './game-flow-transition-runtime';
 
-export function createGameFlowRuntime(project: Project, preview?: PreviewOptions): string {
+export function createGameFlowRuntime(project: Project, preview?: PreviewOptions, extendedMusic = false): string {
   const flow = gameFlow(project);
   const beforeTitle = gameFlowRoute(project, 'beforeTitle').steps;
   const beforeNewGame = gameFlowRoute(project, 'beforeNewGame').steps;
@@ -199,7 +199,7 @@ label before_main_menu:
     $ vn_bp_async_clear()
     $ vn_ui_clear_pages()
     $ vn_flow_end_step()
-${beforeTitle.length || transition(flowEntry.beforeTitle) !== undefined ? `    if vn_flow_should_play():
+${extendedMusic ? '    $ vn_bgm_reset()\n' : ''}${beforeTitle.length || transition(flowEntry.beforeTitle) !== undefined ? `    if vn_flow_should_play():
 ${beforeTitle.length ? `        # Enter once, before an authored step can start its own music.
         $ renpy.music.stop(channel="music", fadeout=0)
 ` : ''}        call vn_game_flow_before_title from vn_game_flow_before_title_entry
@@ -226,7 +226,9 @@ label main_menu:
     # This is the title host even when reload restores its settings screen.
     # Start alongside its reveal, never before the opening. A silent title also
     # clears a music track deliberately authored by the preceding opening.
-    if vn_main_menu_music:
+${extendedMusic ? '    $ vn_bgm_reset()\n' : ''}    if "ui:main" in vn_ui_page_audio_definitions:
+        $ vn_ui_page_audio_show("ui:main", "title", title=True)
+    elif vn_main_menu_music:
         $ renpy.music.play(vn_main_menu_music, channel="music", if_changed=True, fadein=vn_main_menu_music_fadein)
     else:
         $ renpy.music.stop(channel="music", fadeout=0)

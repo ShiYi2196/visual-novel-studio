@@ -2,16 +2,21 @@ import type { Project } from '../core/model';
 import { uiPages } from '../core/ui-pages';
 import { uiPageLifecycleHandlers } from '../core/ui-logic';
 import { uiPageLifecyclePhases, uiPageInterface, uiPageParameterDefault, uiPageClosedOperations } from '../core/ui-page-interface';
-import { pythonLiteral } from './literals';
+import { confirmationPageInterface, isConfirmationPage } from '../core/ui-confirmation';
+import { uiTransformFields } from '../core/ui-transform-value';
+import type { UiPageInterface } from '../core/model';
+import { pythonBlockLiteral, pythonLiteral } from './literals';
 
 /** Saved records share the existing page-token owner; callbacks are not a second state scope. */
 export function createUiPageInterfaceRuntime(project: Project): string {
-  const definitions = Object.fromEntries(uiPages(project).map(page => {
-    const definition = uiPageInterface(project, page.id);
+  const pages = uiPages(project);
+  const metadata = (definition: UiPageInterface | undefined) => {
     const parameters = (direction: 'inputs' | 'outputs') => Object.fromEntries((definition?.[direction] ?? []).map(parameter => [parameter.id, { type: parameter.dataType, name: parameter.name, required: parameter.required, hasDefault: parameter.defaultValue !== undefined, initial: uiPageParameterDefault(parameter) }]));
-    return [page.id, { version: definition?.version ?? 1, declared: !!definition, inputs: parameters('inputs'), outputs: parameters('outputs') }];
-  }));
-  const handlers = Object.fromEntries(uiPages(project).map(page => [page.id, Object.fromEntries(Object.keys(uiPageLifecyclePhases).map(phase => [phase, uiPageLifecycleHandlers(project, page.id, phase)]))]));
+    return { version: definition?.version ?? 1, declared: !!definition, inputs: parameters('inputs'), outputs: parameters('outputs') };
+  };
+  const definitions = Object.fromEntries(pages.map(page => [page.id, metadata(uiPageInterface(project, page.id))]));
+  const confirmations = Object.fromEntries(pages.filter(page => isConfirmationPage(project, page.id)).map(page => [page.id, metadata(confirmationPageInterface(project, page.id))]));
+  const handlers = Object.fromEntries(pages.map(page => [page.id, Object.fromEntries(Object.keys(uiPageLifecyclePhases).map(phase => [phase, uiPageLifecycleHandlers(project, page.id, phase)]))]));
   return `default vn_ui_interface_records = {}
 default vn_ui_interface_recovery = {}
 default vn_ui_lifecycle_failures = []
@@ -20,17 +25,47 @@ default vn_ui_native_open_request = None
 default vn_ui_last_page_completion = {}
 
 init python:
-    vn_ui_interfaces = ${pythonLiteral(definitions)}
+    vn_ui_interfaces = ${pythonBlockLiteral(definitions, 1)}
+    vn_ui_confirmation_interfaces = ${pythonBlockLiteral(confirmations, 1)}
     vn_ui_lifecycle_handlers = ${pythonLiteral(handlers)}
+    vn_ui_transform_fields = frozenset(${pythonLiteral(uiTransformFields)})
 
-    def vn_ui_interface_definition(page_id):
-        definition = vn_ui_interfaces.get(page_id)
+    def vn_ui_interface_definition(page_id, confirmation=False):
+        definition = (vn_ui_confirmation_interfaces if confirmation else vn_ui_interfaces).get(page_id)
         if definition is None or definition.get("version") != 1:
             raise Exception("页面接口不存在或版本不受支持，请在编辑器中修复。")
         return definition
 
+    def vn_ui_interface_finite(value):
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return False
+        try:
+            return __import__("math").isfinite(value)
+        except OverflowError:
+            return False
+
+    def vn_ui_transform_valid(value):
+        import builtins
+        if not isinstance(value, builtins.dict) or not vn_ui_transform_fields.issuperset(value):
+            return False
+        for field, number in value.items():
+            if not vn_ui_interface_finite(number):
+                return False
+            if field in ("width", "height") and number < 0 or field in ("anchorX", "anchorY", "pivotX", "pivotY", "opacity") and not 0 <= number <= 1:
+                return False
+        return True
+
     def vn_ui_interface_valid(kind, value):
-        return isinstance(value, bool) if kind == "boolean" else not isinstance(value, bool) and isinstance(value, (int, float)) and __import__("math").isfinite(value) if kind == "number" else isinstance(value, str)
+        if kind == "uiTransform":
+            return vn_ui_transform_valid(value)
+        return isinstance(value, bool) if kind == "boolean" else vn_ui_interface_finite(value) if kind == "number" else isinstance(value, str)
+
+    def vn_ui_interface_copy(value):
+        import builtins
+        return dict(value) if isinstance(value, builtins.dict) else value
+
+    def vn_ui_interface_copy_values(values):
+        return {name: vn_ui_interface_copy(value) for name, value in values.items()}
 
     def vn_ui_interface_check(page_id, contract_id):
         actual = vn_ui_interface_definition(page_id)
@@ -41,11 +76,11 @@ init python:
                     raise Exception("实际页面的输入或结果与蓝图声明接口不兼容：" + parameter["name"])
         return page_id
 
-    def vn_ui_interface_inputs(page_id, supplied=None, system=False, migrating=False):
-        definition = vn_ui_interface_definition(page_id)
+    def vn_ui_interface_inputs(page_id, supplied=None, system=False, migrating=False, confirmation=False):
+        definition = vn_ui_interface_definition(page_id, confirmation)
         supplied = dict(supplied or {})
         if not definition.get("declared"):
-            return supplied
+            return vn_ui_interface_copy_values(supplied)
         values = {}
         for name, parameter in definition["inputs"].items():
             if name not in supplied and parameter["required"] and not parameter["hasDefault"] and not migrating:
@@ -55,7 +90,7 @@ init python:
                 if not migrating:
                     raise Exception("页面输入类型不匹配：" + parameter["name"])
                 value = parameter["initial"]
-            values[name] = value
+            values[name] = vn_ui_interface_copy(value)
         if not migrating and any(name not in definition["inputs"] for name in supplied):
             raise Exception("页面输入定义已不存在。")
         return values
@@ -74,11 +109,13 @@ init python:
         renpy.retain_after_load()
         return record
 
-    def vn_ui_interface_prepare(page_id, inputs=None, system=False, task=None, migrated=False):
+    def vn_ui_interface_prepare(page_id, inputs=None, system=False, task=None, migrated=False, confirmation=False):
         task = task or vn_bp_task_create(page_id)
         key = vn_ui_interface_key(task)
-        definition = vn_ui_interface_definition(page_id)
-        record = dict(version=1, page=page_id, key=key, task=task, inputs=vn_ui_interface_inputs(page_id, inputs, system, migrated), outputs={name: parameter["initial"] for name, parameter in definition["outputs"].items()}, created=bool(migrated), createdDone=bool(migrated), focused=False, requestSerial=0)
+        confirmation = confirmation or bool((task.get("native") or {}).get("confirmation"))
+        definition = vn_ui_interface_definition(page_id, confirmation)
+        record = dict(version=1, page=page_id, key=key, task=task, inputs=vn_ui_interface_inputs(page_id, inputs, system, migrated, confirmation), outputs={name: vn_ui_interface_copy(parameter["initial"]) for name, parameter in definition["outputs"].items()}, created=bool(migrated), createdDone=bool(migrated), focused=False, requestSerial=0)
+        if confirmation: record["confirmation"] = True
         return vn_ui_interface_store(key, record)
 
     def vn_ui_interface_record(page_id, readonly=False):
@@ -99,32 +136,44 @@ init python:
             raise Exception("存档中的页面接口记录版本不受支持。")
         return record
 
-    def vn_ui_interface_parameter(page_id, direction, name, expected_type=None):
-        parameter = vn_ui_interface_definition(page_id)[direction].get(name)
+    def vn_ui_interface_parameter(page_id, direction, name, expected_type=None, confirmation=False):
+        parameter = vn_ui_interface_definition(page_id, confirmation)[direction].get(name)
         if parameter is None or expected_type is not None and parameter["type"] != expected_type:
             raise Exception("页面参数已删除或类型与蓝图声明不兼容。")
         return parameter
 
     def vn_ui_interface_get(page_id, direction, name, expected_type=None):
-        parameter = vn_ui_interface_parameter(page_id, direction, name, expected_type)
-        value = vn_ui_interface_record(page_id, True)[direction].get(name, parameter["initial"])
+        record = vn_ui_interface_record(page_id, True)
+        parameter = vn_ui_interface_parameter(page_id, direction, name, expected_type, record.get("confirmation", False))
+        value = record[direction].get(name, parameter["initial"])
         # Older saved values of a changed type use the newly declared default.
-        return value if vn_ui_interface_valid(parameter["type"], value) else parameter["initial"]
+        return vn_ui_interface_copy(value if vn_ui_interface_valid(parameter["type"], value) else parameter["initial"])
+
+    def vn_ui_interface_live_transform(page_id, name):
+        definition = vn_ui_interfaces.get(page_id, {})
+        parameter = definition.get("inputs", {}).get(name, {})
+        if definition.get("version") != 1 or parameter.get("type") != "uiTransform":
+            return None
+        key = vn_ui_controller_page_key(page_id)
+        record = vn_ui_interface_records.get(key)
+        value = record.get("inputs", {}).get(name) if record and record.get("version") == 1 and key not in vn_ui_interface_recovery else None
+        return value if vn_ui_transform_valid(value) else parameter["initial"]
 
     def vn_ui_interface_set_output(page_id, name, value, expected_type=None):
-        parameter = vn_ui_interface_parameter(page_id, "outputs", name, expected_type)
+        record = vn_ui_interface_record(page_id)
+        parameter = vn_ui_interface_parameter(page_id, "outputs", name, expected_type, record.get("confirmation", False))
         if not vn_ui_interface_valid(parameter["type"], value):
             raise Exception("页面结果与声明类型不匹配。")
-        record = vn_ui_interface_record(page_id)
         outputs = dict(record["outputs"])
-        outputs[name] = value
+        outputs[name] = vn_ui_interface_copy(value)
         vn_ui_interface_store(record["key"], dict(record, outputs=outputs))
         renpy.restart_interaction()
-        return value
+        return vn_ui_interface_copy(value)
 
-    def vn_ui_interface_completion(page_id, result="", reason="completed", supplied=None, record=None):
-        definition = vn_ui_interface_definition(page_id)
-        outputs = {name: parameter["initial"] for name, parameter in definition["outputs"].items()}
+    def vn_ui_interface_completion(page_id, result="", reason="completed", supplied=None, record=None, confirmation=False):
+        confirmation = confirmation or bool((record or {}).get("confirmation"))
+        definition = vn_ui_interface_definition(page_id, confirmation)
+        outputs = {name: vn_ui_interface_copy(parameter["initial"]) for name, parameter in definition["outputs"].items()}
         if reason == "completed":
             values = dict((record or {}).get("outputs", {}))
             values.update(supplied or {})
@@ -138,7 +187,7 @@ init python:
                     if name in (supplied or {}):
                         raise Exception("页面返回参数类型不匹配。")
                     continue
-                outputs[name] = value
+                outputs[name] = vn_ui_interface_copy(value)
         return dict(page=page_id, instanceKey=(record or {}).get("key"), result=str(result), reason=reason, outputs=outputs)
 
     def vn_ui_interface_result(page_id, completion, expected_key=None):
@@ -153,13 +202,13 @@ init python:
         if record["key"] in vn_ui_interface_recovery:
             return
         completion = completion or {}
-        snapshot = dict(record, inputs=dict(record.get("inputs", {})), outputs=dict(completion.get("outputs", record.get("outputs", {}))))
+        snapshot = dict(record, inputs=vn_ui_interface_copy_values(record.get("inputs", {})), outputs=vn_ui_interface_copy_values(completion.get("outputs", record.get("outputs", {}))))
         context = dict(page=record["page"], phase=phase, snapshot=snapshot, requestId=request_id, key=record["key"])
         for handler in vn_ui_lifecycle_handlers.get(record["page"], {}).get(phase, []):
             if phase != "closed" and not vn_bp_task_alive(record["task"]):
                 break
             event_values = dict(result=completion.get("result", ""), reason=completion.get("reason", ""))
-            event_values.update({"out_" + name: value for name, value in snapshot["outputs"].items()})
+            event_values.update({"out_" + name: vn_ui_interface_copy(value) for name, value in snapshot["outputs"].items()})
             try:
                 vn_run_blueprint(handler["graphId"], handler["nodeId"], {handler["nodeId"]: event_values}, page_id=record["page"], lifecycle_context=context)
             except Exception as error:
@@ -264,7 +313,7 @@ init python:
         ranked = []
         visible = vn_ui_visible_page_order()
         for key, record in vn_ui_interface_records.items():
-            if vn_ui_page_sessions.get(record["page"], {}).get("opening", {}).get("input") == "none":
+            if not record["task"].get("native") and vn_ui_page_sessions.get(record["page"], {}).get("opening", {}).get("input") == "none":
                 continue
             if record.get("closing") or not record.get("createdDone", record.get("created")) or key in vn_ui_interface_recovery or not vn_bp_task_alive(record["task"]):
                 continue

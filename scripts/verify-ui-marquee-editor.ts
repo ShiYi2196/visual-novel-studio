@@ -492,7 +492,7 @@ try {
     await expect(marquee()).toHaveCount(0); await page!.mouse.up({ button: 'middle' }); await expectSelection(['under']);
     await drag(from, to, ['Alt']); await expectSelection(['under']);
     await page!.mouse.click(point.x, point.y, { button: 'right' });
-    const menu = page!.getByRole('menu', { name: '控件右键菜单', exact: true }); await expect(menu).toBeVisible();
+    const menu = page!.getByRole('menu', { name: '对象右键菜单', exact: true }); await expect(menu).toBeVisible();
     await expect(marquee()).toHaveCount(0);
     await begin(from, await gamePoint(780, 420)); await expect(menu).toHaveCount(0);
     await expect(marquee()).toHaveCount(1); await expectSelection(['under', 'over'], true);
@@ -588,7 +588,9 @@ try {
     await openPage('say');
     const native = page!.getByRole('button', { name: '编辑当前对白', exact: true }), origin = center(await box(native)), destination = await gamePoint(1200, 50);
     await begin(origin, destination); await expect(marquee()).toHaveCount(0); await finish(); await unchanged();
-    await native.click(); await expect(canvas().locator('[data-component-id]')).toHaveCount(1);
+    await native.click(); await expect(canvas().locator('[data-component-id]')).toHaveCount(3);
+    await expect(canvas().locator('.ui-component.text')).toHaveCount(1);
+    await expect(native).toHaveCount(0);
     await expect(button('保存界面')).toBeEnabled(); await button('撤销').click();
     await expect(canvas().locator('[data-component-id]')).toHaveCount(0); await expect(native).toBeVisible(); await unchanged();
   });

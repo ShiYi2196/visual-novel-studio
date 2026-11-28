@@ -1,5 +1,5 @@
 import { effectiveUiTheme, type PerformancePlayback, type Project } from './model';
-import { clonePreviewStage, finishPreviewPerformance, initialPreviewStage, linePreviewSnapshot, linePlaybackPlan, sampleLinePlayback, type LinePlaybackPlan, type PreviewSelection, type PreviewStage } from './line-preview';
+import { clonePreviewStage, finishPreviewPerformance, initialPreviewStage, linePreviewSnapshot, linePlaybackPlan, sampleLinePlayback, sampleLinePlaybackFrame, type LinePlaybackPlan, type PreviewSelection, type PreviewStage } from './line-preview';
 import { matches } from './preview-route';
 
 export function performanceTransitionDuration(settings?: PerformancePlayback): number {
@@ -28,7 +28,7 @@ export function followingPerformancePreview(project: Project, selection: Preview
     if (node.kind === 'passage' && node.lines[0]) { selected = { ...selection, nodeId: node.id, lineId: node.lines[0].id }; break; }
     if (node.kind === 'chapterTitle') {
       const before = clonePreviewStage(snapshot.after); finishPreviewPerformance(before, snapshot.actions);
-      return { sample: sampleLinePlayback(before, linePlaybackPlan(before, [{ ...node, kind: 'chapter', wait: true }]), 0) };
+      return { values, sample: sampleLinePlayback(before, linePlaybackPlan(before, [{ ...node, kind: 'chapter', wait: true }]), 0) };
     }
     if (node.kind === 'set' && (!node.when || matches(node.when, values))) values[node.variableId] = node.operation === 'add' ? Number(values[node.variableId]) + Number(node.value) : node.value;
     nextId = node.kind === 'condition' ? matches(node.condition, values) ? node.yes : node.no : node.kind === 'jump' || node.kind === 'call' ? node.target : 'next' in node ? node.next : undefined;
@@ -43,15 +43,23 @@ export function followingPerformancePreview(project: Project, selection: Preview
   // This is the following dialogue's static frame, revealed by the outgoing
   // performance transition. Sampling at zero freezes a blocking background
   // dissolve fully transparent and exposes the empty stage after the cover fades.
-  return { line: next.line, sample: sampleLinePlayback(before, plan, plan.dialogueAt) };
+  return { line: next.line, selection: selected, values: next.context.variables, sample: sampleLinePlayback(before, plan, plan.dialogueAt) };
 }
 
 export function samplePerformanceTransition(before: PreviewStage, plan: LinePlaybackPlan, settings: PerformancePlayback, milliseconds: number) {
+  return samplePerformance(before, plan, settings, milliseconds, sampleLinePlayback);
+}
+
+export function samplePerformanceTransitionFrame(before: PreviewStage, plan: LinePlaybackPlan, settings: PerformancePlayback, milliseconds: number) {
+  return samplePerformance(before, plan, settings, milliseconds, sampleLinePlaybackFrame);
+}
+
+function samplePerformance(before: PreviewStage, plan: LinePlaybackPlan, settings: PerformancePlayback, milliseconds: number, sample: typeof sampleLinePlayback) {
   const end = Math.max(plan.until, plan.dialogueAt), transition = settings.transition;
   const duration = performanceTransitionDuration(settings), outgoing = milliseconds >= end;
   const time = Math.max(0, milliseconds - end);
   const showingNext = outgoing && (!transition || transition.mode === 'none' || transition.mode === 'dissolve' || time >= (transition.outDuration + transition.hold) * 1000);
   const coverOpacity = !outgoing || transition?.mode !== 'color' ? 0 : time < transition.outDuration * 1000 ? time / Math.max(1, transition.outDuration * 1000) : time < (transition.outDuration + transition.hold) * 1000 ? 1 : Math.max(0, 1 - (time - (transition.outDuration + transition.hold) * 1000) / Math.max(1, transition.inDuration * 1000));
   const previousOpacity = transition?.mode === 'dissolve' && outgoing ? Math.max(0, 1 - time / Math.max(1, duration)) : 1;
-  return { sample: sampleLinePlayback(before, plan, Math.min(milliseconds, Math.max(0, end - .01))), outgoing, showingNext, coverOpacity, previousOpacity, duration, end };
+  return { sample: sample(before, plan, Math.min(milliseconds, Math.max(0, end - .01))), outgoing, showingNext, coverOpacity, previousOpacity, duration, end };
 }

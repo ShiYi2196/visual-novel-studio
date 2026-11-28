@@ -1,9 +1,10 @@
 import { z } from 'zod';
 import { uiPageOpeningSchema } from './ui-page-opening-schema';
 import { flowTransitionSchema } from './flow-transition-schema';
+import { blueprintValueSchema } from './ui-transform-value';
 
 const id = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/);
-const values = z.record(z.string(), z.union([z.string(), z.number().finite(), z.boolean()]));
+const values = z.record(z.string(), blueprintValueSchema);
 const common = { id, name: z.string().max(120).optional(), allowSkip: z.boolean().default(false) };
 export const gameFlowStepSchema = z.discriminatedUnion('kind', [
   z.object({ ...common, kind: z.literal('page'), pageId: z.union([id, z.string().regex(/^ui:[a-zA-Z]+$/)]), saveMode: z.enum(['save', 'load']).optional(), wait: z.boolean().default(true), modal: z.boolean().optional(), opening: uiPageOpeningSchema.optional(), completion: z.enum(['close', 'auto', 'confirm']).default('close'), duration: z.number().min(.05).max(3600).default(2), cancel: z.enum(['continue', 'title']).default('continue'), inputs: values.optional() }),

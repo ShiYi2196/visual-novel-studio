@@ -2,20 +2,26 @@ import { uiSaveMigrationRuntime } from './ui-save-migration-runtime';
 import { uiPageHostScreens } from '../core/ui-pages';
 import { createUiVideoRuntime, uiVideoDefaults } from './ui-video-runtime';
 import { createUiLayoutRuntime, uiLayoutEarly } from './ui-layout-runtime';
+import { createUiRepeatRuntime } from './ui-repeat-runtime';
 import { createUiImageRuntime, uiImageDefaults } from './ui-image-runtime';
 import { createUiControlRuntime } from './ui-control-runtime';
 import { createUiAnimationRuntime } from './ui-animation-runtime';
 import { createUiPropertyControlRuntime } from './ui-property-control-runtime';
+import { createUiComponentStateRuntime } from './ui-component-state-runtime';
 import { uiPropertyBatchRuntime } from './ui-property-batch-runtime';
 import { declaredUiComponents, effectiveUiComponents, effectiveUiTheme, type Project, type UiComponent, type UiSkin } from '../core/model';
-import { pythonLiteral } from './literals';
+import { pythonBlockLiteral, pythonLiteral } from './literals';
 import { uiPageBackgroundOpacity, uiProperties, type UiProperty } from '../core/ui';
 import { conditionExpression } from './expressions';
 import { uiClickSound, uiHoverSound } from '../core/ui-sound';
 import { uiPropertyDefaults, uiPropertyFallbacks } from '../core/ui-properties';
+import { uiTransformPropertyFields } from '../core/ui-transform-properties';
 import { uiAssetBinding } from '../core/ui-asset-binding';
 import { uiPageDefaults, uiPageRuntime, uiPageWaitScreen } from './ui-page-runtime';
-import { uiNativePageDefaults, uiNativePageRuntime } from './ui-native-page-runtime';
+import { createUiNativePageRuntime, uiNativePageDefaults } from './ui-native-page-runtime';
+import { uiPointerFocusEarly } from './ui-pointer-focus-runtime';
+import { createUiControllerPagePortRuntime } from './ui-controller-page-port-runtime';
+import { createUiPageMediaRuntime, uiPageMediaDefaults } from './ui-page-media-runtime';
 
 export function componentSkinData(project: Project, component: UiComponent) {
   return uiSkinData(project, component.skin);
@@ -30,7 +36,7 @@ export function uiSkinData(project: Project, source?: UiSkin) {
 }
 
 /** A native Ren'Py button with an actual held mouse state and release cancellation. */
-export function createUiRuntime(project: Project): string {
+export function createUiRuntime(project: Project, detachedMaster = false): string {
   project = { ...project, ui: effectiveUiTheme(project.ui) };
   const pages = Object.fromEntries([...new Set([...Object.keys(project.ui.pages ?? {}), 'history'])].map(page => [page, {
     ...project.ui.pages?.[page as UiComponent['page']],
@@ -54,7 +60,8 @@ export function createUiRuntime(project: Project): string {
   const assetBindings = Object.fromEntries(components.flatMap(c => { const variable = uiAssetBinding(project, c); return variable ? [[c.id, { parameterId: variable.id, kind: c.kind, property: c.kind === 'video' ? 'video' : 'image' }]] : []; }));
   const propertyFallbacks = Object.fromEntries(components.map(c => [c.id, Object.fromEntries((Object.keys(uiProperties) as UiProperty[]).map(key => [key, uiPropertyFallbacks(c, key)]))]));
   const componentPages = Object.fromEntries(components.map(c => [c.id, c.page === 'custom' ? project.ui.customPages.find(page => page.components.some(item => item.id === c.id))?.id ?? '' : 'ui:' + c.page]));
-  const conditions = components.map(c => `        ${pythonLiteral(c.id)}: {"visible": lambda: ${c.visibleWhen ? conditionExpression(project, c.visibleWhen) : 'True'}, "enabled": lambda: ${c.disabled ? 'False' : c.enabledWhen ? conditionExpression(project, c.enabledWhen) : 'True'}, "selected": lambda: ${c.selectedWhen ? conditionExpression(project, c.selectedWhen) : 'False'}},`).join('\n');
+  const transformInputs = Object.fromEntries(components.flatMap(component => component.objectRoot && component.transformInput?.pageId === componentPages[component.id] ? [[component.id, component.transformInput]] : []));
+  const conditions = components.map(c => `        ${pythonLiteral(c.id)}: {"visible": lambda: ${c.visible === false ? 'False' : c.visibleWhen ? conditionExpression(project, c.visibleWhen) : 'True'}, "enabled": lambda: ${c.disabled ? 'False' : c.enabledWhen ? conditionExpression(project, c.enabledWhen) : 'True'}, "selected": lambda: ${c.selectedWhen ? conditionExpression(project, c.selectedWhen) : 'False'}},`).join('\n');
   const minigames = Object.fromEntries((project.minigames ?? []).map(game => [game.id, game]));
   const customPages = Object.fromEntries((project.ui.customPages ?? []).map(page => [page.id, {
     name: page.name,
@@ -68,6 +75,7 @@ export function createUiRuntime(project: Project): string {
 default vn_ui_page_results = {}
 ${uiPageDefaults}
 ${uiNativePageDefaults}
+${uiPageMediaDefaults}
 
 python early:
     import pygame_sdl2 as vn_ui_pygame
@@ -99,11 +107,70 @@ ${uiLayoutEarly}
 
     renpy.register_sl_displayable("vn_ui_input_gate", VnUiInputGate, "fixed", nchildren=1).add_property("vn_interactive")
 
+    class VnUiObjectState(object):
+        def __init__(self):
+            from weakref import WeakSet
+            self.publisher = None
+            self.prefix = None
+            self.receivers = WeakSet()
+
+        def __reduce__(self):
+            return (type(self), ())
+
+        def bind(self, button):
+            from weakref import ref
+            self.publisher = ref(button)
+
+        def publish(self, button, prefix):
+            if self.publisher is None or self.publisher() is not button or self.prefix == prefix:
+                return
+            self.prefix = prefix
+            for receiver in self.receivers:
+                receiver.vn_refresh_object_state()
+
+    def vn_ui_skin_style(displayable, prefix):
+        cached = getattr(displayable, "vn_skin_styles", None)
+        if cached is not None and displayable.style is not cached[0] and displayable.style is not cached[1]:
+            cached = displayable.vn_skin_styles = None
+        if "activate" not in prefix or "insensitive" in prefix:
+            if cached is not None and displayable.style is not cached[0]:
+                displayable.style = cached[0]
+                renpy.redraw(displayable, 0)
+            return
+        if cached is None:
+            original = displayable.style
+            chain, seen, current = [], set(), original
+            while current is not None and id(current) not in seen:
+                seen.add(id(current))
+                chain.append(current)
+                current = renpy.style.styles.get(current.parent)
+            overrides = {}
+            for source in reversed(chain):
+                authored = {}
+                for properties in source.properties:
+                    authored.update(properties)
+                for name, value in authored.items():
+                    if name.startswith("activate_") and name[9:] in renpy.style.all_properties:
+                        overrides["hover_" + name[9:]] = value
+                        overrides["selected_hover_" + name[9:]] = value
+                for name, value in authored.items():
+                    if name.startswith("selected_activate_") and name[18:] in renpy.style.all_properties:
+                        overrides["selected_hover_" + name[18:]] = value
+            pressed = original.copy()
+            pressed.add_properties(overrides)
+            cached = displayable.vn_skin_styles = (original, pressed)
+        if displayable.style is not cached[1]:
+            displayable.style = cached[1]
+            renpy.redraw(displayable, 0)
+        if displayable.style.prefix != prefix:
+            displayable.style.set_prefix(prefix.replace("activate_", "hover_"))
+
     class VnSkinButton(renpy.display.behavior.Button):
-        def __init__(self, replaces=None, vn_component_id=None, vn_events=None, vn_hover_sound=False, vn_click_sound=False, **properties):
+        def __init__(self, replaces=None, vn_component_id=None, vn_events=None, vn_hover_sound=False, vn_click_sound=False, vn_object_state=None, **properties):
             # Use real pointer boundaries below, not focus reconstruction after
             # a blueprint callback, to avoid replaying sounds while stationary.
             properties["hover_sound"] = None
+            self.vn_object_state = vn_object_state
             renpy.display.behavior.Button.__init__(self, **properties)
             self.vn_component_id = vn_component_id
             self.vn_events = vn_events or {}
@@ -111,12 +178,48 @@ ${uiLayoutEarly}
             self.vn_hover_sound, self.vn_click_sound = vn_hover_sound, vn_click_sound
             same_action = replaces is not None and getattr(replaces, "action", None) == self.action and getattr(replaces, "vn_component_id", None) == vn_component_id
             self.vn_held = getattr(replaces, "vn_held", False) if same_action else False
+            self.vn_gesture_task = getattr(replaces, "vn_gesture_task", None) if self.vn_held else None
+            self.vn_pointer_state = getattr(replaces, "vn_pointer_state", None) if same_action else None
+            if self.vn_pointer_state is None:
+                self.vn_pointer_state = dict(pointer=False, inside=False)
             self.vn_inside = getattr(replaces, "vn_inside", False) if same_action else False
             self.vn_pointer_inside = getattr(replaces, "vn_pointer_inside", False) if same_action else False
             self.vn_cancelled = getattr(replaces, "vn_cancelled", False) if same_action else False
             self.vn_bounds = getattr(replaces, "vn_bounds", (0, 0))
             if replaces is not None and renpy.display.focus.get_grab() is replaces:
                 renpy.display.focus.set_grab(self if self.vn_held else None)
+
+        def set_style_prefix(self, prefix, root):
+            if not root:
+                return
+            if "activate_" in prefix:
+                effective = prefix.replace("activate_", "hover_")
+                if self.style.prefix not in (prefix, effective):
+                    renpy.display.behavior.Button.set_style_prefix(self, effective, root)
+            vn_ui_skin_style(self, prefix)
+            renpy.display.behavior.Button.set_style_prefix(self, prefix, root)
+            if self.vn_object_state is not None:
+                self.vn_object_state.publish(self, prefix)
+
+        @property
+        def vn_pointer_inside(self):
+            return getattr(self, "vn_pointer_state", {}).get("pointer", self.__dict__.get("vn_pointer_inside", False))
+
+        @vn_pointer_inside.setter
+        def vn_pointer_inside(self, value):
+            if not hasattr(self, "vn_pointer_state"):
+                self.vn_pointer_state = dict(pointer=False, inside=self.__dict__.get("vn_inside", False))
+            self.vn_pointer_state["pointer"] = value
+
+        @property
+        def vn_inside(self):
+            return getattr(self, "vn_pointer_state", {}).get("inside", self.__dict__.get("vn_inside", False))
+
+        @vn_inside.setter
+        def vn_inside(self, value):
+            if not hasattr(self, "vn_pointer_state"):
+                self.vn_pointer_state = dict(pointer=self.__dict__.get("vn_pointer_inside", False), inside=False)
+            self.vn_pointer_state["inside"] = value
 
         def render(self, width, height, st, at):
             rendered = renpy.display.behavior.Button.render(self, width, height, st, at)
@@ -127,13 +230,28 @@ ${uiLayoutEarly}
 
         def vn_release(self, cancel=True):
             self.vn_held = False
+            self.vn_gesture_task = None
             if cancel:
                 self.vn_cancelled = True
             if renpy.display.focus.get_grab() is self:
                 renpy.display.focus.set_grab(None)
 
+        def vn_begin_gesture(self):
+            self.vn_cancelled = False
+            self.vn_held = True
+            page = vn_ui_component_pages.get(self.vn_component_id)
+            self.vn_gesture_task = vn_ui_component_bind_task(vn_bp_task_create(page), self.vn_component_id) if page else None
+            return self.vn_gesture_task
+
         def vn_available(self):
             return not self.locked and self.is_sensitive() and (self.vn_component_id is None or vn_ui_component_available(self.vn_component_id))
+
+        def vn_activate(self):
+            if self.vn_click_sound is False:
+                renpy.exports.play(self.style.activate_sound)
+            elif self.vn_click_sound:
+                renpy.exports.play(self.vn_click_sound, channel="vn_ui_feedback")
+            return renpy.display.behavior.run(self.clicked)
 
         def vn_emit(self, trigger):
             if trigger != "hover" and not self.vn_events.get(trigger):
@@ -152,6 +270,7 @@ ${uiLayoutEarly}
                     vn_ui_cancel_pointer.source = previous
 
         def unfocus(self, default=False):
+            vn_ui_pointer_unfocus(self, default)
             # Unfocused, released buttons have no gesture to cancel. Resolving
             # every button's full page layout here makes focus refresh quadratic.
             if self.vn_held and not self.vn_available():
@@ -165,16 +284,21 @@ ${uiLayoutEarly}
             if not self.is_sensitive():
                 self.set_style_prefix(self.role + "insensitive_", True)
                 return None
-            return renpy.display.behavior.Button.focus(self, default)
+            result = renpy.display.behavior.Button.focus(self, default)
+            if self.vn_held:
+                self.set_style_prefix(self.role + ("activate_" if self.vn_inside else "idle_"), True)
+            return result
 
         def per_interact(self):
+            if self.vn_object_state is not None:
+                self.vn_object_state.bind(self)
             if renpy.game.after_rollback:
                 self.vn_release()
                 self.vn_pointer_inside = False
             renpy.display.behavior.Button.per_interact(self)
             if not self.locked and self._get_tooltip():
                 self.focusable = True
-            if self.vn_held and not self.vn_available():
+            if self.vn_held and (not vn_bp_task_alive(getattr(self, "vn_gesture_task", None)) or not self.vn_available()):
                 self.vn_release()
             if self.vn_held:
                 self.set_style_prefix(self.role + ("activate_" if self.vn_inside else "idle_"), True)
@@ -191,13 +315,13 @@ ${uiLayoutEarly}
                     self.vn_emit("hover" if pointer_inside else "unhover")
             if ev.type == vn_ui_pygame.MOUSEBUTTONDOWN and ev.button == 1:
                 if inside and self.clicked is not None and self.is_focused() and self.vn_available():
-                    self.vn_cancelled = False
-                    self.vn_held = self.vn_inside = self.vn_pointer_inside = True
+                    task = self.vn_begin_gesture()
+                    self.vn_inside = self.vn_pointer_inside = True
                     renpy.display.focus.set_grab(self)
                     self.set_style_prefix(self.role + "activate_", True)
                     renpy.redraw(self, 0)
                     self.vn_emit("press")
-                    if not self.vn_available():
+                    if not vn_bp_task_alive(task) or not self.vn_available():
                         self.vn_release()
                     raise renpy.IgnoreEvent()
             if self.vn_held and ev.type == vn_ui_pygame.MOUSEMOTION:
@@ -210,47 +334,69 @@ ${uiLayoutEarly}
                 raise renpy.IgnoreEvent()
             if ev.type == vn_ui_pygame.MOUSEBUTTONUP and ev.button == 1:
                 held = self.vn_held
+                task = getattr(self, "vn_gesture_task", None)
                 self.vn_release(False)
                 if held:
+                    if not vn_bp_task_alive(task):
+                        raise renpy.IgnoreEvent()
                     self.set_style_prefix(self.role + ("hover_" if inside else "idle_"), True)
                     renpy.redraw(self, 0)
                     self.vn_emit("release")
-                    if inside and not self.vn_cancelled and self.vn_available() and self.clicked is not None:
-                        renpy.exports.play(self.style.activate_sound if self.vn_click_sound is False else self.vn_click_sound)
-                        result = renpy.display.behavior.run(self.clicked)
+                    if inside and not self.vn_cancelled and vn_bp_task_alive(task) and self.vn_available() and self.clicked is not None:
+                        result = self.vn_activate()
                         if result is not None:
                             return result
                     raise renpy.IgnoreEvent()
                 if self.is_focused() and self.clicked is not None:
                     raise renpy.IgnoreEvent()
             if self.is_focused() and (renpy.display.behavior.map_event(ev, "button_select") or renpy.display.behavior.map_event(ev, "K_SPACE")) and self.vn_available():
-                self.vn_cancelled = False
-                self.vn_held = True
+                task = self.vn_begin_gesture()
                 self.vn_emit("press")
                 self.vn_release(False)
-                if not self.vn_cancelled:
+                if not self.vn_cancelled and vn_bp_task_alive(task):
                     self.vn_emit("release")
-                if not self.vn_cancelled and self.vn_available() and self.clicked is not None:
-                    renpy.exports.play(self.style.activate_sound if self.vn_click_sound is False else self.vn_click_sound)
-                    result = renpy.display.behavior.run(self.clicked)
+                if not self.vn_cancelled and vn_bp_task_alive(task) and self.vn_available() and self.clicked is not None:
+                    result = self.vn_activate()
                     if result is not None:
                         return result
                 raise renpy.IgnoreEvent()
             return renpy.display.behavior.Button.event(self, ev, x, y, st)
 
-    renpy.register_sl_displayable("vn_skin_button", VnSkinButton, "button", nchildren=1, replaces=True).copy_properties("button").add_property("vn_component_id").add_property("vn_events").add_property("vn_hover_sound").add_property("vn_click_sound")
+    renpy.register_sl_displayable("vn_skin_button", VnSkinButton, "button", nchildren=1, replaces=True).copy_properties("button").add_property("vn_component_id").add_property("vn_events").add_property("vn_hover_sound").add_property("vn_click_sound").add_property("vn_object_state")
+
+${uiPointerFocusEarly}
 
     class VnUiStateFrame(renpy.display.layout.Window):
-        def __init__(self, vn_inherit_state=False, **properties):
+        def __init__(self, vn_inherit_state=False, vn_object_state=False, **properties):
             self.vn_inherit_state = vn_inherit_state
+            self.vn_object_state = vn_object_state
+            self.vn_parent_prefix = "idle_"
             super(VnUiStateFrame, self).__init__(**properties)
 
+        def vn_refresh_object_state(self):
+            self.set_style_prefix(self.vn_parent_prefix, False)
+
+        def per_interact(self):
+            super(VnUiStateFrame, self).per_interact()
+            if self.vn_object_state is not False:
+                if self.vn_object_state is not None:
+                    self.vn_object_state.receivers.add(self)
+                self.vn_refresh_object_state()
+
         def set_style_prefix(self, prefix, root):
+            self.vn_parent_prefix = prefix
+            if self.vn_object_state and self.vn_object_state.prefix and "insensitive" not in prefix:
+                prefix = self.vn_object_state.prefix
             if not self.vn_inherit_state and "insensitive" not in prefix:
                 prefix = "idle_"
+            if "activate_" in prefix:
+                effective = prefix.replace("activate_", "hover_")
+                if self.style.prefix not in (prefix, effective):
+                    super(VnUiStateFrame, self).set_style_prefix(effective, root)
+            vn_ui_skin_style(self, prefix)
             super(VnUiStateFrame, self).set_style_prefix(prefix, root)
 
-    renpy.register_sl_displayable("vn_state_frame", VnUiStateFrame, "frame", nchildren=1).copy_properties("frame").add_property("vn_inherit_state")
+    renpy.register_sl_displayable("vn_state_frame", VnUiStateFrame, "frame", nchildren=1).copy_properties("frame").add_property("vn_inherit_state").add_property("vn_object_state")
 
     class VnUiStateViewport(renpy.display.viewport.Viewport):
         def set_style_prefix(self, prefix, root):
@@ -295,19 +441,22 @@ init python:
 
     def vn_ui_play_hover(component_id=None):
         sound = vn_ui_hover_overrides.get(component_id, vn_ui_hover_sound)
-        if "hoverSound" in vn_ui_overrides.get(component_id, {}) or vn_ui_property_control(component_id, "hoverSound") is not None:
+        if "hoverSound" in vn_ui_allowed_properties.get(component_id, ()):
             sound = vn_bp_optional_asset(vn_ui_get(component_id, "hoverSound"), "audio")
-        if sound:
-            renpy.play(sound, channel="vn_ui_feedback")
+        vn_ui_feedback_play(sound, component_id, "hoverSound")
 
     def vn_ui_play_click(component_id):
+        if "clickSound" not in vn_ui_allowed_properties.get(component_id, ()):
+            return
         sound = vn_bp_optional_asset(vn_ui_get(component_id, "clickSound"), "audio")
-        if sound:
-            renpy.play(sound, channel="vn_ui_feedback")
+        vn_ui_feedback_play(sound, component_id, "clickSound")
 
     vn_ui_defaults = ${pythonLiteral(uiDefaults)}
     vn_ui_property_fallbacks = ${pythonLiteral(propertyFallbacks)}
     vn_ui_component_pages = ${pythonLiteral(componentPages)}
+    vn_ui_transform_inputs = ${pythonBlockLiteral(transformInputs, 1)}
+    vn_ui_transform_properties = ${pythonLiteral(uiTransformPropertyFields)}
+    vn_ui_disabled_pages = ${pythonLiteral((project.ui.disabledPages ?? []).map(page => 'ui:' + page))}
     vn_ui_parents = ${pythonLiteral(Object.fromEntries(components.filter(c => c.parentId).map(c => [c.id, c.parentId])))}
     vn_ui_property_types = ${pythonLiteral(Object.fromEntries(Object.entries(uiProperties).map(([key, entry]) => [key, entry.type])))}
     vn_ui_property_info = ${pythonLiteral(uiProperties)}
@@ -321,15 +470,27 @@ init python:
     vn_ui_conditions = {
 ${conditions}
     }
-    vn_ui_condition_definitions = ${pythonLiteral(Object.fromEntries(components.map(c => [c.id, { visible: c.visibleWhen, enabled: c.disabled ? false : c.enabledWhen, selected: c.selectedWhen }])))}
+    vn_ui_condition_definitions = ${pythonLiteral(Object.fromEntries(components.map(c => [c.id, { visible: c.visible === false ? false : c.visibleWhen, enabled: c.disabled ? false : c.enabledWhen, selected: c.selectedWhen }])))}
+
+${createUiControllerPagePortRuntime(components)}
+    def vn_ui_transform_property(component_id, property):
+        binding = vn_ui_transform_inputs.get(component_id)
+        field = vn_ui_transform_properties.get(property) if binding else None
+        if field is None:
+            return None
+        transform = vn_ui_interface_live_transform(binding["pageId"], binding["parameterId"])
+        return transform.get(field) if transform is not None else None
 
     def vn_ui_get(component_id, property, fallback=None, raw_layout=False):
         if component_id not in vn_ui_defaults or property not in vn_ui_property_types:
             raise Exception("蓝图引用的组件或属性不存在，请重新选择。")
         if property not in vn_ui_allowed_properties[component_id]:
-            raise Exception("此组件不支持所选属性；文字用于固定文字与按钮，启用用于按钮和设置控件，选中用于按钮。")
+            raise Exception("此组件不支持所选属性；文字用于固定文字与按钮，允许玩家操作用于按钮和设置控件，选中用于按钮。")
         if (property in vn_ui_layout_fields or property in vn_ui_layout_observations) and vn_ui_layout_meta[component_id]["version"] != 1:
             raise Exception("控件布局版本暂不支持；请在编辑器明确恢复原始布局数据。")
+        linked = vn_ui_controller_page_display(component_id, property)
+        if linked is not None:
+            return linked
         if not raw_layout and property in vn_ui_layout_observations:
             return vn_ui_layout_observe(component_id, property)
         if property in ("spineAnimation", "spineStatus", "spinePlaying", "spinePaused", "spinePosition", "spineDuration", "spineDurationKnown", "spineProgress", "spineError"):
@@ -357,10 +518,17 @@ ${conditions}
                 return vn_ui_property_control_read(component_id, inherited, inherited_control)
             if override and inherited in override:
                 return override[inherited]
-        if property == "spineSkin" and vn_ui_get(component_id, "spineAsset") != vn_spine_components[component_id].get("assetId"):
+${Object.keys(transformInputs).length ? `        if component_id in vn_ui_transform_inputs:
+            transformed = vn_ui_transform_property(component_id, property)
+            if transformed is not None:
+                return transformed
+` : ''}        if property == "spineSkin" and vn_ui_get(component_id, "spineAsset") != vn_spine_components[component_id].get("assetId"):
             return ""
         if fallback is not None:
             return fallback
+        if property in ("hoverSound", "clickSound") and component_id in vn_ui_inherited_sounds:
+            sound = vn_ui_page_sound_id(vn_ui_component_pages[component_id], property, component_id)
+            if sound is not None: return sound
         binding = vn_ui_asset_bindings.get(component_id)
         if binding and property == binding["property"]:
             # A parameter-bound image or video follows its parameter; an empty or
@@ -448,18 +616,19 @@ ${conditions}
     def vn_ui_state_colors(component_id):
         return {state: vn_ui_get(component_id, "background" if state == "idle" else state + "Background") for state in ("idle", "hover", "pressed", "selected", "disabled")}
 
+${createUiComponentStateRuntime(project)}
     def vn_ui_component_available(component_id, layout_rows=None, get=None):
         get = get or vn_ui_get
         page = vn_ui_component_pages.get(component_id)
-        if not page:
+        if not page or not vn_ui_component_visual(component_id, get):
             return False
-        current, seen = component_id, set()
-        while current and current not in seen:
-            seen.add(current)
-            if not get(current, "visible") or ("enabled" in vn_ui_allowed_properties.get(current, ()) and not get(current, "enabled")):
+        for current in vn_ui_component_lineages[component_id]:
+            if "enabled" in vn_ui_allowed_properties.get(current, ()) and not get(current, "enabled"):
                 return False
-            current = vn_ui_parents.get(current)
-        if page.startswith("ui:"):
+        confirmation = vn_ui_confirmation_current()
+        if confirmation:
+            if confirmation["page"] != page or not vn_ui_confirmation_interactive(confirmation): return False
+        elif page.startswith("ui:"):
             if not any(renpy.get_screen(name) is not None for name in vn_ui_native_page_screens.get(page, [])):
                 return False
         elif page not in vn_ui_open_pages and (not vn_minigame_owns_page(page) or renpy.get_screen("vn_minigame_custom") is None):
@@ -467,8 +636,12 @@ ${conditions}
         row = layout_rows.get(component_id) if layout_rows is not None else None
         if component_id not in vn_ui_layout_pages.get(page, ()) or vn_ui_layout_meta[component_id]["version"] != 1:
             return False
-        if layout_rows is not None and row is None or (row if row is not None else vn_ui_layout_row(component_id))["clippedOut"]:
+        if layout_rows is not None and row is None:
             return False
+        row = row if row is not None else vn_ui_layout_row(component_id)
+        if not row["visible"] or row["clippedOut"]:
+            return False
+        if confirmation: return True
         layers = vn_ui_visible_page_order()
         if page in vn_ui_open_pages and (page not in layers or vn_ui_page_sessions.get(page, {}).get("opening", {}).get("input") == "none"):
             return False
@@ -529,6 +702,7 @@ ${conditions}
     def vn_ui_reset(component_id):
         if component_id not in vn_ui_defaults:
             raise Exception("蓝图引用的界面组件不存在。")
+        previous_active = vn_ui_get(component_id, "active") if "active" in vn_ui_overrides.get(component_id, ()) else None
         previous_image = vn_ui_get(component_id, "image") if component_id in vn_ui_images else None
         # Reset removes this control's temporary drivers; it never advances or
         # restores a shared parameter, nor cancels another control's driver.
@@ -541,6 +715,8 @@ ${conditions}
         vn_ui_control_reset_options(component_id)
         vn_ui_video_reset(component_id)
         vn_ui_spine_reset(component_id)
+        if previous_active is not None and previous_active != vn_ui_get(component_id, "active"):
+            vn_ui_component_state_change(component_id)
         vn_ui_layout_changed()
         renpy.restart_interaction()
 
@@ -552,6 +728,7 @@ ${conditions}
         vn_ui_animations.pop((component_id, key), None)
         vn_parameter_flush_animations()
         override = dict(vn_ui_overrides.get(component_id, {}))
+        previous_active = vn_ui_get(component_id, "active") if property == "active" and key in override else None
         previous_image = vn_ui_get(component_id, "image") if property == "image" else None
         if property in ("video", "videoLoop"):
             video_record = vn_ui_video_states.get(component_id)
@@ -566,6 +743,8 @@ ${conditions}
             vn_ui_image_invalidate(component_id, recover=True)
         if property in ("video", "videoLoop"): vn_ui_video_sync(component_id)
         if property in ("spineAsset", "spineSkin", "spineLoop", "spineSpeed"): vn_ui_spine_sync(component_id)
+        if previous_active is not None and previous_active != vn_ui_get(component_id, "active"):
+            vn_ui_component_state_change(component_id)
         vn_ui_layout_changed()
         renpy.restart_interaction()
 
@@ -582,7 +761,7 @@ ${createUiPropertyControlRuntime(project)}
 ${uiPropertyBatchRuntime}
 ${createUiImageRuntime(project)}
 ${createUiVideoRuntime(project)}
-${createUiLayoutRuntime(project)}
+${createUiLayoutRuntime(project)}${createUiRepeatRuntime(project)}
     def vn_ui_focus_snapshot():
         focused = renpy.display.focus.get_focused()
         screen = renpy.display.focus.screen_of_focused
@@ -619,7 +798,8 @@ ${createUiLayoutRuntime(project)}
                 button.vn_inside = button.vn_pointer_inside = False
 
 ${uiPageRuntime}
-${uiNativePageRuntime}
+${createUiNativePageRuntime(detachedMaster)}
+${createUiPageMediaRuntime(project)}
 
     def vn_run_ui_show(blueprint_id, page_id=None):
         # Screen reconstruction after load/rollback must retain the restored
@@ -630,6 +810,7 @@ ${uiNativePageRuntime}
     # Authored pages also open from the main menu, where ordinary overlays
     # are suppressed. The host is empty whenever no non-waiting page is open.
     config.always_shown_screens.append("vn_blueprint_pages")
+    config.always_shown_screens.append("vn_pointer_focus_events")
     config.overlay_screens.append("vn_ui_tooltip")
     vn_ui_tooltip_screens = ${pythonLiteral(tooltipScreens)}
 
@@ -719,10 +900,12 @@ ${uiNativePageRuntime}
             return
         vn_minigame_context = dict(context, didShow=True)
         renpy.retain_after_load()
+        vn_ui_page_audio_show(page_id, ("minigame", token))
         task = vn_bp_task_create(page_id)
         if vn_ui_interface_key(task) not in vn_ui_interface_records:
             vn_ui_interface_prepare(page_id, system=True, task=task)
         vn_ui_interface_created(page_id)
+        if vn_bp_task_alive(task): vn_script_page_show(page_id)
         for blueprint_id in blueprint_ids:
             if not vn_bp_task_alive(task):
                 break
@@ -965,6 +1148,11 @@ label vn_minigame_interact:
         call screen vn_minigame_custom(vn_minigame_context["minigameId"], title=vn_minigame_context.get("title", ""), prompt=vn_minigame_context.get("prompt", ""))
         $ vn_finish_minigame(vn_minigame_result_value(_return))
     return vn_minigame_result_value()
+
+screen vn_pointer_focus_events():
+    zorder 11001
+    default monitor = VnPointerFocusMonitor()
+    add monitor
 
 screen vn_page_background(page):
     $ settings = vn_ui_pages.get(page, {})

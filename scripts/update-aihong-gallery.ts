@@ -6,13 +6,15 @@ import { projectSchema } from '../src/core/model';
 import { validateProject } from '../src/core/validate';
 import { applyTextScript,projectToText } from '../src/core/text-script';
 import { aihongGalleryDefaults,populateAihongGallery,type GallerySourceManifest } from './lib/aihong-gallery';
+import { requireLegacyAihongLayout } from './lib/aihong-legacy-layout';
 
 const root=path.resolve('.'),source=path.join(root,'artifacts/aihong-gallery-source'),output=path.join(root,'artifacts/aihong-gallery-import',new Date().toISOString().replaceAll(':','-'));
 const manifest:GallerySourceManifest=JSON.parse(await fs.readFile(path.join(source,'manifest.json'),'utf8'));assert.equal(manifest.groupCount,94);assert.equal(manifest.variantCount,381);
-await fs.mkdir(output,{recursive:true});const reports=[];
+const reports=[];
 const digest=(bytes:Buffer)=>createHash('sha256').update(bytes).digest('hex');
 for(const [name,directory] of [['bundled','resources/templates/aihong'],['generated','artifacts/aihong-template']] as const){
  const destination=path.join(root,directory),file=path.join(destination,'project.vns.json'),before=await fs.readFile(file,'utf8'),project=projectSchema.parse(JSON.parse(before));assert.equal(project.id,'project_aihong_ui_template');
+ requireLegacyAihongLayout(project);await fs.mkdir(output,{recursive:true});
  await fs.writeFile(path.join(output,name+'-before.vns.json'),before);const preserved=JSON.stringify({nodes:project.nodes,scenes:project.scenes,blueprints:project.blueprints,scriptText:project.scriptText,characters:project.characters,variables:project.variables,components:project.ui.components.filter(c=>c.id!=='ai_gallery_items')});
  const result=populateAihongGallery(project,manifest),valid=projectSchema.parse(project);assert.deepEqual(validateProject(valid).filter(d=>d.severity==='error'),[]);
  assert.equal(JSON.stringify({nodes:valid.nodes,scenes:valid.scenes,blueprints:valid.blueprints,scriptText:valid.scriptText,characters:valid.characters,variables:valid.variables,components:valid.ui.components.filter(c=>c.id!=='ai_gallery_items')}),preserved);

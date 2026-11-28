@@ -35,7 +35,7 @@ export function UiFlowContentSources({ project, component, change, disabled, sou
     <p className="flow-edit-scope">只影响当前图。每个节点对应一个已有剧情入口；连线根据真实剧情自动生成。</p>
     <div className="flow-content-add">
       <Field label="查找可添加剧情"><input type="search" aria-label="查找可添加剧情" placeholder="章节、小章节或段落名称" value={query} onChange={event => { setQuery(event.target.value); setAddition(''); }} /></Field>
-      <Field label="剧情入口"><select aria-label="添加到本图的剧情入口" value={source ? addition : ''} disabled={disabled || sourceDisabled || !filteredSources.length} onChange={event => setAddition(event.target.value)}><option value="">{filteredSources.length ? '选择已有剧情' : query ? '没有匹配的可添加剧情' : '所有可用入口均已加入'}</option>{filteredSources.map(item => <option key={sourceKey(item.owner)} value={sourceKey(item.owner)}>{sourceKind[item.owner.kind]} · {item.path}</option>)}</select></Field>
+      <Field label="剧情入口"><select data-native-select aria-label="添加到本图的剧情入口" value={source ? addition : ''} disabled={disabled || sourceDisabled || !filteredSources.length} onChange={event => setAddition(event.target.value)}><option value="">{filteredSources.length ? '选择已有剧情' : query ? '没有匹配的可添加剧情' : '所有可用入口均已加入'}</option>{filteredSources.map(item => <option key={sourceKey(item.owner)} value={sourceKey(item.owner)}>{sourceKind[item.owner.kind]} · {item.path}</option>)}</select></Field>
       {source?.preview && <small className="muted flow-source-preview" data-flow-source-preview={source.nodeId}>{source.preview}</small>}
       <button type="button" className="small-button" aria-label="添加剧情节点" disabled={disabled || sourceDisabled || !source} onClick={() => {
         if (!source) return;

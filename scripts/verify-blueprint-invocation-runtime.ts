@@ -1,4 +1,5 @@
 import { cleanVerificationDirectories } from './lib/verification-cleanup';
+import { defaultPageParts } from './lib/default-page-parts';
 import { createBlueprintStateFixture } from './lib/blueprint-state-fixture';
 import { blueprintStateRuntimeCases } from './lib/blueprint-state-runtime-cases';
 import assert from 'node:assert/strict';
@@ -36,7 +37,7 @@ try {
   const q = JSON.stringify;
   const start = ['    pause until screen "main_menu"', '    click id "vn_main_start" pos (0.5, 0.5)', '    pause until "准备检查调用隔离。"'];
   const open = ['    run Jump(' + q('vn_node_' + interactive.id) + ')', '    pause until eval (' + q(root.id) + ' in vn_ui_open_pages)'];
-  const close = ['    click id ' + q('vn_component_' + root.components[1].id) + ' pos (0.5, 0.5)', '    pause until "调用隔离检查已返回。"', '    assert eval (not vn_ui_open_pages and not vn_ui_page_sessions)', '    assert eval (len(renpy.game.contexts) == 1 and vn_bp_task is None and vn_bp_wait is None and vn_bp_frame is None)'];
+  const close = ['    click id ' + q('vn_component_' + defaultPageParts(root).closeInput.id) + ' pos (0.5, 0.5)', '    pause until "调用隔离检查已返回。"', '    assert eval (not vn_ui_open_pages and not vn_ui_page_sessions)', '    assert eval (len(renpy.game.contexts) == 1 and vn_bp_task is None and vn_bp_wait is None and vn_bp_frame is None)'];
   const test = [
     'testsuite global:',
     '    before testcase:',
@@ -69,11 +70,11 @@ try {
     'testcase invocation_page_results:', ...start, ...open,
     '    click id "vn_component_invoke_page_a" pos (0.5, 0.5)',
     '    pause until eval (' + q(childA.id) + ' in vn_ui_open_pages)',
-    '    click id ' + q('vn_component_' + childA.components[1].id) + ' pos (0.5, 0.5)',
+    '    click id ' + q('vn_component_' + defaultPageParts(childA).closeInput.id) + ' pos (0.5, 0.5)',
     '    pause until eval (vn_var_ready == 1)',
     '    click id "vn_component_invoke_page_b" pos (0.5, 0.5)',
     '    pause until eval (' + q(childB.id) + ' in vn_ui_open_pages)',
-    '    click id ' + q('vn_component_' + childB.components[1].id) + ' pos (0.5, 0.5)',
+    '    click id ' + q('vn_component_' + defaultPageParts(childB).closeInput.id) + ' pos (0.5, 0.5)',
     '    pause until eval (vn_var_done_b == 1)',
     '    assert eval (vn_var_page_b == "B")',
     '    pause until eval (vn_var_done_a == 1)',
@@ -101,7 +102,7 @@ try {
     '    assert eval (vn_bp_frame == renpy.test.testexecution.invocation_saved_frame)',
     '    pause until eval (vn_var_done_a == 1)',
     '    assert eval (vn_var_cache_a == 11)',
-    '    click id ' + q('vn_component_' + root.components[1].id) + ' pos (0.5, 0.5)',
+    '    click id ' + q('vn_component_' + defaultPageParts(root).closeInput.id) + ' pos (0.5, 0.5)',
     '    pause until "可保存调用已完成。"',
     '    assert eval (not vn_ui_open_pages and vn_bp_task is None and vn_bp_wait is None and vn_bp_frame is None)',
     '    run Rollback()',
@@ -110,7 +111,7 @@ try {
     '    run Jump(' + q('vn_node_' + saved.id) + ')',
     '    pause until eval (vn_var_done_a == 1)',
     '    assert eval (vn_var_cache_a == 11 and vn_var_cache_b == 0)',
-    '    click id ' + q('vn_component_' + root.components[1].id) + ' pos (0.5, 0.5)',
+    '    click id ' + q('vn_component_' + defaultPageParts(root).closeInput.id) + ' pos (0.5, 0.5)',
     '    pause until "可保存调用已完成。"',
     '    screenshot "invocation-save-' + (elapsed ? 'partial' : 'immediate') + '-rollback.png"',
     '',

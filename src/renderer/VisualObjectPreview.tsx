@@ -1,16 +1,18 @@
 import { uiTextShadow, textClipCss } from '../core/ui-text-effects';
-import { visualPhasePose } from '../core/visual-transitions';
-import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { isStaticVisualLeaf, visualPhasePose } from '../core/visual-transitions';
+import { createContext, memo, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { chapterTitleNoise } from '../core/chapter';
+import { chapterTitleMask } from './chapter-title-mask';
 import { ChapterRipple } from './ChapterRipple';
 import type { Project, TextMotion, VisualObject } from '../core/model';
 import { textExitPlan, textRevealPlan } from '../core/text-presentation';
 import { playerTextSpeed, StyledText } from './StyledText';
 import { videoFadeGain, videoPlaybackState, visualCurve, visualDissolve, visualParticles, visualPose } from '../core/visual-object';
+import { particleEmissionRect } from '../core/particle-authoring';
+import { particleRegionBounds } from '../core/particle-region-drag';
 import type { AssetUrl } from './StageEditor';
 import { GlyphParticlesPreview } from './GlyphParticlesPreview';
-let sharedTitleNoise: string | undefined;
+import { ParticleEmissionGuide, useParticleRegionDrag, type ParticleRegionEditing } from './ParticleEmissionGuide';
 
 export interface VisualEditing {
   canSelect?: (rootId: string, instanceId: string) => boolean;
@@ -24,22 +26,26 @@ export interface VisualEditing {
   backgroundVisible?: boolean;
   actorVisible?: (characterId: string, instanceId?: string) => boolean;
   audioEnabled?: (key: string, assetId?: string) => boolean;
+  particleRegion?: ParticleRegionEditing;
 }
-const VisualGuideContext = createContext<SVGSVGElement | null>(null);
+const VisualGuideContext = createContext<{ visual: SVGGElement | null; particle: SVGGElement | null } | null>(null);
 /** Keep editing guides above every visual layer and outside content masks and fades. */
 export function VisualEditingSurface({ children }: { children: ReactNode }) {
-  const [surface, setSurface] = useState<SVGSVGElement | null>(null);
-  return <VisualGuideContext.Provider value={surface}>{children}<svg ref={setSurface} className="visual-editing-surface" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', overflow: 'visible', pointerEvents: 'none', zIndex: 10000 }} /></VisualGuideContext.Provider>;
+  const [visual, setVisual] = useState<SVGGElement | null>(null), [particle, setParticle] = useState<SVGGElement | null>(null);
+  const layers = useMemo(() => ({ visual, particle }), [visual, particle]);
+  return <VisualGuideContext.Provider value={layers}>{children}<svg className="visual-editing-surface" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', overflow: 'visible', pointerEvents: 'none', zIndex: 10000 }}><g ref={setVisual} /><g ref={setParticle} /></svg></VisualGuideContext.Provider>;
 }
-export function VisualObjectPreview({ frame, ...props }: Parameters<typeof BaseVisualObjectPreview>[0] & { frame?: import('../core/preview-visuals').PreviewVisual }) {
+type VisualPreviewProps = { object: VisualObject; elapsed: number; project: Project; assetUrl: AssetUrl; editing?: VisualEditing; playing?: boolean; rootId?: string; skipEnter?: boolean; mediaAdvance?: number };
+export function VisualObjectPreview({ frame, ...props }: VisualPreviewProps & { frame?: import('../core/preview-visuals').PreviewVisual }) {
   const blend = frame?.blend;
-  if (!blend) return <BaseVisualObjectPreview {...props} skipEnter={frame?.skipEnter ?? props.skipEnter} />;
+  const elapsed = props.playing && isStaticVisualLeaf(props.object) ? 0 : props.elapsed;
+  if (!blend) return <BaseVisualObjectPreview {...props} elapsed={elapsed} skipEnter={frame?.skipEnter ?? props.skipEnter} />;
   const progress = Math.min(1, blend.elapsed / blend.rule.duration), split = blend.rule.mode === 'fade' && !blend.exiting;
   const incoming = split ? Math.max(0, progress * 2 - 1) : progress, outgoing = split ? Math.max(0, 1 - progress * 2) : 1 - progress;
   const position = { position: 'absolute' as const, inset: 0, pointerEvents: 'none' as const };
   return <div data-visual-transition={props.object.instanceId} style={{ ...position, isolation: 'isolate', zIndex: props.object.layer }}>
     <div style={{ ...position, opacity: outgoing, mixBlendMode: blend.rule.mode === 'dissolve' ? 'plus-lighter' : undefined, transform: blend.rule.mode === 'move' ? `translateX(${progress * 15}%)` : undefined }}><VisualObjectPreview {...props} object={blend.previous.object} elapsed={blend.previous.elapsed} mediaAdvance={(props.mediaAdvance ?? 0) + blend.elapsed} frame={blend.previous} editing={undefined} /></div>
-    {!blend.exiting && <div style={{ ...position, opacity: incoming, mixBlendMode: blend.rule.mode === 'dissolve' ? 'plus-lighter' : undefined, transform: blend.rule.mode === 'move' ? `translateX(${(progress - 1) * 15}%)` : undefined }}><BaseVisualObjectPreview {...props} skipEnter /></div>}
+    {!blend.exiting && <div style={{ ...position, opacity: incoming, mixBlendMode: blend.rule.mode === 'dissolve' ? 'plus-lighter' : undefined, transform: blend.rule.mode === 'move' ? `translateX(${(progress - 1) * 15}%)` : undefined }}><BaseVisualObjectPreview {...props} elapsed={elapsed} skipEnter /></div>}
   </div>;
 }
 /** A timeline text clip's words on the same animator as dialogue, clocked by the clip. */
@@ -50,21 +56,35 @@ function ClipText({ motion, text, elapsed, clipEnd, playerCps }: { motion: TextM
   return <StyledText style={motion} text={text} plan={plan} scale={1} reveal={elapsed} exit={exitAt !== undefined && elapsed >= exitAt ? elapsed - exitAt : undefined} />;
 }
 
-function BaseVisualObjectPreview({ object, elapsed, project, assetUrl, editing, playing = false, rootId = object.instanceId, skipEnter = false, mediaAdvance = 0 }: { object: VisualObject; elapsed: number; project: Project; assetUrl: AssetUrl; editing?: VisualEditing; playing?: boolean; rootId?: string; skipEnter?: boolean; mediaAdvance?: number }) {
+const BaseVisualObjectPreview = memo(function BaseVisualObjectPreview({ object, elapsed, project, assetUrl, editing, playing = false, rootId = object.instanceId, skipEnter = false, mediaAdvance = 0 }: VisualPreviewProps) {
   const sampledPose = visualPose(object, elapsed);
   const visible = editing?.visible?.(rootId, object.instanceId) !== false;
+  const selected = editing?.selected(rootId, object.instanceId);
+  const showEmissionGuide = selected && !playing && object.content === 'particles' && (object.glyphParticles || object.particles);
+  const capability = editing?.particleRegion;
+  const regionEditing = visible && showEmissionGuide && capability?.rootId === rootId && capability.instanceId === object.instanceId ? capability : undefined;
+  const width = object.width * project.width, height = object.height * project.height;
+  const region = particleEmissionRect(object);
+  const regionAnchor = useRef<SVGGElement>(null);
+  const { draft, bind } = useParticleRegionDrag({ anchor: regionAnchor, region, width, height, elapsed, editing: regionEditing });
+  const regionDraft = regionEditing ? draft : undefined;
+  const previewRegion = regionDraft ? { ...region, ...regionDraft } : region;
+  const liveResize = object.glyphParticles?.source !== 'text' && (previewRegion.width !== region.width || previewRegion.height !== region.height);
+  const particleObject = !liveResize ? object : object.glyphParticles ? { ...object, glyphParticles: { ...object.glyphParticles, rect: previewRegion } } : object.particles ? { ...object, particles: { ...object.particles, rect: previewRegion } } : object;
+  const particleShift = regionDraft && !liveResize ? `translate(${(previewRegion.x - region.x + (previewRegion.width - region.width) / 2) * width} ${(previewRegion.y - region.y + (previewRegion.height - region.height) / 2) * height})` : undefined;
   const [point, setPoint] = useState<Partial<typeof sampledPose>>();
   const drag = useRef<{ inverse: DOMMatrix; start: DOMPoint; pose: typeof sampledPose; mode: 'move' | 'scale' | 'rotate'; next: Partial<typeof sampledPose>; element: SVGElement; pointerId: number } | undefined>(undefined);
   const videoRef = useRef<HTMLVideoElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
-  const guideSurface = useContext(VisualGuideContext);
+  const guideLayers = useContext(VisualGuideContext);
+  const guideSurface = guideLayers?.visual?.ownerSVGElement;
   const [guideMatrix, setGuideMatrix] = useState('');
   const [handleUnit, setHandleUnit] = useState(1);
   const cancel = () => {
     const current = drag.current; drag.current = undefined; setPoint(undefined);
     if (current?.element.hasPointerCapture(current.pointerId)) current.element.releasePointerCapture(current.pointerId);
   };
-  useEffect(() => { cancel(); }, [object, elapsed, !!editing]);
+  useEffect(() => { if (drag.current) cancel(); }, [object, elapsed, !!editing, !!regionEditing]);
   useEffect(() => () => { const current = drag.current; if (current?.element.hasPointerCapture(current.pointerId)) current.element.releasePointerCapture(current.pointerId); }, []);
   useEffect(() => { const video = videoRef.current; return () => video?.pause(); }, [object.assetId, visible]);
   useEffect(() => { window.addEventListener('blur', cancel); return () => window.removeEventListener('blur', cancel); }, []);
@@ -87,9 +107,10 @@ function BaseVisualObjectPreview({ object, elapsed, project, assetUrl, editing, 
     return () => video.removeEventListener('loadedmetadata', sync);
   }, [object.content, object.assetId, object.mediaOffset, object.muted, object.volume, object.duration, object.persistent, object.loop, object.fadeIn, object.fadeOut, elapsed, mediaAdvance, editing, playing]);
   const phase = visualPhasePose(object, elapsed, skipEnter);
-  const pose = { ...sampledPose, ...point, x: (point?.x ?? sampledPose.x) + phase.x, opacity: sampledPose.opacity * phase.opacity };
+  const posePoint = regionEditing ? undefined : point;
+  const pose = { ...sampledPose, ...posePoint, x: (posePoint?.x ?? sampledPose.x) + phase.x, opacity: sampledPose.opacity * phase.opacity };
   useLayoutEffect(() => {
-    if (!editing?.selected(rootId, object.instanceId)) return;
+    if (!selected) return;
     const measure = () => {
       const matrix = svgRef.current?.getScreenCTM();
       if (matrix) { const unit = 1 / Math.max(.001, Math.hypot(matrix.a, matrix.b) * Math.abs(pose.scale)); setHandleUnit(before => Math.abs(before - unit) < .001 ? before : unit); }
@@ -104,21 +125,25 @@ function BaseVisualObjectPreview({ object, elapsed, project, assetUrl, editing, 
     const observer = new ResizeObserver(measure); if (svgRef.current) observer.observe(svgRef.current); if (guideSurface) observer.observe(guideSurface);
     return () => observer.disconnect();
   });
-  const selected = editing?.selected(rootId, object.instanceId);
   const id = useId().replaceAll(':', '');
-  const noise = useMemo(() => {
-    if (!object.dissolve && !object.curves?.dissolveStrength) return undefined;
-    if (sharedTitleNoise) return sharedTitleNoise;
-    const canvas = document.createElement('canvas'); canvas.width = canvas.height = 128;
-    const context = canvas.getContext('2d')!; const pixels = context.createImageData(128, 128);
-    for (let y = 0; y < 128; y++) for (let x = 0; x < 128; x++) pixels.data.set([255, 255, 255, Math.round(chapterTitleNoise((x + .5) / 128, (y + .5) / 128) * 255)], (y * 128 + x) * 4);
-    context.putImageData(pixels, 0, 0); return sharedTitleNoise = canvas.toDataURL();
-  }, [!!object.dissolve, !!object.curves?.dissolveStrength]);
+  const hasDissolve = !!(object.dissolve || object.curves?.dissolveStrength);
+  const dissolve = hasDissolve ? visualDissolve(object, elapsed) : undefined;
+  const boundedInk = playing && (object.content === 'image' || object.content === 'text');
+  const drawInkFilter = dissolve !== undefined && (!boundedInk || dissolve > -1 && dissolve < 1);
   const hasRipple = !!(object.ripple || object.curves?.rippleStrength || object.curves?.rippleSpeed);
+  const mediaSource = useMemo(() => object.content === 'image' || object.content === 'video' ? assetUrl(object.assetId) : undefined, [object.content, object.assetId, assetUrl]);
   const imageAlignment = object.imageAlign === 'top' ? 'xMidYMin' : object.imageAlign === 'bottom' ? 'xMidYMax' : 'xMidYMid';
   const fontId = object.fontAssetId ?? project.ui.fontAssetId;
-  const fontSource = fontId ? assetUrl(fontId) : window.studio?.defaultFontUrl?.();
+  const usesFont = object.content === 'text' || object.glyphParticles?.source === 'text';
+  const fontSource = useMemo(() => !usesFont ? undefined : fontId ? assetUrl(fontId) : window.studio?.defaultFontUrl?.(), [usesFont, fontId, assetUrl]);
   const fontFamily = fontId ? `vns_${fontId}` : 'vns_runtime_default';
+  const childProject = useMemo(() => object.content === 'group' ? { ...project, width: object.width * project.width, height: object.height * project.height } : project, [project, object.content, object.width, object.height]);
+  const particles = useMemo(() => {
+    if (particleObject.content !== 'particles') return;
+    const glyph = particleObject.glyphParticles;
+    if (glyph) return <GlyphParticlesPreview playing={playing && !hasDissolve && !particleObject.maskAssetId} fontSource={fontSource} mesh={project.assets.find(asset => asset.id === glyph.assetId)?.emissionMesh} object={particleObject} elapsed={elapsed} width={width} height={height} source={assetUrl(glyph.assetId)} />;
+    return visualParticles(particleObject, elapsed).map((particle, index) => <rect key={index} x={(particle.x - .5) * width - particle.size / 2} y={(particle.y - .5) * height - particle.size / 2} width={particle.size} height={particle.size} fill={particle.color} opacity={particle.opacity} />);
+  }, [particleObject, elapsed, width, height, playing, hasDissolve, fontSource, project.assets, assetUrl]);
   const begin = (event: PointerEvent<SVGElement>, mode: 'move' | 'scale' | 'rotate') => {
     if (event.button !== 0 || !editing) return;
     const matrix = svgRef.current?.getScreenCTM(); if (!matrix || Math.abs(matrix.a * matrix.d - matrix.b * matrix.c) < 1e-12) return;
@@ -158,7 +183,9 @@ function BaseVisualObjectPreview({ object, elapsed, project, assetUrl, editing, 
     cancel();
   };
   const gestureEvents = { onPointerMove: move, onPointerUp: finish, onPointerCancel: cancel, onLostPointerCapture: cancel, onKeyDown: (event: React.KeyboardEvent) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancel(); } } };
-  const selectionRect = editing && (editing.canSelect?.(rootId, object.instanceId) ?? true) && <rect data-visual-handle={object.instanceId} x={-object.width * project.width / 2} y={-object.height * project.height / 2} width={object.width * project.width} height={object.height * project.height} fill="transparent" stroke={selected ? '#67c8ff' : 'none'} strokeWidth={2} vectorEffect="non-scaling-stroke" style={{ pointerEvents: 'all', cursor: 'move', touchAction: 'none' }} role="button" tabIndex={0} aria-label={`选择对象 ${object.name}`} aria-pressed={!!selected}
+  const canSelect = editing && (editing.canSelect?.(rootId, object.instanceId) ?? true);
+  const bounds = { x: -width / 2, y: -height / 2, width, height };
+  const selectionRect = canSelect && !regionEditing ? <rect data-visual-handle={object.instanceId} {...bounds} fill="transparent" stroke={selected ? '#67c8ff' : 'none'} strokeWidth={2} vectorEffect="non-scaling-stroke" style={{ pointerEvents: 'all', cursor: 'move', touchAction: 'none' }} role="button" tabIndex={0} aria-label={`选择对象 ${object.name}`} aria-pressed={!!selected}
       onFocus={() => editing.select(rootId, object.instanceId)}
       onClick={event => event.stopPropagation()}
       onDoubleClick={event => { event.stopPropagation(); editing.open?.(rootId, object.instanceId); }}
@@ -170,34 +197,36 @@ function BaseVisualObjectPreview({ object, elapsed, project, assetUrl, editing, 
         if (!delta) return; event.preventDefault(); event.stopPropagation();
         const step = event.shiftKey ? .05 : .01;
         editing.move(rootId, object.instanceId, { x: sampledPose.x + delta[0] * step, y: sampledPose.y + delta[1] * step });
-      }} />;
-  const transformHandles = selected && editing?.transform && <g className="visual-transform-handles" fill="#ffffff" stroke="#67c8ff" strokeWidth={2}>
+      }} /> : selected && <rect {...bounds} fill="none" stroke="#67c8ff" strokeWidth={2} vectorEffect="non-scaling-stroke" pointerEvents="none" aria-hidden="true" />;
+  const poseTransform = `translate(${pose.x * project.width},${pose.y * project.height}) rotate(${pose.rotation}) scale(${pose.scale * (pose.scaleX ?? 1)},${pose.scale * (pose.scaleY ?? 1)})`;
+  const emissionGuide = showEmissionGuide && <ParticleEmissionGuide instanceId={object.instanceId} bounds={particleRegionBounds(previewRegion, width, height)} basis={guideMatrix + poseTransform} editing={regionEditing} bind={bind} />;
+  const transformHandles = selected && canSelect && !regionEditing && editing.transform && <g className="visual-transform-handles" fill="#ffffff" stroke="#67c8ff" strokeWidth={2}>
       {([-1, 1] as const).flatMap(x => ([-1, 1] as const).map(y => <circle key={x + '/' + y} data-visual-scale={object.instanceId} cx={x * object.width * project.width / 2} cy={y * object.height * project.height / 2} r={7 * handleUnit} vectorEffect="non-scaling-stroke" role="button" tabIndex={0} aria-label={'缩放对象 ' + object.name} style={{ pointerEvents: 'all', cursor: 'nwse-resize', touchAction: 'none' }} onPointerDown={event => begin(event, 'scale')} {...gestureEvents} />))}
       <line x1={0} x2={0} y1={-object.height * project.height / 2} y2={-object.height * project.height / 2 - 28 * handleUnit} vectorEffect="non-scaling-stroke" />
       <circle data-visual-rotate={object.instanceId} cx={0} cy={-object.height * project.height / 2 - 28 * handleUnit} r={7 * handleUnit} vectorEffect="non-scaling-stroke" role="button" tabIndex={0} aria-label={'旋转对象 ' + object.name} style={{ pointerEvents: 'all', cursor: 'grab', touchAction: 'none' }} onPointerDown={event => begin(event, 'rotate')} {...gestureEvents} />
     </g>;
-  const poseTransform = `translate(${pose.x * project.width},${pose.y * project.height}) rotate(${pose.rotation}) scale(${pose.scale * (pose.scaleX ?? 1)},${pose.scale * (pose.scaleY ?? 1)})`;
-  const portalGuides = selected && guideSurface && guideMatrix;
+  const portalGuides = selected && guideMatrix ? guideLayers?.visual : null;
+  const portalEmission = regionEditing && portalGuides ? guideLayers?.particle : null;
   if (!visible) return null;
   return <><svg ref={svgRef} data-visual-instance={object.instanceId} viewBox={`0 0 ${project.width} ${project.height}`} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', zIndex: object.layer, pointerEvents: 'none', overflow: 'visible' }}>
-    <defs><filter id={id + '_dissolve'} x="0" y="0" width="1" height="1" filterUnits="objectBoundingBox" primitiveUnits="objectBoundingBox" colorInterpolationFilters="sRGB"><feImage href={noise} width="1" height="1" preserveAspectRatio="none" result="noise" /><feComponentTransfer in="noise" result="mask"><feFuncA type="linear" slope="1" intercept={visualDissolve(object, elapsed)} /></feComponentTransfer><feComposite in="SourceGraphic" in2="mask" operator="in" /></filter><mask id={id + '_mask'} maskContentUnits="objectBoundingBox" style={{ maskType: 'alpha' }}><image href={assetUrl(object.maskAssetId)} width="1" height="1" preserveAspectRatio="none" /></mask></defs>
-    <g transform={poseTransform}>
+    {(hasDissolve || object.maskAssetId) && <defs>{hasDissolve && <filter id={id + '_dissolve'} x="0" y="0" width="1" height="1" filterUnits="objectBoundingBox" primitiveUnits="objectBoundingBox" colorInterpolationFilters="sRGB"><feImage href={chapterTitleMask()} width="1" height="1" preserveAspectRatio="none" result="noise" /><feComponentTransfer in="noise" result="mask"><feFuncA type="linear" slope="1" intercept={dissolve} /></feComponentTransfer><feComposite in="SourceGraphic" in2="mask" operator="in" /></filter>}{object.maskAssetId && <mask id={id + '_mask'} maskContentUnits="objectBoundingBox" style={{ maskType: 'alpha' }}><image href={assetUrl(object.maskAssetId)} width="1" height="1" preserveAspectRatio="none" /></mask>}</defs>}
+    <g ref={regionEditing ? regionAnchor : undefined} transform={poseTransform}>
     {!portalGuides && selectionRect}
-    <g opacity={pose.opacity * (object.content === 'video' ? videoFadeGain(object, elapsed) : 1)} filter={object.dissolve || object.curves?.dissolveStrength ? `url(#${id}_dissolve)` : undefined} mask={object.maskAssetId ? `url(#${id}_mask)` : undefined}>
+    <g opacity={boundedInk && dissolve !== undefined && dissolve <= -1 ? 0 : pose.opacity * (object.content === 'video' ? videoFadeGain(object, elapsed) : 1)} filter={drawInkFilter ? `url(#${id}_dissolve)` : undefined} mask={object.maskAssetId ? `url(#${id}_mask)` : undefined}>
       {object.content === 'solid' && <rect x={-object.width * project.width / 2} y={-object.height * project.height / 2} width={object.width * project.width} height={object.height * project.height} fill={object.color} />}
       {object.content === 'group' && <foreignObject x={-object.width * project.width / 2} y={-object.height * project.height / 2} width={object.width * project.width} height={object.height * project.height}>
-        <div style={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden', isolation: 'isolate' }}>{(object.children ?? []).filter(child => elapsed >= (child.startAt ?? 0) && (child.persistent || elapsed < (child.startAt ?? 0) + child.duration)).map(child => <VisualObjectPreview key={child.instanceId} object={child} elapsed={elapsed - (child.startAt ?? 0)} project={{ ...project, width: object.width * project.width, height: object.height * project.height }} assetUrl={assetUrl} editing={editing} playing={playing} rootId={rootId} />)}</div>
+        <div style={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden', isolation: 'isolate' }}>{(object.children ?? []).filter(child => elapsed >= (child.startAt ?? 0) && (child.persistent || elapsed < (child.startAt ?? 0) + child.duration)).map(child => <VisualObjectPreview key={child.instanceId} object={child} elapsed={elapsed - (child.startAt ?? 0)} project={childProject} assetUrl={assetUrl} editing={editing} playing={playing} rootId={rootId} />)}</div>
       </foreignObject>}
-      {object.content === 'image' && !hasRipple && <image href={assetUrl(object.assetId)} x={-object.width * project.width / 2} y={-object.height * project.height / 2} width={object.width * project.width} height={object.height * project.height} preserveAspectRatio={object.imageFit === 'contain' ? imageAlignment + ' meet' : object.imageFit === 'cover' ? imageAlignment + ' slice' : 'none'} style={{ overflow: 'hidden' }} />}
-      {object.content === 'image' && hasRipple && <foreignObject x={-object.width * project.width / 2} y={-object.height * project.height / 2} width={object.width * project.width} height={object.height * project.height}><ChapterRipple source={assetUrl(object.assetId) ?? ''} seconds={elapsed} strength={visualCurve(object, 'rippleStrength', elapsed, object.ripple?.strength ?? .01)} speed={visualCurve(object, 'rippleSpeed', elapsed, object.ripple?.speed ?? 1)} fit={object.imageFit ?? 'stretch'} fitBeforeRipple alignY={object.imageAlign === 'top' ? 0 : object.imageAlign === 'bottom' ? 1 : .5} /></foreignObject>}
-      {object.content === 'video' && <foreignObject x={-object.width * project.width / 2} y={-object.height * project.height / 2} width={object.width * project.width} height={object.height * project.height} style={{ overflow: 'hidden' }}><video ref={videoRef} loop={object.loop ?? false} src={assetUrl(object.assetId)} preload="auto" playsInline controls={false} style={{ width: '100%', height: '100%', objectFit: object.imageFit === 'contain' ? 'contain' : object.imageFit === 'cover' ? 'cover' : 'fill', pointerEvents: 'none' }} /></foreignObject>}
+      {object.content === 'image' && !hasRipple && <image href={mediaSource} x={-object.width * project.width / 2} y={-object.height * project.height / 2} width={object.width * project.width} height={object.height * project.height} preserveAspectRatio={object.imageFit === 'contain' ? imageAlignment + ' meet' : object.imageFit === 'cover' ? imageAlignment + ' slice' : 'none'} style={{ overflow: 'hidden' }} />}
+      {object.content === 'image' && hasRipple && <foreignObject x={-object.width * project.width / 2} y={-object.height * project.height / 2} width={object.width * project.width} height={object.height * project.height}><ChapterRipple source={mediaSource ?? ''} seconds={elapsed} playing={playing} strength={visualCurve(object, 'rippleStrength', elapsed, object.ripple?.strength ?? .01)} speed={visualCurve(object, 'rippleSpeed', elapsed, object.ripple?.speed ?? 1)} fit={object.imageFit ?? 'stretch'} fitBeforeRipple alignY={object.imageAlign === 'top' ? 0 : object.imageAlign === 'bottom' ? 1 : .5} /></foreignObject>}
+      {object.content === 'video' && <foreignObject x={-object.width * project.width / 2} y={-object.height * project.height / 2} width={object.width * project.width} height={object.height * project.height} style={{ overflow: 'hidden' }}><video ref={videoRef} loop={object.loop ?? false} src={mediaSource} preload="auto" playsInline controls={false} style={{ width: '100%', height: '100%', objectFit: object.imageFit === 'contain' ? 'contain' : object.imageFit === 'cover' ? 'cover' : 'fill', pointerEvents: 'none' }} /></foreignObject>}
       {object.content === 'text' && <foreignObject x={-object.width * project.width / 2} y={-object.height * project.height / 2} width={object.width * project.width} height={object.height * project.height}>
         {fontSource && <style>{`@font-face { font-family: ${JSON.stringify(fontFamily)}; src: url(${JSON.stringify(fontSource)}); }`}</style>}
         <div data-visual-text style={{ width: '100%', height: '100%', display: 'flex', alignItems: object.textVerticalAlign === 'top' ? 'flex-start' : object.textVerticalAlign === 'bottom' ? 'flex-end' : 'center', justifyContent: object.textAlign === 'left' ? 'flex-start' : object.textAlign === 'right' ? 'flex-end' : 'center', overflow: 'hidden', color: object.color, textShadow: uiTextShadow({ style: object.textEffects }, 1), clipPath: textClipCss(object.textClip), fontSize: object.fontSize, fontFamily: fontSource ? fontFamily : 'sans-serif', fontStyle: object.textItalic ? 'italic' : 'normal', fontSynthesis: 'style', lineHeight: 'normal', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', textAlign: object.textAlign ?? 'center' }}><span>{object.textMotion ? <ClipText motion={object.textMotion} text={object.text} elapsed={elapsed} clipEnd={object.persistent ? undefined : object.duration} playerCps={playerTextSpeed(project)} /> : object.text}</span></div>
       </foreignObject>}
-      {object.content === 'particles' && object.glyphParticles && <GlyphParticlesPreview fontSource={fontSource} mesh={project.assets.find(asset => asset.id === object.glyphParticles?.assetId)?.emissionMesh} object={object} elapsed={elapsed} width={object.width * project.width} height={object.height * project.height} source={assetUrl(object.glyphParticles.assetId)} />}
-      {object.content === 'particles' && !object.glyphParticles && visualParticles(object, elapsed).map((p, i) => <rect key={i} x={(p.x - .5) * object.width * project.width - p.size / 2} y={(p.y - .5) * object.height * project.height - p.size / 2} width={p.size} height={p.size} fill={p.color} opacity={p.opacity} />)}
+      {particles && <g transform={particleShift}>{particles}</g>}
     </g>
-    {!portalGuides && transformHandles}</g>
-  </svg>{portalGuides && createPortal(<g transform={guideMatrix}><g transform={poseTransform}>{selectionRect}{transformHandles}</g></g>, guideSurface)}</>;
-}
+    {!portalGuides && <>{emissionGuide}{transformHandles}</>}</g>
+  </svg>{portalGuides && createPortal(<g transform={guideMatrix}><g transform={poseTransform}>{selectionRect}{!portalEmission && emissionGuide}{transformHandles}</g></g>, portalGuides)}
+    {portalEmission && createPortal(<g transform={guideMatrix}><g transform={poseTransform}>{emissionGuide}</g></g>, portalEmission)}</>;
+});

@@ -1,0 +1,39 @@
+.ui-transform-input,
+.ui-transform-input-body,
+.ui-transform-input-fields,
+.ui-confirm-before-click,
+.ui-confirm-input,
+.ui-transform-link { min-width: 0; max-width: 100%; }
+
+#root details.ui-transform-input > summary { gap: 4px; min-height: 28px; padding: 3px 5px; font-size: 12px; }
+.ui-transform-input > summary > span { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.ui-transform-input > summary > small { min-width: 0; font-size: 11px; text-align: right; color: var(--editor-muted); }
+.ui-transform-input-body { display: grid; gap: 4px; }
+.ui-transform-input-body > p { margin: 0 0 3px; }
+.ui-transform-input-body > button { justify-self: start; }
+.ui-transform-input-fields { display: grid; gap: 3px; }
+.ui-transform-input-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 0.85fr); align-items: center; gap: 4px; }
+.ui-transform-input-row > label { display: flex; min-width: 0; align-items: center; gap: 4px; line-height: 1.35; font-size: 12px; }
+.ui-transform-input-row > label > span { overflow-wrap: anywhere; }
+#root .ui-transform-input-row > label > input[type=checkbox] { flex: 0 0 14px; margin: 0; width: 14px; min-height: 14px; }
+#root .ui-transform-input-row > input { box-sizing: border-box; min-width: 0; width: 100%; padding-inline: 3px; }
+
+.ui-confirm-before-click,
+.ui-confirm-input { display: grid; gap: 6px; }
+.ui-confirm-input > *,
+.ui-confirm-before-click > * { min-width: 0; }
+.ui-confirm-input-label { color: var(--editor-muted); font-size: 11px; overflow-wrap: anywhere; }
+.ui-confirm-input > .field, .ui-confirm-before-click > .field { margin-bottom: 0; }
+.ui-confirm-page-change { display: flex; flex-wrap: wrap; gap: 5px; padding: 5px; border: 1px solid var(--editor-border); border-radius: 4px; }
+.ui-confirm-page-change > p { flex: 1 1 100%; }
+.ui-confirm-before-click p,
+.ui-transform-input-body > p { overflow-wrap: anywhere; }
+.ui-confirm-before-click p { margin: 0; }
+.ui-confirm-input > .text-button { justify-self: start; }
+.ui-confirm-before-click textarea { box-sizing: border-box; min-width: 0; width: 100%; resize: vertical; }
+
+.ui-transform-link-source { display: block; min-width: 0; margin-bottom: 5px; color: var(--editor-accent); overflow-wrap: anywhere; font-size: 12px; }
+.ui-transform-link-source:focus-visible { outline: 1px solid var(--editor-accent); }
+
+#root .ui-inspector .ui-inspector-group.ui-confirm-before-click-group > summary > .ui-group-title,
+#root .ui-inspector .ui-inspector-group.ui-confirm-more-inputs > summary > .ui-group-title { min-width: 0; flex-shrink: 1; overflow-wrap: anywhere; }

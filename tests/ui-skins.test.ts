@@ -83,7 +83,7 @@ test('custom pages compile native actions, typed conditions, fonts and private i
   const result = compileProject(project);
   assert.deepEqual(result.diagnostics.filter(d => d.severity === 'error'), []);
   const screens = result.files['game/screens.rpy'];
-  assert.match(screens, /sensitive \(vn_ui_get\("image_button", "enabled"\) and renpy.display.behavior.is_sensitive\(VnUiActions\("ui:main", \[Function\(vn_ui_play_click, "image_button"\), VnUiMenu\("preferences"\)\]\)\)\)/);
+  assert.ok(screens.includes('sensitive (vn_ui_get("image_button", "enabled") and renpy.display.behavior.is_sensitive(VnUiActions("ui:main", [Function(vn_ui_play_click, "image_button"), VnUiMenu("preferences")], component_id="image_button")))'));
   assert.match(result.files['game/00-vn-ui.rpy'], /"enabled": lambda: \(persistent.vn_var_unlocked == True\)/);
   assert.match(screens, /font "assets\/body.otf"/);
   assert.match(screens, /"pressed": "assets\/pressed.png"/);

@@ -1,5 +1,6 @@
 import { NumberInput } from './NumberInput';
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
+import { AssetPathContext } from './AssetPathContext';
 import { AnimationState, AnimationStateData, AtlasAttachmentLoader, GLTexture, Physics, SceneRenderer, Skeleton, SkeletonJson, TextureAtlas } from '@esotericsoftware/spine-webgl';
 import type { Asset, SpinePlayback } from '../core/model';
 import { uiSpineSpeedProblem, uiSpineSpeedRange, type UiSpineRequest, type UiSpineReport } from '../core/ui-spine';
@@ -14,6 +15,7 @@ export interface UiSpineFeedback { request: UiSpineRequest; onReport: (report: U
 export function SpinePreview({ asset, settings = {}, width = 640, height = 360, paused, restart = 0, feedback }: {
   asset?: Asset; settings?: SpinePlayback; width?: number; height?: number; paused?: boolean; restart?: number; feedback?: UiSpineFeedback;
 }) {
+  const resolvePath = useContext(AssetPathContext);
   const canvas = useRef<HTMLCanvasElement>(null);
   const current = useRef({ settings, paused, feedback, width, height }); current.current = { settings, paused, feedback, width, height };
   const [error, setError] = useState('');
@@ -24,7 +26,7 @@ export function SpinePreview({ asset, settings = {}, width = 640, height = 360, 
     let renderer: SceneRenderer | undefined;
     const textures: GLTexture[] = [];
     element.dataset.spineState = 'loading'; setError('');
-    const url = (relative: string) => (window.studio ?? browserBridge).assetUrl(relative);
+    const url = resolvePath ?? ((relative: string) => (window.studio ?? browserBridge).assetUrl(relative));
     const report = (status: UiSpineReport['status'], position: number, duration: number, durationKnown: boolean, message = '', now = performance.now()) => {
       const owner = current.current.feedback, r = owner?.request;
       if (!owner || !r || r.assetId !== asset.id || cancelled) return;
@@ -133,7 +135,7 @@ export function SpinePreview({ asset, settings = {}, width = 640, height = 360, 
     };
     void load().catch(fail);
     return () => { cancelled = true; cancelAnimationFrame(frame); textures.forEach(texture => texture.dispose()); renderer?.dispose(); };
-  }, [asset?.id, asset?.path, asset?.spine?.atlasPath, restart, feedback?.request.pageInstance, feedback?.request.sourceSequence]);
+  }, [asset?.id, asset?.path, asset?.spine?.atlasPath, restart, feedback?.request.pageInstance, feedback?.request.sourceSequence, resolvePath]);
   return <div className="spine-preview"><canvas ref={canvas} width={Math.max(1, width)} height={Math.max(1, height)} aria-label={asset ? asset.name + '实时预览' : '骨骼动画预览'} />{error && <span className="spine-preview-error" role="status">{error}</span>}{!asset?.spine && <span className="spine-preview-error">请选择骨骼动画素材</span>}</div>;
 }
 

@@ -6,12 +6,27 @@ import type { UiTheme } from '../core/model';
 import { uiPauseWidgetButtons } from '../core/ui-page-catalog';
 import { uiActionAvailable } from '../core/ui-availability';
 import { componentActions } from './ui-actions';
+import { volumeReadoutFraction, volumeReadoutLayout } from '../core/preferences';
 export function createUiWidgets(theme: UiTheme): string {
   const pauseButtons = uiPauseWidgetButtons.filter(([action]) => uiActionAvailable(theme, action));
+  const confirmFileAction = theme.confirmation?.routes?.loadSave ? 'vn_ui_file_action' : 'FileAction';
+  const confirmFileLoad = theme.confirmation?.routes?.loadSave ? 'VnUiFileLoad' : 'FileLoad';
+  const sliderValue = (scoped: boolean) => {
+    const properties = 'reverse=options.get("reverse", False), component_id=component_id, screen_available=screen_available' + (scoped ? ', page_key=page_key' : '');
+    return `(VnParameterValue(parameter_id, ${properties}) if parameter_id else VnPreferenceValue(key, character_id, ${properties}))`;
+  };
   // Ren'Py interprets float sizes and spacing as proportions. Imported pixel
   // measurements can be fractional, so round them before using style properties.
   return createSpatialUiWidgets() + `
 init python:
+    def vn_ui_nav_feedback(options, action):
+        # Native style sounds use config.play_channel (vn_ui_feedback). Keep the action and focus behavior intact.
+        props = {"action": action}
+        for option, style_sound in (("hoverSoundPath", "hover_sound"), ("clickSoundPath", "activate_sound")):
+            if option in options:
+                props[style_sound] = options[option]
+        return props
+
     def vn_ui_collection_text(options, part, font, size, color, align):
         # A part overrides only its own fields; callers supply the legacy defaults.
         style = ((options or {}).get("textStyles") or {}).get(part) or {}
@@ -124,41 +139,53 @@ screen vn_confirmation_text(message, width, height, font_size, text_color, font,
             hover_thumb text_color
             thumb_offset 0
 
-label vn_confirm_prompt(message):
+label vn_confirm_prompt(message, page_id="ui:messageBox", inputs=None):
     $ vn_ui_cancel_pointer()
-    call screen confirm(message=message, yes_action=Return(True), no_action=Return(False))
-    return _return
+    $ renpy.dynamic("vn_ui_native_open_request")
+    $ vn_ui_native_open_request = dict(owner=renpy.context(), parentTask=vn_bp_task)
+    call screen confirm(message=message, yes_action=VnUiConfirmationReturn(), no_action=VnUiConfirmationReturn(), page_id=page_id, inputs=inputs if inputs is not None else {})
+    return _return if inputs is not None else (isinstance(_return, dict) and _return.get("confirmed", False))
 
 screen vn_preference_slider(key, character_id, caption, width, height, font_size, text_color, font, options, identity, parameter_id=None, component_id=None, layout_rows=None):
     $ screen_available = vn_ui_control_available(component_id, layout_rows)
+    $ page_key = vn_ui_control_event_key(component_id)
     $ options = vn_ui_slider_options(component_id, options)
     $ title_height = min(int(height * 0.45), 32) if options.get("showLabel", True) else 0
-    $ thumb_width = max(1, min(width, int(options.get("thumbWidth", 26))))
+    $ readout_width = int(width * ${volumeReadoutFraction}) if component_id and options.get("showPercentage") else 0
+    $ readout_gap = min(${volumeReadoutLayout.gap}, max(0, width - readout_width - ${volumeReadoutLayout.minTrack})) if readout_width else 0
+    $ track_width = max(1, width - readout_width - readout_gap)
+    $ thumb_width = max(1, min(track_width, int(options.get("thumbWidth", 26))))
     $ thumb_height = max(1, min(height - title_height, int(options.get("thumbHeight", 26))))
     $ track_height = max(1, min(thumb_height, int(options.get("trackHeight", 12))))
     $ track_y = title_height + int((height - title_height - track_height) / 2)
     $ bar_y = title_height + int((height - title_height - thumb_height) / 2)
     $ thumb = options.get("thumb") or {}
-    $ ratio = vn_ui_control_ratio(component_id) if component_id else vn_parameter_ratio(parameter_id) if parameter_id else vn_preference_ratio(key, character_id)
+    if component_id:
+        $ sampled_value, ratio = vn_ui_slider_sample(component_id)
+    else:
+        $ ratio = vn_parameter_ratio(parameter_id) if parameter_id else vn_preference_ratio(key, character_id)
     $ ratio = 1.0 - ratio if options.get("reverse", False) else ratio
-    $ fill_width = max(1, min(width, int(thumb_width / 2 + (width - thumb_width) * ratio)))
+    $ fill_width = max(1, min(track_width, int(thumb_width / 2 + (track_width - thumb_width) * ratio)))
     fixed:
         xysize (width, height)
         if title_height:
             text caption substitute False font font size min(font_size, title_height) color text_color xmaximum width
         if options.get("trackPath"):
-            add Transform(options["trackPath"], xysize=(width, track_height)) ypos track_y
+            add Transform(options["trackPath"], xysize=(track_width, track_height)) ypos track_y
         else:
-            add Solid(options.get("trackColor", "#515c60"), xysize=(width, track_height)) ypos track_y
+            add Solid(options.get("trackColor", "#515c60"), xysize=(track_width, track_height)) ypos track_y
         if options.get("fillPath"):
-            add Transform(Transform(options["fillPath"], xysize=(width, track_height)), crop=(0, 0, fill_width, track_height)) ypos track_y
+            add Transform(Transform(options["fillPath"], xysize=(track_width, track_height)), crop=(0, 0, fill_width, track_height)) ypos track_y
         elif options.get("fillColor") or not options.get("trackPath"):
             add Solid(options.get("fillColor", "#78bbaa"), xysize=(fill_width, track_height)) ypos track_y
         vn_ui_bar:
             id (identity + "_control")
             alt caption
-            value (VnParameterValue(parameter_id, reverse=options.get("reverse", False), component_id=component_id, screen_available=screen_available) if parameter_id else VnPreferenceValue(key, character_id, reverse=options.get("reverse", False), component_id=component_id, screen_available=screen_available))
-            xysize (width, thumb_height)
+            if page_key is None:
+                value ${sliderValue(false)}
+            else:
+                value ${sliderValue(true)}
+            xysize (track_width, thumb_height)
             ypos bar_y
             left_bar Null()
             right_bar Null()
@@ -172,6 +199,10 @@ screen vn_preference_slider(key, character_id, caption, width, height, font_size
             left_gutter 0
             right_gutter 0
             bar_vertical False
+        if readout_width:
+            $ readout = format(sampled_value * 100, ".4f").rstrip("0").rstrip(".") + "%"
+            $ readout_size = max(1, min(font_size, int((height - title_height) * .7), int((readout_width - 2) / max(1, len(readout) * .7))))
+            text readout substitute False id (identity + "_percentage") font font size readout_size color text_color xpos (track_width + readout_gap) xsize readout_width text_align 1.0 ycenter (title_height + (height - title_height) // 2)
 
 screen vn_preference_choice(key, character_id, options, skin, x, y, width, height, font_size, text_color, surface, font, identity, component_id=None, layout_rows=None):
     $ screen_available = vn_ui_control_available(component_id, layout_rows)
@@ -295,6 +326,8 @@ screen vn_skin_slots(area_width, area_height, font_size, text_color, surface, sk
     $ thumbnail = vn_ui_rect(options["thumbnail"], cell_width, body_height) if options.get("thumbnail") else (10, 10, max(1, cell_width - 20), max(1, body_height - 20))
     $ chapter_text = vn_ui_collection_text(options, "chapter", font, font_size, text_color, 0.0)
     $ caption_text = vn_ui_collection_text(options, "caption", font, options.get("summaryFontSize", font_size), text_color, 0.0 if options.get("chapter") else 0.5)
+    $ date_rect = vn_ui_rect(options["date"], cell_width, body_height) if options.get("date") and options.get("showLabels", True) else None
+    $ date_text = vn_ui_collection_text(options, "date", font, min(font_size, 18), text_color, 0.0) if date_rect else None
     $ footer_text = vn_ui_collection_text(options, "caption", font, max(8, min(font_size, 20, int(cell_width / 15))), text_color, 0.0)
     $ footer_width = max(1, cell_width - (60 if options.get("showDelete", True) else 0))
     fixed:
@@ -313,7 +346,7 @@ screen vn_skin_slots(area_width, area_height, font_size, text_color, surface, sk
                 $ auto_slot = fixed_auto and index == 0
                 $ slot = 1 if auto_slot else index if fixed_auto else index + 1
                 $ page = "auto" if auto_slot else manual_page if fixed_auto else None
-                $ slot_action = FileLoad(slot, page=page) if auto_slot else FileAction(slot, page=page)
+                $ slot_action = ${confirmFileLoad}(slot, page=page) if auto_slot else ${confirmFileAction}(slot, page=page)
                 $ slot_identity = "vn_file_slot_auto" if auto_slot else "vn_file_slot_%d" % slot
                 $ slot_number = "自动" if auto_slot else "No. %d" % ((int(manual_page) - 1) * (columns * rows - 1) + slot) if fixed_auto else "%02d" % slot
                 $ loadable = FileLoadable(slot, page=page)
@@ -351,6 +384,12 @@ screen vn_skin_slots(area_width, area_height, font_size, text_color, surface, sk
                                         mousewheel True
                                         draggable False
                                         text vn_ui_literal(vn_ui_slot_caption(slot, options.get("captionMode", "time"), page, bool(options.get("chapter")))) substitute False xsize caption[2] min_width caption[2] font caption_text["font"] size caption_text["size"] color caption_text["color"] text_align caption_text["align"]
+                                if loadable and date_rect:
+                                    fixed:
+                                        pos (date_rect[0], date_rect[1])
+                                        xysize (date_rect[2], date_rect[3])
+                                        clipping True
+                                        text FileTime(slot, page=page, format="%Y/%m/%d %H:%M:%S", empty="") id (slot_identity + "_date") substitute False xsize date_rect[2] min_width date_rect[2] yalign 0.5 font date_text["font"] size date_text["size"] color date_text["color"] text_align date_text["align"] layout "nobreak" slow_cps 0
                             else:
                                 add Transform(options["emptyPath"], xysize=(cell_width, body_height))
                             if options.get("number"):
@@ -371,7 +410,10 @@ screen vn_skin_slots(area_width, area_height, font_size, text_color, surface, sk
                         yalign 1.0
                         xysize (cell_width, caption_height)
                         if options.get("showLabels", True) and not options.get("caption"):
-                            text FileTime(slot, page=page, format="%Y-%m-%d %H:%M", empty="空存档") font footer_text["font"] size footer_text["size"] color footer_text["color"] yalign 0.5 xsize footer_width min_width footer_width text_align footer_text["align"]
+                            if loadable and date_rect:
+                                null width footer_width
+                            else:
+                                text FileTime(slot, page=page, format="%Y-%m-%d %H:%M", empty="空存档") font footer_text["font"] size footer_text["size"] color footer_text["color"] yalign 0.5 xsize footer_width min_width footer_width text_align footer_text["align"]
                         if options.get("showDelete", True) and not auto_slot:
                             textbutton "删除" action FileDelete(slot, page=page, confirm=True) xysize (min(60, cell_width), caption_height) padding (2, 2) text_font font text_size min(18, font_size) text_color text_color
 
@@ -397,6 +439,8 @@ screen vn_voice_collection_item(entry_id, caption, entry_path, width, height, fo
         vn_skin_button:
             id (identity + "_" + entry_id)
             action voice_action
+            vn_hover_sound options.get("hoverSoundPath", False)
+            vn_click_sound options.get("clickSoundPath", False)
             alt raw_caption
             xysize (width, height)
             padding (0, 0)
@@ -417,7 +461,7 @@ screen vn_voice_collection_item(entry_id, caption, entry_path, width, height, fo
         fixed:
             pos (favorite_rect[0], favorite_rect[1])
             xysize (favorite_rect[2], favorite_rect[3])
-            use vn_styled_button("取消收藏" if VnFavoriteVoice(entry_path, voice_record).get_selected() else "收藏", VnRemoveFavoriteVoice(entry_path, options.get("voiceRemoveConfirm", False), options.get("voiceRemoveMessage", ${pythonLiteral(defaultVoiceRemoveMessage)}), voice_record) if favorites_only else VnFavoriteVoice(entry_path, voice_record), identity + "_favorite_" + entry_id, favorite_rect[2], favorite_rect[3], vn_voice_button_font(font_size, favorite_rect[2], favorite_rect[3]), text_color, "#00000000", options.get("voiceFavoriteSkin") or {}, font, button_padding=(0, 0))
+            use vn_styled_button("取消收藏" if VnFavoriteVoice(entry_path, voice_record).get_selected() else "收藏", VnRemoveFavoriteVoice(entry_path, options.get("voiceRemoveConfirm", False), options.get("voiceRemoveMessage", ${pythonLiteral(defaultVoiceRemoveMessage)}), voice_record) if favorites_only else VnFavoriteVoice(entry_path, voice_record), identity + "_favorite_" + entry_id, favorite_rect[2], favorite_rect[3], vn_voice_button_font(font_size, favorite_rect[2], favorite_rect[3]), text_color, "#00000000", options.get("voiceFavoriteSkin") or {}, font, button_padding=(0, 0), sounds=options)
 
 screen vn_collection(kind, area_width, area_height, font_size, text_color, surface, skin, options, component_id, font, heading=""):
     default collection_page = 0
@@ -553,15 +597,15 @@ screen vn_collection(kind, area_width, area_height, font_size, text_color, surfa
                 hbox:
                     ysize group_header_height
                     spacing 12
-                    textbutton ("返回上一级" if options.get("flowViews") else "返回总览") id (component_id + "_group_back") action [SetLocalVariable("flow_trail", flow_trail[:-1]), SetLocalVariable("flow_group", None), Function(flow_gesture.clear), SetLocalVariable("collection_page", 0)] text_font font text_size min(font_size, 22) text_color text_color
+                    textbutton ("返回上一级" if options.get("flowViews") else "返回总览") id (component_id + "_group_back") properties vn_ui_nav_feedback(options, [SetLocalVariable("flow_trail", flow_trail[:-1]), SetLocalVariable("flow_group", None), Function(flow_gesture.clear), SetLocalVariable("collection_page", 0)]) text_font font text_size min(font_size, 22) text_color text_color
                     text vn_ui_literal(active_group["name"]) substitute False font font size min(font_size, 22) color text_color yalign 0.5 xmaximum max(1, area_width - 160)
             if controls_height:
                 hbox:
                     xalign 1.0
                     ysize controls_height
                     spacing 20
-                    use vn_styled_button("仅收藏" if collection_favorites else "全部语音", [SetLocalVariable("collection_favorites", not collection_favorites), SetLocalVariable("collection_page", 0)], component_id + "_filter", controls_width, controls_height, min(font_size, 24), text_color, surface, dict(skin, hideText=False), font)
-                    use vn_styled_button("停止试听", Stop("vn_replayvoice"), component_id + "_stop", controls_width, controls_height, min(font_size, 24), text_color, surface, dict(skin, hideText=False), font)
+                    use vn_styled_button("仅收藏" if collection_favorites else "全部语音", [SetLocalVariable("collection_favorites", not collection_favorites), SetLocalVariable("collection_page", 0)], component_id + "_filter", controls_width, controls_height, min(font_size, 24), text_color, surface, dict(skin, hideText=False), font, sounds=options)
+                    use vn_styled_button("停止试听", Stop("vn_replayvoice"), component_id + "_stop", controls_width, controls_height, min(font_size, 24), text_color, surface, dict(skin, hideText=False), font, sounds=options)
             if not entries:
                 text ("暂无图片" if kind == "galleryGrid" else "暂无音乐" if kind == "musicTrackList" else "尚未收藏语音，可在对话历史中点击收藏" if kind == "voiceCollection" and collection_favorites else "暂无语音" if kind == "voiceCollection" else "暂无条目") font font size font_size color text_color
             else:
@@ -611,7 +655,7 @@ screen vn_collection(kind, area_width, area_height, font_size, text_color, surfa
                                     use vn_styled_button(vn_voice_caption(entry_path, caption, entry_id) if VnReplayVoice(entry_path, entry_id).get_sensitive() else "未解锁", VnReplayVoice(entry_path, entry_id), component_id + "_" + entry_id, cell_width - favorite_size - 8, cell_height, font_size, text_color, surface, skin, font, sounds=options)
                                     vbox:
                                         yalign 0.5
-                                        use vn_styled_button("取消收藏" if VnFavoriteVoice(entry_path, entry_id).get_selected() else "收藏", VnRemoveFavoriteVoice(entry_path, options.get("voiceRemoveConfirm", False), options.get("voiceRemoveMessage", ${pythonLiteral(defaultVoiceRemoveMessage)}), entry_id) if collection_favorites else VnFavoriteVoice(entry_path, entry_id), component_id + "_favorite_" + entry_id, favorite_size, favorite_size, vn_voice_button_font(font_size, favorite_size, favorite_size), text_color, "#00000000", options.get("voiceFavoriteSkin") or {}, font, button_padding=(0, 0))
+                                        use vn_styled_button("取消收藏" if VnFavoriteVoice(entry_path, entry_id).get_selected() else "收藏", VnRemoveFavoriteVoice(entry_path, options.get("voiceRemoveConfirm", False), options.get("voiceRemoveMessage", ${pythonLiteral(defaultVoiceRemoveMessage)}), entry_id) if collection_favorites else VnFavoriteVoice(entry_path, entry_id), component_id + "_favorite_" + entry_id, favorite_size, favorite_size, vn_voice_button_font(font_size, favorite_size, favorite_size), text_color, "#00000000", options.get("voiceFavoriteSkin") or {}, font, button_padding=(0, 0), sounds=options)
                         else:
                             $ entry_look = options.get("flowLooks", {}).get(entry_id, {})
                             $ entry_style = entry_look.get("style") or {}
@@ -635,9 +679,9 @@ screen vn_collection(kind, area_width, area_height, font_size, text_color, surfa
                 hbox:
                     xalign 0.5
                     spacing 12
-                    textbutton "上一页" action SetLocalVariable("collection_page", max(0, active_page - 1)) sensitive active_page > 0 text_font font text_size min(font_size, 22) text_color text_color ysize nav_height
+                    textbutton "上一页" id (component_id + "_previous") properties vn_ui_nav_feedback(options, SetLocalVariable("collection_page", max(0, active_page - 1))) sensitive active_page > 0 text_font font text_size min(font_size, 22) text_color text_color ysize nav_height
                     text ("%d / %d" % (active_page + 1, page_count)) font font size min(font_size, 22) color text_color yalign 0.5
-                    textbutton "下一页" action SetLocalVariable("collection_page", min(page_count - 1, active_page + 1)) sensitive active_page < page_count - 1 text_font font text_size min(font_size, 22) text_color text_color ysize nav_height
+                    textbutton "下一页" id (component_id + "_next") properties vn_ui_nav_feedback(options, SetLocalVariable("collection_page", min(page_count - 1, active_page + 1))) sensitive active_page < page_count - 1 text_font font text_size min(font_size, 22) text_color text_color ysize nav_height
 
         if rows and (options.get("navigationRect") or numeric_pages):
             $ nav_rect = options.get("navigationRect")
@@ -650,14 +694,14 @@ screen vn_collection(kind, area_width, area_height, font_size, text_color, surfa
                         xalign (0.0 if options.get("navigationRect") else 0.5)
                         spacing 8
                         for number in range(page_count):
-                            use vn_styled_button(str(number + 1), SetLocalVariable("collection_page", number), component_id + "_page_%d" % number, min(64, max(20, int(nav[2] / page_count) - 8)), nav[3], font_size, options.get("pageTextColor", text_color), "#00000000", options.get("pageSkin") or {}, font, selected_text_color=options.get("pageSelectedTextColor"))
+                            use vn_styled_button(str(number + 1), SetLocalVariable("collection_page", number), component_id + "_page_%d" % number, min(64, max(20, int(nav[2] / page_count) - 8)), nav[3], font_size, options.get("pageTextColor", text_color), "#00000000", options.get("pageSkin") or {}, font, selected_text_color=options.get("pageSelectedTextColor"), sounds=options)
                 else:
                     hbox:
                         xalign 0.5
                         spacing 12
-                        textbutton "上一页" action SetLocalVariable("collection_page", max(0, active_page - 1)) sensitive active_page > 0 text_font font text_size min(font_size, 22) text_color text_color ysize nav[3]
+                        textbutton "上一页" id (component_id + "_previous") properties vn_ui_nav_feedback(options, SetLocalVariable("collection_page", max(0, active_page - 1))) sensitive active_page > 0 text_font font text_size min(font_size, 22) text_color text_color ysize nav[3]
                         text ("%d / %d" % (active_page + 1, page_count)) font font size min(font_size, 22) color text_color yalign 0.5
-                        textbutton "下一页" action SetLocalVariable("collection_page", min(page_count - 1, active_page + 1)) sensitive active_page < page_count - 1 text_font font text_size min(font_size, 22) text_color text_color ysize nav[3]
+                        textbutton "下一页" id (component_id + "_next") properties vn_ui_nav_feedback(options, SetLocalVariable("collection_page", min(page_count - 1, active_page + 1))) sensitive active_page < page_count - 1 text_font font text_size min(font_size, 22) text_color text_color ysize nav[3]
     if kind == "flowchart" and options.get("flowViews") and flow_trail:
         key "K_ESCAPE" action [SetLocalVariable("flow_trail", flow_trail[:-1]), Function(flow_gesture.clear), SetLocalVariable("collection_page", 0)]
 

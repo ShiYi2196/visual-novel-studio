@@ -6,12 +6,23 @@ import type { EditorLayoutAction } from './editor-layout';
 import type { AiEditorTarget } from './ai-editor-targets';
 import type { AiEditorCommand, AiEditorResult } from './ai-editor-commands';
 import type { Asset, AssetCategory, Diagnostic, Project, UiComponent, VariableValue } from './model';
+import type { AssetDiscoveryInput, DiscoveredAssets } from './asset-library';
 import type { ExportPlatform } from './export-settings';
 import type { AiChange, AiConfigResetResult, AiConfigUpdate, AiConfigView, AiRequest, AiResponse } from './ai';
 import type { ImportedText, TextExportMode } from './text-exchange';
 import type { AiProgress, AiWorkflowProposal } from './ai-workflow';
 import type { AiAttachment } from './ai-attachments';
-import type { ProjectTemplate, ProjectTemplateInfo } from './project-templates';
+import type { ProjectTemplate, ProjectTemplateInfo, ProjectTemplateUpgrade } from './project-templates';
+import type { ExtensionCommand, ExtensionManifest, ExtensionSource } from './extensions';
+import type { ExtensionMetadata, ExtensionSelection } from './extension-authoring';
+import type { ExtensionLibraryLocationInfo, ExtensionLibraryMovePreview, ExtensionLibraryMoveResult } from './extension-library-location';
+import type { ExtensionDevelopmentResult } from './extension-development';
+import type { ExtensionDevelopmentSettings, ExtensionDevelopmentSettingsResult, ExtensionMountPreview, ExtensionMountRequest, ExtensionMountStatus } from './extension-mount';
+import type { ExtensionWindowAction, ExtensionWindowContext, ExtensionWindowResult } from './extension-window';
+import type { ContentWindowContext, ContentWindowRequest, ContentWindowResult } from './content-window';
+import type { BrowserResourceSelection } from './resource-session';
+import type { RuntimeExtensionInfo, RuntimeExtensionManifest } from './runtime-extension-schema';
+import type { EditorPluginInfo, EditorPluginManifest, EditorPluginPreview, EditorPluginValues } from './editor-plugin-schema';
 
 export interface AiWorkspaceContext { selectedUiPage?: UiPageSelection; selectedUiAnimation?: UiAnimationSelection; selectedParameter?: {setId:string;variableId?:string}; selectedContentKeys?: string[]; selectedBlueprint?: BlueprintSelection; selectedUiComponentId?: string; project: Project; sceneId?: string; lineId?: string; canUndo: boolean; readOnlyMessage?: string }
 export interface UiPreviewWindowContext { project: Project; components: UiComponent[]; pageId: string; assetUrls?: Record<string, string> }
@@ -21,6 +32,7 @@ export interface AssetImportOptions { mode?: 'files' | 'folder'; paths?: string[
 export interface AssetImportReport { imported: number; duplicates: number; skipped: number; errors: string[]; assetIds?: string[] }
 export interface RecentProject { path: string; name: string; lastOpenedAt: number; available: boolean; recoveryAvailable?: boolean; projectId?: string }
 export interface ProjectHubInfo { recent: RecentProject[]; templates: ProjectTemplateInfo[]; defaultDirectory: string; recovery?: { name: string; savedAt: number }; direct?: ProjectSession }
+export interface ExtensionStorageInfo { directory: string; localFiles: number; sharedFiles: number; problems: string[] }
 
 export interface ProjectRecoveryOptions {
   uiDraft?: Project;
@@ -30,6 +42,7 @@ export interface ProjectRecoveryOptions {
 }
 
 export interface ProjectSession {
+  compatibilityNotice?: string;
   /** Recovery preserves the distinction between project edits and UI drafts. */
   uiDraft?: Project;
   recoveredProjectDirty?: boolean;
@@ -91,6 +104,16 @@ export interface StudioBridge {
   onAiChunk?(callback: (chunk: {id: string; text: string}) => void): () => void;
   requestUiPreviewAction?(action: UiPreviewAction): Promise<UiPreviewActionResult>;
   onUiPreviewAction?(callback: UiPreviewActionHandler): () => void;
+  openContentWindow?(context: ContentWindowContext): Promise<void>;
+  closeContentWindow?(): Promise<void>;
+  updateContentWindowContext?(context: ContentWindowContext): Promise<void>;
+  getContentWindowContext?(): Promise<ContentWindowContext | null>;
+  onContentWindowContext?(callback: (context: ContentWindowContext) => void): () => void;
+  onContentWindowState?(callback: (open: boolean) => void): () => void;
+  requestContentWindowAction?(request: ContentWindowRequest): Promise<ContentWindowResult>;
+  setContentWindowSelection?(packet: BrowserResourceSelection): void;
+  onContentWindowSelection?(callback: (packet: BrowserResourceSelection) => void): () => void;
+  onContentWindowAction?(callback: (request: ContentWindowRequest) => Promise<ContentWindowResult>): () => void;
   openUiPreviewWindow?(context: UiPreviewWindowContext): Promise<void>;
   closeUiPreviewWindow?(): Promise<void>;
   updateUiPreviewContext?(context: UiPreviewWindowContext): Promise<void>;
@@ -119,8 +142,53 @@ export interface StudioBridge {
   onAiEditorAction?(callback: (action: AiEditorAction) => void | AiEditorResult | Promise<void | AiEditorResult>): () => void;
   getInitial(): Promise<ProjectSession>;
   getProjectHub?(): Promise<ProjectHubInfo>;
+  openExtensionWindow?(context: ExtensionWindowContext, packageId?: string): Promise<void>;
+  closeExtensionWindow?(): Promise<void>;
+  updateExtensionWindowContext?(context: ExtensionWindowContext): Promise<void>;
+  getExtensionWindowContext?(): Promise<ExtensionWindowContext | null>;
+  onExtensionWindowContext?(callback: (context: ExtensionWindowContext) => void): () => void;
+  onExtensionWindowState?(callback: (open: boolean) => void): () => void;
+  onExtensionWindowNavigate?(callback: (packageId: string) => void): () => void;
+  onExtensionWindowCloseBlocked?(callback: () => void): () => void;
+  requestExtensionWindowAction?(action: ExtensionWindowAction): Promise<ExtensionWindowResult>;
+  onExtensionWindowAction?(callback: (action: ExtensionWindowAction, requestId: number) => Promise<ExtensionWindowResult>): () => void;
+  setExtensionWindowBusy?(busy: boolean): Promise<void>;
+  extensionCatalog?(): Promise<ExtensionManifest[]>;
+  runtimeExtensionCatalog?(): Promise<RuntimeExtensionInfo[]>;
+  addRuntimeExtensionSource?(): Promise<RuntimeExtensionInfo | null>;
+  createRuntimeExtension?(): Promise<string | null>;
+  publishRuntimeExtension?(): Promise<RuntimeExtensionInfo | null>;
+  setRuntimeExtensionTrust?(manifest: RuntimeExtensionManifest, trusted: boolean): Promise<RuntimeExtensionInfo>;
+  listEditorPlugins?(): Promise<EditorPluginInfo[]>;
+  addEditorPluginSource?(): Promise<EditorPluginInfo | null>;
+  createEditorPlugin?(): Promise<string | null>;
+  publishEditorPlugin?(): Promise<EditorPluginInfo | null>;
+  setEditorPluginEnabled?(manifest: EditorPluginManifest, fingerprint: string, enabled: boolean): Promise<EditorPluginInfo>;
+  runEditorPlugin?(manifest: EditorPluginManifest, fingerprint: string, commandId: string, values: EditorPluginValues, context?: Pick<ExtensionWindowContext, 'sessionKey' | 'revision'>, requestId?: number): Promise<EditorPluginPreview>;
+  applyEditorPluginPreview?(token: string): Promise<string>;
+  takeEditorPluginPreview?(token: string, context: Pick<ExtensionWindowContext, 'sessionKey' | 'revision'>): Promise<{ project: Project; message: string }>;
+  cancelEditorPlugin?(): Promise<void>;
+  /** The content of one package version, read when the author looks at it or adds it. */
+  extensionSource?(id: string, version: string): Promise<ExtensionSource>;
+  createExtensionDevelopment?(manifest: ExtensionManifest): Promise<ExtensionDevelopmentResult | null>;
+  extensionDevelopmentSettings?(project: Project): Promise<ExtensionDevelopmentSettings | null>;
+  saveExtensionDevelopmentSettings?(project: Project, selection: ExtensionSelection, metadata: ExtensionMetadata): Promise<ExtensionDevelopmentSettingsResult>;
+  extensionMountStatus?(project: Project, packageId: string): Promise<ExtensionMountStatus>;
+  previewExtensionMount?(project: Project, packageId: string, mode: 'choose' | 'refresh' | 'release'): Promise<ExtensionMountPreview | null>;
+  extensionStorage?(project: Project, packageId?: string): Promise<ExtensionStorageInfo>;
+  openExtensionDirectory?(packageId?: string, version?: string): Promise<boolean>;
+  extensionLibraryLocation?(): Promise<ExtensionLibraryLocationInfo>;
+  chooseExtensionLibraryLocation?(): Promise<ExtensionLibraryMovePreview | null>;
+  moveExtensionLibrary?(token: string): Promise<ExtensionLibraryMoveResult>;
+  addExtensionSource?(): Promise<ExtensionManifest | null>;
+  prepareExtension?(project: Project, command: ExtensionCommand, expectedPath: string | null, manifest?: ExtensionManifest): Promise<{ project: Project; message?: string }>;
+  applyExtension?(project: Project, command: ExtensionCommand, expectedPath: string, manifest?: ExtensionManifest, mount?: ExtensionMountRequest): Promise<ProjectSession>;
+  repairExtensionMedia?(project: Project, packageId: string): Promise<{ restored: number; present: number; versions: string[] }>;
+  exportExtension?(project: Project, selection: ExtensionSelection, metadata: ExtensionMetadata): Promise<string | null>;
   createTemplate?(name: string, source?: ProjectTemplate): Promise<ProjectSession>;
   editTemplate?(id: ProjectTemplateInfo['id']): Promise<ProjectSession>;
+  previewTemplateUpgrade?(id: ProjectTemplateInfo['id']): Promise<ProjectTemplateUpgrade>;
+  upgradeTemplate?(id: ProjectTemplateInfo['id'], revision: string): Promise<ProjectSession>;
   openRecentProject?(path: string): Promise<ProjectSession>;
   relocateProject?(path: string, current?: Project): Promise<ProjectSession | null>;
   recoverRecentProject?(path: string): Promise<ProjectSession>;
@@ -134,7 +202,7 @@ export interface StudioBridge {
   save(project: Project, saveAs?: boolean): Promise<ProjectSession | null>;
   autosave(project: Project, options?: ProjectRecoveryOptions): Promise<{ savedAt: number; locationMissing?: boolean }>;
   importAssets(project: Project, options?: AssetImportOptions): Promise<ProjectSession | null>;
-  discoverAssets?(project: Project): Promise<ProjectSession | null>;
+  discoverAssets?(input: AssetDiscoveryInput): Promise<DiscoveredAssets | null>;
   revealAsset?(project: Project, assetId: string): Promise<void>;
   openResourceDirectory?(project: Project): Promise<void>;
   pathForFile?(file: File): string;

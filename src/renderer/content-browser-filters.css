@@ -33,3 +33,5 @@
   .content-toolbar .content-sort { width: 84px; }
   .content-filter-toggle > span:not(.content-filter-count) { display: none; }
 }
+.content-browser.content-detached { height: 100%; min-height: 0; border-top: 0; box-shadow: none; }
+.content-detached .content-create-menu { bottom: auto; top: calc(100% + 7px); }

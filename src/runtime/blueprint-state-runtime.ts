@@ -86,7 +86,12 @@ init python:
 
     def vn_ui_state_prune():
         global vn_ui_state_records
-        expired = [key for key, record in vn_ui_state_records.items() if record.get("page") not in vn_ui_state_definitions or not vn_bp_task_alive(record.get("task"))]
+        def page_alive(record):
+            task = record.get("task")
+            if task and (task.get("componentLeases") or task.get("componentInstance") or task.get("buttonId")):
+                task = {key: task.get(key) for key in ("page", "pageToken", "native", "minigame", "flow")}
+            return vn_bp_task_alive(task)
+        expired = [key for key, record in vn_ui_state_records.items() if record.get("page") not in vn_ui_state_definitions or not page_alive(record)]
         if expired:
             vn_ui_state_records = {key: value for key, value in vn_ui_state_records.items() if key not in expired}
 `;

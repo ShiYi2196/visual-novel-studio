@@ -1,6 +1,6 @@
 import { uiProperties, type UiProperty } from './ui';
 
-export const uiAnimationProperties = ['x', 'y', 'width', 'height', 'opacity', 'value'] as const;
+export const uiAnimationProperties = ['x', 'y', 'width', 'height', 'opacity', 'value', 'scaleX', 'scaleY', 'layoutRotation'] as const;
 export type UiAnimationProperty = (typeof uiAnimationProperties)[number];
 export const uiAnimationEasings = { linear: '匀速', ease: '缓入缓出', easein: '缓入', easeout: '缓出' } as const;
 export type UiAnimationEasing = keyof typeof uiAnimationEasings;

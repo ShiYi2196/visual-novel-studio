@@ -8,6 +8,7 @@ import { createChapterPerformance } from '../src/core/chapter-performances';
 import { projectToText } from '../src/core/text-script';
 import { launchDesktopFixture } from './lib/desktop-fixture';
 import { openStoryMode } from './lib/story-workspace';
+import { showTimelineLifetimeRows } from './lib/timeline-lifetime-rows';
 
 const root = path.resolve('.'), output = path.join(root, 'artifacts/editor-refresh', new Date().toISOString().replaceAll(':', '-'));
 await fs.mkdir(output, { recursive: true });
@@ -96,6 +97,7 @@ try {
   await expect(page.locator('.timeline-public-inputs').getByLabel('章节题图', { exact: true })).toBeVisible();
   await expect(page.getByLabel('标题', { exact: true })).toHaveCount(0);
   await expect(page.getByLabel('副标题', { exact: true })).toHaveCount(0);
+  await showTimelineLifetimeRows(page, '标题演出组合', '整体淡入淡出');
   const particles = page.getByLabel('实例生命周期 标题字形粒子', { exact: true }).locator('.lifetime-span');
   await particles.click();
   await expect(page.getByLabel('片段颜色', { exact: true })).toHaveValue('#ffffff');

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createProject, projectSchema, type UiComponent } from '../src/core/model';
-import { uiClickSound } from '../src/core/ui-sound';
+import { uiClickSound, uiHasInteractionSounds, uiHoverSound } from '../src/core/ui-sound';
 import { softShadowOutlines, uiTextOutlines, uiTextShadow } from '../src/core/ui-text-effects';
 import { templateFlowSoftShadow } from '../src/core/template-repairs';
 import { uiPropertyDefaults } from '../src/core/ui-properties';
@@ -47,6 +47,16 @@ test('click sound defaults reach the game and are checked like hover sounds', ()
   assert.ok(problems.includes('also_missing'));
 });
 
+test('generated flowchart items inherit the page rather than the work, including explicit page silence', () => {
+  const { project } = withSounds();
+  project.ui.hoverSoundId = 'theme';
+  project.ui.pages = { flowchart: { appearance: { clickSoundId: 'page', hoverSoundId: '' } } };
+  project.ui.components.push({ id: 'map', page: 'flowchart', kind: 'flowchart', text: '', x: 0, y: 0, width: 1, height: 1 });
+  const screens = Object.values(compileProject(project).files).join('\n');
+  assert.ok(screens.includes('"clickSoundPath": "assets/page.ogg"'));
+  assert.ok(screens.includes('"hoverSoundPath": None'));
+});
+
 test('shadow spread thickens the shadow before it softens, and only when asked', () => {
   assert.deepEqual(softShadowOutlines(4, '#000000', 1), softShadowOutlines(4, '#000000', 1, 0, 0, 0));
   const plain = softShadowOutlines(4, '#000000', 1), grown = softShadowOutlines(4, '#000000', 1, 0, 0, 3);
@@ -58,17 +68,18 @@ test('shadow spread thickens the shadow before it softens, and only when asked',
   assert.equal(style?.shadowSpread, 3);
 });
 
-test('the bundled template uses the original game click sounds and a dark flow caption halo', () => {
+test('the bundled template starts silent, keeps the original sound assets available and retains the dark flow caption halo', () => {
   const template = projectSchema.parse(JSON.parse(readFileSync(new URL('../resources/templates/aihong/project.vns.json', import.meta.url), 'utf8')));
   const of = (id: string) => template.ui.components.find(component => component.id === id) ?? (template.ui.customPages ?? []).flatMap(page => page.components).find(component => component.id === id);
-  assert.equal(template.ui.clickSoundId, 'ai_ui_click');
-  assert.ok(['ai_ui_click', 'ai_ui_click_back', 'ai_ui_click_title'].every(id => template.assets.some(asset => asset.id === id && asset.kind === 'audio')));
-  assert.equal(of('ai_title_start')?.clickSoundId, 'ai_ui_click_title');
-  assert.equal(of('ai_save_back')?.clickSoundId, 'ai_ui_click_back');
-  assert.equal(of('ai_dialogue_save')?.clickSoundId, undefined);
-  assert.equal(of('ai_settings_skip_skipread')?.clickSoundId, null);
-  assert.equal(of('ai_flowchart_items')?.clickSoundId, 'ai_ui_click_title');
-  assert.equal(of('ai_flowchart_items')?.hoverSoundId, 'ai_ui_hover_highlight');
+  assert.equal(uiClickSound(template), undefined); assert.equal(uiHoverSound(template), undefined);
+  assert.ok(['ai_ui_click', 'ai_ui_click_back', 'ai_ui_click_title', 'ai_ui_hover_highlight', 'ai_ui_hover'].every(id => template.assets.some(asset => asset.id === id && asset.kind === 'audio')));
+  const controls = [...template.ui.components, ...(template.ui.instances ?? []).flatMap(i => i.components), ...template.ui.customPages.flatMap(p => p.components)].filter(uiHasInteractionSounds);
+  assert.ok(controls.length > 0);
+  template.ui.clickSoundId = 'ai_ui_click'; template.ui.hoverSoundId = 'ai_ui_hover';
+  for (const control of controls) {
+    assert.equal(uiClickSound(template, control), undefined, control.id);
+    assert.equal(uiHoverSound(template, control), undefined, control.id);
+  }
   for (const style of [of('ai_flowchart_items')?.style, ...(template.ui.flowStyles ?? []).map(item => item.style)]) assert.deepEqual([style?.shadowBlur, style?.shadowSpread, style?.shadowOpacity], [templateFlowSoftShadow.shadowBlur, templateFlowSoftShadow.shadowSpread, templateFlowSoftShadow.shadowOpacity]);
   assert.deepEqual(validateProject(template).filter(item => item.severity === 'error'), []);
 });

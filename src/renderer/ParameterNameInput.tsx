@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 
 /** Permit normal temporary input states, commit one valid name on blur/Enter. */
-export function ParameterNameInput({ value, label, problem, onCommit }: {
-  value: string; label: string; problem: (value: string) => string | undefined; onCommit: (value: string) => void;
+export function ParameterNameInput({ value, label, problem, onCommit, autoFocus }: {
+  value: string; label: string; problem: (value: string) => string | undefined; onCommit: (value: string) => void; autoFocus?: boolean;
 }) {
   const [text, setText] = useState(value), [error, setError] = useState<string>();
   useEffect(() => { setText(value); setError(undefined); }, [value]);
@@ -13,7 +13,7 @@ export function ParameterNameInput({ value, label, problem, onCommit }: {
     try { onCommit(text.trim()); setText(text.trim()); setError(undefined); }
     catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)); }
   };
-  return <span className="parameter-name-input"><input aria-label={label} aria-invalid={!!error} value={text} maxLength={120}
+  return <span className="parameter-name-input"><input aria-label={label} aria-invalid={!!error} value={text} maxLength={120} autoFocus={autoFocus}
     onChange={event => { setText(event.target.value); setError(problem(event.target.value)); }} onBlur={commit}
     onKeyDown={event => {
       if (event.nativeEvent.isComposing || event.keyCode === 229) return;

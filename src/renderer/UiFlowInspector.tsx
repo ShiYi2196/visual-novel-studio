@@ -84,8 +84,8 @@ export function UiFlowInspector({ project, component, previewComponent, commit, 
     ? draft.ui.customPages.find(page => page.id === pageId)?.components.find(item => item.id === component.id)
     : editableUiComponent(draft.ui, component.id);
   const scopedCommit: Commit = (label, change, options) => {
-    if (!current() || label === storyFlowContentEdit && latest.current.textPending) return;
-    commit(label, draft => {
+    if (!current() || label === storyFlowContentEdit && latest.current.textPending) return false;
+    return commit(label, draft => {
       if (!current() || draft.id !== project.id || label === storyFlowContentEdit && latest.current.textPending) return;
       if (component.page !== 'custom' && draft.ui.activeInstanceId !== project.ui.activeInstanceId) return;
       const object = readComponentIn(draft);
@@ -93,8 +93,8 @@ export function UiFlowInspector({ project, component, previewComponent, commit, 
     }, options);
   };
   const nodeCommit: Commit = (label, change, options) => {
-    if (target.kind !== 'node' || !selected) return;
-    scopedCommit(label, draft => {
+    if (target.kind !== 'node' || !selected) return false;
+    return scopedCommit(label, draft => {
       const object = readComponentIn(draft);
       if (!object || playerFlowMode(object) !== mode) return;
       const entry = playerFlowAllEntries(draft, object).find(item => item.id === selected.id);
@@ -140,7 +140,7 @@ export function UiFlowInspector({ project, component, previewComponent, commit, 
   const optionLabel = (entry: typeof entries[number]) => { const path = storyFlowSourceLabel(project, entry.owner); return path && path !== entry.name ? `${entry.name} · ${path}` : entry.name; };
   const chooseNode = <>
     <Field label="查找节点"><div className="flow-node-search"><input type="search" aria-label="查找剧情图节点" value={query} placeholder="剧情标题或章节路径" onChange={event => setQuery(event.target.value)} />{query && <button type="button" className="icon-button" aria-label="清除节点查找" onClick={() => setQuery('')}><X size={13} /></button>}</div></Field>
-    <Field label="选择节点"><select aria-label="选择剧情图节点" disabled={!editing || !entries.length} value={selected?.id ?? ''} onChange={event => { if (event.target.value) editing?.select(event.target.value, true); }}><option value="">选择要编辑的剧情节点</option>{selected && !filtered.some(entry => entry.id === selected.id) && <option value={selected.id}>{optionLabel(selected)}（当前选择）</option>}{filtered.map(entry => <option key={entry.id} value={entry.id}>{optionLabel(entry)}</option>)}</select></Field>
+    <Field label="选择节点"><select data-native-select aria-label="选择剧情图节点" disabled={!editing || !entries.length} value={selected?.id ?? ''} onChange={event => { if (event.target.value) editing?.select(event.target.value, true); }}><option value="">选择要编辑的剧情节点</option>{selected && !filtered.some(entry => entry.id === selected.id) && <option value={selected.id}>{optionLabel(selected)}（当前选择）</option>}{filtered.map(entry => <option key={entry.id} value={entry.id}>{optionLabel(entry)}</option>)}</select></Field>
     {!!query.trim() && <small className="muted">找到 {filtered.length} 个节点。</small>}
   </>;
   const editNodeStyle = (textIndex?: number) => {
@@ -152,13 +152,13 @@ export function UiFlowInspector({ project, component, previewComponent, commit, 
     if (!selected || contentDisabled) return;
     let copiedId: string | undefined;
     try {
-      nodeCommit(nodeLabel, draft => {
+      if (nodeCommit(nodeLabel, draft => {
         const object = custom ? editableComponentIn(draft) : readComponentIn(draft);
         if (!object) return;
         const result = copyFlowStyleForEntry(draft, object, selected.id, { expectedOwner: selected.owner });
         if (!result.ok) throw new Error(result.reason);
         copiedId = result.styleId;
-      }, { separate: true });
+      }, { separate: true }) === false) return;
       if (copiedId) setCreatedPreset({ id: copiedId, nodeId: selected.id, scope });
     } catch (error) { setNotice(error instanceof Error ? error.message : String(error)); }
   };

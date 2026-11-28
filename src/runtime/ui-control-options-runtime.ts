@@ -154,6 +154,6 @@ export const uiControlOptionsRuntime = `    def vn_ui_control_option_info(compon
             # A retained pre-scroll/pre-load action cannot bypass live geometry,
             # modal, task, options-key or source validation at dispatch time.
             entry = self.option()
-            if self.sensitive_option(entry): vn_ui_control_set(self.component_id, entry["value"])
+            if self.sensitive_option(entry): vn_ui_control_set(self.component_id, entry["value"], vn_ui_interface_key(self.task))
 
 `;

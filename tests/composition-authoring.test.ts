@@ -73,15 +73,75 @@ test('outer grouping retains selected timing, stacking and bindings without movi
   const a = createVisualObject('text'), b = createVisualObject('solid'); a.text = '原文'; b.duration = 4;
   const aId = insertTimelineAction(project, graph, a, 1, 'track_front'), bId = insertTimelineAction(project, graph, b, 2, 'track_back');
   const untouchedId = insertTimelineAction(project, graph, createVisualObject('text'), 8, 'track_other');
+  const tracks = [{ id: 'track_front', name: '字幕' }, { id: 'reserved', name: '手动预留' }, { id: 'track_back', name: '底色' }, { id: 'track_other', name: '后续' }];
+  arrangePerformanceTimeline(project, graph, performanceTimeline(project, graph).clips, tracks);
   exposePerformanceInputs(graph, [{ ...performanceInputs(graph).find(field => field.nodeId === aId && field.pinId === 'object_text')!, name: '标题' }]); graph.exposedInputs[0].defaultValue = '新标题';
   const newId = groupTimelineSelection(project, graph, [aId, bId]);
   const model = performanceTimeline(project, graph), clip = model.clips.find(clip => clip.nodeId === newId)!;
   assert.equal(clip.at, 1); assert.equal(clip.duration, 5);
+  assert.equal(clip.trackId, 'track_front');
+  assert.deepEqual(model.tracks, [{ id: 'track_front', name: '演出组合' }, tracks[1], tracks[3]]);
   assert.equal(model.clips.find(clip => clip.nodeId === untouchedId)!.at, 8);
   const visual = model.actionsByNode.get(newId)!.find(action => action.kind === 'visual')! as VisualObject;
   assert.equal(visual.children![0].text, '新标题'); assert.equal(visual.children![1].startAt, 1);
   assert.ok(visual.children![0].layer > visual.children![1].layer);
   assert.equal(visualInstancePath(visual, a.instanceId)?.length, 1);
+});
+
+test('grouping shares the front source row when the resulting clip fits between touching neighbours', () => {
+  const project = createProject(), graph = createBlueprintGraph('effect', '共享字幕轨'); addProjectGraphs(project, graph);
+  const picture = () => ({ ...createVisualObject('text'), duration: 1 });
+  const before = insertTimelineAction(project, graph, picture(), 0, 'titles');
+  const front = insertTimelineAction(project, graph, picture(), 1, 'titles');
+  const back = insertTimelineAction(project, graph, picture(), 2, 'back');
+  const after = insertTimelineAction(project, graph, picture(), 3, 'titles');
+  const tracks = [{ id: 'titles', name: '仍在使用的字幕轨' }, { id: 'back', name: '后景' }];
+  arrangePerformanceTimeline(project, graph, performanceTimeline(project, graph).clips, tracks);
+  const grouped = groupTimelineSelection(project, graph, [back, front]), result = performanceTimeline(project, graph);
+  assert.deepEqual(result.tracks, [tracks[0]]);
+  assert.deepEqual(result.clips.map(clip => [clip.nodeId, clip.trackId, clip.at, clip.duration]), [[before, 'titles', 0, 1], [grouped, 'titles', 1, 2], [after, 'titles', 3, 1]]);
+});
+
+test('a selected interval containing unselected work uses a separate group row without deleting reserved rows', () => {
+  for (const spareSource of [false, true]) {
+    const project = createProject(), graph = createBlueprintGraph('effect', '空档占用'); addProjectGraphs(project, graph);
+    const picture = () => ({ ...createVisualObject('solid'), duration: 1 });
+    const front = insertTimelineAction(project, graph, picture(), 0, 'front');
+    const untouched = insertTimelineAction(project, graph, picture(), 2, 'front');
+    const later = insertTimelineAction(project, graph, picture(), 4, spareSource ? 'back' : 'front');
+    const tracks = [{ id: 'front', name: '未选字幕所在轨' }, { id: 'reserve', name: '预留空位' }, ...(spareSource ? [{ id: 'back', name: '后面片段的原轨' }] : [])];
+    arrangePerformanceTimeline(project, graph, performanceTimeline(project, graph).clips, tracks);
+    const grouped = groupTimelineSelection(project, graph, [front, later]), result = performanceTimeline(project, graph);
+    const clip = result.clips.find(item => item.nodeId === grouped)!;
+    assert.equal(clip.at, 0); assert.equal(clip.duration, 5);
+    assert.deepEqual(result.clips.find(item => item.nodeId === untouched), { nodeId: untouched, trackId: 'front', at: 2, duration: 1 });
+    if (spareSource) assert.equal(clip.trackId, 'back');
+    else assert.ok(!tracks.some(track => track.id === clip.trackId));
+    assert.deepEqual(result.tracks, [{ id: clip.trackId, name: '演出组合' }, tracks[0], tracks[1]]);
+    projectSchema.parse(project);
+  }
+});
+
+test('full timelines allow a group that fits the final layout and reject overflow without publishing a mixed resource', () => {
+  for (const needsExtraRow of [false, true]) {
+    const project = createProject(), graph = createBlueprintGraph('effect', '轨道上限'); addProjectGraphs(project, graph);
+    project.assets.push({ id: 'sound', name: '声音', kind: 'audio', path: 'sound.wav' });
+    const picture = () => ({ ...createVisualObject('solid'), duration: 1 });
+    const first = insertTimelineAction(project, graph, picture(), 0, 'track_0');
+    if (needsExtraRow) insertTimelineAction(project, graph, picture(), 2, 'track_0');
+    const second = insertTimelineAction(project, graph, createAudioClip('sound', '声音', 1), 4, 'track_0');
+    const tracks = Array.from({ length: 64 }, (_, index) => ({ id: 'track_' + index, name: '预留 ' + index }));
+    arrangePerformanceTimeline(project, graph, performanceTimeline(project, graph).clips, tracks);
+    if (needsExtraRow) {
+      const before = structuredClone(project);
+      assert.throws(() => groupTimelineSelection(project, graph, [first, second]), /64 条轨道/);
+      assert.deepEqual(project, before);
+    } else {
+      const grouped = groupTimelineSelection(project, graph, [first, second]), result = performanceTimeline(project, graph);
+      assert.equal(result.clips[0].nodeId, grouped); assert.equal(result.clips[0].duration, 5);
+      assert.deepEqual(result.tracks, [{ id: 'track_0', name: '演出组合' }, ...tracks.slice(1)]);
+    }
+  }
 });
 
 test('nested grouping rejects separated painting layers before changing any object or binding', () => {
@@ -441,11 +501,17 @@ test('mixed visual and sound selections retain timing and inputs, and overlappin
   const { project, graph, node } = fixture();
   project.assets.push({ id: 'sound', name: '声音', kind: 'audio', path: 'sound.wav' });
   const soundId = insertTimelineAction(project, graph, createAudioClip('sound', '声音', 2, 'sound'), 1, 'audio_track');
+  const visualTrack = { id: performanceTimeline(project, graph).clips.find(clip => clip.nodeId === node.id)!.trackId, name: '视觉原轨' };
+  const reserve = { id: 'reserve', name: '保留位置' }, audioTrack = { id: 'audio_track', name: '声音原轨' };
+  arrangePerformanceTimeline(project, graph, performanceTimeline(project, graph).clips, [reserve, visualTrack, audioTrack]);
   exposePerformanceInputs(graph, [{ ...performanceInputs(graph).find(input => input.nodeId === soundId && input.pinId === 'clip_volume')!, name: '音量' }]);
   graph.exposedInputs.at(-1)!.defaultValue = .6;
   const callId = groupTimelineSelection(project, graph, [node.id, soundId]);
   const childId = String(graph.nodes.find(node => node.id === callId)!.properties.graphId), child = projectGraphs(project).find(graph => graph.id === childId)!;
   assert.ok(child.compositionContainer);
+  assert.deepEqual(graph.timeline!.tracks, [reserve, { id: visualTrack.id, name: child.name }]);
+  assert.deepEqual(child.timeline!.tracks, [visualTrack, audioTrack]);
+  assert.deepEqual(child.timeline!.clips, [{ nodeId: node.id, trackId: visualTrack.id }, { nodeId: soundId, trackId: audioTrack.id }]);
   assert.deepEqual(performanceTimeline(project, child).clips.map(clip => clip.at), [0, 1]);
   assert.equal(performanceTimeline(project, graph).clips[0].duration, 5);
   insertCompositionResource(project, graph, childId, .5, 'second_call');

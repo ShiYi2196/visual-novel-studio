@@ -9,7 +9,7 @@ import { cleanVerificationDirectories } from './lib/verification-cleanup';
 // Hold a successful native save response while real directory discovery adds a
 // resource. This reproduces the race without mocking either filesystem operation.
 const root = path.resolve('.');
-const output = path.join(root, 'artifacts/ui-save-concurrency', new Date().toISOString().replaceAll(':', '-'));
+const output = path.join(root, 'artifacts', process.argv.includes('--scale-suite') ? 'editor-plugins-scale-2026-11-26/asset-discovery' : 'ui-save-concurrency', new Date().toISOString().replaceAll(':', '-'));
 const directory = path.join(output, 'project'), projectFile = path.join(directory, 'project.vns.json');
 await fs.mkdir(path.join(directory, 'assets'), { recursive: true });
 const wav = Buffer.alloc(44 + 800, 128);
@@ -45,16 +45,24 @@ try {
     const discover = (ipcMain as any)._invokeHandlers.get('studio:discover-assets');
     ipcMain.removeHandler('studio:discover-assets');
     ipcMain.handle('studio:discover-assets', async (event, input) => {
+      if ('nodes' in input || 'scriptText' in input || 'ui' in input) throw new Error('后台扫描不应传输剧本或界面');
       state.scanned = input.assets.map((asset: { id: string }) => asset.id);
       const result = await discover(event, input);
-      if (result) state.discovered = result.project.assets.map((asset: { id: string }) => asset.id);
+      if (result) state.discovered = result.assets.map((asset: { id: string }) => asset.id);
       return result;
     });
   });
   await page.locator('[data-workspace-tab="ui"]').click();
-  await page.getByRole('button', { name: '添加组件', exact: true }).click();
-  await page.getByLabel('添加组件菜单', { exact: true }).getByRole('button', { name: '文字', exact: true }).click();
-  await page.getByLabel('文字', { exact: true }).fill('保存期间也不能丢失素材');
+  await page.getByLabel('界面编辑模式', { exact: true }).getByRole('button', { name: '设计', exact: true }).click();
+  await page.getByLabel('设计页面', { exact: true }).selectOption('main');
+  await page.locator('.ui-workspace').getByRole('button', { name: '创建对象', exact: true }).click();
+  await page.getByLabel('创建对象菜单', { exact: true }).getByRole('group', { name: '带单个组件的对象', exact: true }).locator('[data-ui-create-kind="text"]').click();
+  const components = page.locator('.ui-inspector [data-ui-inspector-group="object-components"]');
+  if (await components.getAttribute('open') === null) await components.locator(':scope > summary').click();
+  await components.getByRole('button', { name: /^配置.+组件$/ }).click();
+  const content = page.locator('.ui-inspector [data-ui-inspector-group="content"]');
+  if (await content.getAttribute('open') === null) await content.locator(':scope > summary').click();
+  await content.getByRole('textbox', { name: '文字', exact: true }).fill('保存期间也不能丢失素材');
   phase = 'pending save and discovery';
   await page.getByRole('button', { name: '保存界面', exact: true }).click();
   await expect.poll(() => app.evaluate(() => (globalThis as any).uiSaveReview.saved)).toBe(true);
@@ -63,7 +71,8 @@ try {
   assert.ok(written.ui.components.some(component => component.text === '保存期间也不能丢失素材'));
   await fs.writeFile(path.join(directory, 'assets/late.wav'), wav);
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await expect.poll(() => app.evaluate(() => (globalThis as any).uiSaveReview.discovered.length), { timeout: 12000 }).toBe(2);
+  await expect.poll(() => app.evaluate(() => (globalThis as any).uiSaveReview.discovered.length), { timeout: 12000 }).toBe(1);
+  assert.ok(!(await app.evaluate(() => (globalThis as any).uiSaveReview.discovered as string[])).includes('existing'));
   // The busy label hides notifications. A subsequent real discovery request
   // must contain the newly accepted asset before the save response is released.
   await expect.poll(async () => {
@@ -114,7 +123,9 @@ try {
   page = await app.firstWindow(); page.on('pageerror', error => errors.push(error.message));
   await expect(page.locator('.project-title strong')).toHaveText(project.name, { timeout: 45000 });
   await page.locator('[data-workspace-tab="ui"]').click();
-  await expect(page.locator('.ui-component', { hasText: '保存期间也不能丢失素材' })).toHaveCount(1);
+  await page.getByLabel('界面编辑模式', { exact: true }).getByRole('button', { name: '设计', exact: true }).click();
+  await page.getByLabel('设计页面', { exact: true }).selectOption('main');
+  await expect(page.locator('.ui-canvas').getByText('保存期间也不能丢失素材', { exact: true })).toHaveCount(1);
   await expect(page.locator('.dirty-dot')).toHaveCount(0);
   await page.screenshot({ path: path.join(output, 'reopened.png') });
   checks.push('关闭并重开仍显示已保存界面，且没有重复发现素材产生脏标记');

@@ -1,4 +1,5 @@
 import { createBlueprintTraceFixture } from '../scripts/lib/blueprint-trace-fixture';
+import { defaultPageParts } from '../scripts/lib/default-page-parts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BlueprintTraceRecorder } from '../src/core/blueprint-trace';
@@ -66,7 +67,7 @@ test('page state observations identify the actual instance while each click has 
 
 test('closing a page records cancellation and never presents the cancelled continuation as completed', () => {
   const f = createBlueprintStateFixture();
-  const result = previewUiLogic(f.project, f.root.components, f.root.id, {}, [click('invoke_snapshot_a'), click(f.root.components[1].id), advance(1)], { timed: true, trace: true });
+  const result = previewUiLogic(f.project, f.root.components, f.root.id, {}, [click('invoke_snapshot_a'), click(defaultPageParts(f.root).closeInput.id), advance(1)], { timed: true, trace: true });
   assert.equal(result.variables.snapshot_a, 0);
   const entries = result.trace!.entries, wait = entries.find(entry => entry.kind === 'wait' && entry.graphId === f.snapshot.id)!;
   assert.ok(wait);

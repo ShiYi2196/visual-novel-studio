@@ -5,10 +5,88 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { createProject, projectSchema } from '../src/core/model';
-import { assetCategories, assetGroupPath, ensureAssetFolder, organizeAssetLibrary, setAssetCategory } from '../src/core/asset-library';
+import { assetCategories, assetGroupPath, ensureAssetAssignments, ensureAssetFolder, organizeAssetLibrary, resourceFolderTrail, setAssetCategory } from '../src/core/asset-library';
 import { moveContent } from '../src/core/content-browser';
+import { planExtension } from '../src/core/extensions';
 import { importAssetPaths, parseAssetImportOptions } from '../src/desktop/asset-import';
 import { loadProject, saveProject } from '../src/desktop/project-store';
+import { control, expectCandidate, install, packageSource, pageProject, sayPage } from './helpers/extension-packages';
+
+function installedAssetProject() {
+  const author = pageProject([control('picture', 'say', 'image', { assetId: 'paper' })]);
+  author.assets = [{ id: 'paper', name: '界面纸页', kind: 'image', path: 'assets/paper.png', category: 'ui' }];
+  const source = packageSource('library.fixture', '1.0.0', author, [sayPage()]);
+  const project = expectCandidate(install(createProject('作品'), source));
+  const record = project.extensions!.installed[0];
+  const assetId = record.resources.find(resource => resource.kind === 'asset')!.projectId;
+  return { project, packageId: source.manifest.id, assetId, pageId: record.resources.find(resource => resource.kind === 'page')!.projectId };
+}
+
+test('自动素材归档只跳过包记录中的素材编号，相同路径或其他资源编号的项目素材仍正常分类', () => {
+  const { project, assetId, pageId } = installedAssetProject();
+  const packageAsset = project.assets.find(asset => asset.id === assetId)!;
+  project.assets.push(
+    { id: 'work_copy', name: '作品副本', kind: 'image', path: packageAsset.path, category: 'ui' },
+    { id: pageId, name: '独立图片', kind: 'image', path: 'assets/work.png', category: 'scene' },
+  );
+  const assets = structuredClone(project.assets), records = structuredClone(project.extensions!.installed);
+  ensureAssetAssignments(project);
+  assert.equal(project.contentBrowser!.assignments['asset:' + assetId], undefined);
+  for (const id of ['work_copy', pageId]) {
+    const destination = project.contentBrowser!.assignments['asset:' + id];
+    assert.ok(destination);
+    assert.ok(project.contentBrowser!.folders.some(folder => folder.id === destination));
+  }
+  assert.deepEqual(project.assets, assets);
+  assert.deepEqual(project.extensions!.installed, records);
+});
+
+test('包素材已有有效项目目录归档保持兼容，无效归档也不会被猜测成新的项目目录', () => {
+  const { project, assetId } = installedAssetProject();
+  const destination = ensureAssetFolder(project, 'ui', ['作者目录']);
+  moveContent(project, ['asset:' + assetId], destination);
+  ensureAssetAssignments(project);
+  assert.equal(project.contentBrowser!.assignments['asset:' + assetId], destination);
+  assert.deepEqual(resourceFolderTrail(project, destination).map(folder => folder.name), ['UI素材', '作者目录']);
+  project.contentBrowser!.assignments['asset:' + assetId] = 'missing';
+  ensureAssetAssignments(project);
+  assert.equal(project.contentBrowser!.assignments['asset:' + assetId], 'missing');
+});
+
+test('解除关联后保留原包路径的素材按项目内容重新补齐归档', () => {
+  const { project, packageId, assetId } = installedAssetProject();
+  ensureAssetAssignments(project);
+  assert.equal(project.contentBrowser!.assignments['asset:' + assetId], undefined);
+  const originalPath = project.assets.find(asset => asset.id === assetId)!.path;
+  const detached = expectCandidate(planExtension(project, { kind: 'detach', packageId }));
+  assert.equal(detached.extensions!.installed.length, 0);
+  assert.ok(detached.extensions!.credits?.length);
+  ensureAssetAssignments(detached);
+  const destination = detached.contentBrowser!.assignments['asset:' + assetId];
+  assert.ok(destination);
+  assert.ok(resourceFolderTrail(detached, destination).some(folder => folder.category === 'ui'));
+  assert.equal(detached.assets.find(asset => asset.id === assetId)!.path, originalPath);
+});
+
+test('作者明确调整包素材分类时仍可创建项目归档，并保持物理路径', () => {
+  const { project, assetId } = installedAssetProject();
+  const originalPath = project.assets.find(asset => asset.id === assetId)!.path;
+  setAssetCategory(project, [assetId], 'scene');
+  const destination = project.contentBrowser!.assignments['asset:' + assetId];
+  assert.ok(resourceFolderTrail(project, destination).some(folder => folder.category === 'scene'));
+  ensureAssetAssignments(project);
+  assert.equal(project.contentBrowser!.assignments['asset:' + assetId], destination);
+  assert.equal(project.assets.find(asset => asset.id === assetId)!.path, originalPath);
+});
+
+test('a legacy audio file used only for clicks appears in sound effects unless its author chose another category', () => {
+  const project = createProject();
+  project.assets.push({ id: 'tick', name: '001', kind: 'audio', path: 'assets/001.wav' });
+  project.ui.pages = { main: { appearance: { clickSoundId: 'tick' } } };
+  assert.equal(assetCategories(project).get('tick'), 'sound');
+  project.assets[project.assets.length - 1].category = 'other';
+  assert.equal(assetCategories(project).get('tick'), 'other');
+});
 
 test('legacy usage separates backgrounds, UI, voices and BGM while authored categories win', () => {
   const project = createProject();

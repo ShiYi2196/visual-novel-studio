@@ -38,9 +38,10 @@ try {
   await page.getByLabel('搜索演出素材', { exact: true }).fill('默认红图');
   await page.getByRole('button', { name: '添加素材 默认红图', exact: true }).click();
   await page.getByLabel('搜索演出素材', { exact: true }).fill('');
-  await page.locator('.visual-clip-inspector').getByRole('tab', { name: '可替换参数', exact: true }).click();
+  await page.locator('.visual-clip-inspector').getByRole('tab', { name: '变量', exact: true }).click();
+  await page.getByLabel('属性来源筛选', { exact: true }).selectOption('all');
   const parameter = page.locator('.visual-parameter-row[data-parameter-key="assetId"]');
-  await parameter.getByRole('button', { name: '公开到时间轴', exact: true }).click();
+  await parameter.getByRole('button', { name: '设为时间轴变量', exact: true }).click();
   stored = await save(); timeline = stored.blueprints.find(graph => graph.id === timeline.id)!;
   const pin = timeline.exposedInputs.find(pin => pin.dataType === 'asset')!;
   assert.equal(pin.defaultValue, 'default_image');
@@ -72,6 +73,6 @@ try {
   await page.getByLabel('演出目标', { exact: true }).selectOption('graph:' + owner.id);
   await expect(page.locator(`.react-flow__node[data-id="${call.id}"]`)).toBeVisible();
   assert.deepEqual(errors, []);
-  await fs.writeFile(path.join(output, 'report.json'), JSON.stringify({ status: 'passed', checks: ['蓝图添加时间轴组件，双击打开并返回', '图片片段直接设为素材参数', '调用节点直接换图片，恢复默认不改组件默认值', '不接线使用默认素材，接入素材线替换', '保存和重载保留组件、参数与接线', '无蓝图／时间轴互切按钮'], errors }, null, 2));
+  await fs.writeFile(path.join(output, 'report.json'), JSON.stringify({ status: 'passed', checks: ['蓝图添加时间轴组件，双击打开并返回', '图片片段直接设为素材变量', '调用节点直接换图片，恢复默认不改组件默认值', '不接线使用默认素材，接入素材线替换', '保存和重载保留组件、变量与接线', '无蓝图／时间轴互切按钮'], errors }, null, 2));
 } catch (error) { await page.screenshot({ path: path.join(output, 'failure.png') }).catch(() => undefined); throw error; }
 finally { await app.evaluate(({ BrowserWindow }) => { for (const window of BrowserWindow.getAllWindows()) window.destroy(); }).catch(() => undefined); await app.close(); console.log(output); }

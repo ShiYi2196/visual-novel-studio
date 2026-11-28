@@ -1,11 +1,11 @@
 import { projectGraphs, withProjectGraphs } from './project-resources';
-import type { Project, VariableValue } from './model';
+import type { BlueprintValue, Project } from './model';
 import { expandPreviewActions, previewActionContext } from './preview-actions';
 
 export interface TimelinePreviewParent { graphId: string; callNodeId?: string }
 
 /** Preview a child with the selected caller's values without changing its reusable defaults. */
-export function timelineCallPreviewProject(project: Project, graphId: string, parents: TimelinePreviewParent[], rootInputs: Record<string, VariableValue> = {}) {
+export function timelineCallPreviewProject(project: Project, graphId: string, parents: TimelinePreviewParent[], rootInputs: Record<string, BlueprintValue> = {}) {
   let inputs = rootInputs;
   let variables = previewActionContext(project).variables;
   for (const [index, parent] of parents.entries()) {

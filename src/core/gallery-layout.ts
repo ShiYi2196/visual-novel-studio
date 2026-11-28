@@ -2,8 +2,8 @@ import type { Project, UiComponent } from './model';
 export interface CollectionRect { x: number; y: number; width: number; height: number }
 
 /** Geometry is shared by the editor and generated game, in component-relative coordinates. */
-export function galleryLayout(project: Pick<Project, 'width' | 'height'>, component: UiComponent) {
-  const list = component.list, width = Math.max(1, component.width * project.width), height = Math.max(1, component.height * project.height);
+export function galleryLayout(project: Pick<Project, 'width' | 'height'>, component: UiComponent, size?: { width: number; height: number }) {
+  const list = component.list, width = Math.max(1, size?.width ?? component.width * project.width), height = Math.max(1, size?.height ?? component.height * project.height);
   const columns = list?.columns ?? 3, rows = list?.rows ?? 2;
   const gapX = Math.min(list?.gapX ?? 12, width / (columns * 2)), gapY = list?.gapY ?? 12;
   const stagger = list?.layout === 'staggered' ? Math.min(list.staggerX ?? 120, width / 3) : 0;

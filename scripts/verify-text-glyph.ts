@@ -22,14 +22,12 @@ try {
   await page.locator('[data-workspace-tab="blueprint"]').click();
   await page.getByLabel('演出目标', { exact: true }).selectOption('graph:' + graph.id);
   await page.locator('.timeline-clip').first().click();
-  await page.getByRole('tab', { name: '动画与效果', exact: true }).click();
-  await page.getByText('字形发射', { exact: true }).click();
-  await page.getByLabel('从文字字形发射', { exact: true }).check();
-  await page.getByRole('tab', { name: '基础', exact: true }).click();
-  const text = page.getByLabel('片段文字内容', { exact: true }); await text.fill('第一章 春日');
-  await page.getByRole('tab', { name: '动画与效果', exact: true }).click();
-  await page.getByText('字形发射', { exact: true }).click();
+  await expect(page.getByRole('tab', { name: '粒子', exact: true })).toHaveAttribute('aria-selected', 'true');
+  const region = page.locator('[data-particle-module="region"]');
+  await region.getByLabel('区域形状', { exact: true }).selectOption('text');
+  const text = region.getByLabel('发射用文字', { exact: true }); await text.fill('第一章 春日');
   await page.getByLabel('字形发射开始 秒', { exact: true }).fill('0');
+  await page.locator('[data-particle-module="motion"] > summary').click();
   await page.getByLabel('字形运动倍率', { exact: true }).fill('0');
   await page.getByLabel('字形运动倍率', { exact: true }).press('Tab');
   const seek = async () => { const slider = page.getByRole('slider', { name: '时间轴播放头', exact: true }); await slider.press('Home'); await slider.press('Shift+ArrowRight'); };
@@ -62,7 +60,6 @@ try {
   const pixelComparison = { meanError: errorSum / (actual.width * actual.height * 3), changedFraction: changedPixels / (actual.width * actual.height) };
   assert.ok(pixelComparison.meanError < 1 && pixelComparison.changedFraction < .005, JSON.stringify(pixelComparison));
   const before = await particles.evaluateAll(items => items.map(item => [item.getAttribute('cx'), item.getAttribute('cy')]));
-  await page.getByRole('tab', { name: '基础', exact: true }).click();
   await text.fill('第二章'); await seek();
   await expect.poll(async () => JSON.stringify(await particles.evaluateAll(items => items.map(item => [item.getAttribute('cx'), item.getAttribute('cy')])))).not.toBe(JSON.stringify(before));
   await expect.poll(() => particles.count()).toBeGreaterThan(0);

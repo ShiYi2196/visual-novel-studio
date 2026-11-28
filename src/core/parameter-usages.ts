@@ -1,15 +1,19 @@
-import { type BlueprintNode, type Condition, type Diagnostic, type Project, type UiComponent, type Variable } from './model';
+import { uiPageSchema, type BlueprintNode, type Condition, type Diagnostic, type Project, type UiComponent, type Variable } from './model';
 import { projectGraphs } from './project-resources';
 import { blueprintStateScope } from './blueprint-state';
 import { parameterKind, parameterNameProblem, setParameterKind, type ParameterKind } from './parameter-sets';
 import { parameterTextReferences, rewriteParameterReferences } from './parameter-references';
 import { uiPageNames, componentName } from './ui-names';
 import { uiProperties, type UiProperty } from './ui-properties';
+import { pageUsesParameter } from './extension-bindings';
+import { projectReferences } from './project-references';
+import { pageAndBindingFormat, requireProjectFormat } from './project-format';
 
 export type ParameterUsageLocation =
   | { kind: 'story'; nodeId: string }
   | { kind: 'blueprint'; graphId: string; nodeId: string }
   | { kind: 'ui'; target: NonNullable<Diagnostic['ui']> }
+  | { kind: 'prefab'; prefabId: string }
   | { kind: 'text'; sourceLine: number };
 export interface ParameterUsage { key: string; label: string; location: ParameterUsageLocation }
 
@@ -31,6 +35,10 @@ function visit(project: Project, id: string, found: (usage: ParameterUsage, repl
     } else if (node.kind === 'condition') condition(node.condition, usage);
     else if (node.kind === 'choice') node.choices.forEach(choice => condition(choice.condition, usage));
     else if (node.kind === 'interaction') node.hotspots.forEach(hotspot => condition(hotspot.condition, usage));
+    else if (node.kind === 'minigame' && node.template === 'preset') {
+      const outputs = node.presetOutputs;
+      for (const [field, variableId] of Object.entries(outputs ?? {})) if (variableId === id) found({ ...usage, key: `${usage.key}:preset:${field}`, label: `${usage.label} / 玩法结果` }, variable => { outputs![field] = variable.id; });
+    }
   }
   for (const graph of projectGraphs(project)) for (const node of graph.nodes) {
     if (!['getVariable', 'setVariable', 'branch'].includes(node.type) || node.properties.variableId !== id) continue;
@@ -46,9 +54,18 @@ function visit(project: Project, id: string, found: (usage: ParameterUsage, repl
       label: label + ' / ' + componentName(value), location: { kind: 'ui', target: { ...target, componentId: value.id } } };
     if (value.parameterId === id) found(usage, variable => { value.parameterId = variable.id; });
     if (value.assetParameterId === id) found(usage, variable => { value.assetParameterId = variable.id; });
+    for (const [index, route] of (value.controller?.routes ?? []).entries()) if ((route.kind === 'input' || route.kind === 'display') && route.parameterId === id) {
+      found({ ...usage, key: `${usage.key}:controller:${index}`, label: `${usage.label} / 页面控制器：第 ${index + 1} 项` }, variable => { route.parameterId = variable.id; });
+    }
     for (const [property, control] of Object.entries(value.propertyControls ?? {})) if (control.parameterId === id) {
       const name = Object.hasOwn(uiProperties, property) ? uiProperties[property as UiProperty].name : property;
       found({ ...usage, key: usage.key + ':property:' + property, label: usage.label + ' / 属性关联：' + name }, variable => { control.parameterId = variable.id; });
+    }
+    for (const behavior of value.scriptBehaviors ?? []) for (const [pinId, input] of Object.entries(behavior.inputs)) {
+      if (input.source !== 'parameter' || input.parameterId !== id) continue;
+      const graph = projectGraphs(project).find(graph => graph.id === behavior.graphId);
+      const pin = graph?.exposedInputs.find(pin => pin.id === pinId);
+      found({ ...usage, key: `${usage.key}:script:${behavior.id}:${pinId}`, label: `${usage.label} / 文本行为：${graph?.name ?? behavior.graphId} · ${pin?.name ?? pinId}` }, variable => { input.parameterId = variable.id; });
     }
     condition(value.visibleWhen, usage); condition(value.enabledWhen, usage); condition(value.selectedWhen, usage);
     Object.values(value.list?.galleryUnlockWhen ?? {}).forEach(item => condition(item, usage));
@@ -64,6 +81,11 @@ function visit(project: Project, id: string, found: (usage: ParameterUsage, repl
   for (const page of project.ui.customPages) page.components.forEach(value => component(value, page.name, { page: 'custom', customPageId: page.id }));
 }
 
+function prefabParameterReferences(project: Project, id: string) {
+  if (!project.ui.prefabs?.length && !project.ui.prefabInstances?.length) return [];
+  return projectReferences(project).filter(found => found.kind === 'variable' && found.role === 'use' && found.id === id && found.path[0] === 'ui' && ['prefabs', 'prefabInstances'].includes(String(found.path[1])));
+}
+
 export function parameterUsages(project: Project, id: string): ParameterUsage[] {
   const found = new Map<string, ParameterUsage>();
   const represented = new Map<string, number>();
@@ -71,6 +93,32 @@ export function parameterUsages(project: Project, id: string): ParameterUsage[] 
     found.set(usage.key, usage);
     represented.set(usage.key, (represented.get(usage.key) ?? 0) + 1);
   });
+  for (const reference of prefabParameterReferences(project, id)) {
+    const index = Number(reference.path[2]);
+    if (reference.path[1] === 'prefabs') {
+      const prefab = project.ui.prefabs?.[index];
+      if (!prefab) continue;
+      const key = 'prefab:' + prefab.id;
+      found.set(key, { key, label: '预制体 / ' + prefab.name, location: { kind: 'prefab', prefabId: prefab.id } });
+    } else {
+      const instance = project.ui.prefabInstances?.[index];
+      if (!instance) continue;
+      const instanceId = instance.uiInstanceId === 'base' ? undefined : instance.uiInstanceId;
+      const scheme = project.ui.instances?.find(scheme => scheme.id === instanceId);
+      const customPage = project.ui.customPages.find(page => page.id === instance.pageId);
+      const slot = instance.pageId.startsWith('ui:') && uiPageSchema.safeParse(instance.pageId.slice(3));
+      const components = customPage?.components ?? (instanceId ? scheme?.components : project.ui.components);
+      const root = components?.find(component => component.id === instance.rootId);
+      const page = customPage ? 'custom' : slot && slot.success ? slot.data : undefined;
+      const location: ParameterUsageLocation = root && page
+        ? { kind: 'ui', target: { page, componentId: root.id, ...(customPage ? { customPageId: customPage.id } : instanceId ? { instanceId } : {}) } }
+        : { kind: 'prefab', prefabId: instance.prefabId };
+      const key = 'prefab-instance:' + instance.id;
+      const name = project.ui.prefabs?.find(prefab => prefab.id === instance.prefabId)?.name ?? instance.baseline.name;
+      const owner = customPage?.name ?? [scheme?.name ?? '基础界面', page && uiPageNames[page]].filter(Boolean).join(' / ');
+      found.set(key, { key, label: ['预制体实例', owner, root ? componentName(root) : name].join(' / '), location });
+    }
+  }
   let nodeId: string | undefined;
   let definitionOpen = false;
   for (const [index, line] of (project.scriptText?.content ?? '').split('\n').entries()) {
@@ -103,6 +151,9 @@ export function changeParameterStorage(project: Project, id: string, persistent:
   const variable = project.variables.find(variable => variable.id === id);
   if (!variable) throw new Error('参数已不存在。');
   if (variable.persistent === persistent) return;
+  if (variable.source && persistent) throw new Error('游戏数据由游戏提供，不能保存在本机。');
+  const protection = parameterExtensionProtection(project, id, '更改保存方式');
+  if (protection) throw new Error(protection);
   const readers: BlueprintNode[] = projectGraphs(project).flatMap(graph => graph.nodes.filter(node =>
     ['getVariable', 'setVariable'].includes(node.type) && node.properties.variableId === id && ['project', 'player'].includes(blueprintStateScope(project, node))));
   variable.persistent = persistent;
@@ -112,12 +163,41 @@ export function changeParameterStorage(project: Project, id: string, persistent:
 export function changeParameterKind(project: Project, id: string, kind: ParameterKind) {
   const variable = project.variables.find(variable => variable.id === id);
   if (!variable) throw new Error('参数已不存在。');
-  if (parameterKind(variable) !== kind) setParameterKind(variable, kind);
+  if (parameterKind(variable) === kind) return;
+  if (variable.source) throw new Error('游戏数据的类型由游戏决定，不能更改。');
+  const protection = parameterExtensionProtection(project, id, '更改类型');
+  if (protection) throw new Error(protection);
+  setParameterKind(variable, kind);
+  requireProjectFormat(project, pageAndBindingFormat(project));
+}
+
+/**
+ * The extensions added to the work whose content reads the parameter: one the
+ * work was asked to provide, or a value of the game. Their pages name it whether
+ * they are in use or put away, so it has to stay while they are in the work.
+ */
+export function parameterExtensionReaders(project: Project, id: string): string[] {
+  const state = project.extensions;
+  if (!state) return [];
+  const uses = (page: Parameters<typeof pageUsesParameter>[0]) => pageUsesParameter(page, found => found.role === 'use' && found.kind === 'variable' && found.id === id,
+    { defines: (kind, key) => kind === 'variable' && key === id });
+  return state.installed.filter(record => Object.values(record.bindings).includes(id) || Object.values(record.gameData?.parameters ?? {}).includes(id)
+    || record.resources.some(resource => resource.kind === 'page' && resource.local && uses(resource.local))
+    || state.adoptions.some(item => item.packageId === record.id && (uses(item.previous) || item.previous.effective && uses(item.previous.effective)))).map(record => record.name);
+}
+
+export function parameterExtensionProtection(project: Project, id: string, action: '删除' | '更改类型' | '更改保存方式'): string | undefined {
+  const names = parameterExtensionReaders(project, id);
+  if (names.length) return `扩展“${names.join('”、“')}”正在使用这个参数。请先在「扩展」里移除它，或保留内容并解除关联，再${action}。`;
+  const prefab = prefabParameterReferences(project, id)[0];
+  if (prefab) return `预制体或实例基准正在使用这个参数（${prefab.path.join('.')}）。请先调整预制体绑定或解除关联并移除来源，再${action}。`;
 }
 
 export function removeParameter(project: Project, id: string, replacementId?: string) {
   const variable = project.variables.find(variable => variable.id === id);
   if (!variable) throw new Error('参数已不存在。');
+  const protection = parameterExtensionProtection(project, id, '删除');
+  if (protection) throw new Error(protection);
   const replacement = replacementId ? project.variables.find(variable => variable.id === replacementId) : undefined;
   if (replacementId && (!replacement || replacement.id === id || parameterKind(replacement) !== parameterKind(variable))) throw new Error('请选择另一个同类型参数。');
   if (project.scriptText) {

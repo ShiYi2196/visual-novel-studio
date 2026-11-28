@@ -1,12 +1,12 @@
-import type { BlueprintGraph, VariableValue } from '../core/model';
+import type { BlueprintGraph, BlueprintValue } from '../core/model';
 
 /** Values evaluated by execution nodes belong to one invocation, not the graph asset. */
 export function blueprintInvocationDefaults(graph: BlueprintGraph, byId: ReadonlyMap<string, BlueprintGraph>) {
-  const values: Record<string, VariableValue | undefined> = {};
+  const values: Record<string, BlueprintValue | undefined> = {};
   for (const pin of graph.exposedOutputs) values['vn_bp_out_' + graph.id + '_' + pin.id] = pin.defaultValue;
   for (const node of graph.nodes) {
-    if (node.type === 'showUiPage') {
-      values['vn_bp_page_result_' + node.id] = ''; values['vn_bp_page_reason_' + node.id] = ''; values['vn_bp_page_target_' + node.id] = '';
+    if (node.type === 'showUiPage' || node.type === 'confirmMessage') {
+      if (node.type === 'showUiPage') { values['vn_bp_page_result_' + node.id] = ''; values['vn_bp_page_reason_' + node.id] = ''; values['vn_bp_page_target_' + node.id] = ''; }
       for (const pin of node.pins.filter(pin => pin.direction === 'output' && pin.id.startsWith('out_'))) values['vn_bp_page_' + pin.id + '_' + node.id] = pin.defaultValue;
     }
     if (node.type === 'startTask' || node.type === 'debounce') values['vn_bp_task_handle_' + node.id] = '';
@@ -24,6 +24,18 @@ export const blueprintInvocationRuntime = `default vn_bp_frame = None
 default vn_bp_frame_serial = 0
 
 init python:
+    def vn_bp_make_ui_transform(fields):
+        values = {key: value for key, value in fields.items() if value is not None}
+        if not vn_ui_interface_valid("uiTransform", values):
+            raise Exception("界面变换的值超出范围或不是有限数值。")
+        return values
+
+    def vn_bp_confirmation_result(result):
+        confirmed = bool(result.get("confirmed", result.get("reason") == "completed")) if isinstance(result, dict) else result is True
+        outputs = dict(result.get("outputs") or {}) if isinstance(result, dict) else {}
+        outputs["confirmed"] = confirmed
+        return dict(confirmed=confirmed, reason="completed" if confirmed else "cancelled", outputs=outputs)
+
     def vn_bp_enter_frame(graph_id, values, async_handle=None):
         global vn_bp_frame_serial
         vn_bp_frame_serial += 1

@@ -3,12 +3,27 @@ import { cloneData } from './project-mutation';
 import { uiAssetBinding, uiBoundAssetId } from './ui-asset-binding';
 import { uiControlDefinition, uiControlPrimaryProperty, uiControlEffectiveValue, uiControlRangeFields, uiControlRangeProblem, uiControlValueProblem } from './ui-control-properties';
 import { applyUiPropertySnapshot, uiProperties, uiPropertyFallbacks, uiPropertyValueProblem, type UiProperty } from './ui-properties';
-import { uiPropertyControlFor, uiPropertyControlKey, uiPropertyControlProblem, uiPropertyControlSourceProblem } from './ui-property-control';
+import { uiPropertyControlDisplayValue, uiPropertyControlFor, uiPropertyControlInitial, uiPropertyControlKey, uiPropertyControlProblem, uiPropertyControlSourceProblem } from './ui-property-control';
 import { uiSpineSkinProblem } from './ui-spine';
+import { isUiStageDisplayActive, withUiStageDisplayActive } from './ui-stage-display';
+import { uiPageInterface, uiPageInterfaceKnown } from './ui-page-interface';
+import { isUiTransform } from './ui-transform-value';
+import { uiTransformPropertyFields } from './ui-transform-properties';
 
 export interface UiPropertyControlSnapshot {
   component: UiComponent;
   values: Partial<Record<UiProperty, VariableValue>>;
+}
+
+function designTransformValues(project: Project, component: UiComponent): UiPropertyControlSnapshot['values'] {
+  const binding = component.transformInput;
+  if (!component.objectRoot || !binding || (component.page === 'custom' ? !project.ui.customPages.some(page => page.id === binding.pageId && page.components.some(item => item.id === component.id)) : binding.pageId !== 'ui:' + component.page)) return {};
+  const definition = uiPageInterface(project, binding.pageId);
+  if (!uiPageInterfaceKnown(definition)) return {};
+  const parameter = definition?.inputs.find(parameter => parameter.id === binding.parameterId && parameter.dataType === 'uiTransform');
+  const value = parameter?.defaultValue;
+  if (!isUiTransform(value)) return {};
+  return Object.fromEntries(Object.entries(uiTransformPropertyFields).flatMap(([property, field]) => value[field] === undefined ? [] : [[property, value[field]]]));
 }
 
 const parameterValue = (parameter: Variable, current?: Readonly<Record<string, VariableValue>>) =>
@@ -22,8 +37,9 @@ function currentControlValues(project: Project, component: UiComponent, current:
   for (const [name, control] of Object.entries(component.propertyControls ?? {})) {
     if (!Object.hasOwn(uiProperties, name) || uiPropertyControlSourceProblem(project, component, name, control)) continue;
     const property = uiPropertyControlKey(project, component, name as UiProperty);
-    const value = parameterValue(project.variables.find(parameter => parameter.id === control.parameterId)!, current);
-    if (!uiPropertyValueProblem(project, property, value)) values[property] = value;
+    const parameter = project.variables.find(parameter => parameter.id === control.parameterId);
+    const value = uiPropertyControlDisplayValue(project, property, control, parameter ? parameterValue(parameter, current) : uiPropertyControlInitial(project, control));
+    if (!uiPropertyValueProblem(project, property, value)) values[property] = value as VariableValue;
   }
   if (!Object.keys(values).length) return values;
   const definition = uiControlDefinition(project, component);
@@ -55,18 +71,19 @@ export function uiPropertyControlDesignSnapshot(project: Project, authored: UiCo
 
 /** A read-only render snapshot. Omitting current values preserves the design
  * canvas's initial-value semantics; supplying them samples story parameters. */
-export function uiPropertyControlSnapshot(project: Project, authored: UiComponent, current?: Readonly<Record<string, VariableValue>>): UiPropertyControlSnapshot {
-  const values: UiPropertyControlSnapshot['values'] = current === undefined ? {} : currentControlValues(project, authored, current);
+export function uiPropertyControlSnapshot(project: Project, authored: UiComponent, current?: Readonly<Record<string, VariableValue>>, initial: UiPropertyControlSnapshot['values'] = designTransformValues(project, authored)): UiPropertyControlSnapshot {
+  const values: UiPropertyControlSnapshot['values'] = current === undefined ? { ...initial } : { ...initial, ...currentControlValues(project, authored, current) };
   if (current === undefined) for (const [name, control] of Object.entries(authored.propertyControls ?? {})) {
     if (!Object.hasOwn(uiProperties, name) || uiPropertyControlProblem(project, authored, name, control)) continue;
     const property = uiPropertyControlKey(project, authored, name as UiProperty);
-    values[property] = project.variables.find(parameter => parameter.id === control.parameterId)!.initial;
+    values[property] = uiPropertyControlDisplayValue(project, property, control, uiPropertyControlInitial(project, control)) as VariableValue;
   }
   const mediaProperty = authored.kind === 'image' ? 'image' : authored.kind === 'video' ? 'video' : undefined;
   const explicitMedia = mediaProperty && uiPropertyControlFor(project, authored, mediaProperty);
   const legacyMedia = explicitMedia ? undefined : uiAssetBinding(project, authored);
   if (!Object.keys(values).length && !legacyMedia) return { component: authored, values };
-  const component = cloneData(authored);
+  const copy = cloneData(authored);
+  const component = isUiStageDisplayActive(authored) ? withUiStageDisplayActive(copy) : copy;
   if (legacyMedia) component.assetId = uiBoundAssetId(project, authored, parameterValue(legacyMedia, current));
   if (explicitMedia) delete component.assetParameterId;
   if (['minimum', 'maximum', 'step'].some(property => Object.hasOwn(values, property))) {

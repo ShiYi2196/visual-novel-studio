@@ -3,6 +3,8 @@ import { pythonLiteral } from './literals';
 
 export function variableReference(project: Project, variableId: string): string {
   const variable = project.variables.find(item => item.id === variableId);
+  // Game data is asked of the game each time; it has no stored value to name or assign.
+  if (variable?.source) return `vn_game_data(${pythonLiteral(variable.source)})`;
   return `${variable?.persistent ? 'persistent.' : ''}vn_var_${variableId}`;
 }
 

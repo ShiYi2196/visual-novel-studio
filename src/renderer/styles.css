@@ -1824,7 +1824,7 @@ button.primary:hover:not(:disabled) {
 .ui-special-page-native { position: absolute; left: 12%; top: 18%; width: 76%; height: 64%; padding: 3%; background: #1b2426cc; border: 1px dashed #94caab; overflow: auto; }
 .ui-special-preview { width: 100%; height: 100%; display: flex; flex-direction: column; justify-content: center; gap: 10px; text-align: center; font-size: 14px; overflow-wrap: anywhere; }
 .ui-special-preview-title { color: #9be0bd; font-size: 19px; margin-bottom: 8px; }
-.ui-text-content { display: block; width: 100%; max-height: 100%; overflow: auto; white-space: pre-wrap; line-height: 1.4; }
+.ui-text-content { display: block; width: 100%; max-height: 100%; overflow: auto; scrollbar-width: none; white-space: pre-wrap; line-height: 1.4; }
 /* Moving letters can leave the box for a moment; the game neither clips nor scrolls them. */
 :is(.ui-text-content, .ui-dialogue-native):has(.styled-text) { overflow: visible; }
 .ui-component.choiceList, .ui-component.saveSlots, .ui-component.preference { display: block; padding: 0; }
@@ -1859,6 +1859,7 @@ button.primary:hover:not(:disabled) {
   opacity: 0.65;
   white-space: nowrap;
 }
+.ui-component, [data-ui-repeat-preview] { z-index: 300; }
 .ui-component {
   position: absolute;
   isolation: isolate;
@@ -1873,7 +1874,6 @@ button.primary:hover:not(:disabled) {
   border: 0;
   outline: 1px dashed transparent;
   outline-offset: -1px;
-  z-index: 300;
   white-space: pre-wrap;
 }
 /* Border stays above the skin/content but inside this component's stacking context. */
@@ -2481,6 +2481,23 @@ button.primary:hover:not(:disabled) {
   gap: 9px;
   margin-top: 25px;
 }
+.ui-draft-merge-backdrop { z-index: 1002; }
+.dialog.ui-draft-merge-dialog { width: min(920px, calc(100vw - 32px)); max-height: min(90vh, 760px); }
+.ui-draft-merge-conflicts { display: grid; gap: 10px; margin-top: 16px; }
+.ui-draft-merge-conflict { padding: 12px; border: 1px solid var(--editor-border, #cbd1d7); border-radius: 6px; }
+.ui-draft-merge-conflict > strong { overflow-wrap: anywhere; }
+.ui-draft-merge-conflict .button-row { flex-wrap: wrap; margin-top: 8px; }
+.ui-draft-merge-sides, .ui-draft-merge-values { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 12px 0; }
+.ui-draft-merge-sides > section, .ui-draft-merge-values > div { min-width: 0; padding: 10px; background: #f4f7f1; border-radius: 4px; overflow-wrap: anywhere; }
+.ui-draft-merge-sides h3, .ui-draft-merge-values dt { margin: 0 0 8px; font-size: 12px; font-weight: 600; }
+.ui-draft-merge-values dd { margin: 0; font-size: 12px; }
+.ui-draft-merge-segments { display: grid; gap: 12px; padding: 0; margin: 0; list-style: none; font-size: 12px; }
+.ui-draft-merge-segments li, .ui-draft-merge-segment-values { display: grid; gap: 4px; }
+.ui-draft-merge-segments li > strong { font-size: 11px; }
+.ui-draft-merge-empty { color: #6f7a69; font-size: 11px; }
+.ui-draft-merge-value { display: inline; }
+.ui-draft-merge-value i { display: inline-block; width: 10px; height: 10px; margin-right: 4px; vertical-align: -1px; border: 1px solid #7d8678; }
+@media (max-width: 720px) { .ui-draft-merge-sides, .ui-draft-merge-values { grid-template-columns: minmax(0, 1fr); } }
 .dialog p {
   font-size: 12px;
   line-height: 1.7;

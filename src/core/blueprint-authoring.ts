@@ -2,8 +2,8 @@ import { cloneData } from "./project-mutation";
 import { graphResourceKey, projectGraphs } from './project-resources';
 import { blueprintGetterNode } from './blueprint-presentation';
 import { applyAudioClipInputs, audioClipFields, syncAudioClipPins, patchAudioClipNode } from './audio-clip';
-import { maxBlueprintInputs, actionSchema, effectiveCharacter, makeId, type BlueprintGraph, type BlueprintNode, type BlueprintPin, type Project, type StageAction, type VariableValue } from './model';
-import { blueprintInputValue, blueprintNodeDefaults, blueprintPin, callablePins, connectBlueprintPins, createBlueprintGraph } from './blueprint';
+import { maxBlueprintInputs, actionSchema, effectiveCharacter, makeId, type BlueprintGraph, type BlueprintNode, type BlueprintPin, type Project, type StageAction, type BlueprintValue, type VariableValue } from './model';
+import { blueprintInputValue, blueprintNodeDefaults, blueprintPin, callablePins, connectBlueprintPins, createBlueprintGraph, defaultBlueprintValue } from './blueprint';
 import { createContentFolder, folderTrail, moveContent } from './content-browser';
 import { textCommandAction } from './text-script';
 import { commandSignature } from './command-parameters';
@@ -11,7 +11,7 @@ import { argumentText, bindArguments } from './text-arguments';
 import { applyVisualInputs, syncVisualPins, visualInputFields, updateVisualNodeObject } from './visual-object';
 
 export { availablePerformanceBlueprints, installPerformanceBlueprint } from './builtin-performances';
-export interface PerformanceInput { nodeId: string; pinId: string; name: string; defaultValue: VariableValue; dataType: BlueprintPin['dataType'] }
+export interface PerformanceInput { nodeId: string; pinId: string; name: string; defaultValue: BlueprintValue; dataType: BlueprintPin['dataType'] }
 
 export function performanceFromText(project: Project, source: string): StageAction[] {
   const actions: StageAction[] = [];
@@ -31,7 +31,7 @@ export function performanceFromText(project: Project, source: string): StageActi
 }
 
 export function performanceNode(project: Project, action: StageAction): BlueprintNode {
-  const types: Partial<Record<StageAction['kind'], BlueprintNode['type']>> = { background: 'showBackground', show: 'showCharacter', hide: 'hideCharacter', music: 'playMusic', sound: 'playSound', stopMusic: 'stopMusic', pause: 'delay', startDialogue: 'startDialogue', chapter: 'showChapter', camera: 'camera', shake: 'shake', effect: 'effect', blueprint: 'callFunction' };
+  const types: Partial<Record<StageAction['kind'], BlueprintNode['type']>> = { background: 'showBackground', show: 'showCharacter', hide: 'hideCharacter', music: 'playMusic', sound: 'playSound', stopMusic: 'stopMusic', musicVolume: 'setMusicVolume', pause: 'delay', startDialogue: 'startDialogue', chapter: 'showChapter', camera: 'camera', shake: 'shake', effect: 'effect', blueprint: 'callFunction' };
   const node = blueprintNodeDefaults(action.kind === 'camera' && action.curves ? 'savedAction' : types[action.kind] ?? 'savedAction');
   if (action.kind === 'blueprint') {
     node.properties = { graphId: action.blueprintId, ...Object.fromEntries(Object.entries(action.inputs ?? {}).map(([id, value]) => [`arg_${id}`, value])) };
@@ -42,6 +42,8 @@ export function performanceNode(project: Project, action: StageAction): Blueprin
   if ('transition' in action && action.duration === undefined) node.properties.duration = action.transition === 'fade' ? 1 : .5;
   if (action.kind === 'audioClip') syncAudioClipPins(node, action);
   if ((action.kind === 'show' || action.kind === 'blueprint') && action.actorTransitions) node.properties.actorTransitions = JSON.stringify(action.actorTransitions);
+  if ((action.kind === 'show' || action.kind === 'hide') && action.actorMotion !== undefined) node.properties.actorMotion = JSON.stringify(action.actorMotion);
+  if (action.kind === 'show' && action.actorExitMotion !== undefined) node.properties.actorExitMotion = JSON.stringify(action.actorExitMotion);
   if (action.kind === 'visual') syncVisualPins(node, action);
   return node;
 }
@@ -58,7 +60,7 @@ export function blueprintFromPerformance(project: Project, actions: StageAction[
 }
 
 export function performanceInputs(graph: BlueprintGraph): PerformanceInput[] {
-  return graph.nodes.flatMap(node => node.pins.filter(pin => pin.direction === 'input' && pin.dataType !== 'exec').map(pin => ({ nodeId: node.id, pinId: pin.id, name: pin.name, dataType: pin.dataType, defaultValue: blueprintInputValue(node, pin.id) ?? (pin.dataType === 'number' ? 0 : pin.dataType === 'boolean' ? false : '') })));
+  return graph.nodes.flatMap(node => node.pins.filter(pin => pin.direction === 'input' && pin.dataType !== 'exec').map(pin => ({ nodeId: node.id, pinId: pin.id, name: pin.name, dataType: pin.dataType, defaultValue: blueprintInputValue(node, pin.id) ?? defaultBlueprintValue(pin.dataType) })));
 }
 
 function placeInputReader(graph: BlueprintGraph, read: BlueprintNode, targetId: string) {
@@ -162,8 +164,17 @@ export function addPerformanceToLines(project: Project, action: StageAction, ids
 export function savedBlueprintAction(node: BlueprintNode, timeScales?: Map<string, number>): StageAction | undefined {
   try {
     let action = JSON.parse(String(node.properties.action));
-    if (action.kind === 'visual') action = applyVisualInputs(action, Object.fromEntries(visualInputFields(action).filter(field => node.properties['object_' + field.key] !== undefined).map(field => [field.key, node.properties['object_' + field.key]])), timeScales);
-    if (action.kind === 'audioClip') action = applyAudioClipInputs(action, Object.fromEntries(audioClipFields(action).map(field => [field.key, node.properties['clip_' + field.key]])));
+    const readOverrides = (prefix: string, fields: readonly { key: string }[]) => {
+      const values: Record<string, VariableValue> = {};
+      for (const { key } of fields) {
+        const value = node.properties[prefix + key];
+        if (typeof value === 'object') throw new Error('演出字段不能使用界面变换。');
+        if (value !== undefined) values[key] = value;
+      }
+      return values;
+    };
+    if (action.kind === 'visual') action = applyVisualInputs(action, readOverrides('object_', visualInputFields(action)), timeScales);
+    if (action.kind === 'audioClip') action = applyAudioClipInputs(action, readOverrides('clip_', audioClipFields(action)));
     return actionSchema.parse(action);
   } catch { return undefined; }
 }

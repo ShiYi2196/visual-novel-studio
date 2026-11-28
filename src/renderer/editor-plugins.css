@@ -1,0 +1,57 @@
+.editor-plugin-browser { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
+.editor-plugin-toolbar { flex: none; padding: 12px 24px; border-bottom: 1px solid var(--editor-border); }
+.editor-plugin-toolbar > p { margin: 0 0 10px; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.editor-plugin-content { flex: 1; min-width: 0; min-height: 0; overflow: auto; padding: 22px 24px; scrollbar-gutter: stable; }
+.editor-plugin-list-heading { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin: 18px 0 12px; color: var(--muted); font-size: 12px; }
+.editor-plugin-detail { max-width: 1000px; margin: 0 auto; overflow-wrap: anywhere; }
+.editor-plugin-detail > header h3 { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px 12px; margin: 0; font-size: 17px; font-weight: 600; }
+.editor-plugin-detail > header h3:focus, .editor-plugin-review > h4:focus { outline: 0; }
+.editor-plugin-detail > header small { color: var(--muted); font-size: 12px; font-weight: 400; }
+.editor-plugin-detail > header p { color: var(--muted); line-height: 1.65; }
+.editor-plugin-access { padding: 12px 14px; border: 1px solid var(--editor-border); border-radius: 6px; background: var(--editor-panel); }
+.editor-plugin-access > p { margin: 0 0 8px; font-size: 12px; line-height: 1.65; }
+.editor-plugin-access > p:nth-of-type(2), .editor-plugin-access .extension-actions > span { color: var(--muted); font-size: 12px; }
+.editor-plugin-files { margin-top: 12px; font-size: 12px; }
+.editor-plugin-files > summary { cursor: pointer; color: var(--editor-accent); }
+.editor-plugin-files dl { display: grid; gap: 6px; margin: 10px 0; }
+.editor-plugin-files dl > div { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; }
+.editor-plugin-files dt { min-width: 72px; color: var(--muted); }
+.editor-plugin-files dd { min-width: 0; margin: 0; }
+.editor-plugin-files ul { display: grid; gap: 7px; max-height: 250px; overflow: auto; padding: 0; margin: 8px 0 0; list-style: none; }
+.editor-plugin-files li { display: grid; gap: 3px; padding: 6px 10px; border-left: 2px solid var(--editor-border); }
+.editor-plugin-files code { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+.editor-plugin-command { display: grid; gap: 14px; margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--editor-border); }
+.editor-plugin-command > p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.65; white-space: pre-wrap; }
+.editor-plugin-command > .editor-plugin-field { max-width: 460px; }
+.editor-plugin-fields { display: grid; gap: 14px; }
+.editor-plugin-field { display: grid; gap: 6px; min-width: 0; font-size: 12px; }
+.editor-plugin-field > span { display: flex; align-items: baseline; gap: 8px; }
+.editor-plugin-field small { color: var(--muted); font-size: 11px; }
+.editor-plugin-field input, .editor-plugin-field textarea, .editor-plugin-field select { width: 100%; min-width: 0; padding: 7px 9px; color: var(--editor-panel-text); border: 1px solid var(--editor-border); border-radius: 4px; background: var(--editor-input); font: inherit; }
+.editor-plugin-field textarea { min-height: 130px; max-height: 480px; resize: vertical; line-height: 1.7; }
+.editor-plugin-field input[type=number] { max-width: 220px; }
+.editor-plugin-field input:focus-visible, .editor-plugin-field textarea:focus-visible, .editor-plugin-field select:focus-visible { outline: 1px solid var(--editor-accent); outline-offset: 1px; }
+.editor-plugin-checkbox { display: flex; align-items: center; gap: 8px; }
+.editor-plugin-checkbox input { flex: none; width: auto; margin: 0; }
+.editor-plugin-command > .extension-actions > span { color: var(--muted); font-size: 12px; }
+.editor-plugin-review { margin-top: 22px; padding: 16px; border: 1px solid var(--editor-accent); border-radius: 6px; background: var(--editor-panel); }
+.editor-plugin-review > h4 { margin: 0; font-size: 14px; font-weight: 600; }
+.editor-plugin-summary { margin: 10px 0; line-height: 1.65; white-space: pre-wrap; }
+.editor-plugin-messages { display: grid; gap: 6px; padding-left: 20px; line-height: 1.65; color: var(--muted); }
+.editor-plugin-messages li { white-space: pre-wrap; }
+.editor-plugin-review .extension-impact-list { max-height: 320px; overflow: auto; }
+.editor-plugin-proposal { margin: 12px 0; font-size: 12px; }
+.editor-plugin-proposal > summary { cursor: pointer; color: var(--editor-accent); }
+.editor-plugin-proposal textarea { width: 100%; min-height: 180px; max-height: 480px; margin-top: 8px; padding: 10px 12px; resize: vertical; color: var(--editor-panel-text); border: 1px solid var(--editor-border); border-radius: 4px; background: var(--editor-input); font: inherit; line-height: 1.7; }
+.editor-plugin-review > .extension-actions { justify-content: flex-end; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--editor-border); }
+.editor-plugin-content > .extension-empty { min-height: 240px; }
+.editor-plugin-toolbar > .editor-plugin-blocked { margin: 0 0 10px; padding: 8px 10px; color: var(--editor-panel-text); border: 1px solid var(--editor-border); border-radius: 4px; background: var(--editor-raised); font-size: 12px; line-height: 1.6; }
+.editor-plugin-feedback { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.editor-plugin-feedback > span { min-width: 0; }
+.editor-plugin-feedback button { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+@media (max-width: 640px) {
+  .editor-plugin-toolbar, .editor-plugin-content { padding: 14px; }
+  .editor-plugin-toolbar .extension-actions { gap: 8px; }
+  .editor-plugin-access, .editor-plugin-review { padding: 12px; }
+  .extension-toolbar nav:has([aria-label="编辑器工具"]) { flex-wrap: wrap; }
+}

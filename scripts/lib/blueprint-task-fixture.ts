@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { defaultPageParts } from './default-page-parts';
 import { createProject, newNode, type BlueprintGraph, type BlueprintNode, type UiComponent } from '../../src/core/model';
 import { blueprintNodeDefaults, blueprintPin, connectBlueprintPins, createBlueprintGraph, synchronizeBlueprintSignatures } from '../../src/core/blueprint';
 import { createCustomUiPage } from '../../src/core/game-flow';
@@ -20,7 +21,7 @@ export function createBlueprintTaskFixture() {
   wire(worker, duration, delay, 'value', 'seconds'); wire(worker, input, write, 'value', 'value'); wire(worker, input, output, 'value', 'value');
   chain(worker, worker.nodes[0], increment(worker, 'started'), delay, write, increment(worker, 'finished'), output, node(worker, 'setOutput', { outputId: 'false_output', value: false }), node(worker, 'setOutput', { outputId: 'empty_output', value: '' }));
   const page = createCustomUiPage(project, '通用任务工作台'), pageGraph = project.blueprints.find(g => g.uiPageId === page.id)!;
-  page.components[0].y = .02; page.components[1].y = .88;
+  const parts = defaultPageParts(page); parts.titleObject.y = .02; parts.closeObject.y = .88;
   let buttonIndex = 0;
   const button = (id: string, text: string, target = page, eventGraph = pageGraph) => { const i = buttonIndex++, component: UiComponent = { id, text, kind: 'button', page: target === page ? 'custom' : 'preferences', x: .06 + (i % 3) * .31, y: .14 + Math.floor(i / 3) * .12, width: .28, height: .095 }; target.components.push(component); return node(eventGraph, 'eventClick', { componentId: id }); };
   const launch = (g: BlueprintGraph, type: 'startTask' | 'debounce', pageId?: string, conflict = 'parallel') => {
@@ -51,7 +52,7 @@ export function createBlueprintTaskFixture() {
   let previous = nestedWorker;
   for (const pin of nested.exposedOutputs) { const output = node(nested, 'setOutput', { outputId: pin.id }); wire(nested, previous, output); wire(nested, nestedWorker, output, 'out_' + pin.id, 'value'); previous = output; }
   const nestedLaunch = node(pageGraph, 'startTask', { scope: 'page', pageId: page.id, graphId: nested.id, arg_payload_input: 7, arg_duration_input: .4 }); wire(pageGraph, button('task_nested', '独立任务中的嵌套调用'), nestedLaunch); storeHandle(pageGraph, nestedLaunch);
-  const animated = graph('可取消的属性动画任务'), animation = node(animated, 'animateUiProperty', { componentId: page.components[0].id, property: 'opacity', value: 0, duration: 1.2, wait: true, easing: 'linear' }); chain(animated, animated.nodes[0], animation, increment(animated, 'finished'));
+  const animated = graph('可取消的属性动画任务'), animation = node(animated, 'animateUiProperty', { componentId: parts.titleText.id, property: 'opacity', value: 0, duration: 1.2, wait: true, easing: 'linear' }); chain(animated, animated.nodes[0], animation, increment(animated, 'finished'));
   const animationLaunch = node(pageGraph, 'startTask', { scope: 'page', pageId: page.id, graphId: animated.id }); wire(pageGraph, button('task_animation', '取消正在播放的动画'), animationLaunch); storeHandle(pageGraph, animationLaunch);
   const nativeGraph = graph('设置模板的防抖任务'); nativeGraph.kind = 'ui'; nativeGraph.uiPageId = 'ui:preferences'; nativeGraph.uiInstanceId = 'base';
   project.ui.components.push({ id: 'task_native_debounce', text: '模板页面防抖', page: 'preferences', kind: 'button', x: .6, y: .06, width: .32, height: .08 }, { id: 'task_native_close', text: '关闭模板页面', page: 'preferences', kind: 'button', x: .6, y: .16, width: .32, height: .08 });

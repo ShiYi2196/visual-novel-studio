@@ -2,7 +2,7 @@ import { blueprintInputValue } from './blueprint';
 import type { BlueprintGraph, BlueprintLink, BlueprintNode } from './model';
 
 export const encapsulationEvents = new Set<BlueprintNode['type']>(['event', 'eventClick', 'eventButton', 'eventValueChanged', 'eventTextCommitted', 'eventImage', 'eventVideo', 'eventSpine', 'eventKey', 'eventTimer', 'eventPage']);
-export const encapsulationResultNodes = new Set<BlueprintNode['type']>(['callFunction', 'callMacro', 'showUiPage', 'forLoop', 'startTask', 'debounce', 'waitTask', 'cancelTask', 'focusUiComponent']);
+export const encapsulationResultNodes = new Set<BlueprintNode['type']>(['callFunction', 'callMacro', 'showUiPage', 'confirmMessage', 'forLoop', 'startTask', 'debounce', 'waitTask', 'cancelTask', 'focusUiComponent']);
 const intersect = (a: Set<string>, b: Set<string>) => new Set([...a].filter(key => b.has(key)));
 const join = (a: Set<string> | undefined, b: Set<string> | undefined) => a && b ? intersect(a, b) : a ?? b;
 class OutputUseError extends Error { constructor(message: string, readonly nodeId?: string) { super(message); } }

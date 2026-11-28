@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createProject, type UiComponent } from '../src/core/model';
 import { uiPropertyApplies, uiPropertyDefaults } from '../src/core/ui-properties';
-import { createScreens } from '../src/runtime/screens';
+import { createScreens, pythonLiteral } from '../src/runtime/screens';
 import { createUiRuntime, uiSkinData } from '../src/runtime/ui-runtime';
 
 function component(id: string, kind: UiComponent['kind'], extra: Partial<UiComponent> = {}): UiComponent {
@@ -18,7 +18,7 @@ function screenBlock(source: string, id: string, page = 'main'): string {
 
 test('authored rounded media exposes only the supported appearance properties in runtime defaults', () => {
   const project = createProject('圆角与媒体边框');
-  project.ui.components = (['text', 'button', 'panel', 'progress', 'image', 'video', 'spine'] as const).map(kind => component('round_' + kind, kind, {
+  project.ui.components = (['text', 'button', 'progress', 'image', 'video', 'spine'] as const).map(kind => component('round_' + kind, kind, {
     style: { radius: 24, borderWidth: 4, borderColor: '#3388cc80' },
   }));
   const defaults = uiPropertyDefaults(project, project.ui.components);
@@ -26,7 +26,7 @@ test('authored rounded media exposes only the supported appearance properties in
     assert.equal(defaults[item.id].radius, 24, item.kind);
     assert.equal(defaults[item.id].borderWidth, 4, item.kind);
     assert.equal(defaults[item.id].borderColor, '#3388cc80', item.kind);
-    if (['image', 'video', 'spine'].includes(item.kind)) assert.equal(uiPropertyApplies(item, 'background'), false, 'Media does not gain an unrelated editable background');
+    if (['image', 'video', 'spine'].includes(item.kind)) assert.equal(uiPropertyApplies(item, 'background'), item.kind === 'image', 'Only the unified image supports a writable color surface');
   }
 });
 
@@ -42,7 +42,7 @@ test('media paints its border in the frame foreground while the rounded mask rem
     assert.match(block, /foreground vn_ui_border\([^\n]+vn_ui_appearance\("round_/);
     assert.equal(block.match(/vn_ui_round\(/g)?.length, 1, 'Only the media displayable is rounded');
     assert.match(block, kind === 'image' ? /add vn_ui_round\(VnUiImageSurface\(/ : kind === 'video' ? /add vn_ui_round\(VnUiVideoSurface\(/ : /add vn_ui_round\(vns_spine\.player\(/);
-    assert.match(block, /background None/, 'An unset background remains transparent');
+    assert.match(block, kind === 'image' ? /background vn_ui_box\(\{\}, "idle"/ : /background None/);
   }
   const image = screenBlock(source, 'round_image');
   assert.ok(image.indexOf('vn_ui_layer_order(["image_child"])') > image.indexOf('add vn_ui_round('), 'Foreground child stays separate from the masked media');
@@ -111,9 +111,10 @@ test('reset fields in an unsaved draft compile like absent fields after JSON per
   const history = screenBlock(source, 'history', 'history');
   const historyOptions = history.match(/(\{"historyScrollbar": .*\}), "vn_component_history",/)?.[1];
   assert.ok(historyOptions, 'History options must be inspected separately from the collection root skin');
-  assert.deepEqual(JSON.parse(historyOptions).historyScrollbar, {
+  const scrollbar = pythonLiteral({
     rect: { x: .9, y: 0, width: .08, height: 1 }, thumb: { brightness: {} },
-  }, 'Reset track width and nested hover brightness are omitted, preserving the authored rectangle');
+  });
+  assert.ok(historyOptions.includes(`"historyScrollbar": ${scrollbar}`), 'Reset track width and nested hover brightness are omitted, preserving the authored rectangle');
   const skin = uiSkinData(project, project.ui.components[1].skin);
   assert.equal(Object.hasOwn(skin, 'fit'), false);
   assert.deepEqual(skin.brightness, { idle: .5 });

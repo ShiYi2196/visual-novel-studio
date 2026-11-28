@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { defaultPageParts } from './default-page-parts';
 import { createProject, newNode, type BlueprintGraph, type BlueprintNode, type UiComponent } from '../../src/core/model';
 import { blueprintNodeDefaults, connectBlueprintPins, createBlueprintGraph, synchronizeBlueprintSignatures } from '../../src/core/blueprint';
 import { createCustomUiPage } from '../../src/core/game-flow';
@@ -40,9 +41,10 @@ export function createLegacyMinigameLifecycleFixture() {
   const initialize = graph('旧小游戏初始化'); initialize.kind = 'minigame';
   chain(initialize, initialize.nodes[0], node(initialize, 'setMinigameValue', { key: 'score', value: 7 }));
   const child = createCustomUiPage(project, '小游戏的非模态子页'); child.modal = false; child.background = '#18282c';
-  child.components[0].x = .02; child.components[0].y = .12; child.components[0].width = .33;
-  child.components[0].style = { fontSize: 20, align: 'center' };
-  child.components[1].x = .02; child.components[1].y = .76; child.components[1].width = .32;
+  const childParts = defaultPageParts(child);
+  Object.assign(childParts.titleObject, { x: .02, y: .12, width: .33 });
+  childParts.titleText.style = { fontSize: 20, align: 'center' };
+  Object.assign(childParts.closeObject, { x: .02, y: .76, width: .32 });
   const childShow = project.blueprints.find(g => g.uiPageId === child.id)!;
   chain(childShow, childShow.nodes[0], increment(childShow, 'child_shows'));
   const grandchild = createCustomUiPage(project, '小游戏的模态孙页');
@@ -50,10 +52,11 @@ export function createLegacyMinigameLifecycleFixture() {
   chain(nested, nested.nodes[0], node(nested, 'showUiPage', { pageId: grandchild.id, wait: true }), mark(nested, 'after_child', 1));
   child.components.push(button('mini_grandchild', '打开模态孙页', .02, .62, 'blueprint', nested.id));
   const independent = createCustomUiPage(project, '不属于小游戏的页面'); independent.modal = false; independent.background = '#18282c';
-  independent.components[0].x = .02; independent.components[0].y = .86; independent.components[0].width = .35;
-  independent.components[0].style = { fontSize: 16, align: 'center' };
+  const independentParts = defaultPageParts(independent);
+  Object.assign(independentParts.titleObject, { x: .02, y: .86, width: .35 });
+  independentParts.titleText.style = { fontSize: 16, align: 'center' };
   independent.components.push({ id: 'hidden_input', page: 'custom', kind: 'preference', parameterId: 'input_value', text: '独立页输入', x: .02, y: .88, width: .32, height: .1, layer: 30 });
-  independent.components[1].x = .7; independent.components[1].y = .88; independent.components[1].height = .06;
+  Object.assign(independentParts.closeObject, { x: .7, y: .88, height: .06 });
   const animate = graph('小游戏非等待动画');
   chain(animate, animate.nodes[0], node(animate, 'animateUiProperty', { componentId: 'mini_target', property: 'opacity', value: .1, duration: 8, wait: false }));
   const delayed = graph('小游戏等待任务');

@@ -49,16 +49,18 @@ for (const workspace of ['timeline', 'ui'] as const) {
   };
   const expose = async (nodeId: string, label: string, count: number) => {
     await page.locator('.timeline-clip[data-node-id="' + nodeId + '"]').click();
-    // Visual clips expose fields from the inspector's “可替换参数” tab; audio
+    // Visual clips expose fields from the inspector's “变量” tab; audio
     // and other clips keep the call-parameter list.
-    const visualTab = page.getByRole('tablist', { name: '片段属性分类' }).getByRole('tab', { name: '可替换参数', exact: true });
+    const visualTab = page.getByRole('tablist', { name: '片段属性分类' }).getByRole('tab', { name: '变量', exact: true });
     if (await visualTab.isVisible()) {
       await visualTab.click();
-      await page.locator('.visual-parameter-row').filter({ hasText: label }).getByRole('button', { name: /^公开到/ }).click();
+      await page.getByLabel('属性来源筛选', { exact: true }).selectOption('all');
+      await page.locator('.visual-parameter-row').filter({ hasText: label }).getByRole('button', { name: '设为时间轴变量', exact: true }).click();
     } else {
       const details = page.locator('.timeline-clip-parameters'); if (await details.getAttribute('open') === null) await details.locator('summary').click();
-      const row = details.locator('.timeline-parameter').filter({ has: page.locator(':scope > span', { hasText: label }) });
-      await row.getByRole('button', { name: /^设为(素材)?参数$/ }).click();
+      await details.getByLabel('属性来源筛选', { exact: true }).selectOption('all');
+      const row = details.locator('.timeline-parameter').filter({ has: page.locator('.timeline-parameter-row-heading > span', { hasText: label }) });
+      await row.getByRole('button', { name: '设为时间轴变量', exact: true }).click();
     }
     await expect.poll(async () => (await currentGraph()).exposedInputs.length).toBe(count);
     assert.deepEqual(actions(await current()), beforeActions);

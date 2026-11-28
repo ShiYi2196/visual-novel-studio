@@ -1,4 +1,5 @@
 import { simplifySample } from '../src/core/sample-cleanup';
+import { migrateBundledUiObjects } from './lib/bundled-ui-objects';
 import { addAihongMusic, aihongMusicTracks } from './lib/aihong-music';
 import { addAihongUiSounds } from './lib/aihong-ui-sounds';
 import { addAihongFlowStyles } from './lib/aihong-flow-styles';
@@ -287,12 +288,12 @@ for (const [index, [, name]] of aihongMusicTracks.entries()) {
   const target = project.assets.find(a => a.id === id)!;
   await fs.copyFile(path.join(process.env.VNS_AIHONG_PRESENTATION_ASSETS ?? 'E:/Project/Model/SLY/T/Assets', 'Resources/starveling/sound/BGM', name + '.ogg'), path.join(output, target.path));
 }
-await addAihongUiSounds(project, output);
+await addAihongUiSounds(project, output, false);
 organizeAihongResources(project);
 prepareAihongAuthoring(project);
-  simplifySample(project);
+simplifySample(project);
 addAihongFlowStyles(project);
-const valid = projectSchema.parse(project);
+const valid = projectSchema.parse(migrateBundledUiObjects(project));
 const errors = validateProject(valid).filter(item => item.severity === 'error');
 if (errors.length) throw new Error(JSON.stringify(errors));
 await fs.writeFile(path.join(output, 'project.vns.json'), JSON.stringify(valid, null, 2) + '\n');

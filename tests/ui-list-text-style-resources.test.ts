@@ -12,7 +12,7 @@ import { projectForExport } from '../src/core/export-assets';
 import { validateProject } from '../src/core/validate';
 import { autosaveProject, loadProject, parseProject, saveProject } from '../src/desktop/project-store';
 
-const parts = ['chapter', 'caption', 'number', 'navigation', 'historyName', 'historyText'] as const;
+const parts = ['chapter', 'caption', 'number', 'navigation', 'historyName', 'historyText', 'date'] as const;
 const owners = ['base', 'derived', 'custom'] as const;
 type Owner = typeof owners[number];
 type TextStyles = NonNullable<NonNullable<UiComponent['list']>['textStyles']>;

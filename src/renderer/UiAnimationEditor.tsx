@@ -1,18 +1,21 @@
 import { uiPageTheme } from '../core/ui-page-settings';
 import { resolveUiHierarchy } from '../core/ui-hierarchy';
+import { confirmationPageInterface, isConfirmationPage } from '../core/ui-confirmation';
+import { resolveUiDesignControllerPage, uiDesignPageSnapshot } from '../core/ui-design-page-preview';
 import { cloneData } from "../core/project-mutation";
 import type { UiAnimationFocus } from './ui-animation-editor-focus';
 import { aiSelectedUiAnimation } from '../core/ai-selection';
 import type { UiAnimationSelection } from '../core/ai-selection';
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { Pause, Play, Plus, Trash2 } from 'lucide-react';
-import { makeId, effectiveUiTheme, type Project, type UiAnimationClip, type UiAnimationKey } from '../core/model';
-import { addUiAnimationTrack, sampleUiAnimationTrack, uiAnimationClipProblems, uiAnimationInitial, uiClipComponents } from '../core/ui-animation-clips';
+import { makeId, type Project, type UiAnimationClip, type UiAnimationKey } from '../core/model';
+import { addUiAnimationTrack, applyUiAnimationTrackSnapshot, sampleUiAnimationTrack, uiAnimationClipProblems, uiAnimationInitial, uiClipComponents } from '../core/ui-animation-clips';
 import { uiAnimationEasings, uiAnimationPropertyNames, type UiAnimationProperty } from '../core/ui-animation';
 import { uiPropertyApplies } from '../core/ui';
 import { UiDock } from './UiDock';
 import { UiFontFaces } from './UiAppearance';
 import { UiComponentContent, uiComponentPreviewStyle } from './UiComponentVisual';
+import { uiConfirmationSamples } from './UiOverlayReference';
 import { componentName } from './UiNames';
 import { NumberInput } from './NumberInput';
 import type { Commit } from './editor';
@@ -20,7 +23,15 @@ import type { AssetUrl } from './StageEditor';
 
 export function UiAnimationEditor({focus,project,clip,commit,assetUrl,onBack,onActiveAnimation,selectedComponentId,onComponentSelect}:{focus?:UiAnimationFocus;project:Project;clip:UiAnimationClip;commit:Commit;assetUrl:AssetUrl;onBack:()=>void;onActiveAnimation?:(selection?:UiAnimationSelection)=>void;selectedComponentId?:string;onComponentSelect:(id?:string)=>void}) {
  const editor=useRef<HTMLDivElement>(null);
- const components=uiClipComponents(project,clip),component=components.find(c=>c.id===selectedComponentId)??components[0];
+ const {pageId,uiInstanceId}=clip;
+ const components=useMemo(()=>uiClipComponents(project,{pageId,uiInstanceId}),[project,pageId,uiInstanceId]),component=components.find(c=>c.id===selectedComponentId)??components[0];
+ const confirmationPreview=useMemo(()=>{
+  if(!isConfirmationPage(project,pageId))return;
+  const initial=confirmationPageInterface(project,pageId).inputs.find(input=>input.id==='message'&&input.dataType==='string')?.defaultValue;
+  const message=typeof initial==='string'&&initial.trim()?initial:uiConfirmationSamples.short.text;
+  const projected=resolveUiDesignControllerPage(project,components,pageId);
+  return {bindings:{confirmation:message},components:projected.components.map(item=>uiDesignPageSnapshot(project,item,{message}).component)};
+ },[project,components,pageId]);
  const [trackId,setTrackId]=useState<string>(),[keyId,setKeyId]=useState<string>(),[property,setProperty]=useState<UiAnimationProperty>('opacity');
  const [time,setTime]=useState(0),[playing,setPlaying]=useState(false),[notice,setNotice]=useState('');
  const [width,setWidth]=useState(640),frame=useRef<HTMLDivElement>(null);
@@ -74,8 +85,8 @@ export function UiAnimationEditor({focus,project,clip,commit,assetUrl,onBack,onA
  const hierarchy=<div className="ui-animation-library"><p>选择控件与属性，为它添加关键帧轨道。</p>{components.map(c=><button key={c.id} className={component?.id===c.id?'active':''} aria-pressed={component?.id===c.id} data-animation-component={c.id} onClick={()=>onComponentSelect(c.id)}>{componentName(c)}</button>)}<label>动画属性<select aria-label="添加轨道属性" value={component&&uiPropertyApplies(component,property)?property:'opacity'} onChange={e=>setProperty(e.target.value as UiAnimationProperty)}>{Object.entries(uiAnimationPropertyNames).filter(([p])=>!component||uiPropertyApplies(component,p as UiAnimationProperty)).map(([p,n])=><option key={p} value={p}>{n}</option>)}</select></label><button className="small-button" disabled={!component||clip.tracks.length>=128} onClick={addTrack}><Plus size={14}/>添加属性轨道</button></div>;
  const canvas=<div className="ui-animation-preview-scroll" ref={frame}><div className="ui-animation-preview" aria-label="控件动画画布" style={{width,margin:'0 auto',aspectRatio:`${project.width}/${project.height}`,background:settings?.background??theme.background,color:theme.textColor}}>
   {backgroundId&&<img className="stage-background" src={assetUrl(backgroundId)} alt="界面背景"/>}
-  {resolveUiHierarchy(components.map(original=>{const c=cloneData(original);for(const t of clip.tracks.filter(t=>t.componentId===c.id)){const value=sampleUiAnimationTrack(t,playhead,uiAnimationInitial(original,t.property));if(t.property==='opacity')c.style={...c.style,opacity:value};else c[t.property]=value;}return c;}),{viewport:project,design:true}).filter(row=>row.visible).map(({component:c,geometry})=>{
-    return <div key={c.id} className={'ui-animation-component ui-logic-component kind-'+c.kind+(component?.id===c.id?' selected':'')} data-animation-preview={c.id} style={uiComponentPreviewStyle(project,c,scale,'idle',c,geometry)} onClick={()=>onComponentSelect(c.id)} title={componentName(c)}><UiComponentContent project={project} component={c} assetUrl={assetUrl} scale={scale}/></div>;
+  {resolveUiHierarchy((confirmationPreview?.components??components).map(original=>{const c=cloneData(original);for(const t of clip.tracks.filter(t=>t.componentId===c.id))applyUiAnimationTrackSnapshot(c,t,playhead,original);return c;}),{viewport:project,design:true}).filter(row=>row.visible).map(({component:c,geometry})=>{
+    return <div key={c.id} className={'ui-animation-component ui-logic-component kind-'+c.kind+(component?.id===c.id?' selected':'')} data-animation-preview={c.id} style={uiComponentPreviewStyle(project,c,scale,'idle',c,geometry)} onClick={()=>onComponentSelect(c.id)} title={componentName(c)}><UiComponentContent project={project} component={c} assetUrl={assetUrl} scale={scale} bindings={confirmationPreview?.bindings}/></div>;
   })}</div><small>控件关键帧预览 · 点击画布控件可选择；此处不触发按钮事件。</small></div>;
  const timeline=<div className="ui-animation-timeline"><div className="ui-animation-transport"><button className="small-button" disabled={!clip.duration||!clip.tracks.length} aria-label={playing?'暂停动画预览':'播放动画预览'} onClick={()=>{if(!playing&&playhead>=clip.duration)setTime(0);setPlaying(p=>!p);}}>{playing?<Pause size={14}/>:<Play size={14}/>}</button><button className="text-button" onClick={()=>{setPlaying(false);setTime(0);}}>回到起点</button><label>播放头<NumberInput aria-label="动画播放头秒数" value={playhead} step={.01} onChange={e=>{setPlaying(false);setTime(Math.max(0,Math.min(clip.duration,e.target.valueAsNumber)));}}/> 秒</label><button className="small-button" disabled={!track||track.keys.length>=1024} onClick={addKey}><Plus size={13}/>在播放头添加关键帧</button></div>
   <div className="ui-animation-ruler"><span>控件 / 属性</span><input aria-label="动画时间标尺" type="range" min={0} max={clip.duration||1} step={.001} value={playhead} onChange={e=>{setPlaying(false);setTime(Number(e.target.value));}}/></div>

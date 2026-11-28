@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import { BLUEPRINT_MEMBER_MIME, blueprintMemberAccess, parseBlueprintMemberReference, type BlueprintMemberAction, type BlueprintMemberReference } from '../src/core/blueprint-member-access';
 import { blueprintNodeDefaults, blueprintPin, connectBlueprintPins, createBlueprintGraph, synchronizeBlueprintSignatures, type BlueprintDataType } from '../src/core/blueprint';
 import { createBlueprintVariable } from '../src/core/blueprint-state';
-import { createProject, projectSchema, type BlueprintGraph, type BlueprintNode, type Project, type VariableValue } from '../src/core/model';
+import { createProject, projectSchema, type BlueprintGraph, type BlueprintNode, type BlueprintValue, type PageValue, type Project, type VariableValue } from '../src/core/model';
 import { previewActionContext, previewActionRunner, expandPreviewActions } from '../src/core/preview-actions';
+import { uiConfirmationProjectFormat, withAuthorWorkflowFormat } from '../src/core/project-format';
 import { validateBlueprints } from '../src/core/blueprint-validation';
-import { uiPageInputValues, uiPageOutputDefaults } from '../src/core/ui-page-interface';
+import { changeUiPageParameter, uiPageInputValues, uiPageOutputDefaults } from '../src/core/ui-page-interface';
 import { uiPageCompletion } from '../src/core/ui-page-session';
 import { addProjectGraphs, projectGraphs } from '../src/core/project-resources';
 import { compileProject } from '../src/runtime/compiler';
@@ -34,7 +35,7 @@ function wire(graph: BlueprintGraph, from: BlueprintNode, to: BlueprintNode, fro
 function chain(graph: BlueprintGraph, ...nodes: BlueprintNode[]) {
   for (let index = 1; index < nodes.length; index++) wire(graph, nodes[index - 1], nodes[index], nodes[index - 1].type === 'event' ? 'exec' : 'exec_out', 'exec_in');
 }
-function run(project: Project, graph: BlueprintGraph, inputs?: Record<string, VariableValue>, context = previewActionContext(project)) {
+function run(project: Project, graph: BlueprintGraph, inputs?: Record<string, BlueprintValue>, context = previewActionContext(project)) {
   const runner = previewActionRunner(project, [{ kind: 'blueprint', blueprintId: graph.id, inputs }], context);
   for (let step = runner.iterator.next(); !step.done; step = runner.iterator.next()) assert.fail('成员读写不应请求页面打开、等待或交互。');
   assert.equal(context.incomplete, false); assert.equal(runner.failed(), false); return { context, outputs: runner.outputs(graph.id) };
@@ -76,8 +77,9 @@ test('local members use fresh definitions and execute false, zero, and empty def
 });
 
 test('blueprint input and output members preserve caller values and return stable typed results', () => {
-  for (const [dataType, supplied, initial] of [['boolean', false, true], ['number', 0, 9], ['string', '', '默认']] as const) {
+  for (const [dataType, supplied, initial] of [['boolean', false, true], ['number', 0, 9], ['string', '', '默认'], ['uiTransform', { x: 0 }, { width: .4 }]] as const) {
     const { project, graph } = fixture();
+    const before = structuredClone(project);
     graph.exposedInputs = [blueprintPin('provided', '调用输入', 'input', dataType, initial)];
     graph.exposedOutputs = [blueprintPin('returned', '返回结果', 'output', dataType, initial)];
     const inputRef = reference(project, { kind: 'input', graphId: graph.id, id: 'provided' }), outputRef = reference(project, { kind: 'output', graphId: graph.id, id: 'returned' });
@@ -86,11 +88,13 @@ test('blueprint input and output members preserve caller values and return stabl
     const read = insert(project, graph, memberAction(project, graph, inputRef, 'read'));
     const output = insert(project, graph, memberAction(project, graph, outputRef, 'write'));
     wire(graph, read, output); chain(graph, graph.nodes[0], output);
-    assert.equal(run(project, graph, { provided: supplied }).outputs.returned, supplied);
-    assert.equal(run(project, graph).outputs.returned, initial);
+    assert.deepEqual(run(project, graph, { provided: supplied }).outputs.returned, supplied);
+    assert.deepEqual(run(project, graph).outputs.returned, initial);
     graph.exposedOutputs[0].defaultValue = supplied;
-    assert.equal(memberAction(project, graph, outputRef, 'write').properties.value, supplied);
-    const compiled = compileProject(project);
+    assert.deepEqual(memberAction(project, graph, outputRef, 'write').properties.value, supplied);
+    const authored = withAuthorWorkflowFormat(project, before);
+    assert.equal(authored.schemaVersion, dataType === 'uiTransform' ? uiConfirmationProjectFormat : before.schemaVersion);
+    const compiled = compileProject(authored);
     assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []);
     assert.ok(compiled.files['game/story.rpy'].includes('vn_bp_in_' + graph.id + '_provided'));
     assert.ok(compiled.files['game/story.rpy'].includes('vn_bp_out_' + graph.id + '_returned'));
@@ -132,16 +136,17 @@ test('resource inputs are typed references that connect to their real actions an
 
 test('page members work from another graph with an explicit page and preserve result completion semantics', () => {
   const { project, graph, other } = fixture(); graph.uiPageId = 'ui:main';
-  project.ui.pageInterfaces = { 'ui:main': { version: 1, inputs: [], outputs: [] } };
-  const supplied = { flag: false, count: 0, text: '' };
-  for (const [id, dataType, initial] of [['flag', 'boolean', true], ['count', 'number', 9], ['text', 'string', '默认']] as const) {
-    project.ui.pageInterfaces['ui:main'].inputs.push({ id, name: id, direction: 'input', dataType, required: false, defaultValue: initial });
-    project.ui.pageInterfaces['ui:main'].outputs.push({ id: id + '_result', name: id + '结果', direction: 'output', dataType, required: false, defaultValue: initial });
+  const supplied = { flag: false, count: 0, text: '', layout: { opacity: 0 } };
+  const parameters = [['flag', 'boolean', true], ['count', 'number', 9], ['text', 'string', '默认'], ['layout', 'uiTransform', { width: .4 }]] as const;
+  for (const [id, dataType, initial] of parameters) {
+    changeUiPageParameter(project, 'ui:main', 'inputs', { id, name: id, direction: 'input', dataType, required: false, defaultValue: initial }, true);
+    changeUiPageParameter(project, 'ui:main', 'outputs', { id: id + '_result', name: id + '结果', direction: 'output', dataType, required: false, defaultValue: initial }, true);
   }
-  const outputValues: Record<string, VariableValue> = { ...uiPageOutputDefaults(project, 'ui:main') };
+  assert.equal(project.schemaVersion, uiConfirmationProjectFormat);
+  const outputValues: Record<string, PageValue> = { ...uiPageOutputDefaults(project, 'ui:main') };
   const inputValues = uiPageInputValues(project, 'ui:main', supplied);
   let tail = other.nodes[0];
-  for (const id of ['flag', 'count', 'text'] as const) {
+  for (const [id, dataType] of parameters) {
     const inputRef = reference(project, { kind: 'pageInput', pageId: 'ui:main', id });
     const outputRef = reference(project, { kind: 'pageOutput', pageId: 'ui:main', id: id + '_result' });
     assert.deepEqual(blueprintMemberAccess(project, other, inputRef).actions.map(action => action.action), ['read']);
@@ -155,12 +160,12 @@ test('page members work from another graph with an explicit page and preserve re
     const observed = insert(project, other, memberAction(project, other, reference(project, { kind: 'output', graphId: other.id, id: 'observed_' + id }), 'write'));
     wire(other, resultRead, observed); chain(other, tail, observed); tail = observed;
     assert.equal(write.properties.pageId, 'ui:main');
-    assert.equal(read.pins.find(pin => pin.id === 'value')?.dataType, typeof supplied[id]);
+    assert.equal(read.pins.find(pin => pin.id === 'value')?.dataType, dataType);
   }
   const context = previewActionContext(project);
   context.pageInterface = { phase: () => undefined, get: (page, direction, id) => page === 'ui:main' ? (direction === 'inputs' ? inputValues : outputValues)[id] : undefined, setOutput: (page, id, value) => { if (page !== 'ui:main') return false; outputValues[id] = value; return true; }, preventClose: () => false };
-  assert.deepEqual(run(project, other, undefined, context).outputs, { observed_flag: false, observed_count: 0, observed_text: '' });
-  assert.deepEqual(outputValues, { flag_result: false, count_result: 0, text_result: '' });
+  assert.deepEqual(run(project, other, undefined, context).outputs, { observed_flag: false, observed_count: 0, observed_text: '', observed_layout: { opacity: 0 } });
+  assert.deepEqual(outputValues, { flag_result: false, count_result: 0, text_result: '', layout_result: { opacity: 0 } });
   assert.deepEqual(uiPageCompletion(project, 'ui:main', '完成', 'completed', outputValues).outputs, outputValues);
   assert.deepEqual(uiPageCompletion(project, 'ui:main', '取消', 'cancelled', outputValues).outputs, uiPageOutputDefaults(project, 'ui:main'));
   const compiled = compileProject(project);

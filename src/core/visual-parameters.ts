@@ -1,8 +1,13 @@
-import { makeId, type VariableValue, type VisualObject } from './model';
+import { makeId, type BlueprintValue, type VariableValue, type VisualObject } from './model';
 import { visualInstancePath } from './visual-selection';
 
 export type VisualPath = (string | number)[];
 export interface VisualValueEntry { path: VisualPath; value: VariableValue }
+
+export function visualInputScalar(name: string, value: BlueprintValue): VariableValue {
+  if (typeof value === 'object') throw new Error(`视觉属性「${name}」不能使用界面变换，请改用与该属性匹配的值。`);
+  return value;
+}
 
 export function visualAtPath(root: VisualObject, path: number[]) {
   return path.reduce((object, index) => object.children![index], root);
@@ -39,13 +44,15 @@ export function visualAssetKind(root: VisualObject, path: VisualPath, seen = new
 }
 
 /** Forward values across each boundary before applying duration retiming. */
-export function visualParameterEntries(root: VisualObject, entries: VisualValueEntry[]): VisualValueEntry[] {
+export function visualParameterEntries(root: VisualObject, entries: VisualValueEntry[], includeDefaults = true): VisualValueEntry[] {
   const values = new Map(entries.map(entry => [JSON.stringify(entry.path), entry]));
   const visit = (object: VisualObject, prefix: VisualPath) => {
     for (const parameter of object.parameters ?? []) {
       const path = [...prefix, 'parameterValues', parameter.id];
-      const value = values.get(JSON.stringify(path))?.value ?? object.parameterValues?.[parameter.id] ?? parameter.defaultValue;
-      values.set(JSON.stringify(path), { path, value });
+      const key = JSON.stringify(path);
+      if (!includeDefaults && !values.has(key)) continue;
+      const value = values.get(key)?.value ?? object.parameterValues?.[parameter.id] ?? parameter.defaultValue;
+      values.set(key, { path, value });
       for (const target of parameter.targets) {
         const relative = visualInstancePath(object, target.instanceId);
         if (!relative) continue;
@@ -60,18 +67,18 @@ export function visualParameterEntries(root: VisualObject, entries: VisualValueE
 }
 
 export function addVisualParameter(group: VisualObject, targetId: string, path: VisualPath, dataType: 'number' | 'string' | 'boolean' | 'asset', value: VariableValue, name: string, existingId?: string) {
-  if (group.content !== 'group') throw new Error('只有组合可以公开参数。');
-  if (!visualInstancePath(group, targetId)) throw new Error('参数目标不在此组合中。');
-  if (targetId === group.instanceId && path[0] === 'parameterValues') throw new Error('参数不能连接自身。');
+  if (group.content !== 'group') throw new Error('只有组合可以创建组合变量。');
+  if (!visualInstancePath(group, targetId)) throw new Error('要绑定的属性不在此组合中。');
+  if (targetId === group.instanceId && path[0] === 'parameterValues') throw new Error('组合变量不能绑定自身。');
   const existing = group.parameters?.find(item => item.id === existingId);
-  if (existingId && (!existing || existing.dataType !== dataType)) throw new Error('请选择同类型的组合参数。');
+  if (existingId && (!existing || existing.dataType !== dataType)) throw new Error('请选择同类型的组合变量。');
   const target = { instanceId: targetId, path };
   if (existing) {
     if (!existing.targets.some(item => item.instanceId === targetId && JSON.stringify(item.path) === JSON.stringify(path))) existing.targets.push(target);
     return existing.id;
   }
-  if ((group.parameters?.length ?? 0) >= 128) throw new Error('组合最多公开 128 个参数。');
-  let clean = name.trim().replace(/[\n，,=：:【】]/g, ' ').slice(0, 110) || '参数', index = 2;
+  if ((group.parameters?.length ?? 0) >= 128) throw new Error('一个组合最多可以有 128 个组合变量。');
+  let clean = name.trim().replace(/[\n，,=：:【】]/g, ' ').slice(0, 110) || '变量', index = 2;
   const base = clean;
   while (group.parameters?.some(item => item.name === clean)) clean = base + ' ' + index++;
   const parameter = { id: makeId('parameter'), name: clean, dataType, defaultValue: value, targets: [target] };

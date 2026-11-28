@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { blueprintNodeDefaults, connectBlueprintPins, createBlueprintGraph } from '../src/core/blueprint';
+import { blueprintNodeDefaults, connectBlueprintPins, createBlueprintGraph, synchronizeBlueprintSignatures } from '../src/core/blueprint';
+import { validateBlueprints } from '../src/core/blueprint-validation';
 import { createProject, type Condition, type UiComponent } from '../src/core/model';
-import { createUiEventGraph, ensureUiClickEvent, uiClickHandlers } from '../src/core/ui-logic';
+import { createUiEventGraph, ensureUiClickEvent, ensureUiTextCommittedEvent, ensureUiValueChangedEvent, uiClickHandlers } from '../src/core/ui-logic';
 import { uiConditionDescription, uiInspectorControlEvents, uiInspectorInteractionSummary, ensureUiInspectorEvent } from '../src/core/ui-inspector-interaction';
+import { uiControlValueType, uiInputEventComponents, uiTextInput } from '../src/core/ui-control-events';
 import { uiShortcutKey, uiShortcutKeys } from '../src/core/ui-shortcuts';
 import { previewUiLogic, uiPreviewKeyboardKey, uiPreviewKeys, uiPreviewShortcutKey } from '../src/core/ui-logic-preview';
 
@@ -93,6 +95,49 @@ test('available inspector events change with a source type and never advertise i
   assert.deepEqual(uiInspectorControlEvents(project, component), []);
   component.kind = 'video';
   assert.deepEqual(uiInspectorControlEvents(project, component).map(event => event.id), ['video:ended', 'video:failed']);
+});
+
+test('page controller input events preserve the receiver ID and use its binding in the owning scheme', () => {
+  const project = createProject();
+  project.variables.push({ id: 'nickname', name: '名字', type: 'string', initial: '', persistent: false }, { id: 'toggle', name: '开关', type: 'boolean', initial: true, persistent: false });
+  const frame: UiComponent = { id: 'event_controller', name: '来源', page: 'main', kind: 'panel', objectRoot: true, text: '', x: 0, y: 0, width: .3, height: .1,
+    controller: { version: 1, routes: [{ kind: 'input', parameterId: 'nickname', targetId: 'receiver' }] } };
+  const receiver: UiComponent = { id: 'receiver', name: '输入', page: 'main', kind: 'preferenceChoice', objectId: frame.id, text: '', x: 0, y: 0, width: .3, height: .1 };
+  const overriddenFrame: UiComponent = { ...frame, controller: { version: 1, routes: [{ kind: 'input', parameterId: 'toggle', targetId: receiver.id }] } };
+  project.ui.components = [frame, receiver];
+  project.ui.instances = [{ id: 'alternate', name: '另一方案', components: [overriddenFrame] }];
+
+  assert.deepEqual(uiInspectorControlEvents(project, receiver, 'ui:main').map(event => event.id), ['value', 'commit']);
+  const changed = ensureUiInspectorEvent(project, receiver, 'value', 'ui:main');
+  const committed = ensureUiInspectorEvent(project, receiver, 'commit', 'ui:main');
+  assert.deepEqual(ensureUiInspectorEvent(project, receiver, 'commit', 'ui:main'), committed);
+  const base = project.blueprints.find(graph => graph.id === changed.graphId)!;
+  const baseValue = base.nodes.find(node => node.id === changed.nodeId)!;
+  assert.equal(baseValue.properties.componentId, receiver.id);
+  assert.equal(base.nodes.find(node => node.id === committed.nodeId)?.properties.componentId, receiver.id);
+  assert.deepEqual(baseValue.pins.filter(pin => pin.id === 'value' || pin.id === 'previous').map(pin => pin.dataType), ['string', 'string']);
+  assert.equal(receiver.parameterId, undefined);
+  assert.equal(receiver.preference, undefined);
+  assert.equal(uiInputEventComponents(project, 'ui:preferences').some(component => component.id === receiver.id), false);
+
+  project.ui.activeInstanceId = 'alternate';
+  const alternate = createUiEventGraph(project, 'ui:main', '替代');
+  assert.deepEqual(uiInspectorControlEvents(project, receiver, 'ui:main').map(event => event.id), ['value']);
+  assert.throws(() => ensureUiTextCommittedEvent(project, alternate, receiver.id, 'ui:main'), /自由文字/);
+  const alternateValue = ensureUiValueChangedEvent(project, alternate, receiver.id, 'ui:main');
+  assert.equal(alternateValue.properties.componentId, receiver.id);
+  synchronizeBlueprintSignatures(project);
+  assert.equal(baseValue.pins.find(pin => pin.id === 'value')?.dataType, 'string');
+  assert.equal(alternateValue.pins.find(pin => pin.id === 'value')?.dataType, 'boolean');
+  assert.equal(uiInputEventComponents(project, 'ui:main', 'base').filter(component => uiTextInput(project, component))[0]?.id, receiver.id);
+  assert.equal(uiInputEventComponents(project, 'ui:main').find(component => uiControlValueType(project, component) === 'boolean')?.id, receiver.id);
+  assert.deepEqual(validateBlueprints(project).filter(item => [baseValue.id, committed.nodeId, alternateValue.id].includes(item.nodeId ?? '')), []);
+
+  overriddenFrame.controller!.routes = [];
+  assert.deepEqual(uiInspectorControlEvents(project, receiver, 'ui:main'), []);
+  assert.throws(() => ensureUiValueChangedEvent(project, alternate, receiver.id, 'ui:main'), /已绑定/);
+  synchronizeBlueprintSignatures(project);
+  assert.equal(alternateValue.pins.find(pin => pin.id === 'value')?.dataType, 'boolean', '暂时失去联动仍保留现有引脚');
 });
 
 test('condition summaries preserve groups, missing references, and empty group meanings', () => {

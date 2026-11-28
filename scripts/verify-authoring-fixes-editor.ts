@@ -170,10 +170,14 @@ async function visualEditor(id: string, kind: StageAction['kind']) {
   return kind === 'visual' ? row(id).getByRole('region', { name: '演出对象属性', exact: true }) : row(id).locator('.line-effect-editor');
 }
 async function openJump(id: string) {
-  await openStoryMode(page!, 'script'); await page!.locator('#node-' + id + ' .node-summary').click();
-  const dialog = page!.getByRole('dialog', { name: '编辑模块内容', exact: true }); await expect(dialog).toBeVisible(); return dialog;
+  await openStoryMode(page!, 'script');
+  const panel = page!.locator(`[data-module-inline-inspector="${id}"]`);
+  if (!await panel.isVisible()) await page!.locator(`[data-module-continuation-source="${id}"]`).getByRole('button', { name: '跳转模块设置', exact: true }).click();
+  await expect(panel).toBeVisible();
+  await expect(page!.getByRole('dialog', { name: '编辑模块内容', exact: true })).toHaveCount(0);
+  return panel;
 }
-async function saveJump(dialog: Locator) { await dialog.getByRole('button', { name: '完成', exact: true }).click(); await expect(dialog).toHaveCount(0); return save(); }
+async function saveJump(panel: Locator) { await panel.getByRole('button', { name: '收起设置', exact: true }).click(); await expect(panel).toHaveCount(0); return save(); }
 async function screenshot(name: string) {
   await settle();
   const encoded = await app!.evaluate(async ({ BrowserWindow }) => (await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString('base64'));
@@ -419,10 +423,11 @@ try {
     assert.deepEqual(line(await save(), 'legacy_line').actions, []); await undo(); assert.deepEqual(line(await save(), 'legacy_line').actions, original);
     await expect(target.locator('.line-effect-chip[data-action-kind="characterFeature"]')).toBeVisible();
 
-    await openStoryMode(page!, 'text'); await button('批量演出').click();
-    const batch = page!.getByRole('dialog', { name: '批量添加演出', exact: true }), kinds = batch.getByLabel('批量演出类型', { exact: true });
+    await openStoryMode(page!, 'text'); await button('快捷演出').click();
+    const batch = page!.getByRole('dialog', { name: '快捷演出', exact: true }), kinds = batch.getByLabel('批量演出类型', { exact: true });
+    await batch.getByText('高级：批量添加其他演出', { exact: true }).click();
     await expect(kinds.locator('option[value="characterFeature"]')).toHaveCount(0); await expect(kinds.locator('option[value="show"]')).toHaveCount(1);
-    await batch.getByRole('button', { name: '关闭批量演出', exact: true }).click();
+    await batch.getByRole('button', { name: '关闭快捷演出', exact: true }).click();
     const source = page!.getByRole('textbox', { name: '中文文本剧本', exact: true }), originalText = await source.inputValue();
     await source.focus(); await source.press('Control+End'); await page!.keyboard.insertText('\n@角色');
     const suggestions = page!.getByRole('listbox', { name: '文本补全建议', exact: true }); await expect(suggestions).toBeVisible();

@@ -2,25 +2,32 @@ import { cloneData } from "../core/project-mutation";
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { Asset, Project } from '../core/model';
-import { assetFiles } from '../core/model';
-import { assetCategoryNames, ensureAssetFolder, inferAssetCategory } from '../core/asset-library';
-import { assetSourcePath, containedPath, importAsset } from './project-store';
+import { z } from 'zod';
+import { projectSchema } from '../core/model';
+import { assetCategoryNames, ensureAssetFolder, inferAssetCategory, type AssetDiscoveryInput } from '../core/asset-library';
+import { containedPath, importAsset } from './project-store';
+import { resolveAssetDiscoveryPaths } from './resource-paths';
 
 const media = /\.(png|jpe?g|webp|avif|ogg|opus|wav|mp3|flac|webm|mp4|ogv|ttf|otf)$/i;
 const key = (file: string) => process.platform === 'win32' ? path.resolve(file).toLowerCase() : path.resolve(file);
 type Measure = (file: string) => { width: number; height: number; visibleBounds?: Asset['visibleBounds'] };
+
+export const assetDiscoveryInputSchema = z.strictObject({
+  id: projectSchema.shape.id, assets: projectSchema.shape.assets,
+  resourceSettings: projectSchema.shape.resourceSettings, contentBrowser: projectSchema.shape.contentBrowser,
+});
 
 /** Discover local media without moving files or executing newly found scripts. */
 export class AssetDiscovery {
   private seen = new Map<string, string>();
   private running = false;
   /** `saved` is the last saved copy: saving can move files into category folders before the editor's copy has the new paths. */
-  async scan(directory: string, project: Project, measure?: Measure, saved?: Project): Promise<Project | undefined> {
+  async scan<Source extends AssetDiscoveryInput>(directory: string, project: Source, measure?: Measure, saved?: Pick<Project, 'assets'>): Promise<Source | undefined> {
     if (this.running) return;
     this.running = true;
     try {
       const resourceRoot = containedPath(directory, project.resourceSettings?.directory ?? 'assets');
-      const known = new Set([...project.assets, ...saved?.assets ?? []].flatMap(asset => assetFiles(asset).map(file => key(assetSourcePath(directory, asset, file)))));
+      const known = new Set(Array.from(await resolveAssetDiscoveryPaths(directory, [...project.assets, ...saved?.assets ?? []]), key));
       const files = new Map<string, { file: string; signature: string }>();
       const walk = async (folder: string, recursive: boolean, depth = 0): Promise<void> => {
         if (depth > 24) return;

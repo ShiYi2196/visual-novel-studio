@@ -185,7 +185,10 @@ export const uiPageRuntime = `
             return
         vn_ui_page_sessions[page_id] = vn_ui_page_session_update(session, didShow=True)
         renpy.retain_after_load()
+        vn_ui_page_audio_show(page_id, ("custom", token))
         vn_ui_interface_created(page_id)
+        if page_id in vn_ui_open_pages and vn_ui_page_token(page_id) == token:
+            vn_script_page_show(page_id)
         for blueprint_id in blueprint_ids:
             if page_id not in vn_ui_open_pages or vn_ui_page_token(page_id) != token:
                 break
@@ -195,6 +198,7 @@ export const uiPageRuntime = `
         return vn_ui_page_sessions.get(page_id, {}).get("inputs", {}).get(name, fallback)
 
     def vn_ui_page_release(page_id):
+        vn_ui_page_audio_end(page_id)
         component_ids = vn_custom_pages.get(page_id, {}).get("componentIds", vn_ui_native_page_components.get(page_id, []))
         vn_ui_cancel_pointer(component_ids)
         for key in list(vn_ui_animations):
@@ -224,6 +228,11 @@ export const uiPageRuntime = `
     def vn_ui_close_page(page_id, result="完成", reason="completed", token=None, outputs=None, force=False):
         if reason not in ("completed", "cancelled", "parentClosed", "navigated"):
             raise Exception("页面关闭原因无效，请选择完成或取消。")
+        confirmation = vn_ui_confirmation_current(page_id)
+        if confirmation and (vn_bp_task or {}).get("page") == page_id and (vn_bp_task or {}).get("native") is not confirmation:
+            confirmation = None
+        if confirmation and (token is None or token == confirmation["token"]):
+            return vn_ui_confirmation_request_close(confirmation, result, reason, outputs, force)
         if page_id in vn_ui_native_page_screens:
             return vn_ui_close_native_page(page_id, result, reason, outputs, force)
         if page_id not in vn_ui_open_pages or token is not None and token != vn_ui_page_token(page_id):
@@ -269,6 +278,9 @@ export const uiPageRuntime = `
         # Screens copied into a child context are not that child's call screen.
         # New defaults also initialize when a released 0.8.0 call resumes here.
         owner = renpy.context()
+        confirmation = vn_ui_confirmation_current()
+        if confirmation and confirmation["owner"] is owner and not vn_bp_task_alive(confirmation.get("parentTask")):
+            return vn_ui_confirmation_request_close(confirmation, "", "parentClosed", force=True)
         for page_id in vn_custom_pages:
             screen = renpy.get_screen("vn_custom_page_" + page_id)
             if screen is None or not screen.scope.get("_vn_waiting") or screen.scope.get("_vn_wait_context") is not owner:
@@ -300,6 +312,7 @@ export const uiPageRuntime = `
             vn_ui_page_tasks_prune.running = False
 
     def vn_ui_clear_pages():
+        vn_ui_page_audio_clear()
         vn_ui_pages_auto_tick.samples = {}
         vn_ui_native_pages_clear()
         for page_id in list(reversed(vn_ui_page_order)):

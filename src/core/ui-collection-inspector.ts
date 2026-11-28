@@ -2,7 +2,7 @@ import type { UiComponent } from './model';
 import type { CollectionPart } from './ui-collection-layout';
 
 const partNames: Record<CollectionPart, string> = {
-  item: '整个条目', thumbnail: '缩略图', chapter: '存档章节', caption: '对白摘要', number: '槽位编号', slotAction: '读写按钮',
+  item: '整个条目', thumbnail: '缩略图', chapter: '存档章节', caption: '对白摘要', date: '存档日期', number: '槽位编号', slotAction: '读写按钮',
   thumbnailFrame: '缩略图相框', navigationRect: '分页按钮', lockedRect: '未解锁图片', voiceFavoriteRect: '收藏按钮', voiceReplay: '重播按钮',
   historyName: '姓名', historyText: '对白正文', historyScrollbar: '滚动条', autoSlot: '自动存档',
 };
@@ -11,7 +11,7 @@ const partNames: Record<CollectionPart, string> = {
 export function collectionInspectorParts(component: UiComponent): CollectionPart[] {
   const paged = !!component.list?.rows;
   switch (component.kind) {
-    case 'saveSlots': return ['item', 'thumbnail', 'chapter', 'caption', 'number', 'slotAction', 'autoSlot', 'thumbnailFrame', 'navigationRect'];
+    case 'saveSlots': return ['item', 'thumbnail', 'chapter', 'caption', 'date', 'number', 'slotAction', 'autoSlot', 'thumbnailFrame', 'navigationRect'];
     case 'galleryGrid': return ['item', 'thumbnail', 'thumbnailFrame', 'lockedRect', 'navigationRect'];
     case 'historyList': return ['item', 'historyName', 'historyText', 'voiceReplay', 'voiceFavoriteRect', 'historyScrollbar'];
     case 'voiceCollection': return ['item', 'caption', 'voiceFavoriteRect', ...(paged ? ['navigationRect'] as const : [])];
@@ -30,6 +30,7 @@ export function collectionInspectorPartScope(component: UiComponent, part: Colle
   if (part === 'navigationRect') return '整个列表的分页区域；位置相对整个列表。';
   if (part === 'historyScrollbar') return '整个列表的滚动条；位置相对整个列表。';
   if (part === 'autoSlot') return '只影响固定显示的自动存档格；大小沿用列表的条目尺寸。';
+  if (part === 'date') return '显示该槽位的保存时间，空存档不显示；位置相对存档内容区，不含底栏。';
   if (part === 'item') return '影响此列表的所有条目；条目尺寸与列表在画面上的尺寸分别设置。';
   if (component.kind === 'historyList') return `影响每条历史记录的${collectionInspectorPartName(component, part)}。`;
   if (component.kind === 'saveSlots') return part === 'caption' && !component.list?.caption
@@ -66,7 +67,7 @@ export function collectionInspectorPartKeywords(component: UiComponent, part: Co
     case 'autoSlot': return { layout: '条目宽度 条目高度 列表排列 固定自动存档 编辑整个条目', appearance: skin('自动档底图', '部件状态 普通 鼠标经过 按住 不可用') };
     case 'slotAction': return { layout: rect, appearance: `${skin('读取按钮底图')} ${component.saveMode === 'load' ? '读取存档' : `${skin('保存按钮底图')} 编辑读写按钮 读取存档 保存存档`} 图片已含文字` };
     case 'number': return { layout: rect, appearance: `${text} ${skin('编号底图', '普通')}` };
-    case 'chapter': return { layout: rect, appearance: text };
+    case 'chapter': case 'date': return { layout: rect, appearance: text };
     case 'caption': return { layout: rect, appearance: component.kind === 'saveSlots' ? text : '沿用条目默认外观 字体 字号 颜色 对齐 返回列表设置' };
   }
 }

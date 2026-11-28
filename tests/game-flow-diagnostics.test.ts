@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { defaultPageParts } from '../scripts/lib/default-page-parts';
 import assert from 'node:assert/strict';
 import { createProject, type BlueprintGraph, type BlueprintNode, type Character, type Project } from '../src/core/model';
 import { adaptBlueprintNodeToPin, blueprintNodeDefaults, blueprintPin, connectBlueprintPins, createBlueprintGraph, synchronizeBlueprintSignatures } from '../src/core/blueprint';
@@ -118,7 +119,7 @@ test('legacy mixed graph invocation stays distinct from the page show event', ()
 });
 
 test('replaced click callbacks and actions after closing the source page do not execute', () => {
-  const p = createProject(), page = createCustomUiPage(p, '按钮页'), g = pageGraph(p, page.id), button = page.components[1];
+  const p = createProject(), page = createCustomUiPage(p, '按钮页'), g = pageGraph(p, page.id), button = defaultPageParts(page).closeInput;
   const bad = node(g, 'startDialogue'), click = ensureUiClickEvent(p, g, button.id, page.id);
   g.links = g.links.filter(l => l.fromNodeId !== click.id); wire(p, g, click, bad);
   const replacement = graph(p, '替换操作'), close = node(replacement, 'closeUiPage', { pageId: page.id }); wire(p, replacement, replacement.nodes[0], close);
@@ -239,7 +240,7 @@ test('counted loops respect an empty range, an exact index and early return', ()
 });
 
 test('a disabled close button is not an exit until a reachable event enables it', () => {
-  const p = createProject(), page = createCustomUiPage(p, '禁用按钮'), g = pageGraph(p, page.id), button = page.components[1];
+  const p = createProject(), page = createCustomUiPage(p, '禁用按钮'), g = pageGraph(p, page.id), button = defaultPageParts(page).closeInput;
   button.disabled = true; addGameFlowStep(p, 'beforeTitle', { kind: 'page', pageId: page.id });
   assert.equal(issues(p, 'gameFlow.path.noCompletion').length, 1);
   const enable = node(g, 'setUiProperty', { componentId: button.id, property: 'enabled', value: true }); wire(p, g, g.nodes[0], enable);
@@ -268,7 +269,7 @@ test('later show callbacks do not run after an earlier callback closes the sourc
 });
 
 test('startup component violations navigate to their page and control while preserving flow context', () => {
-  const p = createProject(), page = createCustomUiPage(p, '错误按钮'), button = page.components[1];
+  const p = createProject(), page = createCustomUiPage(p, '错误按钮'), button = defaultPageParts(page).closeInput;
   button.clickMode = 'replace'; button.action = 'start';
   const step = addGameFlowStep(p, 'beforeNewGame', { kind: 'page', pageId: page.id });
   const issue = issues(p, 'gameFlow.path.jump').find(d => d.ui?.componentId === button.id)!;

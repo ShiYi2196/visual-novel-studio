@@ -1,10 +1,11 @@
 import { graphResourceKey, isTimelineResource, projectGraphs, withProjectGraphs } from './project-resources';
 import { characterDisplayPresets } from './character-presets';
+import { characterActorMotions } from './actor-motion';
 import { actorInstanceIds, actorInstanceLabel, actorLifetimes } from './actor-instance';
 import { pinyin } from 'pinyin-pro';
 import { effectiveCharacter, type Project, type Asset, type AssetCategory } from './model';
 import { categoryAssets, assetCategories } from './asset-library';
-import { textReference, serializeParameterValue } from './text-script';
+import { textReference, serializeParameterValue, resolveTextGamePreset, presetArgumentReference, presetInputResources, presetPortReference } from './text-script';
 import { blueprintActorInstanceTargets, blueprintGroup, blueprintInputTarget } from './blueprint-authoring';
 import { availablePerformanceBlueprints, commandPerformanceBlueprints } from './builtin-performances';
 import { blueprintCallName, resolveBlueprintCall } from './blueprint-names';
@@ -15,6 +16,7 @@ import { commandSignatures, parameter, type CommandSignature } from './command-p
 import { argumentTokens, argumentText, argumentName, bindArguments } from './text-arguments';
 import { parameterDisplayValue, parameterTypeName } from './parameter-sets';
 import { storyTransitionPorts } from './flow-transitions';
+import { uiPageInterface } from './ui-page-interface';
 export { commandSignatures, type CommandSignature, type CommandParameter } from './command-parameters';
 
 const searchCache = new Map<string, string[]>();
@@ -80,7 +82,9 @@ function argumentItems(project: Project, spec: CommandSignature, index: number, 
   }
   const selectedCharacter = effectiveCharacter(project, project.characters.find(c => c.name === argumentName(values[0] ?? '') || c.id === values[0]?.trim() || values[0]?.endsWith('【' + c.id + '】'))?.id ?? (spec.name === '显示角色' && !values[0] ? speakerId : '') ?? '');
   if (field.name === '第几个' && commandSignatures.includes(spec) && (spec.name === '显示角色' || spec.name === '隐藏角色')) return actorNumberItems(project, selectedCharacter?.id);
+  if ((field.name === '入场动画' || field.name === '离场动画') && (spec.name === '显示角色' || spec.name === '隐藏角色')) return [item('none', '无', '本次只使用原有角色过渡', false), ...characterActorMotions(project, selectedCharacter?.id ?? '', field.name === '入场动画' ? 'enter' : 'exit').map(motion => item(motion.id, motion.name, `${motion.duration} 秒 · 幅度 ${motion.amount}`))];
   switch (field.kind) {
+    case 'gamePreset': return (project.gamePresets ?? []).map(preset => ({ ...item(preset.id, preset.name, preset.description ?? '调用此玩法'), insertText: presetArgumentReference(preset.name, preset.id) }));
     case 'character': return project.characters.map(c => ({ ...item(c.id, c.name, ''), assetId: effectiveCharacter(project, c.id)?.expressions[0]?.assetId }));
     case 'preset': return [item('default', '角色默认', '跟随角色默认预设', false), ...characterDisplayPresets(project, selectedCharacter?.id ?? '').map(p => item(p.id, p.name, '关联站位预设', true)), item('manual', '手动', '本次使用坐标和缩放', false)];
     case 'expression': return (selectedCharacter?.expressions ?? []).map(e => ({ ...item(e.id, e.name, selectedCharacter!.name, false), assetId: e.assetId }));
@@ -168,10 +172,15 @@ export function textAssistance(project: Project, source: string, offset: number,
   }
   if (!marked) return;
   const name = line.slice(nameStart, colon).trim().toLocaleLowerCase();
-  const directGraph = resolveBlueprintCall(availablePerformanceBlueprints(project), name);
-  let signature: CommandSignature | undefined = directGraph ? { name: blueprintCallName(directGraph), detail: '调用演出；可按顺序或参数名填写，省略项使用默认值。', parameters: [] } : commandSignatures.find(spec => spec.name.toLocaleLowerCase() === name || spec.aliases?.some(alias => alias.toLocaleLowerCase() === name));
+  const baseSignature = commandSignatures.find(spec => spec.name.toLocaleLowerCase() === name || spec.aliases?.some(alias => alias.toLocaleLowerCase() === name));
+  const directGraph = baseSignature?.name.startsWith('玩法') ? undefined : resolveBlueprintCall(availablePerformanceBlueprints(project), name);
+  let signature: CommandSignature | undefined = directGraph ? { name: blueprintCallName(directGraph), detail: '调用演出；可按顺序或参数名填写，省略项使用默认值。', parameters: [] } : baseSignature;
   if (!signature) return;
   const args = line.slice(colon + 1);
+  let preset: ReturnType<typeof resolveTextGamePreset>;
+  if (signature.name === '玩法预设') try { preset = resolveTextGamePreset(project, args); } catch { /* The first argument is still being typed. */ }
+  const presetInputs = preset && uiPageInterface(project, preset.pageId)?.inputs;
+  if (presetInputs) signature = { ...signature, parameters: [...signature.parameters, ...presetInputs.map(port => ({ ...parameter(port.name, port.dataType === 'number' ? 'number' : port.dataType === 'boolean' ? 'keyword' : port.dataType === 'asset' ? 'asset' : 'text', '默认：' + String(preset?.inputs?.[port.id] ?? port.defaultValue ?? '未设置'), port.dataType === 'boolean' ? ['是', '否'] : undefined), id: port.id }))] };
   const graph = directGraph ?? (signature.name === '蓝图' ? resolveBlueprintCall(availablePerformanceBlueprints(project), argumentText(argumentTokens(args, true)[0]?.raw)) : undefined);
   const parameterOffset = directGraph ? 0 : 1;
   if (graph) signature = { ...signature, parameters: [...(directGraph ? [] : [signature.parameters[0]]), ...graph.exposedInputs.map(pin => ({ ...parameter(pin.name, pin.dataType === 'number' ? 'number' : pin.dataType === 'boolean' ? 'keyword' : pin.dataType === 'character' ? 'character' : pin.dataType === 'asset' ? 'asset' : 'text', '默认：' + String(pin.defaultValue ?? '未设置')), id: pin.id }))] };
@@ -198,17 +207,23 @@ export function textAssistance(project: Project, source: string, offset: number,
   const edits = signature.parameters.map((field, index): TextCompletion => {
     const existing = binding.bindings.find(item => item.index === index);
     const label = argumentName(field.name);
+    const key = presetInputs && field.id ? presetPortReference(field.name, field.id) : label;
     if (existing) {
       const value = existing.token.raw;
-      return { id: 'parameter:' + index, label, detail: field.detail, kind: '参数', insertText: label + '=' + value, replaceStart: lineStart + colon + 1 + existing.token.start, replaceEnd: lineStart + colon + 1 + existing.token.end, caretOffset: label.length + 1, openParameters: true };
+      return { id: 'parameter:' + index, label, detail: field.detail, kind: '参数', insertText: key + '=' + value, replaceStart: lineStart + colon + 1 + existing.token.start, replaceEnd: lineStart + colon + 1 + existing.token.end, caretOffset: key.length + 1, openParameters: true };
     }
     const trailing = args.match(/[，,]\s*$/);
     const prefix = args.trim() && !trailing ? '，' : '';
-    return { id: 'parameter:' + index, label, detail: field.detail, kind: '参数', insertText: prefix + label + '=', replaceStart: lineStart + line.length, replaceEnd: lineStart + line.length, openParameters: true };
+    return { id: 'parameter:' + index, label, detail: field.detail, kind: '参数', insertText: prefix + key + '=', replaceStart: lineStart + line.length, replaceEnd: lineStart + line.length, openParameters: true };
   });
   const nextSpeaker = source.slice(source.indexOf('\n', caret) < 0 ? source.length : source.indexOf('\n', caret) + 1).split('\n').map(line => line.trim()).find(line => line && !line.startsWith('@') && !line.startsWith('//'));
   const speakerId = project.characters.find(c => c.name === nextSpeaker?.split(/[：:]/)[0].trim())?.id;
   let items = field ? argumentItems(project, signature, parameterIndex, values, speakerId) : [];
+  const presetPort = presetInputs?.[parameterIndex - 1];
+  if (preset && presetPort) {
+    const resources = presetInputResources(project, preset.pageId, presetPort.dataType);
+    if (resources) items = resources.map(item => ({ ...item, label: item.name, detail: presetPort.name, insertText: presetArgumentReference(item.name, item.id), kind: presetPort.name }));
+  }
   let resource: CompletionResource | undefined;
   const resourceItem = (item: { id: string; name: string }, kind: string, assetId?: string): TextCompletion => ({ id: item.id, label: item.name, insertText: serializeParameterValue(textReference(item.name, item.id)), kind, detail: kind, assetId });
   if (graph && parameterIndex >= parameterOffset) {
@@ -236,14 +251,14 @@ export function textAssistance(project: Project, source: string, offset: number,
         const specified = characterInput >= 0 ? values[characterInput + parameterOffset] || String(graph.exposedInputs[characterInput].defaultValue ?? '') : String(target.node?.properties.characterId ?? '');
         const speaker = target.node?.type === 'showCharacter' && !specified ? project.characters.find(character => character.name === nextDialogue?.split(/[：:]/)[0].trim())?.id : project.characters.find(character => character.id === specified || character.name === argumentName(specified))?.id;
         items = (effectiveCharacter(project, speaker ?? '')?.expressions ?? []).map(expression => resourceItem(expression, '表情', expression.assetId));
-      } else if (pin.dataType === 'number' || pin.dataType === 'boolean') items = (pin.dataType === 'boolean' ? [true, false] : [...new Set([pin.defaultValue ?? 0, 0, .5, 1])]).map(value => ({ id: String(value), label: serializeParameterValue(value), insertText: serializeParameterValue(value), detail: '参数值', kind: pin.name }));
+      } else if (pin.dataType === 'number' || pin.dataType === 'boolean') items = (pin.dataType === 'boolean' ? [true, false] : [...new Set([typeof pin.defaultValue === 'number' ? pin.defaultValue : 0, 0, .5, 1])]).map(value => ({ id: String(value), label: serializeParameterValue(value), insertText: serializeParameterValue(value), detail: '参数值', kind: pin.name }));
     }
   } else if (field && ['sceneAsset', 'image', 'video', 'asset', 'bgm', 'sound', 'voice'].includes(field.kind)) {
     resource = { kind: field.kind === 'asset' ? 'all' : field.kind === 'video' ? 'video' : ['sceneAsset', 'image'].includes(field.kind) ? 'image' : 'audio', category: field.kind === 'sceneAsset' ? 'scene' : field.kind === 'image' || field.kind === 'asset' ? 'all' : field.kind as 'video' | 'bgm' | 'sound' | 'voice' };
   }
   const used = new Set(binding.bindings.filter(item => item !== current && item.token.raw).map(item => item.index));
   if (naming || token.name === undefined) {
-    const names = signature.parameters.flatMap((parameter, index) => used.has(index) ? [] : [{ id: 'name:' + index, label: argumentName(parameter.name), detail: parameter.detail, aliases: [argumentName(parameter.name)], insertText: argumentName(parameter.name) + '=', kind: '参数名', openParameters: true }]);
+    const names = signature.parameters.flatMap((parameter, index) => used.has(index) ? [] : [{ id: 'name:' + index, label: argumentName(parameter.name), detail: parameter.detail, aliases: [argumentName(parameter.name)], insertText: (presetInputs && parameter.id ? presetPortReference(parameter.name, parameter.id) : argumentName(parameter.name)) + '=', kind: '参数名', openParameters: true }]);
     items = naming ? names : [...items, ...names];
   }
   return { start: lineStart + colon + 1 + from, end: lineStart + colon + 1 + to, query, items: !explicit && !naming && items.some(item => item.label === query) ? [] : rank(items, query), signature, parameterIndex, parameterEdits: edits, resource: naming ? undefined : resource };

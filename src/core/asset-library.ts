@@ -5,6 +5,18 @@ export const assetCategoryNames: Record<AssetCategory, string> = {
   scene: '场景', portrait: '立绘', ui: 'UI素材', bgm: 'BGM', voice: '配音', sound: '音效',
   video: '视频', font: '字体', spine: '骨骼动画', script: '脚本', other: '未分类',
 };
+
+export type AssetDiscoveryInput = Pick<Project, 'id' | 'assets' | 'resourceSettings' | 'contentBrowser'>;
+export type DiscoveredAssets = Pick<Project, 'assets' | 'contentBrowser'>;
+
+export function assetDiscoveryInput({ id, assets, resourceSettings, contentBrowser }: Project): AssetDiscoveryInput {
+  return { id, assets, resourceSettings, contentBrowser };
+}
+
+export function discoveredAssetChanges(before: AssetDiscoveryInput, after: AssetDiscoveryInput): DiscoveredAssets {
+  const known = new Set(before.assets.map(asset => asset.id));
+  return { assets: after.assets.filter(asset => !known.has(asset.id)), contentBrowser: after.contentBrowser };
+}
 export function categoryAcceptsKind(category: AssetCategory, kind: Asset['kind']) {
   return category === 'other' || (['scene', 'portrait', 'ui'].includes(category) ? kind === 'image'
     : ['bgm', 'voice', 'sound'].includes(category) ? kind === 'audio' : category === kind);
@@ -45,7 +57,7 @@ export function assetCategories(project: Project): Map<string, AssetCategory> {
     if (object.kind === 'music') hint(object.assetId, 'bgm');
     if (object.kind === 'sound') hint(object.assetId, 'sound');
     hint(object.backgroundId, 'scene');
-    hint(object.musicId, 'bgm'); hint(object.soundId, 'sound'); hint(object.menuMusicId, 'bgm'); hint(object.voiceId, 'voice'); hint(object.typeSoundId, 'sound'); hint(object.hoverSoundId, 'sound');
+    hint(object.musicId, 'bgm'); hint(object.soundId, 'sound'); hint(object.menuMusicId, 'bgm'); hint(object.voiceId, 'voice'); hint(object.typeSoundId, 'sound'); hint(object.hoverSoundId, 'sound'); hint(object.clickSoundId, 'sound');
     hint(object.titleImageId, 'ui');
     for (const [key, child] of Object.entries(object)) {
       if (ui && (key.endsWith('Id') || ['idle', 'hover', 'pressed', 'selected', 'disabled'].includes(key))) hint(child, 'ui');
@@ -93,10 +105,12 @@ export function ensureResourceFolders(project: Project) {
 /** Recover missing browser assignments from the current project path, never the import source. */
 export function ensureAssetAssignments(project: Project) {
   const categories = assetCategories(project);
+  const packageAssets = new Set(project.extensions?.installed.flatMap(entry => entry.resources.filter(resource => resource.kind === 'asset').map(resource => resource.projectId)) ?? []);
   const directory = (project.resourceSettings?.directory ?? 'assets').replaceAll('\\', '/').replace(/\/$/, '') + '/';
   for (const asset of project.assets) {
     const assigned = project.contentBrowser?.assignments[`asset:${asset.id}`];
     if (assigned && project.contentBrowser?.folders.some(folder => folder.id === assigned)) continue;
+    if (packageAssets.has(asset.id)) continue;
     let category = categories.get(asset.id) ?? 'other';
     const relative = asset.path.replaceAll('\\', '/');
     const parts = relative.startsWith(directory) ? relative.slice(directory.length).split('/').slice(0, -1) : [];
@@ -127,7 +141,7 @@ export function categoryAssets(project: Project, kind: Asset['kind'], category?:
   return project.assets.filter(asset => asset.kind === kind && (!category || categories!.get(asset.id) === category || asset.id === currentId));
 }
 
-export function ensureAssetFolder(project: Project, category: AssetCategory, subfolders: string[] = [], parentId?: string) {
+export function ensureAssetFolder(project: Pick<Project, 'contentBrowser'>, category: AssetCategory, subfolders: string[] = [], parentId?: string) {
   const state = project.contentBrowser ??= { folders: [], assignments: {}, favorites: [] };
   const ensure = (name: string, parent?: string, kind?: AssetCategory) => {
     const clean = name.trim().slice(0, 80);

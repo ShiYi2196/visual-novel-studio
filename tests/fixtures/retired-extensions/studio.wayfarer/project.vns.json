@@ -1,0 +1,411 @@
+{
+  "schemaVersion": 18,
+  "id": "pkg_1xv2iwo",
+  "name": "行旅 · 对话与选项",
+  "version": "1.0.0",
+  "resourceSettings": {
+    "importMode": "copy",
+    "syncFolders": true,
+    "directory": "assets"
+  },
+  "width": 1280,
+  "height": 720,
+  "assets": [],
+  "characters": [],
+  "variables": [],
+  "effects": [],
+  "blueprints": [
+    {
+      "id": "studio_dialogue_presentation",
+      "kind": "function",
+      "name": "对白呈现",
+      "nodes": [],
+      "links": [],
+      "exposedInputs": [
+        {
+          "id": "speaker",
+          "name": "说话人文字",
+          "direction": "input",
+          "dataType": "component",
+          "required": false
+        },
+        {
+          "id": "dialogue",
+          "name": "对白正文",
+          "direction": "input",
+          "dataType": "component",
+          "required": false
+        },
+        {
+          "id": "stage_display",
+          "name": "演出显示",
+          "direction": "input",
+          "dataType": "component",
+          "required": false
+        }
+      ],
+      "exposedOutputs": [],
+      "componentDefinition": {
+        "version": 1,
+        "routes": {
+          "speaker": {
+            "kind": "text",
+            "binding": "speaker"
+          },
+          "dialogue": {
+            "kind": "text",
+            "binding": "dialogue"
+          },
+          "stage_display": {
+            "kind": "stageDisplay"
+          }
+        },
+        "targets": {
+          "speaker": "text",
+          "dialogue": "text",
+          "stage_display": "stageDisplay"
+        }
+      }
+    }
+  ],
+  "timelinePresets": [],
+  "minigames": [],
+  "chapters": [
+    {
+      "id": "pkg_chapter_1xv2iwo",
+      "name": "第一章"
+    }
+  ],
+  "scenes": [
+    {
+      "id": "pkg_scene_1xv2iwo",
+      "name": "开场",
+      "chapterId": "pkg_chapter_1xv2iwo"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "pkg_start_1xv2iwo",
+      "name": "开始",
+      "sceneId": "pkg_scene_1xv2iwo",
+      "x": 40,
+      "y": 120,
+      "kind": "start",
+      "next": "pkg_passage_1xv2iwo"
+    },
+    {
+      "id": "pkg_passage_1xv2iwo",
+      "name": "第一段",
+      "sceneId": "pkg_scene_1xv2iwo",
+      "x": 300,
+      "y": 120,
+      "kind": "passage",
+      "lines": [
+        {
+          "id": "pkg_line_1xv2iwo",
+          "text": "",
+          "actions": []
+        }
+      ],
+      "next": "pkg_end_1xv2iwo"
+    },
+    {
+      "id": "pkg_end_1xv2iwo",
+      "name": "返回标题界面",
+      "sceneId": "pkg_scene_1xv2iwo",
+      "x": 580,
+      "y": 120,
+      "kind": "end"
+    }
+  ],
+  "entryId": "pkg_start_1xv2iwo",
+  "ui": {
+    "accent": "#1b8a78",
+    "background": "#141819",
+    "textColor": "#f5f7f7",
+    "fontSize": 28,
+    "dialogueHeight": 0.27,
+    "dialogueOpacity": 0.88,
+    "pages": {
+      "say": {
+        "layout": "custom"
+      },
+      "choice": {
+        "layout": "custom"
+      }
+    },
+    "components": [
+      {
+        "layer": 0,
+        "id": "backdrop_owner",
+        "page": "say",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "对话底板",
+        "x": 0.045,
+        "y": 0.648,
+        "width": 0.91,
+        "height": 0.263
+      },
+      {
+        "layer": 1,
+        "id": "accent_owner",
+        "page": "say",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "侧边金线",
+        "x": 0.045,
+        "y": 0.648,
+        "width": 0.004,
+        "height": 0.263
+      },
+      {
+        "layer": 2,
+        "id": "speaker_owner",
+        "page": "say",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "说话人",
+        "x": 0.075,
+        "y": 0.666,
+        "width": 0.85,
+        "height": 0.062
+      },
+      {
+        "layer": 3,
+        "id": "body_owner",
+        "page": "say",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "对白正文",
+        "x": 0.075,
+        "y": 0.74,
+        "width": 0.85,
+        "height": 0.155
+      },
+      {
+        "id": "backdrop",
+        "page": "say",
+        "name": "面板",
+        "kind": "panel",
+        "text": "",
+        "style": {
+          "background": "#182827"
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "backdrop_owner"
+      },
+      {
+        "id": "accent",
+        "page": "say",
+        "name": "面板",
+        "kind": "panel",
+        "text": "",
+        "style": {
+          "background": "#D8AE72"
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "accent_owner"
+      },
+      {
+        "id": "speaker",
+        "page": "say",
+        "name": "文字",
+        "kind": "text",
+        "text": "",
+        "style": {
+          "fontSize": 24,
+          "textColor": "#F2C888"
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "speaker_owner"
+      },
+      {
+        "id": "body",
+        "page": "say",
+        "name": "文字",
+        "kind": "text",
+        "text": "",
+        "style": {
+          "fontSize": 27,
+          "textColor": "#F6F0E3"
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "body_owner"
+      },
+      {
+        "id": "studio_ui_say_text",
+        "page": "say",
+        "kind": "panel",
+        "objectRoot": true,
+        "text": "",
+        "name": "对白呈现",
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0,
+        "scriptBehaviors": [
+          {
+            "id": "studio_ui_say_interaction",
+            "graphId": "studio_dialogue_presentation",
+            "event": "show",
+            "inputs": {
+              "speaker": {
+                "source": "component",
+                "componentId": "speaker"
+              },
+              "dialogue": {
+                "source": "component",
+                "componentId": "body"
+              }
+            },
+            "definition": true
+          }
+        ]
+      },
+      {
+        "layer": 0,
+        "id": "rule_owner",
+        "page": "choice",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "选项上沿",
+        "x": 0.31,
+        "y": 0.342,
+        "width": 0.38,
+        "height": 0.004
+      },
+      {
+        "layer": 1,
+        "id": "list_owner",
+        "page": "choice",
+        "kind": "panel",
+        "text": "",
+        "objectRoot": true,
+        "name": "剧情选项",
+        "x": 0.31,
+        "y": 0.36,
+        "width": 0.38,
+        "height": 0.34
+      },
+      {
+        "id": "rule",
+        "page": "choice",
+        "name": "面板",
+        "kind": "panel",
+        "text": "",
+        "style": {
+          "background": "#D8AE72"
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "rule_owner"
+      },
+      {
+        "id": "list",
+        "page": "choice",
+        "name": "选项列表",
+        "kind": "panel",
+        "text": "",
+        "list": {
+          "gapY": 12,
+          "itemHeight": 56
+        },
+        "style": {
+          "fontSize": 24,
+          "textColor": "#F6F0E3",
+          "background": "#26413F",
+          "align": "center"
+        },
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1,
+        "objectId": "list_owner"
+      },
+      {
+        "id": "studio_ui_choice_owner",
+        "page": "choice",
+        "kind": "panel",
+        "objectRoot": true,
+        "text": "",
+        "name": "选项控制器",
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0,
+        "controller": {
+          "version": 1,
+          "routes": [
+            {
+              "kind": "view",
+              "targetId": "list",
+              "view": "choiceList"
+            }
+          ]
+        }
+      }
+    ],
+    "customPages": []
+  },
+  "extensions": {
+    "formatVersion": 2,
+    "installed": [],
+    "adoptions": [],
+    "credits": [
+      {
+        "id": "studio.wayfarer",
+        "name": "行旅 · 对话与选项",
+        "version": "2.0.1",
+        "author": "叙事工坊",
+        "license": "本示例布局可在作品中使用、修改和分享；不含第三方图片、音频或字体文件。",
+        "resourceIds": [
+          "backdrop_owner",
+          "accent_owner",
+          "speaker_owner",
+          "body_owner",
+          "backdrop",
+          "accent",
+          "speaker",
+          "body",
+          "studio_ui_say_text",
+          "rule_owner",
+          "list_owner",
+          "rule",
+          "list",
+          "studio_ui_choice_owner",
+          "studio_dialogue_presentation"
+        ],
+        "pages": [
+          {
+            "schemeId": "base",
+            "slot": "say"
+          },
+          {
+            "schemeId": "base",
+            "slot": "choice"
+          }
+        ]
+      }
+    ]
+  }
+}

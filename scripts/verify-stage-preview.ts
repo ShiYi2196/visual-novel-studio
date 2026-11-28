@@ -8,6 +8,7 @@ import { createProject, type Project } from '../src/core/model';
 import { projectToText } from '../src/core/text-script';
 import { saveProject } from '../src/desktop/project-store';
 import { openStoryMode } from './lib/story-workspace';
+import { resourceTilePayload } from './lib/resource-drag';
 
 const root = path.resolve('.'), require = createRequire(import.meta.url);
 const output = path.join(root, 'artifacts/stage-preview', new Date().toISOString().replaceAll(':', '-'));
@@ -172,7 +173,7 @@ try {
   await expect(progress).toHaveValue('0');
   checks.push('编辑动画终点保持中间关键帧不变，可继续添加和调整关键帧；播放时收起编辑控件，重新编辑会暂停旧音频和动画，停止预览后进度归零。');
 
-  const transfer = await page.evaluateHandle(() => { const data = new DataTransfer(); data.setData('application/vns-asset', 'voice'); return data; });
+  const transfer = await page.evaluateHandle(payload => { const data = new DataTransfer(); for (const [type, value] of Object.entries(payload)) data.setData(type, value); return data; }, await resourceTilePayload(page, 'voice'));
   await canvas.dispatchEvent('drop', { dataTransfer: transfer }); await transfer.dispose();
   await expect(preview.getByLabel('试听配音：苏怜烟对白', { exact: true })).toBeVisible();
   await preview.getByRole('button', { name: '浏览舞台背景', exact: true }).click();

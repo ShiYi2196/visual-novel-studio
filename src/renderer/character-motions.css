@@ -1,0 +1,11 @@
+.actor-motion-library { display: grid; gap: 8px; min-width: 0; }
+.actor-motion-library > *, .actor-motion-field { min-width: 0; }
+.actor-motion-library .field { margin-block: 0; }
+.actor-motion-library .field-row { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.75rem), 1fr)); align-items: center; }
+.actor-motion-library button, .actor-motion-field button { min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.actor-motion-library input[type=range] { min-width: 0; width: 100%; }
+.actor-motion-preview { position: relative; overflow: hidden; background: #354146; border-radius: 6px; }
+.actor-motion-preview img { position: absolute; max-width: none; transform-origin: 50% 100%; }
+.actor-motion-key.compact-parameter-grid { align-items: center; }
+.actor-motion-key > button { justify-self: end; }
+.actor-motion-key input, .actor-motion-key select { min-width: 0; width: 100%; }

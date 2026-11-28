@@ -4,6 +4,7 @@ import { projectSchema } from '../src/core/model';
 import { validateProject } from '../src/core/validate';
 import { loadProject, saveProject } from '../src/desktop/project-store';
 import { addAihongPresentation, aihongPresentationAssets } from './lib/aihong-presentation';
+import { requireLegacyAihongLayout } from './lib/aihong-legacy-layout';
 
 const targets = process.argv.slice(2);
 if (!targets.length) targets.push('resources/templates/aihong/project.vns.json', 'artifacts/aihong-template/project.vns.json');
@@ -13,6 +14,7 @@ for (const file of targets) {
   const session = await loadProject(file);
   const project = session.project;
   if (!project.ui.components.some(c => c.id === 'ai_title_animation')) throw new Error(`Not a known Aihong template: ${file}`);
+  requireLegacyAihongLayout(project);
   addAihongPresentation(project);
   for (const definition of aihongPresentationAssets) {
     const asset = project.assets.find(a => a.id === definition.id)!;

@@ -13,6 +13,7 @@ import { arrangePerformanceTimeline, performanceTimeline } from '../src/core/per
 import { projectGraphs } from '../src/core/project-resources';
 import { saveProject } from '../src/desktop/project-store';
 import { launchDesktopFixture } from './lib/desktop-fixture';
+import { showTimelineLifetimeRows } from './lib/timeline-lifetime-rows';
 import { cleanVerificationDirectories } from './lib/verification-cleanup';
 
 // Run only after the complete product batch has been built. All content is
@@ -306,7 +307,7 @@ try {
   for (const cancellation of ['escape', 'blur', 'lostcapture'] as const) {
     const point = await beginDrag(rootClip(titleId), 35); await cancel(cancellation, rootClip(titleId)); await page!.mouse.move(point.x + 65, point.y); await page!.mouse.up(); await expect.poll(rootState).toEqual(initialRoot);
   }
-  await field('显示实例生命周期').check();
+  await showTimelineLifetimeRows(page!, groupA);
   const lifetime = page!.locator('.lifetime-span[data-instance-id="' + childA.instanceId + '"]');
   for (const cancellation of ['escape', 'blur', 'lostcapture'] as const) {
     const point = await beginDrag(lifetime, 35); await cancel(cancellation, lifetime); await page!.mouse.move(point.x + 65, point.y); await page!.mouse.up();

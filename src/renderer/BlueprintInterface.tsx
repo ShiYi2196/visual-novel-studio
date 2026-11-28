@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Plus, Trash2 } from 'lucide-react';
-import { makeId, maxBlueprintInputs, maxBlueprintOutputs, type BlueprintGraph, type BlueprintPin, type Project, type VariableValue } from '../core/model';
+import { makeId, maxBlueprintInputs, maxBlueprintOutputs, type BlueprintGraph, type BlueprintPin, type Project, type BlueprintValue } from '../core/model';
 import { blueprintUsages, type BlueprintUsage } from '../core/blueprint-usages';
 import { inspectBlueprintInterfaceChange, type BlueprintInterfaceChange } from '../core/blueprint-interface';
 import { blueprintTypeNames, defaultBlueprintValue, type BlueprintDataType, type BlueprintNodeType } from '../core/blueprint';
@@ -16,15 +16,18 @@ import './blueprint-interface.css';
 
 const interfaceTypes = (Object.keys(blueprintTypeNames) as BlueprintDataType[]).filter(type => type !== 'exec');
 const referenceTypes: readonly BlueprintDataType[] = ['asset', 'scene', 'character', 'ui', 'component'];
-const editedDefault = (type: BlueprintDataType, value: VariableValue | undefined) => value === undefined && referenceTypes.includes(type) ? '' : value;
+const editedDefault = (type: BlueprintDataType, value: BlueprintValue | undefined) => value === undefined && referenceTypes.includes(type) ? '' : value;
 type InterfacePatch = Extract<BlueprintInterfaceChange, { kind: 'update' }>['patch'];
 
 /** Inputs and outputs use the same compact member browser as variables; only the selected definition is expanded. */
 export function BlueprintInterfaceMembers({ project, graph, direction, onChange, add, canAddNode = !!add, label: memberLabel }: {
   project: Project; graph: BlueprintGraph; direction: BlueprintPin['direction']; onChange(change: BlueprintInterfaceChange): boolean;
-  add?: (type: BlueprintNodeType, properties: Record<string, VariableValue>) => void; canAddNode?: boolean; label?: string;
+  add?: (type: BlueprintNodeType, properties: Record<string, BlueprintValue>) => void; canAddNode?: boolean; label?: string;
 }) {
   const pins = direction === 'input' ? graph.exposedInputs : graph.exposedOutputs;
+  const instanceFields = direction === 'input' && !!graph.componentDefinition;
+  const instanceTarget = (pin: BlueprintPin) => instanceFields && pin.dataType === 'component';
+  const fieldTypes = instanceFields ? interfaceTypes.filter(type => ['string', 'number', 'boolean', 'component'].includes(type)) : interfaceTypes;
   const label = memberLabel ?? (direction === 'input' ? '输入参数' : '输出结果'), shortLabel = memberLabel ?? (direction === 'input' ? '输入' : '输出');
   const [query, setQuery] = useState(''), [selectedId, setSelectedId] = useState<string>();
   const [draft, setDraft] = useUiEventDraft<BlueprintPin | undefined>(`graph-interface:${graph.id}:${direction}:draft`, undefined);
@@ -46,7 +49,7 @@ export function BlueprintInterfaceMembers({ project, graph, direction, onChange,
   const cancel = () => { setDraft(undefined); addButton.current?.focus({ preventScroll: true }); };
   const typePatch = (dataType: BlueprintDataType): InterfacePatch => ({ dataType, defaultValue: referenceTypes.includes(dataType) ? undefined : defaultBlueprintValue(dataType) });
   const edit = (pin: BlueprintPin, patch: InterfacePatch) => onChange({ kind: 'update', direction, pinId: pin.id, patch });
-  const typeSelect = (pin: BlueprintPin, ariaLabel: string, apply: (patch: InterfacePatch) => void) => <BlueprintMemberTypePicker label={ariaLabel} value={pin.dataType} types={interfaceTypes} onChange={type => apply(typePatch(type))} />;
+  const typeSelect = (pin: BlueprintPin, ariaLabel: string, apply: (patch: InterfacePatch) => void) => <BlueprintMemberTypePicker label={ariaLabel} value={pin.dataType} types={fieldTypes} onChange={type => apply(typePatch(type))} />;
   const reference = (pin: BlueprintPin): BlueprintMemberReference => ({ version: 1, projectId: project.id, kind: direction, graphId: graph.id, id: pin.id });
   const use = (pin: BlueprintPin) => {
     try { const action = blueprintMemberAccess(project, graph, reference(pin)).actions[0]; setUseError(''); add?.(action.type, action.properties); }
@@ -66,8 +69,8 @@ export function BlueprintInterfaceMembers({ project, graph, direction, onChange,
     }} onSubmit={event => { event.preventDefault(); if (!nameProblem) onChange({ kind: 'add', direction, pin: { ...draft, name: draft.name.trim() } }); }}>
       <div className="blueprint-member-draft-identity"><input autoFocus aria-label={'新' + label + '名称'} aria-invalid={!!draft.name && !!nameProblem} maxLength={120} placeholder={direction === 'input' ? '名称，如目标场景' : '名称，如是否完成'} value={draft.name} onChange={event => setDraft({ ...draft, name: event.target.value })} />{typeSelect(draft, '新' + label + '类型', patch => setDraft({ ...draft, ...patch }))}</div>
       {help(draft)}
-      {(draft.defaultValue !== undefined || referenceTypes.includes(draft.dataType)) && <label className={'blueprint-member-field' + (draft.dataType === 'asset' ? ' blueprint-member-field-wide' : '')}><span>默认值</span><BlueprintValueInput project={project} label={'新' + label + '默认值'} type={draft.dataType} value={draft.defaultValue} onChange={value => setDraft({ ...draft, defaultValue: editedDefault(draft.dataType, value) })} /></label>}
-      <details className="blueprint-member-options"><summary>默认值与调用要求</summary><label className="blueprint-member-check"><input type="checkbox" aria-label={'新' + label + '使用默认值'} checked={draft.defaultValue !== undefined} onChange={event => setDraft({ ...draft, defaultValue: event.target.checked ? defaultBlueprintValue(draft.dataType) : undefined })} />使用默认值</label>{direction === 'input' && <label className="blueprint-member-check"><input type="checkbox" aria-label="新输入参数调用时必填" checked={draft.required} onChange={event => setDraft({ ...draft, required: event.target.checked })} />调用时必填</label>}</details>
+      {!instanceTarget(draft) && (draft.defaultValue !== undefined || referenceTypes.includes(draft.dataType)) && <label className={'blueprint-member-field' + (draft.dataType === 'asset' ? ' blueprint-member-field-wide' : '')}><span>默认值</span><BlueprintValueInput project={project} label={'新' + label + '默认值'} type={draft.dataType} value={draft.defaultValue} onChange={value => setDraft({ ...draft, defaultValue: editedDefault(draft.dataType, value) })} /></label>}
+      <details className="blueprint-member-options"><summary>{instanceTarget(draft) ? '实例要求' : '默认值与调用要求'}</summary>{!instanceTarget(draft) && <label className="blueprint-member-check"><input type="checkbox" aria-label={'新' + label + '使用默认值'} checked={draft.defaultValue !== undefined} onChange={event => setDraft({ ...draft, defaultValue: event.target.checked ? defaultBlueprintValue(draft.dataType) : undefined })} />使用默认值</label>}{direction === 'input' && <label className="blueprint-member-check"><input type="checkbox" aria-label="新输入参数调用时必填" checked={draft.required} onChange={event => setDraft({ ...draft, required: event.target.checked })} />调用时必填</label>}</details>
       {draft.name && nameProblem && <p className="blueprint-member-error" role="status">{nameProblem}</p>}
       <div className="blueprint-member-draft-footer"><button type="button" onClick={cancel}>取消</button><button type="submit" disabled={!!nameProblem}>{'创建' + shortLabel}</button></div>
     </form>}
@@ -83,8 +86,9 @@ export function BlueprintInterfaceMembers({ project, graph, direction, onChange,
       <label className="blueprint-member-field"><span>名称</span><BlueprintMemberName value={selected.name} label={`${label}名称 ${selected.name}`} problem={value => blueprintMemberNameProblem(value, pins, selected.id)} onCommit={value => edit(selected, { name: value })} /></label>
       <label className="blueprint-member-field"><span>类型</span>{typeSelect(selected, `${selected.name}的数据类型`, patch => edit(selected, patch))}</label>
       {help(selected)}
-      <label className="blueprint-member-check"><input type="checkbox" aria-label={`${selected.name}使用默认值`} checked={selected.defaultValue !== undefined} onChange={event => edit(selected, { defaultValue: event.target.checked ? defaultBlueprintValue(selected.dataType) : undefined })} />使用默认值</label>
-      {(selected.defaultValue !== undefined || referenceTypes.includes(selected.dataType)) && <label className={'blueprint-member-field' + (['asset', 'character'].includes(selected.dataType) ? ' blueprint-member-field-wide' : '')}><span>默认值</span>{direction === 'input' ? <BlueprintParameterValue project={project} graph={graph} label={`${selected.name}的默认值`} pin={selected} value={selected.defaultValue ?? defaultBlueprintValue(selected.dataType)} onChange={value => edit(selected, { defaultValue: value })} /> : <BlueprintValueInput project={project} label={`${selected.name}的默认值`} type={selected.dataType} value={selected.defaultValue} onChange={value => edit(selected, { defaultValue: editedDefault(selected.dataType, value) })} />}</label>}
+      {!instanceTarget(selected) && <label className="blueprint-member-check"><input type="checkbox" aria-label={`${selected.name}使用默认值`} checked={selected.defaultValue !== undefined} onChange={event => edit(selected, { defaultValue: event.target.checked ? defaultBlueprintValue(selected.dataType) : undefined })} />使用默认值</label>}
+      {instanceTarget(selected) && !!selected.defaultValue && <button type="button" className="text-button" onClick={() => edit(selected, { defaultValue: undefined })}>清除失效的固定目标：{String(selected.defaultValue)}</button>}
+      {!instanceTarget(selected) && (selected.defaultValue !== undefined || referenceTypes.includes(selected.dataType)) && <label className={'blueprint-member-field' + (['asset', 'character'].includes(selected.dataType) ? ' blueprint-member-field-wide' : '')}><span>默认值</span>{direction === 'input' ? <BlueprintParameterValue project={project} graph={graph} label={`${selected.name}的默认值`} pin={selected} value={selected.defaultValue ?? defaultBlueprintValue(selected.dataType)} onChange={value => edit(selected, { defaultValue: value })} /> : <BlueprintValueInput project={project} label={`${selected.name}的默认值`} type={selected.dataType} value={selected.defaultValue} onChange={value => edit(selected, { defaultValue: editedDefault(selected.dataType, value) })} />}</label>}
       {direction === 'input' && <label className="blueprint-member-check"><input type="checkbox" aria-label={`${selected.name}调用时必填`} checked={selected.required} onChange={event => edit(selected, { required: event.target.checked })} />调用时必填</label>}
       <label className="blueprint-member-field"><span>说明</span><textarea aria-label={`${selected.name}的说明`} maxLength={2000} value={selected.description ?? ''} onChange={event => edit(selected, { description: event.target.value || undefined })} /></label>
     </div>}

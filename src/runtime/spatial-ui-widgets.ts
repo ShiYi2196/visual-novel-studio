@@ -344,7 +344,7 @@ screen vn_story_flow_body(view, area_width, area_height, graph, current, font_si
             hbox:
                 ysize group_header_height
                 spacing 12
-                textbutton ("返回上一级" if options.get("flowViews") else "返回总览") id (component_id + "_group_back") action [SetLocalVariable("flow_trail", flow_trail[:-1]), SetLocalVariable("flow_group", None), Function(flow_gesture.clear), Function(flow_x.change, 0), Function(flow_y.change, 0)] text_font font text_size min(font_size, 22) text_color text_color
+                textbutton ("返回上一级" if options.get("flowViews") else "返回总览") id (component_id + "_group_back") properties vn_ui_nav_feedback(options, [SetLocalVariable("flow_trail", flow_trail[:-1]), SetLocalVariable("flow_group", None), Function(flow_gesture.clear), Function(flow_x.change, 0), Function(flow_y.change, 0)]) text_font font text_size min(font_size, 22) text_color text_color
                 text vn_ui_literal(active_group["name"]) substitute False font font size min(font_size, 22) color text_color yalign 0.5 xmaximum max(1, view[2] - 160)
         side ("c" + (" r" if show_vertical else "") + (" b" if not custom_scroll_rect else "")):
             xysize (max(1, view[2] - (0 if options.get("flowViewport") else 32)), max(1, view[3] - (44 if show_controls else 0) - group_header_height))
@@ -414,10 +414,10 @@ screen vn_story_flow_body(view, area_width, area_height, graph, current, font_si
             if show_controls:
                 if options.get("showProgress", False):
                     text ("已读 %d / %d" % vn_flow_progress(graph["nodes"], graph.get("progressIds"))) font font size min(font_size, 22) color "#f4f0e6" yalign 0.5
-                textbutton "−" style "vn_flow_button" id (component_id + "_zoom_out") action SetLocalVariable("flow_zoom", max(0.5, flow_zoom - 0.1)) text_font font text_size 26
+                textbutton "−" style "vn_flow_button" id (component_id + "_zoom_out") properties vn_ui_nav_feedback(options, SetLocalVariable("flow_zoom", max(0.5, flow_zoom - 0.1))) text_font font text_size 26
                 text ("%d%%" % int(flow_zoom * 100 + 0.5)) font font size min(font_size, 22) color "#f4f0e6" yalign 0.5
-                textbutton "+" style "vn_flow_button" id (component_id + "_zoom_in") action SetLocalVariable("flow_zoom", min(1.5, flow_zoom + 0.1)) text_font font text_size 26
-                textbutton "定位当前位置" style "vn_flow_button" id (component_id + "_locate") action ([Function(flow_x.change, max(0, current["x"] * flow_zoom - view[2] / 3)), Function(flow_y.change, max(0, current["y"] * flow_zoom - view[3] / 3))] if current else NullAction()) sensitive current is not None text_font font text_size min(font_size, 22)
+                textbutton "+" style "vn_flow_button" id (component_id + "_zoom_in") properties vn_ui_nav_feedback(options, SetLocalVariable("flow_zoom", min(1.5, flow_zoom + 0.1))) text_font font text_size 26
+                textbutton "定位当前位置" style "vn_flow_button" id (component_id + "_locate") properties vn_ui_nav_feedback(options, [Function(flow_x.change, max(0, current["x"] * flow_zoom - view[2] / 3)), Function(flow_y.change, max(0, current["y"] * flow_zoom - view[3] / 3))] if current else NullAction()) sensitive current is not None text_font font text_size min(font_size, 22)
     if options.get("flowViews") and flow_trail:
         key "K_ESCAPE" action [SetLocalVariable("flow_trail", flow_trail[:-1]), Function(flow_gesture.clear), Function(flow_x.change, 0), Function(flow_y.change, 0)]
     if custom_scroll_rect:

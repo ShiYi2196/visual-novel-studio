@@ -1,6 +1,6 @@
 import { uiPageTheme } from './ui-page-settings';
 import { declaredUiComponents, type Project, type UiComponent } from './model';
-import { playerPreferences, preferenceInfo, replacesPreferenceOption, replacesStandardPreferences, standardPreferenceChoices, type PlayerPreference } from './preferences';
+import { playerPreferences, preferenceInfo, replacesPreferenceAction, replacesPreferenceOption, replacesPreferenceSlider, replacesStandardPreferences, replacesVoiceSlider, standardPreferenceChoices, type PlayerPreference } from './preferences';
 import { dialogueLayout } from './ui';
 import { uiMenuButtons } from './ui-page-catalog';
 import { uiActionAvailable } from './ui-availability';
@@ -38,20 +38,18 @@ export function nativePreferencePreview(project: Project, pageId: string, author
   }
   const top = 22 + 2 * buttonHeight + 30, viewportHeight = Math.max(80, height - top - 22);
   let y = 12; const x = margin + 12, w = contentWidth - 42;
-  const actions = new Set(authored.filter(c => c.kind === 'button').map(c => c.action));
-  const controls = new Set(authored.filter(c => c.kind === 'preference').map(c => c.preference));
   const label = (key: string, text: string) => { add(key, 'text', text, x, y, w, labelHeight); y += labelHeight + 8; };
   const actionRow = (entries: [NonNullable<UiComponent['action']>, string][]) => {
     entries = entries.filter(([action]) => uiActionAvailable(theme, action));
     if (!entries.length) return;
     let left = x;
-    for (const [action,text] of entries) { const size = Math.min(w, text.length * font + 24); if (!actions.has(action)) add(action,'button',text,left,y,size,buttonHeight,{action}); left += size + 10; }
+    for (const [action,text] of entries) { const size = Math.min(w, text.length * font + 24); if (!authored.some(c => replacesPreferenceAction(c, action))) add(action,'button',text,left,y,size,buttonHeight,{action}); left += size + 10; }
     y += buttonHeight + 18;
   };
   const shown = (preference: PlayerPreference) => preferenceInfo(project, preference).visible;
   const slider = (preference: PlayerPreference, text = preferenceInfo(project, preference).name, character?: string) => {
     if (page !== 'voiceSettings' && !shown(preference)) return;
-    const replaced = page === 'voiceSettings' ? authored.some(c => c.kind === 'preference' && c.preference === 'characterVolume' && (c.preferenceCharacterId ?? '') === (character ?? '')) : controls.has(preference);
+    const replaced = authored.some(c => page === 'voiceSettings' ? replacesVoiceSlider(c, character) : replacesPreferenceSlider(c, preference));
     if (!replaced) add(preference + '_' + (character ?? 'other'), 'preference', text, x, y, w, labelHeight + 38, { preference, preferenceCharacterId: character });
     y += labelHeight + 56;
   };

@@ -72,22 +72,22 @@ try {
   await expect(page.locator('.timeline-track-name')).toHaveCount(originalTracks);
   await page.locator('.timeline-clip').first().click();
   const parameter = page.locator('.timeline-parameter').filter({ has: page.locator(':scope > span', { hasText: '背景素材' }) });
-  await parameter.getByRole('button', { name: '设为参数', exact: true }).click();
+  await parameter.getByRole('button', { name: '设为时间轴变量', exact: true }).click();
   await expect(page.getByRole('tab', { name: '片段属性', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByLabel('演出预览进度', { exact: true })).toHaveCount(0);
   await expect(page.locator('.performance-dock .text-live-audio')).toHaveCount(0);
   await expect(page.getByLabel('预览面板位置', { exact: true })).toHaveCount(0);
   await parameter.getByRole('button').last().click({ button: 'right' });
-  await page.getByLabel('重命名时间轴参数', { exact: true }).fill('背景输入');
-  await page.getByLabel('重命名时间轴参数', { exact: true }).press('Enter');
+  await page.getByLabel('重命名时间轴变量', { exact: true }).fill('背景输入');
+  await page.getByLabel('重命名时间轴变量', { exact: true }).press('Enter');
   await parameter.getByRole('button', { name: '背景输入', exact: true }).click();
-  await expect(parameter.getByRole('button', { name: '设为参数', exact: true })).toBeEnabled();
-  await parameter.getByRole('button', { name: '设为参数', exact: true }).click();
+  await expect(parameter.getByRole('button', { name: '设为时间轴变量', exact: true })).toBeEnabled();
+  await parameter.getByRole('button', { name: '设为时间轴变量', exact: true }).click();
   await page.getByRole('tab', { name: '时间轴属性', exact: true }).click();
-  await page.locator('.timeline-public-parameter').getByRole('button', { name: '取消参数', exact: true }).click();
+  await page.locator('.timeline-public-parameter').getByRole('button', { name: '移除变量 背景输入', exact: true }).click();
   await expect(page.locator('.timeline-public-parameter')).toHaveCount(0);
   await page.getByRole('tab', { name: '片段属性', exact: true }).click();
-  await parameter.getByRole('button', { name: '设为参数', exact: true }).click();
+  await parameter.getByRole('button', { name: '设为时间轴变量', exact: true }).click();
   stored = await save(); timeline = stored.blueprints.find(graph => graph.id === timeline.id)!;
   const pin = timeline.exposedInputs.find(pin => pin.dataType === 'asset')!;
   assert.equal(pin.defaultValue, 'default_image');
@@ -109,6 +109,6 @@ try {
   await page.getByLabel('演出目标', { exact: true }).selectOption('graph:' + owner.id);
   await expect(page.locator(`.react-flow__node[data-id="${call.id}"]`)).toBeVisible();
   assert.deepEqual(errors, []);
-  await fs.writeFile(path.join(output, 'report.json'), JSON.stringify({ status: 'passed', checks: ["素材文件夹导航与根目录跨文件夹搜索","创建主角、重要NPC、NPC分类","实际拖放角色到NPC目录并检查保存的共享分类","片段及整轨右键删除、撤销恢复", '蓝图添加时间轴组件，双击打开并返回', '直接添加项目素材，只把指定素材设为参数', '不接线使用默认素材，接入素材线替换', '保存和重载保留组件、参数与接线', '无蓝图／时间轴互切按钮'], errors }, null, 2));
+  await fs.writeFile(path.join(output, 'report.json'), JSON.stringify({ status: 'passed', checks: ["素材文件夹导航与根目录跨文件夹搜索","创建主角、重要NPC、NPC分类","实际拖放角色到NPC目录并检查保存的共享分类","片段及整轨右键删除、撤销恢复", '蓝图添加时间轴组件，双击打开并返回', '直接添加项目素材，只把指定素材设为变量', '不接线使用默认素材，接入素材线替换', '保存和重载保留组件、变量与接线', '无蓝图／时间轴互切按钮'], errors }, null, 2));
 } catch (error) { await page.screenshot({ path: path.join(output, 'failure.png') }).catch(() => undefined); throw error; }
 finally { await app.evaluate(({ BrowserWindow }) => { for (const window of BrowserWindow.getAllWindows()) window.destroy(); }).catch(() => undefined); await app.close(); console.log(output); }

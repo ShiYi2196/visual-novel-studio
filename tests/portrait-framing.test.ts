@@ -29,7 +29,7 @@ test('alpha bounds ignore fully transparent padding and tolerate an empty image'
   assert.equal(chapterGlyphPoints(pixels, 8, 10).length, 2);
 });
 
-test('the complete square icon stays within the adaptive safe circle at every allowed scale', () => {
+test('the complete square icon stays within the adaptive safe circle up to 100% scale', () => {
   for (const scale of [.25, .5, .75, 1]) {
     const g = androidIconLayout(scale);
     assert.ok(Math.SQRT2 * (g.canvas / 2 - g.inset) <= g.safeDiameter / 2);

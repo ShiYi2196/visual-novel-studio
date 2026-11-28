@@ -11,6 +11,10 @@ import { prepareResourceLayout, resourceFileName } from '../src/desktop/resource
 import { readResourcePaths, resourcePathLedger } from '../src/desktop/resource-paths';
 import { validateProject } from '../src/core/validate';
 
+function isAssetLayoutCopy(root: string, [source, , mode]: Parameters<typeof fs.copyFile>) {
+  return mode === fs.constants.COPYFILE_EXCL && path.relative(root, String(source)).startsWith('assets' + path.sep);
+}
+
 function copyGate(t: TestContext) {
   let release!: () => void;
   const promise = new Promise<void>(resolve => { release = resolve; });
@@ -117,7 +121,7 @@ test('shared normalized destinations copy once and retain each asset historical 
   await fs.writeFile(path.join(root, secondSource), 'image-bytes');
   const copyFile = fs.copyFile.bind(fs), copies: string[] = [];
   t.mock.method(fs, 'copyFile', async (...args: Parameters<typeof fs.copyFile>) => {
-    if (args[2] === fs.constants.COPYFILE_EXCL) copies.push(path.relative(root, String(args[1])).split(path.sep).join('/'));
+    if (isAssetLayoutCopy(root, args)) copies.push(path.relative(root, String(args[1])).split(path.sep).join('/'));
     return copyFile(...args);
   });
 
@@ -162,7 +166,7 @@ test('failed parallel copies wait for in-flight work without committing or remov
   const failure = Object.assign(new Error('copy denied by test'), { code: 'EACCES' });
   const failedSource = path.join(root, project.assets[0].path);
   t.mock.method(fs, 'copyFile', (...args: Parameters<typeof fs.copyFile>) => {
-    if (args[2] !== fs.constants.COPYFILE_EXCL) return copyFile(...args);
+    if (!isAssetLayoutCopy(root, args)) return copyFile(...args);
     const source = String(args[0]);
     const task = (async () => {
       started.push(source);
@@ -246,7 +250,7 @@ test('parallel completion order preserves deterministic conflict names and exist
   const copyFile = fs.copyFile.bind(fs), tasks: Promise<void>[] = [];
   const started: string[] = [], completed: string[] = [];
   t.mock.method(fs, 'copyFile', (...args: Parameters<typeof fs.copyFile>) => {
-    if (args[2] !== fs.constants.COPYFILE_EXCL) return copyFile(...args);
+    if (!isAssetLayoutCopy(root, args)) return copyFile(...args);
     const name = path.basename(String(args[1])), index = destinations.indexOf(name);
     const task = (async () => {
       assert.ok(index >= 0, 'Copy must use the preflight conflict destination: ' + name);
@@ -311,7 +315,7 @@ test('internal directory aliases do not read a shared destination before its cop
     return mkdir(...args);
   });
   t.mock.method(fs, 'copyFile', (...args: Parameters<typeof fs.copyFile>) => {
-    if (args[2] !== fs.constants.COPYFILE_EXCL) return copyFile(...args);
+    if (!isAssetLayoutCopy(root, args)) return copyFile(...args);
     const destination = String(args[1]);
     const task = (async () => {
       copies.push(path.dirname(destination));

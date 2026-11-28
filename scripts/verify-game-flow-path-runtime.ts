@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { defaultPageParts } from './lib/default-page-parts';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { createProject, type BlueprintGraph, type BlueprintNode, type CustomUiPage } from '../src/core/model';
@@ -86,7 +87,8 @@ try {
   capture(childEvents, parentAgain, 'nested_reentry');
   const closeParent = graph('关闭父页并取消当前按钮任务'), close = node(closeParent, 'closeUiPage', { pageId: parent.id }); wire(closeParent, closeParent.nodes[0], close);
   increment(closeParent, close, 'child_after');
-  child.components[1].clickMode = 'replace'; child.components[1].action = 'start'; child.components[1].events = { beforeClick: closeParent.id };
+  const childClose = defaultPageParts(child).closeInput;
+  childClose.clickMode = 'replace'; childClose.action = 'start'; childClose.events = { beforeClick: closeParent.id };
   const nested = graph('外部等待父页'), parentOpen = open(nested, mark(nested, nested.nodes[0], 'nested'), parent); capture(nested, parentOpen, 'parent_reason'); addFlow(nested);
 
   const independentParent = createCustomUiPage(p, '外部叠加父页'), independentChild = createCustomUiPage(p, '外部等待子页');
@@ -157,19 +159,19 @@ testcase path_diagnostics_match_player:
     assert eval (vn_ui_page_sessions[${q(gate.id)}]["parent"] == ${q(repeated.id)})
     assert eval (not renpy.get_screen("main_menu"))
     screenshot "duplicate-open-preserves-instance.png"
-    click id ${q('vn_component_' + gate.components[1].id)}
+    click id ${q('vn_component_' + defaultPageParts(gate).closeInput.id)}
     pause until eval (vn_var_phase == "sequence_1" and vn_var_sequence_shows == 1)
     assert eval (not ${q(repeated.id)} in vn_ui_open_pages)
     assert eval (vn_var_repeat_shows == 1)
     assert eval (vn_var_sequence_reason_1 == "")
     $ first_sequence_token = vn_ui_page_token(${q(sequential.id)})
-    click id ${q('vn_component_' + sequential.components[1].id)}
+    click id ${q('vn_component_' + defaultPageParts(sequential).closeInput.id)}
     pause until eval (vn_var_phase == "sequence_2" and vn_var_sequence_shows == 2)
     assert eval (vn_var_sequence_reason_1 == "completed")
     assert eval (vn_var_sequence_reason_2 == "")
     assert eval (vn_ui_page_token(${q(sequential.id)}) != first_sequence_token)
     assert eval (len(vn_ui_open_pages) == 1)
-    click id ${q('vn_component_' + sequential.components[1].id)}
+    click id ${q('vn_component_' + defaultPageParts(sequential).closeInput.id)}
     pause until eval (vn_var_phase == "nested" and vn_var_nested_reentry == "alreadyOpen")
     assert eval (vn_var_sequence_reason_2 == "completed")
     assert eval (vn_var_parent_shows == 1 and vn_var_child_shows == 1)
@@ -178,14 +180,14 @@ testcase path_diagnostics_match_player:
     assert eval (vn_ui_page_interactive(${q(child.id)}))
     assert eval (vn_var_parent_after == 0 and vn_var_child_after == 0)
     screenshot "nested-reentry-before-parent-close.png"
-    click id ${q('vn_component_' + child.components[1].id)}
+    click id ${q('vn_component_' + defaultPageParts(child).closeInput.id)}
     pause until eval (vn_var_phase == "external" and vn_ui_page_sessions.get(${q(independentChild.id)}, {}).get("didShow", False))
     assert eval (vn_var_parent_reason == "completed")
     assert eval (vn_var_parent_after == 0 and vn_var_child_after == 0)
     assert eval (${q(parent.id)} not in vn_ui_open_pages and ${q(child.id)} not in vn_ui_open_pages)
     assert eval (not renpy.get_screen("main_menu"))
     assert eval (vn_ui_page_sessions[${q(independentChild.id)}]["parent"] == ${q(independentParent.id)})
-    click id ${q('vn_component_' + independentChild.components[1].id)}
+    click id ${q('vn_component_' + defaultPageParts(independentChild).closeInput.id)}
     pause until eval (vn_var_phase == "cancel" and vn_ui_page_sessions.get(${q(cancelOnly.id)}, {}).get("didShow", False))
     assert eval (vn_var_child_reason == "parentClosed")
     assert eval (vn_var_external_after == 1)
@@ -199,7 +201,7 @@ testcase path_diagnostics_match_player:
     assert eval (vn_var_default_shows == 0)
     assert eval (${q(defaultPage.id)} not in vn_ui_open_pages)
     assert eval (${q(actualPage.id)} in vn_ui_open_pages)
-    click id ${q('vn_component_' + actualPage.components[1].id)}
+    click id ${q('vn_component_' + defaultPageParts(actualPage).closeInput.id)}
     pause until eval (vn_var_confirm_shows == 1)
     assert eval (vn_var_dynamic_reason == "completed")
     assert eval (vn_var_auto_shows == 1)

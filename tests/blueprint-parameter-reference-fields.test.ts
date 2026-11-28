@@ -6,7 +6,7 @@ import { build } from 'esbuild';
 import { createElement, isValidElement, type ReactElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { blueprintNodeDefaults, blueprintPin, createBlueprintGraph } from '../src/core/blueprint';
-import { createProject, type BlueprintPin, type VariableValue } from '../src/core/model';
+import { createProject, type BlueprintPin, type BlueprintValue } from '../src/core/model';
 import { createFloatingText } from '../src/core/media-command';
 
 type Renderer = typeof import('../src/renderer/BlueprintCallFields');
@@ -27,7 +27,7 @@ function renderer() {
   });
 }
 
-function fixture(type: BlueprintPin['dataType'], value: VariableValue) {
+function fixture(type: BlueprintPin['dataType'], value: BlueprintValue) {
   const project = createProject('蓝图参数引用');
   project.scenes[0].name = '校园场景';
   project.characters = [{ id: 'actor', name: '小鸢', color: '#ffffff', expressions: [{ id: 'normal', name: '微笑', assetId: 'portrait' }] }];
@@ -92,7 +92,7 @@ test('missing old page/component/character/scene IDs remain explicit selected op
   const api = await renderer();
   for (const type of ['ui', 'component', 'character', 'scene'] as const) {
     const f = fixture(type, 'removed_reference'), updates: unknown[] = [];
-    const props = { ...f, value: 'removed_reference', onChange: (value: VariableValue) => updates.push(value), assetUrl };
+    const props = { ...f, value: 'removed_reference', onChange: (value: BlueprintValue) => updates.push(value), assetUrl };
     const detail = renderToStaticMarkup(createElement(api.BlueprintParameterValue, props));
     const call = renderToStaticMarkup(createElement(api.BlueprintCallFields, { project: f.project, graph: f.graph, inputs: { target: 'removed_reference' }, onChange: value => updates.push(value), assetUrl }));
     for (const markup of [detail, call]) assert.match(markup, /<option value="removed_reference" selected="">原选择已不存在，请重新选择<\/option>/);
@@ -103,7 +103,7 @@ test('missing old page/component/character/scene IDs remain explicit selected op
 test('clearing a page/component selection preserves an explicit empty override; only unchecking restores default', async () => {
   const api = await renderer();
   for (const [type, value] of [['ui', 'help_page'], ['component', 'help_text']] as const) {
-    const f = fixture(type, value), updates: (Record<string, VariableValue> | undefined)[] = [];
+    const f = fixture(type, value), updates: (Record<string, BlueprintValue> | undefined)[] = [];
     const call = api.BlueprintCallFields({ project: f.project, graph: f.graph, inputs: { target: 'removed_reference' }, onChange: next => updates.push(next), assetUrl });
     const select = one(call, element => element.type === 'select' && element.props['aria-label'] === f.pin.name);
     select.props.onChange({ target: { value: '' } });
@@ -129,7 +129,7 @@ test('UI disabled pages and old screen aliases retain the shared reference compa
 test('primitive fields preserve authored invalid values and zero without numeric or boolean coercion', async () => {
   const api = await renderer();
   for (const value of ['', 'oops', '24', false, 0, 60, 1000] as const) {
-    const f = fixture('number', value), updates: VariableValue[] = [];
+    const f = fixture('number', value), updates: BlueprintValue[] = [];
     const detail = api.BlueprintParameterValue({ ...f, value, onChange: next => updates.push(next), assetUrl });
     const number = one(detail, isNumeric);
     assert.equal(number.props.value, String(value)); assert.equal(number.props.type, 'number');
@@ -144,7 +144,7 @@ test('primitive fields preserve authored invalid values and zero without numeric
     number.props.onChange({ target: { value: '1000', valueAsNumber: 1000 } });
     assert.deepEqual(updates, [0, 1000]);
   }
-  const f = fixture('boolean', 'false'), updates: VariableValue[] = [];
+  const f = fixture('boolean', 'false'), updates: BlueprintValue[] = [];
   const field = api.BlueprintParameterValue({ ...f, value: 'false', onChange: next => updates.push(next), assetUrl });
   const select = one(field, element => element.type === 'select');
   assert.equal(select.props.value, '__invalid__');
@@ -154,7 +154,7 @@ test('primitive fields preserve authored invalid values and zero without numeric
 });
 
 test('call numeric edits keep the override enabled after empty draft and accept explicit zero', async () => {
-  const api = await renderer(), f = fixture('number', 2), updates: (Record<string, VariableValue> | undefined)[] = [];
+  const api = await renderer(), f = fixture('number', 2), updates: (Record<string, BlueprintValue> | undefined)[] = [];
   const call = api.BlueprintCallFields({ project: f.project, graph: f.graph, inputs: { target: 60 }, onChange: next => updates.push(next), assetUrl });
   const number = one(call, isNumeric);
   number.props.onChange({ target: { value: '', valueAsNumber: NaN } }); assert.deepEqual(updates, []);

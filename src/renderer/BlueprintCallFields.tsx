@@ -1,7 +1,9 @@
 import { BlueprintValueInput } from './BlueprintValueInput';
+import { behaviorScriptTextWriteInputs } from '../core/behavior-script-authoring';
 import { ActorInstanceField, ActorLifetimeSelect } from './ActorInstanceFields';
 import type { ShowActor } from '../core/actor-instance';
-import { effectiveCharacter, type BlueprintGraph, type BlueprintPin, type Project, type VariableValue } from '../core/model';
+import { effectiveCharacter, type BlueprintGraph, type BlueprintPin, type Project, type BlueprintValue } from '../core/model';
+import { defaultBlueprintValue } from '../core/blueprint';
 import { blueprintActorInstanceTargets, blueprintInputTarget, speakerExpression, rawSavedBlueprintAction } from '../core/blueprint-authoring';
 import { visualInputFields } from '../core/visual-object';
 import { UiAssetSelect } from './AssetPicker';
@@ -9,16 +11,19 @@ import type { AssetUrl } from './StageEditor';
 import { browserBridge } from './browserBridge';
 import { CharacterPresetSelect } from './CharacterPresets';
 import { blueprintAssetFilter } from '../core/blueprint-assets';
+import { audioBusNames } from '../core/audio-clip';
+import { VisualVariableNumberInput, visualVariableChoices, visualVariableNumberSettings } from './VisualVariableNumberInput';
 
-export function BlueprintParameterValue({ project, graph, pin, value, onChange, assetUrl, speakerId, label = pin.name, compact = false }: {
-  project: Project; graph: BlueprintGraph; pin: BlueprintPin; value: VariableValue; onChange: (value: VariableValue) => void; assetUrl?: AssetUrl; speakerId?: string; label?: string; compact?: boolean;
+export function BlueprintParameterValue({ project, graph, pin, value, onChange, assetUrl, speakerId, label = pin.name, compact = false, componentIds }: {
+  project: Project; graph: BlueprintGraph; pin: BlueprintPin; value: BlueprintValue; onChange: (value: BlueprintValue) => void; assetUrl?: AssetUrl; speakerId?: string; label?: string; compact?: boolean; componentIds?: string[];
 }) {
   const target = blueprintInputTarget(graph, pin.id, project);
   const actorTargets = pin.dataType === 'string' ? blueprintActorInstanceTargets(graph, pin.id, project) : [];
-  const common = (options: { min?: number; max?: number; step?: number } = {}) => <BlueprintValueInput compact={compact} project={project} type={pin.dataType} value={value} label={label} {...options} onChange={next => {
+  const writesText = pin.dataType === 'component' && behaviorScriptTextWriteInputs(graph).has(pin.id);
+  const common = (options: { min?: number; max?: number; step?: number } = {}) => <BlueprintValueInput compact={compact} project={project} type={pin.dataType} value={value} label={label} writesText={writesText} componentIds={writesText ? componentIds : undefined} {...options} onChange={next => {
     // Clearing a reference means an explicit empty input. Only the override
     // checkbox restores the graph default; unfinished numeric text stays local.
-    if (next === undefined) { if (['character', 'scene', 'ui', 'component', 'string'].includes(pin.dataType)) onChange(''); }
+    if (next === undefined) { if (pin.dataType === 'uiTransform') onChange({}); else if (['character', 'scene', 'ui', 'component', 'string'].includes(pin.dataType)) onChange(''); }
     else onChange(next);
   }} />;
   if (actorTargets.length && typeof value === 'string') {
@@ -42,16 +47,21 @@ export function BlueprintParameterValue({ project, graph, pin, value, onChange, 
     return <div className="blueprint-expression-value"><select aria-label={label} value={value} onChange={event => onChange(event.target.value)}><option value="">角色默认表情</option>{value && !expressions.some(item => item.id === value) && <option value={value}>{selected ? `表情名称引用：${selected.name}` : `原表情已不存在：${value}`}</option>}{expressions.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select>{selected && <img alt={`表情预览：${selected.name}`} src={url(selected.assetId)} />}</div>;
   }
   const object = target.node && rawSavedBlueprintAction(target.node);
-  const property = object?.kind === 'visual' ? visualInputFields(object).find(field => 'object_' + field.key === target.pinId)?.path.at(-1) : undefined;
-  if (pin.dataType === 'string' && (property === 'outlineColor' || property === 'shadowColor') && typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)) return <input type="color" aria-label={label} value={value} onChange={event => onChange(event.target.value)} />;
+  const field = object?.kind === 'visual' ? visualInputFields(object).find(field => 'object_' + field.key === target.pinId) : undefined;
+  const property = field?.path.at(-1);
+  // These text-effect limits are specific to blueprint inputs (opacity steps by .05) and
+  // must be decided before the shared timeline number settings, which would claim the same fields.
   if (pin.dataType === 'number' && (property === 'outlineWidth' || property === 'shadowBlur' || property === 'outlineOpacity' || property === 'shadowOpacity')) {
     const opacity = property === 'outlineOpacity' || property === 'shadowOpacity';
     return common({ min: 0, max: opacity ? 1 : undefined, step: opacity ? .05 : 1 });
   }
-  if (pin.dataType === 'string' && typeof value === 'string' && (property === 'textAlign' || property === 'textVerticalAlign')) {
-    const choices = property === 'textAlign' ? { left: '左对齐', center: '居中', right: '右对齐' } : { top: '顶部', center: '居中', bottom: '底部' };
-    return <select aria-label={label} value={value} onChange={event => onChange(event.target.value)}>{!Object.hasOwn(choices, value) && <option value={value}>{value ? `原对齐值不可用：${value}` : '未设置'}</option>}{Object.entries(choices).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select>;
+  if (pin.dataType === 'number' && typeof value === 'number') {
+    const settings = object?.kind === 'visual' && field ? visualVariableNumberSettings(object, field.path) : object?.kind === 'audioClip' && target.pinId === 'clip_volume' ? { min: 0, max: 1, step: 1, factor: 100, unit: '%' } : undefined;
+    if (settings) return <VisualVariableNumberInput settings={settings} value={value} onValue={onChange} aria-label={label} />;
   }
+  const choices = object?.kind === 'visual' && field ? visualVariableChoices(object, field.path) : object?.kind === 'audioClip' && target.pinId === 'clip_bus' ? audioBusNames : undefined;
+  if (pin.dataType === 'string' && typeof value === 'string' && choices) return <select aria-label={label} value={value} onChange={event => onChange(event.target.value)}>{!Object.hasOwn(choices, value) && <option value={value} disabled>{value || '未设置'}</option>}{Object.entries(choices).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select>;
+  if (pin.dataType === 'string' && (property === 'outlineColor' || property === 'shadowColor') && typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)) return <input type="color" aria-label={label} value={value} onChange={event => onChange(event.target.value)} />;
   if (pin.dataType === 'asset') {
     const { kind, category } = blueprintAssetFilter(project, graph, pin);
     return <UiAssetSelect buttonOnly={compact} project={project} kind={kind} category={category} allowEmpty={!pin.required} value={String(value) || undefined} onChange={value => onChange(value ?? '')} label={label} assetUrl={url} empty={kind === 'font' ? '使用对象原字体' : '无'} />;
@@ -63,12 +73,12 @@ export function BlueprintParameterValue({ project, graph, pin, value, onChange, 
 }
 
 export function BlueprintCallFields({ project, graph, inputs = {}, onChange, assetUrl, speakerId }: {
-  project: Project; graph?: BlueprintGraph; inputs?: Record<string, VariableValue>; onChange: (inputs: Record<string, VariableValue> | undefined) => void; assetUrl?: AssetUrl; speakerId?: string;
+  project: Project; graph?: BlueprintGraph; inputs?: Record<string, BlueprintValue>; onChange: (inputs: Record<string, BlueprintValue> | undefined) => void; assetUrl?: AssetUrl; speakerId?: string;
 }) {
-  if (!graph?.exposedInputs.length) return null;
-  const change = (id: string, value?: VariableValue) => { const next = { ...inputs }; if (value === undefined) delete next[id]; else next[id] = value; onChange(Object.keys(next).length ? next : undefined); };
-  return <div className="blueprint-call-inputs">{graph.chapterVariant && <p className="chapter-variant-note">{graph.chapterVariant === 'image' ? '图片版 · 文字标题可选用“章节进入演出文字版”' : '文字版 · 两行小字、标题与右侧字可分别编辑'}</p>}{graph.exposedInputs.map(pin => {
-    const fallback = pin.defaultValue ?? (pin.dataType === 'number' ? 0 : pin.dataType === 'boolean' ? false : '');
+  if (!graph || !graph.exposedInputs.length && !graph.native) return null;
+  const change = (id: string, value?: BlueprintValue) => { const next = { ...inputs }; if (value === undefined) delete next[id]; else next[id] = value; onChange(Object.keys(next).length ? next : undefined); };
+  return <div className="blueprint-call-inputs">{graph.native && <p className="blueprint-note">Windows 高级代码入口，需要在“扩展 → 高级代码”确认信任并通过真实试玩验证。</p>}{graph.chapterVariant && <p className="chapter-variant-note">{graph.chapterVariant === 'image' ? '图片版 · 文字标题可选用“章节进入演出文字版”' : '文字版 · 两行小字、标题与右侧字可分别编辑'}</p>}{graph.exposedInputs.map(pin => {
+    const fallback = pin.defaultValue ?? defaultBlueprintValue(pin.dataType);
     const override = Object.hasOwn(inputs, pin.id);
     return <div key={pin.id} className="blueprint-call-parameter"><label className="blueprint-parameter-label"><input type="checkbox" aria-label={`单独设置${pin.name}`} checked={override} onChange={event => change(pin.id, event.target.checked ? fallback : undefined)} /><span>{pin.name}</span></label><fieldset disabled={!override}><BlueprintParameterValue project={project} graph={graph} pin={pin} value={inputs[pin.id] ?? fallback} onChange={value => change(pin.id, value)} assetUrl={assetUrl} speakerId={speakerId} /></fieldset></div>;
   })}</div>;

@@ -50,10 +50,13 @@ const changeSetting = async (label: string, value: string) => {
 };
 try {
   await launch();
-  expect((await hub()).templates.map(item => item.id)).toEqual(['aihong']);
+  const builtins = (await hub()).templates;
+  expect(builtins.map(item => item.id)).toEqual(['builtin:studio-martial-growth']);
+  expect(builtins.some(item => /aihong/i.test(item.id))).toBe(false);
+  const builtinName = builtins.find(item => item.id === 'builtin:studio-martial-growth')!.name;
   await expect(page.getByText(/分支入门/)).toHaveCount(0);
   await page.getByRole('button', { name: '模板库', exact: true }).click();
-  await expect(card('哀鸿模板')).toBeVisible();
+  await expect(card(builtinName)).toBeVisible();
   await page.getByRole('button', { name: '新建模板', exact: true }).click();
   await page.getByLabel('模板名称', { exact: true }).fill('基础对白模板');
   await page.getByRole('button', { name: '创建并编辑模板', exact: true }).click();
@@ -104,24 +107,22 @@ try {
   checks.push('改名与模板列表重启保留；自制模板可新建独立工程，修改工程不会回写模板');
 
   phase = 'built-in editing and assets';
-  const builtinFile = path.join(root, 'resources/templates/aihong/project.vns.json'), builtinBefore = await digest(builtinFile);
+  const builtinFile = path.join(root, 'resources/templates/studio-martial-growth/project.vns.json'), builtinBefore = await digest(builtinFile);
   await page.getByRole('button', { name: '模板库', exact: true }).click();
-  await card('哀鸿模板').getByRole('button', { name: '打开编辑', exact: true }).click();
+  await card(builtinName).getByRole('button', { name: '打开编辑', exact: true }).click();
   await expect(page.locator('.template-editing-badge')).toBeVisible({ timeout: 90000 });
-  const builtin = await current(); expect(builtin.path).toContain(path.join(profile, 'templates', 'aihong'));
+  const builtin = await current(); expect(builtin.path).toContain(path.join(profile, 'templates', 'builtin-studio-martial-growth'));
   await changeSetting('版本', '2.3.4');
   await page.screenshot({ path: path.join(output, 'template-editor.png') });
   await back();
-  await expect(card('哀鸿模板')).toContainText('已在本机修改');
+  await expect(card(builtinName)).toContainText('已在本机修改');
   expect(await digest(builtinFile)).toBe(builtinBefore);
-  const builtinGameFile = await createGame('哀鸿模板', '使用编辑后的哀鸿');
+  const builtinGameFile = await createGame(builtinName, '使用编辑后的玩法模板');
   const builtinGame = await read(builtinGameFile);
-  expect(builtinGame.version).toBe('2.3.4'); expect(builtinGame.assets.length).toBeGreaterThan(100);
+  expect(builtinGame.version).toBe('2.3.4'); expect(builtinGame.assets.length).toBe(builtin.project.assets.length);
   for (const asset of builtinGame.assets) for (const file of assetFiles(asset)) await fs.access(path.join(path.dirname(builtinGameFile), file));
-  const asset = builtinGame.assets[0], sourceAsset = builtin.project.assets.find(item => item.id === asset.id)!;
-  expect(await digest(path.join(path.dirname(builtinGameFile), asset.path))).toBe(await digest(path.join(path.dirname(builtin.path!), sourceAsset.path)));
   expect(await digest(builtinFile)).toBe(builtinBefore);
-  checks.push('哀鸿模板本机编辑生效，程序自带模板未改变，新建游戏的全部素材可读取');
+  checks.push('纯界面模板不出现在新建模板；玩法模板本机编辑生效，程序自带模板未改变');
 
   phase = 'existing editor creation entry';
   await page.getByRole('button', { name: '新建工程', exact: true }).click();

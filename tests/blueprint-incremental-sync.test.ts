@@ -4,6 +4,7 @@ import { createProject, type Project, type BlueprintNode } from '../src/core/mod
 import { blueprintNodeDefaults, blueprintPin, callablePins, createBlueprintGraph, synchronizeBlueprintSignatures } from '../src/core/blueprint';
 import { mutateProject } from '../src/core/project-mutation';
 import { currentScriptText } from '../src/core/script-text';
+import { createVisualObject } from '../src/core/visual-object';
 
 function fixture() {
   const project = createProject();
@@ -37,6 +38,26 @@ test('normalized full synchronization is a no-op, not a replacement of caller pi
   const project = fixture();
   const result = mutateProject(project, draft => synchronizeBlueprintSignatures(draft));
   assert.equal(result, project);
+});
+
+test('full synchronization preserves the authored payload of saved calls until their arguments change', () => {
+  const project = fixture();
+  const authored = '{ "inputs": { "amount": 7 }, "blueprintId": "module", "kind": "blueprint" }';
+  node(project, 'saved').properties.action = authored;
+  synchronizeBlueprintSignatures(project);
+  assert.equal(node(project, 'saved').properties.action, authored);
+  const changed = parity(project, draft => { draft.blueprints[0].exposedInputs = []; });
+  assert.deepEqual(JSON.parse(String(node(changed, 'saved').properties.action)), { kind: 'blueprint', blueprintId: 'module' });
+});
+
+test('refreshing signatures for a work setting preserves an unchanged saved visual byte for byte', () => {
+  const project = fixture(), saved = node(project, 'saved');
+  saved.properties.action = JSON.stringify(createVisualObject('text'), null, 2);
+  const authored = saved.properties.action;
+  synchronizeBlueprintSignatures(project);
+  const next = parity(project, draft => { draft.version = '2.0.0'; });
+  assert.equal(node(next, 'saved').properties.action, authored);
+  assert.equal(next.blueprints, project.blueprints);
 });
 
 test('movement retains all interfaces and unrelated graph/card identities', () => {

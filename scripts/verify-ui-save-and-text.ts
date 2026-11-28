@@ -6,7 +6,8 @@ import { createProject, projectSchema, type Project } from '../src/core/model';
 import { projectToText } from '../src/core/text-script';
 import { launchDesktopFixture } from './lib/desktop-fixture';
 import { openStoryMode } from './lib/story-workspace';
-import { openDisclosure } from './lib/ui-disclosures';
+import { openDisclosureAncestors } from './lib/ui-disclosures';
+import { createUiDesignObject, editUiDesignMember } from './lib/ui-design-controls';
 
 const root = path.resolve('.'), output = path.join(root, 'artifacts/ui-save-and-text', new Date().toISOString().replaceAll(':', '-'));
 await fs.mkdir(output, { recursive: true });
@@ -20,12 +21,12 @@ const projectFile = path.join(output, 'project.vns.json');
 await fs.writeFile(projectFile, JSON.stringify(projectSchema.parse(project)));
 const app = await launchDesktopFixture({ root, projectFile, profile: path.join(output, 'profile'), confirmClose: true }), page = await app.firstWindow();
 const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
-const add = async (name: string) => { await page.getByRole('button', { name: '添加组件', exact: true }).click(); await page.getByLabel('添加组件菜单', { exact: true }).getByRole('button', { name, exact: true }).click(); };
+const add = async (kind: 'text' | 'image') => editUiDesignMember(page, await createUiDesignObject(page, kind), { group: 'content' });
 const saved = async () => JSON.parse(await fs.readFile(projectFile, 'utf8')) as Project;
 try {
   await expect(page.locator('.project-title strong')).toHaveText(project.name, { timeout: 45000 });
   await page.locator('[data-workspace-tab="ui"]').click();
-  await add('文字');
+  await add('text');
   await page.getByLabel('文字', { exact: true }).fill('尚未保存');
   await page.getByRole('button', { name: '撤销', exact: true }).click();
   await expect(page.getByLabel('文字', { exact: true })).not.toHaveValue('尚未保存');
@@ -41,7 +42,7 @@ try {
   await dialog.getByRole('button', { name: '不保存', exact: true }).click();
   await page.locator('[data-workspace-tab="ui"]').click();
   await expect(page.locator('.ui-component', { hasText: '尚未保存' })).toHaveCount(0);
-  await add('文字');
+  const savedText = await add('text');
   await page.getByLabel('文字', { exact: true }).fill('已保存标题');
   await page.getByRole('button', { name: '保存界面', exact: true }).click();
   await expect(page.locator('.dirty-dot')).toHaveCount(0);
@@ -55,7 +56,7 @@ try {
   await page.getByRole('button', { name: '保存界面', exact: true }).click();
   await expect(page.locator('.dirty-dot')).toHaveCount(0);
   assert.ok((await saved()).ui.components.some(c => c.text === '页面切换保存'));
-  await add('文字');
+  await add('text');
   await page.getByLabel('文字', { exact: true }).fill('窗口关闭取消');
   // Closing the window asks once, natively, for the project and UI drafts together; cancel keeps both.
   await app.evaluate(({ dialog }) => {
@@ -69,16 +70,20 @@ try {
   await page.locator('[data-workspace-tab="script"]').click();
   await dialog.getByRole('button', { name: '不保存', exact: true }).click();
   await page.locator('[data-workspace-tab="ui"]').click();
-  await add('图片'); await openDisclosure(page, '外观与状态');
+  await add('image');
+  const visibility = page.locator('.ui-inspector-view:not([hidden]) [data-ui-inspector-group="visibility"]');
+  await openDisclosureAncestors(visibility);
+  if (await visibility.getAttribute('open') === null) await visibility.locator(':scope > summary').click();
+  const opacity = visibility.getByLabel('控件不透明度 %', { exact: true });
   for (const name of ['组件字号', '组件文字色', '文字对齐', '组件字体']) await expect(page.getByLabel(name, { exact: true })).toHaveCount(0);
-  await expect(page.getByRole('slider', { name: /^组件不透明度/ })).toBeVisible();
+  await expect(opacity).toBeVisible();
   await page.screenshot({ path: path.join(output, 'image-properties.png') });
   await page.locator('[data-workspace-tab="script"]').click();
   await dialog.getByRole('button', { name: '不保存', exact: true }).click();
   await page.reload();
   await expect(page.locator('.project-title strong')).toHaveText(project.name);
   await page.locator('[data-workspace-tab="ui"]').click();
-  await expect(page.locator('.ui-component', { hasText: '页面切换保存' })).toHaveCount(1);
+  await expect(page.locator(`[data-component-id="${savedText}"]`)).toContainText('页面切换保存');
   await expect(page.locator('.ui-component', { hasText: '窗口关闭取消' })).toHaveCount(0);
   await openStoryMode(page, 'text');
   await expect(page.getByLabel('文本章节', { exact: true })).toHaveCount(0);

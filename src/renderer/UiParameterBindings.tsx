@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { uiProperties, uiPropertyApplies, uiPropertyDefault, type UiProperty } from '../core/ui-properties';
-import { setUiPropertyControl, uiPropertyControlCandidates, uiPropertyControlChange, uiPropertyControlFor, uiPropertyControlKey, uiPropertyControlModes, uiPropertyControlProblem } from '../core/ui-property-control';
+import { setUiPropertyControl, uiPropertyControlCandidates, uiPropertyControlChange, uiPropertyControlFor, uiPropertyControlKey, uiPropertyControlModes, uiPropertyControlProblem, uiPropertyControlSourceName } from '../core/ui-property-control';
+import { playerPreferenceKeys, preferenceInfo, type PlayerPreference } from '../core/preferences';
+import type { UiTextFormat } from '../core/ui-text-format';
+import { UiTextFormatFields } from './UiTextFormatFields';
 import { listUiParameterBindings, detachUiParameterBinding, type UiParameterBindingInfo } from '../core/ui-parameter-links';
 import { addParameter, parameterNameProblem, parameterSetDefaults, parameterSetFor, parameterSets, storyParametersId, parameterKindNames, type ParameterKind } from '../core/parameter-sets';
 import { NumberInput } from './NumberInput';
@@ -10,11 +13,13 @@ import { componentName } from './UiNames';
 import { UiPropertyGroup } from './UiPropertyGroup';
 import { useUiInspectorGroupActive } from './UiInspectorContext';
 import { ParameterBehaviorFields } from './ParameterBehaviorFields';
+import { AssetReferenceInput } from './AssetReferenceInput';
 import './ui-control-authoring.css';
 
 type ControlMode = keyof typeof uiPropertyControlModes;
 type BindingMode = ControlMode | 'invalid';
 type PendingControl = { mode: ControlMode; parameterId: string };
+const preferenceChoice = 'preference:';
 const knownProperty = (property: string): property is UiProperty => Object.hasOwn(uiProperties, property);
 const propertyName = (property: string) => knownProperty(property) ? uiProperties[property].name : '未识别属性：' + property;
 const validMode = (mode: unknown): mode is UiPropertyControl['mode'] => mode === 'follow' || mode === 'sync';
@@ -51,6 +56,8 @@ function UiParameterBindingEditor({ project, component, pageId, commit, onGraphC
 }) {
   const [property, setProperty] = useState('visible'), [pending, setPending] = useState<PendingControl>(), [notice, setNotice] = useState('');
   const [creating, setCreating] = useState(false);
+  const [formatEdit, setFormatEdit] = useState<{ value?: UiTextFormat }>();
+  const [characterEdit, setCharacterEdit] = useState<string>();
   const active = useUiInspectorGroupActive(), lastBindings = useRef<UiParameterBindingInfo[]>([]);
   const bindings = useMemo(() => {
     // Keep unfinished form values when the group closes, without rescanning graphs.
@@ -70,30 +77,35 @@ function UiParameterBindingEditor({ project, component, pageId, commit, onGraphC
   const current = bindings.filter(binding => canonical(binding.property) === selectedProperty);
   const managed = current.filter(binding => binding.managed), custom = current.filter(binding => !binding.managed);
   // A legacy ratio/index graph does not store the same units as the actual value.
-  const parameterId = pending?.parameterId ?? control?.parameterId ?? (managed.length === 1 && managed[0].property === selectedProperty ? managed[0].variableId ?? '' : '');
+  const parameterId = pending?.parameterId ?? (control?.preference ? preferenceChoice + control.preference : control?.parameterId) ?? (managed.length === 1 && managed[0].property === selectedProperty ? managed[0].variableId ?? '' : '');
+  const preference = selectedProperty === 'text' && parameterId.startsWith(preferenceChoice) ? parameterId.slice(preferenceChoice.length) as PlayerPreference : undefined;
+  const preferenceData = preference && playerPreferenceKeys.includes(preference) ? preferenceInfo(project, preference) : undefined;
+  const preferenceCharacterId = characterEdit ?? control?.preferenceCharacterId ?? '';
+  const format = formatEdit ? formatEdit.value : control?.format;
   const variables = known ? uiPropertyControlCandidates(project, component, selectedProperty) : [];
-  const variable = variables.find(item => item.id === parameterId), savedVariable = project.variables.find(item => item.id === control?.parameterId);
+  const variable = variables.find(item => item.id === parameterId);
   const savedProblem = savedKeys.length ? uiPropertyControlProblem(project, component, selectedProperty, control!) : undefined;
+  const proposed = validMode(mode) ? { mode, ...(preference ? { preference, ...(preference === 'characterVolume' ? { preferenceCharacterId } : {}) } : { parameterId }), ...(selectedProperty === 'text' && mode === 'follow' && format ? { format } : {}) } : undefined;
   const proposedProblem = mode === 'default' ? uiPropertyControlChange(project, component, selectedProperty).problem
-    : known && validMode(mode) && variable ? uiPropertyControlChange(project, component, selectedProperty, { mode, parameterId: variable.id }).problem : undefined;
+    : known && proposed ? uiPropertyControlChange(project, component, selectedProperty, proposed).problem : undefined;
   const kind = applicable ? propertyKind(selectedProperty) : undefined;
   const changed = mode === 'default' ? !!savedKeys.length || !!managed.length
-    : validMode(mode) && (control?.mode !== mode || control?.parameterId !== parameterId || savedKeys.length !== 1 || savedKeys[0] !== selectedProperty || !!managed.length);
-  const canApply = changed && !proposedProblem && (mode === 'default' || validMode(mode) && applicable && !!variable);
-  const currentLabel = savedKeys.length ? validMode(control?.mode) ? uiPropertyControlModes[control!.mode] + '：' + (savedVariable?.name ?? '参数已删除') : '关联配置需要修复'
+    : validMode(mode) && (JSON.stringify(control) !== JSON.stringify(proposed) || savedKeys.length !== 1 || savedKeys[0] !== selectedProperty || !!managed.length);
+  const canApply = changed && !proposedProblem && (mode === 'default' || validMode(mode) && applicable && (!!variable || !!preferenceData));
+  const currentLabel = savedKeys.length ? validMode(control?.mode) ? uiPropertyControlModes[control!.mode] + '：' + uiPropertyControlSourceName(project, control!) : '关联配置需要修复'
     : '默认设置' + (managed.length ? ' · 保留旧自动联动' : custom.length ? ' · 含蓝图控制' : '');
-  const chooseProperty = (key: string) => { setProperty(key); setPending(undefined); setCreating(false); setNotice(''); };
+  const chooseProperty = (key: string) => { setProperty(key); setPending(undefined); setFormatEdit(undefined); setCharacterEdit(undefined); setCreating(false); setNotice(''); };
   const failed = (error: unknown) => setNotice(error instanceof Error ? error.message : String(error));
   const apply = () => {
     if (disabled || !canApply) return;
     try {
       let applied = false;
-      commit(mode === 'default' ? '恢复属性默认设置' : '关联控件属性与参数', draft => {
-        setUiPropertyControl(draft, component.id, pageId, selectedProperty as UiProperty, mode === 'default' ? undefined : { mode, parameterId });
+      const result = commit(mode === 'default' ? '恢复属性默认设置' : '关联控件属性与参数', draft => {
+        setUiPropertyControl(draft, component.id, pageId, selectedProperty as UiProperty, mode === 'default' ? undefined : proposed);
         applied = true;
       }, { separate: true });
-      if (!applied) return;
-      setPending(undefined); setCreating(false);
+      if (!applied || result === false) return;
+      setPending(undefined); setFormatEdit(undefined); setCharacterEdit(undefined); setCreating(false);
       setNotice(mode === 'default' ? '已恢复原设计设置；参数本身保持不变。' : mode === 'follow' ? '此属性已单向跟随参数。蓝图可修改来源参数。' : '此属性已与参数双向同步。蓝图或玩家改值会同步到参数。');
     } catch (error) { failed(error); }
   };
@@ -101,8 +113,8 @@ function UiParameterBindingEditor({ project, component, pageId, commit, onGraphC
     if (disabled) return;
     try {
       let applied = false;
-      commit('解除旧界面参数联动', draft => { detachUiParameterBinding(draft, binding.graphId, pageId); applied = true; }, { separate: true });
-      if (applied) setNotice('已解除这项旧自动联动，原设计设置和来源参数保留。');
+      const result = commit('解除旧界面参数联动', draft => { detachUiParameterBinding(draft, binding.graphId, pageId); applied = true; }, { separate: true });
+      if (applied && result !== false) setNotice('已解除这项旧自动联动，原设计设置和来源参数保留。');
     } catch (error) { failed(error); }
   };
   const createParameter = (name: string, initial: VariableValue, setId: string, behavior: ParameterDefaults) => {
@@ -129,10 +141,12 @@ function UiParameterBindingEditor({ project, component, pageId, commit, onGraphC
     <div className="workspace-toolbar ui-parameter-binding-fields">
       <label>属性<select aria-label="联动属性" value={selectedProperty} disabled={!properties.length} onChange={event => chooseProperty(event.target.value)}>{properties.map(key => <option key={key} value={key}>{propertyName(key)}{!available.includes(key) ? '（需要修复）' : ''}</option>)}</select></label>
       <label>控制方式<select aria-label="属性控制方式" value={mode} onChange={event => { setPending({ mode: event.target.value as ControlMode, parameterId }); setCreating(false); setNotice(''); }}>{mode === 'invalid' && <option value="invalid" disabled>已保存的控制方式无效</option>}{(Object.entries(uiPropertyControlModes) as [ControlMode, string][]).map(([key, name]) => <option key={key} value={key} disabled={key !== 'default' && !applicable}>{name}</option>)}</select></label>
-      {validMode(mode) && <label>来源参数<select aria-label="联动参数" value={parameterId} onChange={event => { setPending({ mode, parameterId: event.target.value }); setNotice(''); }}><option value="">{variables.length ? '选择参数' : '需要匹配类型的参数'}</option>{parameterId && !variable && <option value={parameterId} disabled>参数已删除或类型不符</option>}{parameterSets(project).map(set => <optgroup key={set.id} label={set.name}>{variables.filter(item => parameterSetFor(project, item).id === set.id).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</optgroup>)}</select></label>}
+      {validMode(mode) && <label>{selectedProperty === 'text' ? '数据来源' : '来源参数'}<select aria-label="联动参数" value={parameterId} onChange={event => { setPending({ mode, parameterId: event.target.value }); setNotice(''); }}><option value="">{variables.length ? '选择参数' : '需要匹配类型的参数'}</option>{parameterId && !variable && !preferenceData && <option value={parameterId} disabled>参数已删除或类型不符</option>}{parameterSets(project).map(set => <optgroup key={set.id} label={set.name}>{variables.filter(item => parameterSetFor(project, item).id === set.id).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</optgroup>)}{selectedProperty === 'text' && <optgroup label="玩家设置">{playerPreferenceKeys.map(preference => <option key={preference} value={preferenceChoice + preference}>{preferenceInfo(project, preference).name}</option>)}</optgroup>}</select></label>}
+      {preference === 'characterVolume' && <label>角色<select aria-label="联动音量角色" value={preferenceCharacterId} onChange={event => setCharacterEdit(event.target.value)}><option value="">选择角色</option>{project.characters.map(character => <option key={character.id} value={character.id}>{character.name}</option>)}</select></label>}
       <button type="button" className="small-button" disabled={!canApply} onClick={apply}>{mode === 'default' ? '恢复默认设置' : '应用关联'}</button>
       {kind && validMode(mode) && <button type="button" className="text-button" onClick={() => setCreating(value => !value)} aria-expanded={creating}>新建参数并联动</button>}
     </div>
+    {selectedProperty === 'text' && mode === 'follow' && (variable || preferenceData) && <UiTextFormatFields value={format} onChange={value => setFormatEdit({ value })} type={variable?.type ?? preferenceData?.type} sample={variable?.initial ?? preferenceData?.initial} />}
     <p className="ui-field-help" data-ui-property-current-source={selectedProperty}>当前：{currentLabel}</p>
     <p className="muted ui-field-help">{mode === 'default' ? '使用原设计值、继承或系统来源，蓝图仍可调整。' : mode === 'follow' ? '显示参数的值；这一项属性不再接受直接改写。需要变化时修改来源参数。' : mode === 'sync' ? '显示参数的值；蓝图或玩家修改这一项属性时，也会更新参数和其他关联控件。' : '请选择有效的控制方式，或恢复默认设置。'}</p>
     {savedProblem && <p role="alert" className="ui-field-help">当前关联：{savedProblem}</p>}
@@ -179,7 +193,7 @@ function UiBindingParameter({ project, component, property, kind, mode, onCreate
   }} onSubmit={event => { event.preventDefault(); if (valid) onCreate(name.trim(), initial, setId, behavior); }}>
     <label>参数名称<input aria-label="新参数名称" maxLength={120} value={name} onChange={event => setName(event.target.value)} /></label>
     <span>类型：{parameterKindNames[kind]}</span>
-    <label>初始值{resource ? <select aria-label="新参数初始值" value={String(initial)} onChange={event => setInitial(event.target.value)}><option value="">空素材</option>{project.assets.filter(asset => asset.kind === resource).map(asset => <option key={asset.id} value={asset.id}>{asset.name}</option>)}</select> : type === 'boolean' ? <input aria-label="新参数初始值" type="checkbox" checked={Boolean(initial)} onChange={event => setInitial(event.target.checked)} /> : type === 'number' ? <NumberInput aria-label="新参数初始值" value={Number(initial)} onChange={event => setInitial(Number(event.target.value))} /> : <input aria-label="新参数初始值" value={String(initial)} onChange={event => setInitial(event.target.value)} />}</label>
+    <label>初始值{resource ? <AssetReferenceInput preview project={project} kind={resource} label="新参数初始值" value={String(initial) || undefined} empty="空素材" onChange={assetId => setInitial(assetId ?? '')} /> : type === 'boolean' ? <input aria-label="新参数初始值" type="checkbox" checked={Boolean(initial)} onChange={event => setInitial(event.target.checked)} /> : type === 'number' ? <NumberInput aria-label="新参数初始值" value={Number(initial)} onChange={event => setInitial(Number(event.target.value))} /> : <input aria-label="新参数初始值" value={String(initial)} onChange={event => setInitial(event.target.value)} />}</label>
     <label>参数集<select aria-label="新参数所属参数集" value={setId} onChange={event => setSetId(event.target.value)}>{!setExists && <option value={setId} disabled>参数集已删除</option>}{sets.map(set => <option key={set.id} value={set.id}>{set.name}</option>)}</select></label>
     <ParameterBehaviorFields compact labelPrefix="新参数" value={behavior} onChange={setBehavior} />
     <p className="ui-field-help">分组仅用于分类，更换分组保留这里的保存与恢复选择。</p>

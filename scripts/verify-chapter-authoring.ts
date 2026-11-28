@@ -117,7 +117,8 @@ try {
   await expect(page.locator('.story-directory .tree-node')).toHaveCount(3);
   await page.getByRole('button', { name: '显示未命名的对白和演出', exact: true }).click();
   await expect(page.locator('.story-directory .tree-node')).toHaveCount(5);
-  await page.locator('#node-opening .node-summary').click();
+  await page.locator('#node-opening .passage-header').click();
+  await expect(page.getByRole('dialog', { name: '编辑模块内容', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '播放预览', exact: true })).toBeEnabled();
   await page.screenshot({ path: path.join(output, 'chapter-module.png') });
   checks.push('文本只显示手写的三个段落标题；模块里的选择只显示一次，目录默认只列命名段落，可切换显示全部内容。');

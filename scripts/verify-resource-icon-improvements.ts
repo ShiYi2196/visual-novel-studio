@@ -4,8 +4,10 @@ import path from 'node:path';
 import { expect } from '@playwright/test';
 import { PNG } from 'pngjs';
 import { createProject, projectSchema } from '../src/core/model';
+import { androidIconLayout } from '../src/core/icon-layout';
 import { projectToText } from '../src/core/text-script';
 import { assetSourcePath } from '../src/desktop/project-store';
+import { fitIcon } from '../src/runtime/export-icons';
 import { launchDesktopFixture } from './lib/desktop-fixture';
 import { openStoryMode } from './lib/story-workspace';
 
@@ -71,8 +73,24 @@ try {
   await settings.getByRole('button', { name: /^Windows/ }).click();
   await expect(field('图标缩放 %')).toHaveValue('50'); await expect(field('图标水平位置 %')).toHaveValue('20');
   await settings.getByLabel('游戏图标裁切预览').scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(output, 'independent-icons.png') });
-  const previews = await settings.getByLabel('游戏图标裁切预览').locator('img').evaluateAll(images => images.map(image => ({ width: (image as HTMLElement).style.width, left: (image as HTMLElement).style.left, top: (image as HTMLElement).style.top })));
-  assert.equal(previews[0].width, '50%'); assert.equal(previews[0].left, '70%'); assert.equal(previews[1].left, '35%'); assert.equal(previews[1].top, '75%');
+  const source = PNG.sync.read(await fs.readFile(copyIcon)), androidLayout = androidIconLayout(1.4);
+  const windowsPreview = fitIcon(source, 256, 0, { scale: .5, x: .2, y: -.1, background: '#123456' });
+  const androidForeground = fitIcon(source, androidLayout.canvas, androidLayout.inset, { x: -.15, y: .25, offsetExtent: androidLayout.mask });
+  const androidPreview = new PNG({ width: androidLayout.mask, height: androidLayout.mask }), inset = (androidLayout.canvas - androidLayout.mask) / 2;
+  for (let row = 0; row < androidLayout.mask; row++) {
+    const start = ((row + inset) * androidLayout.canvas + inset) * 4;
+    androidForeground.data.copy(androidPreview.data, row * androidLayout.mask * 4, start, start + androidLayout.mask * 4);
+  }
+  for (const [index, name] of ['Windows图标预览', 'Android 圆角图标预览', 'Android 圆形图标预览'].entries()) {
+    const preview = settings.getByRole('img', { name, exact: true });
+    await expect(preview).toHaveAttribute('width', String(index ? 288 : 256));
+    await expect(preview).toHaveAttribute('height', String(index ? 288 : 256));
+    const expected = index ? androidPreview : windowsPreview;
+    await expect.poll(async () => {
+      const data = await preview.evaluate(element => (element as HTMLCanvasElement).toDataURL('image/png'));
+      return PNG.sync.read(Buffer.from(data.slice('data:image/png;base64,'.length), 'base64')).data.equals(expected.data);
+    }, { message: name + ' 的真实图案大小、位置和背景应与当前独立设置一致。' }).toBe(true);
+  }
   await settings.getByRole('button', { name: '资源管理', exact: true }).click(); await field('素材导入方式').selectOption('reference');
   await settings.getByRole('button', { name: '游戏导出', exact: true }).click(); await pick(referenceIcon, '引用图标');
   await settings.getByRole('button', { name: '完成', exact: true }).click(); await page.getByRole('button', { name: '保存工程', exact: true }).click();

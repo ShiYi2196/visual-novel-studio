@@ -15,7 +15,7 @@ import { launchDesktopFixture } from './lib/desktop-fixture';
 import { cleanVerificationDirectories } from './lib/verification-cleanup';
 import { createUiInspectorGeneralizationFixture } from './lib/ui-inspector-generalization-fixture';
 import { uiFixturePng } from './lib/ui-fixture-image';
-import { openDisclosureAncestors } from './lib/ui-disclosures';
+import { openDisclosureAncestors, revealInspectorStyleOwner } from './lib/ui-disclosures';
 
 // Run only after all implementation is complete and `pnpm build` has passed.
 // This deliberately opens the built renderer, not a second Vite compilation.
@@ -26,7 +26,7 @@ const relativeOutput = path.relative(root, output);
 assert.ok(relativeOutput && !path.isAbsolute(relativeOutput) && relativeOutput !== '..' && !relativeOutput.startsWith('..' + path.sep),
   'VNS_ARTIFACT_ROOT must keep acceptance output inside this checkout.');
 const projectFile = path.join(output, 'project', 'project.vns.json');
-const sourceFile = path.resolve(process.env.VNS_AUTHOR_PROJECT ?? '../我的视觉小说1/project.vns.json');
+const sourceFile = path.resolve(process.env.VNS_AUTHOR_PROJECT ?? 'resources/templates/aihong/project.vns.json');
 const profile = path.join(output, 'profile');
 const fixture = createUiInspectorGeneralizationFixture();
 // Search checks a visible soft-backdrop control without authoring fixture values
@@ -62,13 +62,14 @@ const group = (id: string) => inspector().locator(`[data-ui-inspector-group="${i
 const field = (name: string) => inspector().getByLabel(name, { exact: true });
 const canvas = (id: string) => page!.locator(`.ui-canvas [data-component-id="${id}"]`);
 const search = () => inspectorShell().getByLabel('搜索控件属性', { exact: true });
-const state = () => field('外观预览状态');
+const state = () => inspectorShell().getByLabel('外观预览状态', { exact: true });
 const part = () => inspectorShell().locator('select:is([aria-label="编辑列表部件"],[aria-label="当前列表部件"]):visible');
 const settle = async () => page!.evaluate(async () => {
   await document.fonts.ready;
   await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
 });
 async function openGroup(id: string, open = true) {
+  if (id === 'appearance') await revealInspectorStyleOwner(inspectorShell());
   const target = group(id); await expect(target).toHaveCount(1);
   await openDisclosureAncestors(target);
   if (await target.evaluate(element => (element as HTMLDetailsElement).open) !== open) await target.locator(':scope > summary').click();
@@ -251,22 +252,25 @@ try {
 
   await check('分层分组编辑与同类按钮的状态、任务位置连续', async () => {
     await select('qa_button_a');
+    await openGroup('interaction');
     for (const id of rootGroups) await expect(group(id)).toHaveCount(1);
-    await openGroup('content', false); await openGroup('layout'); await openGroup('appearance'); await openGroup('interaction', false);
+    await openGroup('content'); await openGroup('layout'); await openGroup('appearance');
     const original = await save();
     await field('位置尺寸单位').selectOption('pixel');
     await expect(field('宽度 px')).toHaveValue('409.6');
     await state().selectOption('hover');
-    await expect(inspector().locator('[data-ui-appearance-preview]')).toHaveAttribute('data-preview-state', 'hover');
+    await expect(inspectorShell().locator('[data-ui-appearance-preview]')).toHaveAttribute('data-preview-state', 'hover');
     await expect(canvas('qa_button_a')).toHaveAttribute('data-preview-state', 'hover');
     await field('字号').click();
     await settle(); const before = await layoutEvidence();
     await select('qa_button_b');
-    await expect(group('appearance')).toHaveJSProperty('open', true); await expect(state()).toHaveValue('hover');
+    await expect(group('appearance')).toHaveJSProperty('open', true); await expect(group('content')).toHaveJSProperty('open', true);
+    await expect(state()).toHaveValue('hover'); await expect(field('文字颜色状态')).toHaveCount(0);
+    await expect(inspector().locator('[data-ui-design-source="hoverTextColor"]')).toContainText('鼠标经过文字');
     await expect(field('位置尺寸单位')).toHaveValue('pixel');
     await expect(field('宽度 px')).toHaveValue('409.6');
     const after = await layoutEvidence();
-    assert.ok(Math.abs(after.scrollTop - before.scrollTop) <= 48, 'Switching comparable buttons must retain the current appearance task: ' + JSON.stringify({ before: before.scrollTop, after: after.scrollTop }));
+    assert.ok(Math.abs(after.scrollTop - before.scrollTop) <= 48, '同类按钮应保留正在编辑的文字任务位置：' + JSON.stringify({ before: before.scrollTop, after: after.scrollTop }));
     if (before.scrollTop > 80) assert.ok(after.scrollTop > 40, 'A same-kind selection must not force the inspector back to its beginning.');
     await assertNoAuthoringChange(original); evidence.continuity = { before, after };
     await screenshot('01-button-continuity');
@@ -274,12 +278,13 @@ try {
 
   await check('属性搜索临时打开匹配组，清除恢复折叠且不写工程', async () => {
     await select('qa_button_a');
-    await openGroup('content'); await openGroup('layout', false); await openGroup('appearance', false); await openGroup('interaction', false);
+    await openGroup('content', false); await openGroup('layout', false); await openGroup('appearance', false); await openGroup('interaction', false);
     const original = await save(), before = await rootOpenState();
     await search().fill('阴影');
-    await expect(group('appearance')).toBeVisible(); await expect(group('appearance')).toHaveJSProperty('open', true);
-    await expect(group('appearance')).toHaveAttribute('data-search-match', 'true');
-    await expect(group('content')).toBeHidden();
+    await expect(group('content')).toBeVisible(); await expect(group('content')).toHaveJSProperty('open', true);
+    await expect(group('content')).toHaveAttribute('data-search-match', 'true');
+    await expect(group('appearance')).toBeHidden();
+    await expect(group('content').locator('[data-ui-inspector-group="appearance-text-effects"]')).toBeVisible();
     await inspectorShell().getByRole('button', { name: '清除属性搜索', exact: true }).click();
     assert.deepEqual(await rootOpenState(), before, 'Search must not overwrite saved disclosure preferences.');
     await search().fill('不存在的属性_987654321');
@@ -291,7 +296,8 @@ try {
 
   await check('完整中文属性名可搜索，输入模式和控件能力不显示无效组', async () => {
     const cases: { id: string; query: string; group: string; nested?: string; visibleField?: string; flowView?: 'base' | 'sources' }[] = [
-      { id: 'qa_button_a', query: '阴影柔化', group: 'appearance' },
+      { id: 'qa_button_a', query: '阴影柔化', group: 'content', nested: 'appearance-text-effects' },
+      { id: 'qa_button_a', query: '字体', group: 'content', visibleField: '字体' },
       { id: 'qa_panel_child', query: '父对象', group: 'layout' },
       { id: 'qa_input', query: '输入最大长度', group: 'content', visibleField: '输入最大长度' },
       { id: 'qa_slider', query: '滑条尺寸', group: 'appearance', visibleField: '滑块宽度' },
@@ -306,8 +312,8 @@ try {
     for (const item of cases) {
       await select(item.id);
       if (item.flowView) {
-        await openGroup(item.flowView === 'base' ? 'flow-style' : 'flow-sources-entry');
-        await group(item.flowView === 'base' ? 'flow-style' : 'flow-sources-entry').getByRole('button', { name: item.flowView === 'base' ? /^本图基础外观/ : '管理显示的剧情', exact: item.flowView !== 'base' }).click();
+        const entry = await openGroup(item.flowView === 'base' ? 'flow-style' : 'flow-mode');
+        await entry.getByRole('button', { name: item.flowView === 'base' ? /^本图基础外观/ : /^管理显示的剧情/ }).click();
         await expect(inspectorShell()).toHaveAttribute('data-ui-flow-view', item.flowView);
         const retained = inspectorShell().locator('[data-ui-inspector-view="component"]');
         await expect(retained).toBeHidden(); await expect(retained).toHaveJSProperty('inert', true);
@@ -321,6 +327,7 @@ try {
         await expect(group(item.nested)).toHaveJSProperty('open', true);
       }
       if (item.visibleField) await expect(field(item.visibleField)).toBeVisible();
+      if (item.id === 'qa_button_a') { await expect(group('appearance')).toBeHidden(); await expect(group('appearance-text')).toHaveCount(0); }
       await inspectorShell().getByRole('button', { name: '清除属性搜索', exact: true }).click();
     }
     await select('qa_progress'); await search().fill('字体'); await expect(group('appearance')).toBeHidden();
@@ -331,7 +338,7 @@ try {
   });
 
   await check('有效默认色、透明与RGBA、单项恢复和撤销', async () => {
-    await select('qa_button_a'); await openGroup('appearance'); await state().selectOption('hover');
+    await select('qa_button_a'); await openGroup('content'); await openGroup('appearance'); await state().selectOption('hover');
     await expect(field('背景颜色颜色值')).toHaveValue('#aa3311');
     await expect(inspector().locator('[data-ui-design-source="hoverBackground"]')).toContainText('普通');
     await openGroup('appearance-frame');
@@ -357,7 +364,7 @@ try {
   });
 
   await check('字号显示实际高度限制，单项恢复不改背景与其他状态', async () => {
-    await select('qa_button_a'); await openGroup('appearance'); await state().selectOption('hover');
+    await select('qa_button_a'); await openGroup('content'); await openGroup('appearance'); await state().selectOption('hover');
     const before = component(await save(), 'qa_button_a');
     await number('字号', '50'); await expect(inspector()).toContainText(/设置\s*50.*当前显示.*受高度限制/);
     await expect(field('字号')).toHaveValue('50');
@@ -479,7 +486,7 @@ try {
     await select('qa_event_button'); await openGroup('interaction', false);
     const summary = await group('interaction').locator(':scope > summary').innerText();
     assert.match(summary, /事件|逻辑|点击/); assert.doesNotMatch(summary, /未绑定行为|未绑定点击/);
-    await openGroup('interaction'); await expect(field('点击行为')).toHaveValue('');
+    await openGroup('interaction'); await expect(field('点击动作')).toHaveValue('');
     evidence.eventSummary = summary;
   });
 
@@ -494,7 +501,9 @@ try {
     await redo(); await inspector().getByRole('button', { name: '清除显示条件', exact: true }).click();
     await undo(); await expect(group('interaction-condition-visibleWhen').locator(':scope > summary')).toContainText('可调整数值等于45');
     await redo(); assert.deepEqual(component(await save(), 'qa_event_button'), component(original, 'qa_event_button'));
-    await openGroup('interaction'); await openGroup('interaction-shortcut');
+    await inspector().getByRole('button', { name: '为当前控件添加组件', exact: true }).click();
+    await page!.getByRole('group', { name: '可添加的组件', exact: true }).getByRole('button', { name: '添加快捷键组件', exact: true }).click();
+    await expect(inspector().getByRole('button', { name: '配置快捷键组件', exact: true })).toHaveAttribute('aria-pressed', 'true');
     for (const key of ['K_a', 'K_9', 'K_F12', 'K_SPACE', 'K_RETURN', 'K_ESCAPE', 'K_UP']) await expect(field('按钮快捷键').locator(`option[value="${key}"]`)).toHaveCount(1);
     await field('按钮快捷键').selectOption('K_F12'); await undo(); await expect(field('按钮快捷键')).toHaveValue('');
     await redo(); assert.equal(component(await save(), 'qa_event_button').shortcut, 'K_F12');
@@ -683,9 +692,17 @@ try {
       await expect(inspector().locator('[data-ui-inspector-region="common"] [data-ui-inspector-group="children"]')).toHaveCount(1);
       await expect(inspector().locator('[data-ui-inspector-region="function"] [data-ui-inspector-group="children"]')).toHaveCount(0);
       if (item.kind === 'flowchart') {
-        for (const id of ['flow-mode', 'flow-content', 'flow-style', 'flow-layout', 'flow-browsing', 'flow-player', 'flow-sources-entry']) await expect(group(id)).toHaveCount(1);
+        for (const id of ['flow-mode', 'flow-content', 'flow-style', 'flow-layout', 'flow-browsing', 'flow-player']) await expect(group(id)).toHaveCount(1);
+        const mode = await openGroup('flow-mode'); await expect(mode.getByRole('button', { name: /^管理显示的剧情/ })).toBeVisible();
         await expect(inspector()).not.toContainText('共享样式');
+      } else if (item.kind === 'panel') {
+        const common = inspector().locator('[data-ui-inspector-region="common"]');
+        await openGroup('visibility');
+        for (const id of ['layout', 'visibility', 'appearance', 'children']) await expect(common.locator(`[data-ui-inspector-group="${id}"]`)).toHaveCount(1);
+        await expect(inspector().getByRole('button', { name: '为当前控件添加组件', exact: true })).toBeVisible();
+        for (const redundant of ['content', 'interaction']) await expect(group(redundant)).toHaveCount(0);
       } else {
+        await revealInspectorStyleOwner(inspectorShell());
         for (const id of rootGroups) await expect(group(id)).toHaveCount(1);
       }
       const layout = await assertFits();
@@ -715,7 +732,7 @@ try {
         assert.ok(actual && Math.abs(actual.width - width) <= 8, `Cannot exercise requested ${width}px panel: ${actual?.width}`);
         for (const id of ['qa_button_a', 'qa_slider', 'qa_save']) {
           await select(id); await openGroup('layout'); await openGroup('appearance');
-          if (id === 'qa_button_a') await state().selectOption('hover');
+          if (id === 'qa_button_a') { await openGroup('content'); await state().selectOption('hover'); }
           if (id === 'qa_save') await enterPart('caption');
           layouts.push({ theme, requestedWidth: width, id, layout: await assertFits(), contrast: await textContrast() });
           if (id === 'qa_save') await returnRoot();

@@ -22,6 +22,7 @@ export function UiToolbarPopover({ label, icon, children, title = label, trigger
   return <>
     <button ref={trigger} id={triggerId} type="button" className="icon-button ui-toolbar-popover-trigger" aria-label={label} title={title} aria-expanded={open} aria-haspopup="dialog" aria-controls={id} popoverTarget={id}>{icon}</button>
     {createPortal(<div ref={panel} id={id} popover="auto" role="dialog" aria-label={label} className="ui-toolbar-popover" onToggle={event => setOpen(event.currentTarget.matches(':popover-open'))} onKeyDown={event => {
+      if (!event.currentTarget.contains(event.target as Node)) return;
       if (event.key === 'Escape') { event.preventDefault(); close(); } event.stopPropagation();
     }} onClick={event => { if ((event.target as Element).closest('.ui-page-usages, [data-close-ui-popover]')) close(); }}>
       <header><strong>{label}</strong><button type="button" autoFocus className="icon-button" aria-label={'关闭' + label} onClick={close}><X size={15} /></button></header>

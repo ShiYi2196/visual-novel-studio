@@ -4,7 +4,7 @@ import { NumberField } from './Inspector';
 import { Field } from './components';
 import { PropertyFrameTimeline } from './PropertyFrameTimeline';
 
-export function VisualCurvesEditor({ object, onChange, onSeek, start = 0, properties }: { object: VisualObject; onChange: (object: VisualObject) => void; onSeek?: (time: number) => void; start?: number; properties?: readonly VisualCurveProperty[] }) {
+export function VisualCurvesEditor({ object, onChange, onSeek, start = 0, properties, locked }: { object: VisualObject; onChange: (object: VisualObject) => void; onSeek?: (time: number) => void; start?: number; properties?: readonly VisualCurveProperty[]; locked?: ReadonlySet<VisualCurveProperty> }) {
   const setFrames = (key: VisualCurveProperty, frames: NonNullable<VisualObject['curves']>[VisualCurveProperty]) => {
     const curves = { ...object.curves };
     if (frames?.length) curves[key] = frames;
@@ -17,7 +17,7 @@ export function VisualCurvesEditor({ object, onChange, onSeek, start = 0, proper
     {(properties ?? Object.keys(visualCurveFields) as VisualCurveProperty[]).filter(key => object.content === 'image' || !key.startsWith('ripple')).map(key => {
       const [label, multiplier] = visualCurveFields[key], frames = object.curves?.[key];
       return <section key={key} aria-label={`${label}曲线`}>
-        <Field label={`${label}独立曲线`}><input type="checkbox" checked={!!frames?.length} onChange={event => setFrames(key, event.target.checked ? [{ at: 0, value: initialValue(key), easing: 'linear' }] : undefined)} /></Field>
+        <Field label={`${label}独立曲线`}><input type="checkbox" disabled={locked?.has(key)} title={locked?.has(key) ? '此属性由变量或蓝图连线控制' : undefined} checked={!!frames?.length} onChange={event => setFrames(key, event.target.checked ? [{ at: 0, value: initialValue(key), easing: 'linear' }] : undefined)} /></Field>
         {frames?.length ? <PropertyFrameTimeline frames={frames} duration={object.duration} label={label} start={start} onSeek={onSeek} onChange={next => setFrames(key, next)} /> : null}
         {frames?.map((frame, index) => <div key={index} className="timeline-keyframe">
           <NumberField label={`${label}帧 ${index + 1} 时间 秒`} value={frame.at} min={0} step={.1} onChange={at => setFrames(key, frames.map((item, i) => i === index ? { ...item, at: Math.max(0, at) } : item))} />

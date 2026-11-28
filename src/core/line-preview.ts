@@ -1,4 +1,5 @@
 import { actorTransitionSeconds, actorTransitionDefaults, sameActorPose } from './actor-transitions';
+import { previewActorMotions, sampleActorMotion, type ResolvedActorMotion } from './actor-motion';
 import { advancePreviewVisual, previewVisualAction, type PreviewVisual } from './preview-visuals';
 export type { PreviewVisual } from './preview-visuals';
 import type { ActorTransitionRule } from './model';
@@ -13,11 +14,11 @@ import { cameraAnimationDuration, sampleCamera } from './camera-animation';
 import { matches, previewRoute, type PreviewRouteChoices } from './preview-route';
 
 export interface PreviewSelection { nodeId: string; lineId: string; routeChoices?: PreviewRouteChoices }
-export type PreviewActor = Extract<StageAction, { kind: 'show' }> & { rotation: number; opacity: number; blendGroup?: string };
+export type PreviewActor = Extract<StageAction, { kind: 'show' }> & { rotation: number; opacity: number; blendGroup?: string; exitMotion?: ResolvedActorMotion };
 export type PreviewCamera = Extract<StageAction, { kind: 'camera' }>;
-export interface PreviewActorMotion { action: ActorAnimation; initial: PreviewActor; elapsed: number; sourceShow?: Extract<StageAction, { kind: 'show' }> }
+export interface PreviewActorMotion { action: ActorAnimation; initial: PreviewActor; elapsed: number; sourceShow?: Extract<StageAction, { kind: 'show' }>; namedMotion?: ResolvedActorMotion }
 export interface PreviewTransitionMotion { before: PreviewStage; elapsed: number; duration: number; type: string }
-export interface PreviewActorBlend { previous?: PreviewActor; current?: PreviewActor; rule: ActorTransitionRule; elapsed: number }
+export interface PreviewActorBlend { previous?: PreviewActor; current?: PreviewActor; rule: ActorTransitionRule; elapsed: number; departureMotion?: ResolvedActorMotion }
 export interface PreviewStage { actorBlends?: Map<string, PreviewActorBlend>; actorGhosts?: PreviewActor[]; pendingActorExits?: Set<string>; interfaceVisible?: boolean; dialogue?: StoryLine; dialogueNodeId?: string; audio?: PreviewAudioEvent[]; settledShows: Map<string, PreviewActorMotion>; transitionMotion?: PreviewTransitionMotion; cameraMotion?: { action: PreviewCamera; initial: PreviewCamera; elapsed: number }; motions: Map<string, PreviewActorMotion>; visuals: Map<string, PreviewVisual>; backgroundId?: string; actors: Map<string, PreviewActor>; camera: PreviewCamera; musicId?: string; musicLoop: boolean }
 export const initialPreviewStage = (): PreviewStage => ({ settledShows: new Map(), motions: new Map(), visuals: new Map(), actors: new Map(), camera: { kind: 'camera', x: 0, y: 0, zoom: 1, rotation: 0, duration: 0, easing: 'ease', wait: false }, musicLoop: true });
 export const clonePreviewStage = (state: PreviewStage): PreviewStage => ({ ...state, actorBlends: new Map(state.actorBlends), pendingActorExits: new Set(state.pendingActorExits), settledShows: new Map(state.settledShows), motions: new Map(state.motions), visuals: new Map(state.visuals), actors: new Map(state.actors), camera: { ...state.camera } });
@@ -31,10 +32,10 @@ export function applyPreviewAction(state: PreviewStage, action: StageAction) {
       break;
     }
     case 'background': state.visuals.clear(); state.backgroundId = action.assetId; state.pendingActorExits?.clear(); for (const [id, blend] of state.actorBlends ?? []) if (!blend.current || blend.current.lifetime !== 'persistent') state.actorBlends!.delete(id); for (const [id, actor] of state.actors) if (actor.lifetime !== 'persistent') { state.actors.delete(id); state.motions.delete(id); state.settledShows.delete(id); } break;
-    case 'show': { const key = actorKey(action); state.motions.delete(key); state.settledShows.delete(key); state.actors.set(key, { ...action, lifetime: action.lifetime ?? state.actors.get(key)?.lifetime, rotation: 0, opacity: 1 }); break; }
+    case 'show': { const key = actorKey(action), exitMotion = previewActorMotions(action)?.exit; state.motions.delete(key); state.settledShows.delete(key); state.actors.set(key, { ...action, ...(exitMotion ? { exitMotion } : {}), lifetime: action.lifetime ?? state.actors.get(key)?.lifetime, rotation: 0, opacity: 1 }); break; }
     case 'hide': state.settledShows.delete(actorKey(action)); state.actors.delete(actorKey(action)); state.motions.delete(actorKey(action)); break;
-    case 'music': state.musicId = action.assetId; state.musicLoop = action.loop; break;
-    case 'stopMusic': state.musicId = undefined; break;
+    case 'music': if ((action.track ?? 1) === 1) { state.musicId = action.assetId; state.musicLoop = action.loop; } break;
+    case 'stopMusic': if ((action.track ?? 1) === 1) state.musicId = undefined; break;
 
     case 'camera': state.camera = action; delete state.cameraMotion; break;
     case 'animate': { const key = actorKey(action); state.settledShows.delete(key); const actor = state.actors.get(key), frame = action.keyframes.at(-1); if (actor && frame) { state.actorBlends?.delete(key); state.actors.set(key, actorCurvePose(action, actorAnimationDuration(action), { ...actor, presetId: undefined, x: frame.x, y: frame.y, scale: frame.scale, rotation: frame.rotation, opacity: frame.opacity })); } break; }
@@ -75,20 +76,27 @@ export function linePreviewSnapshot(project: Project, selected?: PreviewSelectio
       state.audio=chapterState.audio; state.musicId=chapterState.musicId; state.musicLoop=chapterState.musicLoop;
     }
     if (node.kind !== 'passage') continue;
+    const scene = effectiveScene(project, node.sceneId);
     for (const line of node.lines) {
       const selectedHere = node.id === selected.nodeId && line.id === selected.lineId;
-      const scene = effectiveScene(project, node.sceneId);
       const entry = sceneId !== node.sceneId ? [...(scene?.entryActions ?? []), ...(scene?.blueprintId ? [{ kind: 'blueprint' as const, blueprintId: scene.blueprintId }] : [])] : [];
       sceneId = node.sceneId;
       context.speakerId = line.speakerId;
-      const authored = line.actions.slice(0, selectedHere ? actionCount : undefined);
+      if (!selectedHere && !line.silent && !entry.length && !line.actions.length && !context.actors.size && !state.actors.size && !state.motions.size && !state.settledShows.size && !state.visuals.size && !state.actorBlends?.size && !state.pendingActorExits?.size && !state.actorGhosts?.length && !state.audio?.length && !state.musicId && !state.backgroundId && !state.cameraMotion && !state.transitionMotion) {
+        state.actorBlends ??= new Map(); state.pendingActorExits ??= new Set();
+        state.actorGhosts ??= []; state.audio ??= [];
+        state.cameraMotion = undefined; state.transitionMotion = undefined;
+        state.dialogue = line; state.dialogueNodeId = node.id;
+        continue;
+      }
+      const authored = selectedHere ? line.actions.slice(0, actionCount) : line.actions;
       // effectiveScene retains the authored entry array, including through inheritance.
       // Record its owner rather than writing an override onto the scene instance.
-      const entryOwner = scene?.entryActions && project.scenes.find(item => item.entryActions === scene.entryActions);
-      const current = expandActions([...entry, ...authored], context, [
+      const entryOwner = entry.length && scene?.entryActions ? project.scenes.find(item => item.entryActions === scene.entryActions) : undefined;
+      const current = entry.length || authored.length ? expandActions([...entry, ...authored], context, [
         ...entry.map((_, actionIndex) => ({ nodeId: node.id, lineId: line.id, sceneId: entryOwner?.id ?? node.sceneId, actionIndex })),
         ...authored.map((_, actionIndex) => ({ nodeId: node.id, lineId: line.id, actionIndex })),
-      ]);
+      ]) : [];
       if (selectedHere) before = clonePreviewStage(state);
       const prior = clonePreviewStage(state);
       current.forEach(action => applyPreviewAction(state, action));
@@ -108,8 +116,9 @@ export function linePreviewSnapshot(project: Project, selected?: PreviewSelectio
   }
   return { before, after: state, actions, line: selectedLine, context, routeNote, routeDecisions };
 }
-export interface PreviewStep { at: number; duration: number; action: StageAction; before: PreviewStage; after: PreviewStage; actorTransition?: ActorTransitionRule; actorUnchanged?: boolean }
+export interface PreviewStep { at: number; duration: number; action: StageAction; before: PreviewStage; after: PreviewStage; actorTransition?: ActorTransitionRule; actorUnchanged?: boolean; namedMotion?: ResolvedActorMotion }
 export interface LinePlaybackPlan { steps: PreviewStep[]; dialogueAt: number; until: number; actionsEnd?: number }
+const preparedVisualSteps = new WeakMap<PreviewStep, ReturnType<typeof previewVisualAction>>();
 /** All timings are milliseconds. Nonblocking motion overlaps the following actions/dialogue. */
 export function linePlaybackPlan(before: PreviewStage, actions: StageAction[]): LinePlaybackPlan {
   const steps: PreviewStep[] = [];
@@ -122,18 +131,24 @@ export function linePlaybackPlan(before: PreviewStage, actions: StageAction[]): 
     if (end !== undefined) until = Math.max(until, Math.min(at, end));
     visualEnds.delete(id);
   };
-  const addStep = (action: StageAction, durationOverride?: number) => {
-    const modern = action.kind === 'show' ? !!action.actorTransitions : action.kind === 'hide' && !!state.actors.get(actorKey(action))?.actorTransitions;
+  const addStep = (action: StageAction, durationOverride?: number, automaticExit?: ResolvedActorMotion) => {
     if (action.kind === 'startDialogue' && dialogueAt === undefined) dialogueAt = at;
     const prior = sampleLinePlayback(before, { steps, dialogueAt: at, until: at }, at).state;
     const previous = action.kind === 'show' || action.kind === 'hide' ? prior.actors.get(actorKey(action)) : undefined;
-    const unchanged = action.kind === 'show' && modern && !!previous && sameActorPose(previous, action);
-    const rule = modern ? action.kind === 'show' ? unchanged ? { mode: 'none' as const, duration: 0 } : (action.actorTransitions?.[previous?.characterId === action.characterId ? 'expression' : 'enter'] ?? actorTransitionDefaults(action.transition, action.duration).enter) : action.kind === 'hide' ? { mode: action.transition, duration: action.duration ?? .5 } : undefined : undefined;
+    const retained = action.kind === 'show' && previous?.characterId === action.characterId;
+    const namedMotion = action.kind === 'show' && !retained ? previewActorMotions(action)?.motion : action.kind === 'hide' ? automaticExit ?? previewActorMotions(action)?.motion : undefined;
+    const modern = !!namedMotion || (action.kind === 'show' ? !!action.actorTransitions : action.kind === 'hide' && !!previous?.actorTransitions);
+    const previousMotion = action.kind === 'show' ? prior.motions.get(actorKey(action)) ?? prior.settledShows.get(actorKey(action)) : undefined;
+    const oldPose = previousMotion?.namedMotion && !previousMotion.sourceShow?.moveOffsets && !previousMotion.sourceShow?.afterOffsets ? previousMotion.initial : previous;
+    const unchanged = action.kind === 'show' && modern && !!oldPose && sameActorPose(oldPose, action);
+    const rule = modern ? action.kind === 'show' ? unchanged ? { mode: 'none' as const, duration: 0 } : (action.actorTransitions?.[retained ? 'expression' : 'enter'] ?? actorTransitionDefaults(action.transition, action.duration).enter) : action.kind === 'hide' ? { mode: action.transition, duration: action.duration ?? (action.transition === 'fade' ? 1 : .5) } : undefined : undefined;
     const visual = action.kind === 'visual' || action.kind === 'hideVisual' ? previewVisualAction(prior.visuals.get(action.instanceId), action) : undefined;
-    const timing = actionTiming(action), duration = durationOverride ?? (rule ? actorTransitionSeconds(rule) : action.kind === 'hideVisual' ? visual!.seconds : timing.duration) * 1000, wait = action.kind === 'hideVisual' ? action.wait !== false : timing.wait;
+    const timing = actionTiming(action), duration = durationOverride ?? (namedMotion ? previous || action.kind === 'show' ? namedMotion.duration : 0 : rule ? actorTransitionSeconds(rule) : action.kind === 'hideVisual' ? visual!.seconds : timing.duration) * 1000, wait = action.kind === 'hideVisual' ? action.wait !== false : timing.wait;
     applyPreviewAction(state, action);
     if (action.kind === 'show' || action.kind === 'hide') state.pendingActorExits?.delete(actorKey(action));
-    steps.push({ at, duration, action, before: prior, after: clonePreviewStage(state), actorTransition: rule, actorUnchanged: unchanged });
+    const step = { at, duration, action, before: prior, after: clonePreviewStage(state), actorTransition: rule, actorUnchanged: unchanged, namedMotion };
+    if (visual) preparedVisualSteps.set(step, visual);
+    steps.push(step);
     if (action.kind === 'background') for (const id of visualEnds.keys()) finishVisual(id);
     if (action.kind === 'visual') {
       finishVisual(action.instanceId);
@@ -148,7 +163,7 @@ export function linePlaybackPlan(before: PreviewStage, actions: StageAction[]): 
   const retirePendingActors = () => {
     for (const id of [...(state.pendingActorExits ?? [])]) {
       const actor = state.actors.get(id), rule = actor?.actorTransitions?.exit;
-      if (actor && rule) addStep({ kind: 'hide', ...actorReference(actor), transition: rule.mode, duration: rule.duration, wait: actor.wait !== false });
+      if (actor && rule) addStep({ kind: 'hide', ...actorReference(actor), transition: rule.mode, duration: rule.duration, wait: actor.wait !== false }, undefined, actor.exitMotion);
     }
   };
   const flushActors = () => {
@@ -164,7 +179,8 @@ export function linePlaybackPlan(before: PreviewStage, actions: StageAction[]): 
       const members = new Set(timelineActions);
       timelineEnd = at;
       for (const step of steps) if (members.has(step.action) && step.action.kind !== 'pause') {
-        const seconds = actionTiming(step.action).duration + (step.action.kind === 'show' ? afterOffsetDuration(step.action.afterOffsets) : 0);
+        const motion = step.namedMotion ?? previewActorMotions(step.action)?.motion;
+        const seconds = (step.actorUnchanged ? 0 : motion ? step.duration / 1000 : actionTiming(step.action).duration) + (step.action.kind === 'show' && !step.actorUnchanged ? afterOffsetDuration(step.action.afterOffsets) : 0);
         timelineEnd = Math.max(timelineEnd, step.at + seconds * 1000);
       }
     }
@@ -223,7 +239,7 @@ export function linePlaybackPlan(before: PreviewStage, actions: StageAction[]): 
     let end = Math.max(0, duration - (motion.action.repeat && duration > 0 ? motion.elapsed % duration : motion.elapsed)) * 1000;
     for (const step of steps) {
       const action = step.action;
-      if ((action.kind === 'show' || action.kind === 'hide' || action.kind === 'animate') && actorKey(action) === id || action.kind === 'background' && before.actors.get(id)?.lifetime !== 'persistent') { end = Math.min(end, step.at); break; }
+      if ((!motion.namedMotion || !step.actorUnchanged) && (action.kind === 'show' || action.kind === 'hide' || action.kind === 'animate') && actorKey(action) === id || action.kind === 'background' && before.actors.get(id)?.lifetime !== 'persistent') { end = Math.min(end, step.at); break; }
     }
     until = Math.max(until, end);
   }
@@ -233,11 +249,17 @@ export function linePlaybackPlan(before: PreviewStage, actions: StageAction[]): 
     until = Math.max(until, Math.min(remaining, next?.at ?? remaining));
   }
   for (const [id, blend] of before.actorBlends ?? []) {
-    const remaining = Math.max(0, actorTransitionSeconds(blend.rule) - blend.elapsed) * 1000;
+    const remaining = Math.max(0, (blend.departureMotion?.duration ?? actorTransitionSeconds(blend.rule)) - blend.elapsed) * 1000;
     const replacement = steps.find(step => !step.actorUnchanged && ((step.action.kind === 'show' || step.action.kind === 'hide' || step.action.kind === 'animate' && step.before.actors.has(id)) && actorKey(step.action) === id || step.action.kind === 'background' && blend.current?.lifetime !== 'persistent'));
     until = Math.max(until, Math.min(remaining, replacement?.at ?? remaining));
   }
   return { steps, dialogueAt: dialogueAt ?? at, until, actionsEnd: at };
+}
+
+function sampleShowOffsets(pose: PreviewActor, source: Extract<StageAction, { kind: 'show' }>, elapsed: number, duration: number, namedMotion?: ResolvedActorMotion) {
+  const progress = duration > 0 ? Math.min(1, elapsed / duration) : 1;
+  const local = applyMoveOffsets(pose, source, progress);
+  return applyAfterOffsets(namedMotion ? sampleActorMotion(local, namedMotion, progress) : local, source, elapsed - duration);
 }
 
 /** Sound events use the same millisecond clock as stage actions. */
@@ -245,17 +267,28 @@ export function linePlaybackAudio(before:PreviewStage,plan:LinePlaybackPlan):Pre
  const events:PreviewAudioEvent[]=[...(before.audio??(before.musicId?[{id:before.musicId,channel:'music' as const,at:0,loop:before.musicLoop}]:[]))];
  for(const step of plan.steps) {
   const action=step.action;
-  if(action.kind==='music')events.push({id:action.assetId,channel:'music',at:step.at,loop:action.loop,fade:step.duration});
+  if(action.kind==='music')events.push({id:action.assetId,channel:'music',at:step.at,loop:action.loop,fade:step.duration,...(action.track !== undefined ? { musicTrack: action.track } : {})});
   if(action.kind==='chapter'&&action.soundId)events.push({id:action.soundId,channel:'sound',at:step.at});
   if(action.kind==='audioClip'){let key='clip:'+action.instanceId;while(events.some(e=>e.key===key))key+=':next';events.push({id:action.assetId,key,channel:action.bus,at:step.at,duration:step.duration,offset:action.offset*1000,volume:action.volume,fade:Math.min(action.fadeIn*1000,step.duration),fadeOut:Math.min(action.fadeOut*1000,step.duration)});}
   if(action.kind==='sound')events.push({id:action.assetId,channel:'sound',at:step.at});
-  if(action.kind==='stopMusic')events.push({channel:'music',at:step.at,fade:step.duration});
+  if(action.kind==='stopMusic')events.push({channel:'music',at:step.at,fade:step.duration,...(action.track !== undefined ? { musicTrack: action.track } : {})});
+  if(action.kind==='musicVolume')events.push({channel:'music',at:step.at,fade:step.duration,musicTrack:action.track,volumeChange:{to:action.volume}});
  }
  return events.sort((a,b)=>a.at-b.at);
 }
 
-/** Sample an actual time, including overlapping motion and chapter masks. */
-export function sampleLinePlayback(before: PreviewStage, plan: ReturnType<typeof linePlaybackPlan>, milliseconds: number): { state: PreviewStage; chapter?: { action: Extract<StageAction, {kind: 'chapter'}>; elapsed: number }; transition?: { before: PreviewStage; progress: number; type: string }; shake: {x:number;y:number}; visuals: PreviewVisual[] } {
+interface LinePlaybackSample { state: PreviewStage; chapter?: { action: Extract<StageAction, { kind: 'chapter' }>; elapsed: number }; transition?: { before: PreviewStage; progress: number; type: string }; shake: { x: number; y: number }; visuals: PreviewVisual[] }
+
+/** Sample an actual time, including overlapping motion, chapter masks and carried audio. */
+export function sampleLinePlayback(before: PreviewStage, plan: LinePlaybackPlan, milliseconds: number): LinePlaybackSample {
+  return samplePlayback(before, plan, milliseconds, true);
+}
+
+export function sampleLinePlaybackFrame(before: PreviewStage, plan: LinePlaybackPlan, milliseconds: number): LinePlaybackSample {
+  return samplePlayback(before, plan, milliseconds, false);
+}
+
+function samplePlayback(before: PreviewStage, plan: LinePlaybackPlan, milliseconds: number, carryAudio: boolean): LinePlaybackSample {
   const state = clonePreviewStage(before);
   let chapter: { action: Extract<StageAction, { kind: 'chapter' }>; elapsed: number } | undefined;
   let transition: { before: PreviewStage; progress: number; type: string } | undefined;
@@ -264,7 +297,7 @@ export function sampleLinePlayback(before: PreviewStage, plan: ReturnType<typeof
     const motion = state.transitionMotion, elapsed = motion.elapsed + Math.max(0, milliseconds) / 1000;
     if (elapsed < motion.duration) {
       state.transitionMotion = { ...motion, elapsed };
-      transition = { before: sampleLinePlayback(motion.before, {steps: [], dialogueAt: 0, until: 0}, elapsed * 1000).state, progress: elapsed / motion.duration, type: motion.type };
+      transition = { before: samplePlayback(motion.before, { steps: [], dialogueAt: 0, until: 0 }, elapsed * 1000, carryAudio).state, progress: elapsed / motion.duration, type: motion.type };
     } else delete state.transitionMotion;
   }
   if (state.cameraMotion) {
@@ -276,9 +309,10 @@ export function sampleLinePlayback(before: PreviewStage, plan: ReturnType<typeof
   for (const [id, motion] of state.motions) {
     const elapsed = motion.elapsed + Math.max(0, milliseconds) / 1000;
     if (state.actors.has(id)) {
-      const pose = sampleActorAnimation(motion.action, elapsed, motion.initial);
+      const actor = state.actors.get(id)!;
+      const pose = sampleActorAnimation(motion.action, elapsed, motion.namedMotion ? { ...motion.initial, exitMotion: actor.exitMotion, actorTransitions: actor.actorTransitions, wait: actor.wait, lifetime: actor.lifetime } : motion.initial);
       const duration = actorAnimationDuration(motion.action);
-      state.actors.set(id, motion.sourceShow ? applyAfterOffsets(applyMoveOffsets(pose, motion.sourceShow, duration > 0 ? Math.min(1, elapsed / duration) : 1), motion.sourceShow, elapsed - duration) : pose);
+      state.actors.set(id, motion.sourceShow ? sampleShowOffsets(pose, motion.sourceShow, elapsed, duration, motion.namedMotion) : pose);
     }
     if (!motion.action.repeat && elapsed >= actorAnimationDuration(motion.action) + (motion.sourceShow ? afterOffsetDuration(motion.sourceShow.afterOffsets) : 0)) { state.motions.delete(id); if (motion.sourceShow) state.settledShows.set(id, {...motion,elapsed}); }
     else state.motions.set(id, { ...motion, elapsed });
@@ -292,27 +326,40 @@ export function sampleLinePlayback(before: PreviewStage, plan: ReturnType<typeof
   for (const step of plan.steps) {
     if (step.at > milliseconds) break;
     const { action, duration } = step, elapsed = Math.max(0, milliseconds - step.at);
+    if (action.kind === 'visual' || action.kind === 'hideVisual') {
+      if (action.kind === 'hideVisual') applyPreviewAction(state, action);
+      const created = (preparedVisualSteps.get(step) ?? previewVisualAction(step.before.visuals.get(action.instanceId), action)).item;
+      const next = created && advancePreviewVisual(created, elapsed / 1000);
+      if (next) visuals.set(action.instanceId, next); else visuals.delete(action.instanceId);
+      continue;
+    }
     const progress = duration > 0 ? Math.min(1, elapsed / duration) : 1;
+    if (action.kind === 'show' && step.actorUnchanged && (state.motions.get(actorKey(action))?.namedMotion || state.settledShows.get(actorKey(action))?.namedMotion)) {
+      const id = actorKey(action), actor = state.actors.get(id);
+      if (actor) state.actors.set(id, { ...actor, exitMotion: step.after.actors.get(id)?.exitMotion, actorTransitions: action.actorTransitions, wait: action.wait, lifetime: action.lifetime ?? actor.lifetime });
+      state.pendingActorExits?.delete(id);
+      continue;
+    }
     applyPreviewAction(state, action);
     if (action.kind === 'show' || action.kind === 'hide') state.pendingActorExits?.delete(actorKey(action));
     if (step.actorTransition && (action.kind === 'show' || action.kind === 'hide')) {
       const id = actorKey(action);
-      if (action.kind === 'show' && (action.moveOffsets || action.afterOffsets)) {
+      if (action.kind === 'show' && (action.moveOffsets || action.afterOffsets || step.namedMotion)) {
         const actor = step.after.actors.get(id)!;
         const motion: ActorAnimation = { kind: 'animate', ...actorReference(actor), wait: false, repeat: false, keyframes: [{ x: actor.x, y: actor.y, scale: actor.scale, rotation: 0, opacity: 1, duration: duration / 1000, easing: 'linear' }] };
-        state.actors.set(id, applyAfterOffsets(applyMoveOffsets(actor, action, progress), action, (elapsed - duration) / 1000));
+        state.actors.set(id, sampleShowOffsets(actor, action, elapsed / 1000, duration / 1000, step.namedMotion));
         const ongoing = elapsed < duration + afterOffsetDuration(action.afterOffsets) * 1000;
-        (ongoing ? state.motions : state.settledShows).set(id, { action: motion, initial: actor, elapsed: elapsed / 1000, sourceShow: action });
+        (ongoing ? state.motions : state.settledShows).set(id, { action: motion, initial: actor, elapsed: elapsed / 1000, sourceShow: action, namedMotion: step.namedMotion });
       }
       if (!step.actorUnchanged) {
-        if (elapsed < duration) (state.actorBlends ??= new Map()).set(id, { previous: step.before.actors.get(id), current: action.kind === 'show' ? step.after.actors.get(id) : undefined, rule: step.actorTransition, elapsed: elapsed / 1000 });
+        if (elapsed < duration && (!step.namedMotion || action.kind === 'hide')) (state.actorBlends ??= new Map()).set(id, { previous: step.before.actors.get(id), current: action.kind === 'show' ? step.after.actors.get(id) : undefined, rule: step.actorTransition, elapsed: elapsed / 1000, ...(step.namedMotion ? { departureMotion: step.namedMotion } : {}) });
         else state.actorBlends?.delete(id);
       }
       continue;
     }
     if ('transition' in action && action.transition !== 'none' && progress < 1 && !(action.kind === 'show' && action.transition === 'move')) {
       const prior = { ...step.before, transitionMotion: undefined };
-      transition = { before: sampleLinePlayback(prior, {steps: [], dialogueAt: 0, until: 0}, elapsed).state, progress, type: action.transition };
+      transition = { before: samplePlayback(prior, { steps: [], dialogueAt: 0, until: 0 }, elapsed, carryAudio).state, progress, type: action.transition };
       state.transitionMotion = { before: prior, elapsed: elapsed / 1000, duration: duration / 1000, type: action.transition };
     }
     if ('transition' in action && !['none', 'move'].includes(action.transition) && progress === 1) { transition = undefined; delete state.transitionMotion; }
@@ -344,14 +391,14 @@ export function sampleLinePlayback(before: PreviewStage, plan: ReturnType<typeof
       shake = action.direction === 'horizontal' ? { x: offset, y: 0 } : { x: 0, y: offset };
     }
     if (action.kind === 'chapter') chapter = elapsed < duration ? { action, elapsed: elapsed / 1000 } : undefined;
-    if (action.kind === 'visual' || action.kind === 'hideVisual') {
-      const created = previewVisualAction(step.before.visuals.get(action.instanceId), action).item;
-      const next = created && advancePreviewVisual(created, elapsed / 1000);
-      if (next) visuals.set(action.instanceId, next); else visuals.delete(action.instanceId);
-    }
   }
   state.actorGhosts = [];
   for (const [id, blend] of state.actorBlends ?? []) {
+    if (blend.departureMotion) {
+      if (blend.previous && blend.elapsed < blend.departureMotion.duration) state.actorGhosts.push({ ...sampleActorMotion(blend.previous, blend.departureMotion, blend.elapsed / blend.departureMotion.duration), instanceId: 'transition_' + id.replaceAll(':', '_') });
+      else state.actorBlends!.delete(id);
+      continue;
+    }
     const seconds = actorTransitionSeconds(blend.rule), progress = seconds ? Math.min(1, blend.elapsed / seconds) : 1;
     const split = blend.rule.mode === 'fade' && blend.previous && blend.current;
     const blendGroup = blend.rule.mode === 'dissolve' && blend.previous && blend.current && progress < 1 ? id : undefined;
@@ -360,6 +407,7 @@ export function sampleLinePlayback(before: PreviewStage, plan: ReturnType<typeof
     if (blend.previous && outgoing > 0) state.actorGhosts.push({ ...blend.previous, blendGroup, instanceId: 'transition_' + id.replaceAll(':', '_'), opacity: blend.previous.opacity * outgoing, x: blend.previous.x + (blend.rule.mode === 'move' ? progress * .15 : 0) });
     if (progress >= 1) state.actorBlends!.delete(id);
   }
-  state.audio = carryPreviewAudio(linePlaybackAudio(before,plan),milliseconds);
+  if (carryAudio) state.audio = carryPreviewAudio(linePlaybackAudio(before, plan), milliseconds);
+  else delete state.audio;
   return { state, chapter, transition, shake, visuals: [...visuals.values()] };
 }

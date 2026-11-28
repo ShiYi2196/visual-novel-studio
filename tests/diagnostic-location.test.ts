@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createProject, type Diagnostic } from '../src/core/model';
+import { createProject, type Diagnostic, type Project, type UiComponent } from '../src/core/model';
 import { applyTextScript } from '../src/core/text-script';
 import { textDocument, visibleTextLine } from '../src/core/text-document';
 import { diagnosticLocation, diagnosticSourceLine, diagnosticTextLine, uniqueDiagnostics } from '../src/core/diagnostic-location';
 import { textChapters } from '../src/core/text-chapters';
 import { validateProject } from '../src/core/validate';
 import { blueprintNodeDefaults, createBlueprintGraph } from '../src/core/blueprint';
+import { behaviorScriptPins, compileBehaviorScript } from '../src/core/behavior-script';
 
 function fixture() {
   const source = "@入口：开场【main】\n# 章节：第一章【chapter】\n# 小章节：主线【main_scene】\n# 段落：开场【main】\n@对白标记：main_line\n旁白：从这里开始。\n@跳转：结束【ending】\n# 小章节：备用【unused_scene】\n# 段落：回忆【unused】\n@对白标记：unused_line\n@等待：0.2\n旁白：这一句不会从开场进入。\n@对白标记：second_line\n旁白：这是第二句。\n# 段落：结束【ending】\n@返回标题界面";
@@ -120,6 +121,92 @@ test('click-event graph bindings count as valid actions; bad resource errors als
   const resource = issues.find(issue => issue.message.includes('missing_asset'))!;
   assert.deepEqual(resource.ui, { page: 'main', componentId: 'button_one' });
   assert.equal(diagnosticLocation(project, resource).destination?.kind, 'ui');
+});
+
+const member = (id: string, kind: UiComponent['kind'], patch: Partial<UiComponent> = {}): UiComponent => ({ id, kind, page: 'preferences', text: '', x: 0, y: 0, width: .2, height: .1, ...patch });
+const unbound = (project: Project) => validateProject(project).filter(issue => issue.code === 'ui.button.unbound');
+
+function subscriptionFixture() {
+  const project = createProject('接收点击');
+  const graph = createBlueprintGraph('function', '显示资料');
+  graph.exposedInputs = [{ id: 'target', name: '资料文字', direction: 'input', dataType: 'component', required: true }];
+  graph.componentDefinition = { version: 1, targets: { target: 'text' } };
+  project.blueprints = [graph];
+  const source = member('portrait', 'panel', { name: '人物头像', objectRoot: true });
+  const receiver = member('portrait_press', 'button', { name: '打开资料', objectId: source.id });
+  const caption = member('caption', 'text', { objectId: source.id });
+  const host = member('profile', 'panel', { objectRoot: true, scriptBehaviors: [{ id: 'open_profile', graphId: graph.id, definition: true, event: 'click', sourceId: source.id, inputs: { target: { source: 'component', componentId: caption.id } } }] });
+  project.ui.components = [source, receiver, caption, host];
+  return { project, graph, source, receiver, caption, host, instance: host.scriptBehaviors![0] };
+}
+
+test('a remote mounted blueprint or script handles the real input member, not another object with the same name', () => {
+  const { project, graph, source, receiver, host, caption, instance } = subscriptionFixture();
+  const alternate = member('alternate', 'panel', { name: source.name, objectRoot: true });
+  const other = member('alternate_press', 'button', { name: receiver.name, objectId: alternate.id });
+  project.ui.components.push(alternate, other);
+  host.controller = { version: 1, routes: [{ kind: 'text', targetId: caption.id, binding: 'tooltip' }] };
+  const check = () => {
+    const original = structuredClone(project), issues = unbound(project);
+    assert.deepEqual(issues.map(issue => issue.ui), [{ page: 'preferences', componentId: other.id }]);
+    assert.match(issues[0].message, /对象“人物头像”的组件“打开资料”/);
+    assert.match(issues[0].help!, /同页.*组件实例.*事件来源/);
+    assert.doesNotMatch(issues[0].help!, /删除|移除|改用图片或文字控件/);
+    assert.deepEqual(project, original);
+  };
+  check();
+  const script = createBlueprintGraph('function', graph.name);
+  script.nodes = []; script.script = { language: 'vns-ts', version: 1, source: 'function profile(target: component): void { setText(target, "资料"); }' };
+  Object.assign(script, behaviorScriptPins(compileBehaviorScript(script.script.source)));
+  script.componentDefinition = { version: 1, targets: { target: 'text' } };
+  project.blueprints.push(script); instance.graphId = script.id; instance.sourceId = receiver.id;
+  check();
+  delete host.scriptBehaviors;
+  receiver.scriptBehaviors = [{ id: 'older_link', graphId: script.id, event: 'click', inputs: instance.inputs }];
+  check();
+});
+
+test('missing, empty, route-only, wrong-event and cross-page attachments do not silence an unbound click', () => {
+  const { project, graph, source, receiver, caption, instance } = subscriptionFixture();
+  const expectUnbound = () => assert.deepEqual(unbound(project).map(issue => issue.ui), [{ page: 'preferences', componentId: receiver.id }]);
+  instance.graphId = 'deleted_definition'; expectUnbound();
+  instance.graphId = graph.id; const nodes = graph.nodes; graph.nodes = []; expectUnbound();
+  graph.componentDefinition!.routes = { target: { kind: 'text', binding: 'tooltip' } }; expectUnbound();
+  delete graph.componentDefinition!.routes; graph.nodes = nodes;
+  instance.event = 'show'; expectUnbound(); instance.event = 'click';
+  instance.inputs.target = { source: 'component', componentId: receiver.id }; expectUnbound();
+  instance.inputs.target = { source: 'component', componentId: caption.id };
+  caption.page = 'main'; expectUnbound();
+  caption.page = 'preferences';
+  source.page = 'main'; expectUnbound(); source.page = 'preferences';
+  project.ui.components.push(member('ambiguous_input', 'button', { objectId: source.id, action: 'return' })); expectUnbound();
+  instance.sourceId = receiver.id; assert.deepEqual(unbound(project), []);
+});
+
+test('losing an inherited subscription warns once in the affected scheme; hidden receivers and unaffected siblings do not warn', () => {
+  const { project, host, receiver } = subscriptionFixture();
+  project.ui.instances = [
+    { id: 'muted', name: '无监听', components: [], hiddenComponentIds: [host.id] },
+    { id: 'still_muted', name: '继承无监听', baseUiId: 'muted', components: [] },
+    { id: 'working', name: '保留监听', components: [{ ...receiver }] },
+    { id: 'empty', name: '不使用交互', components: [], hiddenComponentIds: [host.id, receiver.id] },
+  ];
+  project.ui.activeInstanceId = 'muted';
+  const [issue, ...others] = unbound(project); assert.deepEqual(others, []);
+  assert.deepEqual(issue.ui, { page: 'preferences', componentId: receiver.id, instanceId: 'muted' });
+  assert.equal(diagnosticLocation(project, issue).destination?.kind, 'ui');
+});
+
+test('custom pages do not borrow a listener by duplicate id, and page-owned legacy click nodes respect their scheme', () => {
+  const { project, receiver, host } = subscriptionFixture();
+  const custom = project.ui.components.map(component => ({ ...component, page: 'custom' as const }));
+  project.ui.customPages = [{ id: 'wired', name: '已接线', modal: true, components: custom },
+    { id: 'other_page', name: '其他页', modal: true, components: custom.filter(component => component.id !== host.id).map(component => ({ ...component })) }];
+  project.ui.components = [member(receiver.id, 'button')];
+  project.ui.instances = [{ id: 'only_here', name: '有页面事件', components: [{ ...project.ui.components[0] }] }];
+  const graph = createBlueprintGraph('function', '页面点击'); graph.uiPageId = 'ui:preferences'; graph.uiInstanceId = 'only_here';
+  const click = blueprintNodeDefaults('eventClick'); click.properties.componentId = receiver.id; graph.nodes.push(click); project.blueprints.push(graph);
+  assert.deepEqual(unbound(project).map(issue => issue.ui), [{ page: 'preferences', componentId: receiver.id }, { page: 'custom', componentId: receiver.id, customPageId: 'other_page' }]);
 });
 
 test('UI-only diagnostics resolve inherited controls but refuse deleted pages, schemes and moved controls', () => {

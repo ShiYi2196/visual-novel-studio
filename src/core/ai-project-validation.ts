@@ -3,18 +3,19 @@ import { blueprintAssetInputFilters } from './blueprint-assets';
 import { findFlowStep, flowNodeIds, flowSourcePhase, gameFlowSteps } from './game-flow-graph';
 import { gameFlowPhaseNames } from './game-flow-schema';
 import { gameFlowTransitionSupport } from './game-flow-transitions';
-import { declaredUiComponents, type BlueprintPin, type Diagnostic, type Project, type TextPresentation } from './model';
+import { declaredUiComponents, type BlueprintPin, type BlueprintValue, type Diagnostic, type Project, type TextPresentation } from './model';
 import { projectGraphs } from './project-resources';
 import { builtinTextPresets } from './text-presentation';
 import { uiPage } from './ui-pages';
 import { uiPageInterface, uiPageInterfaceKnown, uiPageParameterDefault } from './ui-page-interface';
+import { blueprintValueSchema, isUiTransform } from './ui-transform-value';
 import { validateProject } from './validate';
 import type { AiProjectPath } from './ai-project-privacy';
 
 export interface AiProjectDiagnostic extends Diagnostic {
   projectPath?: AiProjectPath;
   /** Internal comparison value; omit this from model-facing diagnostics. */
-  projectValue?: string | number | boolean;
+  projectValue?: BlueprintValue;
 }
 
 /** AI must not introduce references that merely fall back in the player. Existing
@@ -67,7 +68,8 @@ function gameFlowReferenceDiagnostics(project: Project): AiProjectDiagnostic[] {
   };
   const valueValid = (pin: BlueprintPin, value: unknown) => {
     if (value === undefined) return !pin.required;
-    if (pin.dataType === 'any') return ['string', 'number', 'boolean'].includes(typeof value) && (typeof value !== 'number' || Number.isFinite(value));
+    if (pin.dataType === 'any') return blueprintValueSchema.safeParse(value).success;
+    if (pin.dataType === 'uiTransform') return isUiTransform(value);
     if (pin.dataType === 'number') return typeof value === 'number' && Number.isFinite(value);
     if (pin.dataType === 'string' || pin.dataType === 'boolean') return typeof value === pin.dataType;
     if (pin.dataType === 'exec' || typeof value !== 'string') return false;
@@ -91,7 +93,7 @@ function gameFlowReferenceDiagnostics(project: Project): AiProjectDiagnostic[] {
     const pins = graph?.exposedInputs ?? definition!.inputs, supplied = step.inputs ?? {};
     const path: AiProjectPath = [...stepPath, 'inputs'];
     const label = `${gameFlowPhaseNames[phase]}“${step.name || graph?.name || (step.kind === 'page' ? uiPage(project, step.pageId)?.name : undefined) || step.id}”`;
-    const add = (id: string, value: string | number | boolean | undefined, code: string, message: string) => issues.push({ severity: 'error', code: 'ai.gameFlow.input.' + code,
+    const add = (id: string, value: BlueprintValue | undefined, code: string, message: string) => issues.push({ severity: 'error', code: 'ai.gameFlow.input.' + code,
       gameFlow: { phase, stepId: step.id }, projectPath: [...path, id], projectValue: value, message: label + message });
     for (const id of Object.keys(supplied)) if (!pins.some(pin => pin.id === id)) add(id, supplied[id], 'unknown', `的输入已不存在：${id}。请在同一批修改中更新调用参数。`);
     for (const pin of pins) {

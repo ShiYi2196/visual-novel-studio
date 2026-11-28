@@ -1,19 +1,23 @@
-import { memo, useEffect } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import { Handle, Position, useUpdateNodeInternals, type Node, type NodeProps } from '@xyflow/react';
-import { ArrowDownToLine, ArrowRight, ArrowUpRight, ChevronRight, Folder, FolderOpen, Gamepad2, AlertCircle, Flag } from 'lucide-react';
+import { ArrowDownToLine, ArrowRight, ArrowUpRight, ChevronRight, BookOpen, Folder, FolderOpen, Gamepad2, AlertCircle, Flag } from 'lucide-react';
 import type { StoryContainerView } from '../core/story-graph';
 
 export type StoryContainerNode = Node<{ container: StoryContainerView; enter: (id: string) => void }, 'storyContainer'>;
 
 export const StoryContainerGraphNode = memo(function StoryContainerGraphNode({ id, data, selected }: NodeProps<StoryContainerNode>) {
   const card = data.container, update = useUpdateNodeInternals();
-  const ports = card.inputs.map(port => port.id).join(',') + '/' + card.outputs.map(port => port.id).join(',');
-  useEffect(() => { update(id); }, [id, ports, update]);
-  const reference = !['content', 'scene', 'group'].includes(card.kind);
-  const Icon = card.kind === 'content' ? Gamepad2 : card.kind === 'scene' ? FolderOpen : card.kind === 'group' ? Folder : card.kind === 'input' ? ArrowDownToLine : ArrowUpRight;
+  const ports = JSON.stringify([card.inputs.map(port => port.id), card.outputs.map(port => port.id)]);
+  const previousPorts = useRef(ports);
+  useEffect(() => {
+    if (previousPorts.current === ports) return;
+    previousPorts.current = ports; update(id);
+  }, [id, ports, update]);
+  const reference = !['content', 'chapter', 'scene', 'group'].includes(card.kind);
+  const Icon = card.kind === 'content' ? Gamepad2 : card.kind === 'chapter' ? BookOpen : card.kind === 'scene' ? FolderOpen : card.kind === 'group' ? Folder : card.kind === 'input' ? ArrowDownToLine : ArrowUpRight;
   return <div className={`graph-node story-container-node ${card.kind} ${selected ? 'selected' : ''} ${reference ? 'story-reference' : ''}`}>
     <div className="graph-node-title"><Icon size={17} /><strong title={card.name}>{card.name}</strong>
-      {(card.scope || card.targetNodeId) && <button className="node-collapse nodrag nopan" title={'进入 ' + card.name} aria-label={'进入 ' + card.name} onClick={event => { event.stopPropagation(); data.enter(id); }}><ChevronRight size={16} /></button>}
+      {(card.scope || card.targetNodeId) && <button type="button" className={`node-collapse nodrag nopan${card.kind === 'chapter' ? ' story-author-open-chapter' : ''}`} title={'进入 ' + card.name} aria-label={card.kind === 'chapter' ? `打开章节：${card.name}` : '进入 ' + card.name} onClick={event => { event.stopPropagation(); data.enter(id); }}>{card.kind === 'chapter' && <span>打开章节</span>}<ChevronRight size={16} /></button>}
     </div>
     <div className="story-container-detail" title={card.detail}>{card.detail}</div>
     {!reference && <div className="story-container-badges">

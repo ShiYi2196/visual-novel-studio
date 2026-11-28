@@ -1,8 +1,9 @@
 import { cloneData } from "./project-mutation";
 import { projectGraphs } from './project-resources';
 import { characterDisplayPreset } from './character-presets';
+import { withAuthorWorkflowFormat } from './project-format';
 import { isStandaloneNode, normalizeChapterPerformances, standaloneChapter } from './standalone-performance';
-import { actionSchema, performancePlaybackSchema, textPresentationSchema, characterFeatureActions, createProject, effectiveCharacter, targets, type Diagnostic, type VariableValue, type EffectDefinition, type PerformancePlayback, type Project, type Scene, type SceneTransition, type StageAction, type StoryLine, type StoryNode, type TextAnimation, type TextPresentation } from './model';
+import { actionSchema, performancePlaybackSchema, textPresentationSchema, characterFeatureActions, createAuthoringProject, effectiveCharacter, targets, type Diagnostic, type VariableValue, type EffectDefinition, type PerformancePlayback, type Project, type Scene, type SceneTransition, type StageAction, type StoryLine, type StoryNode, type TextAnimation, type TextPresentation } from './model';
 import { pruneStoryGroups } from './story-groups';
 import { textPresets } from './text-presentation';
 import { dialogueMarkupRows, readMarkedRow, writeLineMarks, type TextMarkupSyntax } from './text-spans';
@@ -12,6 +13,7 @@ import { endingPerformanceId, availablePerformanceBlueprints, createEndingPerfor
 import { blueprintCallName, resolveBlueprintCall } from './blueprint-names';
 import { commandSignature, floatingTextStyleParameters } from './command-parameters';
 import { argumentTokens, bindArguments, argumentValue, argumentText } from './text-arguments';
+import { blueprintValueSchema, isUiTransform, type BlueprintValue } from './ui-transform-value';
 import { parseTextCondition, textCondition } from './text-conditions';
 import { parameterAssetFromText, parameterAssetText, parameterReference, parameterTypeName } from './parameter-sets';
 import { parameterAssignmentPattern, parameterConditionalAssignment } from './parameter-references';
@@ -21,6 +23,12 @@ import { createMediaVisual, isSimpleMediaVisual, mediaLifetime, mediaLifetimeNam
 import { canonicalImageVisual, defaultImageTransform, imageTransform, imageTransformText, parseImageTransform } from './image-transform';
 import { defaultFlowTransition, flowTransitionSchema, remapStoryTransitionPorts, setStoryTransition, storyTransitionPorts, type FlowTransition } from './flow-transitions';
 import { playerFlowStoryIds, type PlayerFlowStoryIdentityKind } from './player-flow-story-identities';
+import { actorMotionPhaseLabels, characterActorMotions, parseActorMotionSelection, type ActorMotionPhase, type ActorMotionSelection } from './actor-motion';
+import { validMusicTrack } from './music-tracks';
+import { gamePresetCall, type GamePresetStoryNode } from './game-presets';
+import { gamePresetInputSchema, gamePresetOutputSchema } from './game-preset-schema';
+import { uiPageInterface } from './ui-page-interface';
+import { uiPages } from './ui-pages';
 
 export interface TextIssue extends Diagnostic { sourceLine: number }
 export interface TextSourceLocation { sourceLine: number; nodeId: string; lineId: string; actionCount?: number; reference?: boolean; playback?: boolean; markupSyntax?: TextMarkupSyntax }
@@ -120,6 +128,15 @@ export function serializeParameterValue(value: string | number | boolean): strin
   if (!value || /[，,;；=：:]|^(是|否|true|false)$/i.test(value) || Number.isFinite(Number(value))) return JSON.stringify(value);
   return value;
 }
+function blueprintParameterMap(source: string): Record<string, BlueprintValue> {
+  const value: unknown = JSON.parse(source);
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('蓝图参数需要按名称填写。');
+  return Object.fromEntries(Object.entries(value).map(([name, item]) => {
+    const parsed = blueprintValueSchema.safeParse(item);
+    if (!name.trim() || !parsed.success) throw new Error('蓝图参数需要文字、数值、开关或有效的界面变换。');
+    return [name, parsed.data];
+  }));
+}
 function parseJumpTransition(text: string): { target: string; transition: SceneTransition } | undefined {
   let raw = text.trim();
   if (!/(?:^|[-，,\s])(?:切换方式|参数)\s*[:：-]/.test(raw)) {
@@ -155,6 +172,8 @@ function parseJumpTransition(text: string): { target: string; transition: SceneT
 const stripQuotes = (text: string) => text.trim().replace(/^["“「]|["”」]$/g, '');
 const numberOr = (text: string | undefined, fallback: number) => text?.trim() && Number.isFinite(Number(text)) ? Number(text) : fallback;
 const referenceId = /^[a-z][a-z0-9_]{0,63}$/;
+const narratorName = /^(?:旁白|叙述|narrator)$/i;
+const quotedSpeakerHead = /^("(?:[^"\\\x00-\x1f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*")\s*【([a-z][a-z0-9_]{0,63})】\s*[:：]\s*/;
 export const textReference = (name: string, id: string) => `${name}【${id}】`;
 function reference(value: string) {
   const text = value.trim();
@@ -167,6 +186,25 @@ function named<T extends { id: string; name: string }>(items: T[], value: string
   if (identified || ref.id) return identified;
   const candidates = items.filter(item => item.name === ref.name);
   return candidates.length === 1 ? candidates[0] : undefined;
+}
+
+const gamePresetExit = { 玩法成功: 'success', 玩法失败: 'failure', 玩法取消: 'cancel' } as const;
+export const presetArgumentReference = (name: string, id: string) => {
+  const label = referenceId.test(id) ? textReference(name, id) : id;
+  return /[\r\n"'\\，,;；=＝：:\[\]{}]/.test(name) ? JSON.stringify(label) : label;
+};
+export const presetPortReference = (name: string, id: string) => /[\r\n"'\\，,;；=＝：:\[\]{}]/.test(name) ? id : textReference(name, id);
+
+export function presetInputResources(project: Project, pageId: string, type: string): { id: string; name: string }[] | undefined {
+  if (type === 'asset') return project.assets;
+  if (type === 'scene') return project.scenes;
+  if (type === 'character') return project.characters;
+  if (type === 'ui') return uiPages(project);
+  if (type === 'component') return (project.ui.customPages.find(page => page.id === pageId)?.components ?? []).map(component => ({ id: component.id, name: component.name || component.id }));
+}
+
+export function resolveTextGamePreset(project: Project, text: string) {
+  return named(project.gamePresets ?? [], argumentText(bindArguments(text, [{ name: '预设' }], true).values[0]));
 }
 
 function parseFlowTransition(text: string): { owner: string; port: string; transition: FlowTransition } {
@@ -196,7 +234,8 @@ function nodeFlowTransitionText(node: StoryNode): string[] {
   });
 }
 
-function preserveLineIds(previous: StoryLine[], lines: StoryLine[], nodeId: string, pinned = new Set<StoryLine>()) {
+function preserveLineIds(previous: StoryLine[], lines: StoryLine[], nodeId: string, pinned: ReadonlySet<StoryLine>, pinnedIds: ReadonlySet<string>) {
+  if (lines.every(line => pinned.has(line))) return;
   const contentKey = (line: StoryLine) => JSON.stringify([line.speakerId ?? '', line.text]);
   const matching = new Map<string, { ids: string[]; used: number }>();
   for (const line of previous) {
@@ -206,18 +245,19 @@ function preserveLineIds(previous: StoryLine[], lines: StoryLine[], nodeId: stri
     else matching.set(content, { ids: [line.id], used: 0 });
   }
   const assigned = new Set<StoryLine>(lines.filter(line => pinned.has(line)));
-  const used = new Set([...pinned].map(line => line.id));
+  const used = new Set<string>();
+  const isUsed = (id: string) => pinnedIds.has(id) || used.has(id);
   for (const line of lines) {
     if (assigned.has(line)) continue;
     const queue = matching.get(contentKey(line));
-    while (queue && used.has(queue.ids[queue.used])) queue.used += 1;
+    while (queue && isUsed(queue.ids[queue.used])) queue.used += 1;
     const id = queue?.ids[queue.used++];
     if (id) { line.id = id; used.add(id); assigned.add(line); }
   }
   // Unchanged lines are anchors; only unmatched lines can reuse the IDs of
   // unmatched old lines. This preserves edits without letting an insertion
   // take the identity of a later, unchanged line.
-  const remaining = previous.filter(line => !used.has(line.id));
+  const remaining = previous.filter(line => !isUsed(line.id));
   let nextPrevious = 0;
   const reserved = new Set(previous.map(line => line.id));
   for (const [index, line] of lines.entries()) {
@@ -226,7 +266,7 @@ function preserveLineIds(previous: StoryLine[], lines: StoryLine[], nodeId: stri
     if (old) { line.id = old.id; used.add(old.id); continue; }
     let id = key('line', `${nodeId}/${index}`);
     let suffix = 0;
-    while (reserved.has(id) || used.has(id)) id = key('line', `${nodeId}/${index}/${++suffix}`);
+    while (reserved.has(id) || isUsed(id)) id = key('line', `${nodeId}/${index}/${++suffix}`);
     line.id = id;
     used.add(id);
   }
@@ -235,6 +275,28 @@ function preserveLineIds(previous: StoryLine[], lines: StoryLine[], nodeId: stri
 export function textCommandAction(project: Project, text: string, strict = false): StageAction | undefined {
   try { return parseTextCommandAction(project, text); }
   catch (error) { if (strict) throw error; return undefined; }
+}
+function actorMotionFromText(project: Project, characterId: string | undefined, phase: ActorMotionPhase, raw?: string, seconds?: string, amount?: string): ActorMotionSelection {
+  const label = actorMotionPhaseLabels[phase];
+  if (!raw || /^无$/.test(raw)) {
+    if (seconds || amount) throw new Error(`请先选择${label}再设置时长或幅度。`);
+    return raw ? false : undefined;
+  }
+  const definitions = characterId ? characterActorMotions(project, characterId, phase) : project.characters.flatMap(item => (item.actorMotions ?? []).filter(motion => motion.phase === phase));
+  const token = reference(raw), selected = definitions.filter(item => token.id ? item.id === token.id : item.id === raw || item.name === raw);
+  const motionId = token.id ?? (new Set(selected.map(item => item.id)).size === 1 ? selected[0].id : undefined);
+  if (!motionId) throw new Error(`找不到唯一的${label}“${raw}”；请从建议列表选择。`);
+  return parseActorMotionSelection({ id: motionId, ...(seconds ? { duration: Number(seconds) } : {}), ...(amount ? { amount: Number(amount) } : {}) });
+}
+
+function appendActorMotionText(project: Project, characterId: string, phase: ActorMotionPhase, value: ActorMotionSelection, add: (name: string, value: string | number) => void) {
+  if (value === undefined) return;
+  const label = actorMotionPhaseLabels[phase];
+  if (!value) { add(label, '无'); return; }
+  const definitions = characterId ? characterActorMotions(project, characterId, phase) : project.characters.flatMap(item => item.actorMotions ?? []);
+  add(label, textReference(definitions.find(item => item.id === value.id)?.name ?? '缺失动画', value.id));
+  if (value.duration !== undefined) add(label + '秒数', value.duration);
+  if (value.amount !== undefined) add(label + '幅度', value.amount);
 }
 export function jumpCommandText(target: string, transition?: SceneTransition) {
   const args = [serializeParameterValue(target)];
@@ -267,7 +329,7 @@ function parseTextCommandAction(project: Project, text: string): StageAction | u
     const values = bindArguments(command!.value, signature?.parameters ?? []).values.map((raw, index) =>
       // Preserve the number's spelling so 0, 1.5, 01 and 1e2 cannot silently
       // become another actor. Quoted legacy names still use normal decoding.
-      signature?.parameters[index]?.name === '第几个' && raw && !/^["']/.test(raw.trim()) ? raw.trim() : argumentText(raw));
+      ['第几个', '轨道'].includes(signature?.parameters[index]?.name ?? '') && raw && !/^["']/.test(raw.trim()) ? raw.trim() : argumentText(raw));
     values.forEach((value, index) => {
       if (!value) return;
       const parameter = signature?.parameters[index];
@@ -278,6 +340,12 @@ function parseTextCommandAction(project: Project, text: string): StageAction | u
     return values;
   };
   const value = stripQuotes(command.value);
+  const trackFields = (value?: string) => {
+    if (!value) return {};
+    const track = Number(value);
+    if (!/^\d+$/.test(value) || !validMusicTrack(track)) throw new Error('背景音乐轨道需要填写从 1 开始的整数。');
+    return { track };
+  };
   const asset = (kind: 'image' | 'audio' | 'video', name = value) => named(project.assets.filter(item => item.kind === kind), name);
   switch (command.name) {
     case '解锁素材': {
@@ -297,13 +365,22 @@ function parseTextCommandAction(project: Project, text: string): StageAction | u
       const name = (values[0] || '').replace(/\s+(循环|不循环)$/, '');
       const audio = asset('audio', name);
       if (values[2] && !Number.isFinite(Number(values[2]))) throw new Error('音乐淡入需要填写秒数。');
-      return audio ? { kind: 'music', assetId: audio.id, loop: values[1] ? !/^(否|false|不循环)$/i.test(values[1]) : !(values[0] ?? '').endsWith('不循环'), fade: numberOr(values[2], .5) } : undefined;
+      return audio ? { kind: 'music', assetId: audio.id, loop: values[1] ? !/^(否|false|不循环)$/i.test(values[1]) : !(values[0] ?? '').endsWith('不循环'), fade: numberOr(values[2], .5), ...trackFields(values[3]) } : undefined;
     }
     case '音效': case '播放音效': {
       const audio = asset('audio', args()[0]);
       return audio ? { kind: 'sound', assetId: audio.id } : undefined;
     }
-    case '停止音乐': return { kind: 'stopMusic', fade: numberOr(args()[0], 0.5) };
+    case '停止音乐': {
+      const [fade, track] = args();
+      return { kind: 'stopMusic', fade: numberOr(fade, .5), ...trackFields(track) };
+    }
+    case '音乐音量': {
+      const [level, track, fade] = args();
+      const volume = Number(level);
+      if (!level || volume < 0 || volume > 1) throw new Error('背景音乐音量需要填写 0～1。');
+      return { kind: 'musicVolume', volume, fade: numberOr(fade, 0), ...trackFields(track) };
+    }
     case '显示图片': {
       const values = args(), selected = asset('image', values[0]);
       if (!selected) return;
@@ -351,19 +428,20 @@ function parseTextCommandAction(project: Project, text: string): StageAction | u
       return { kind: 'camera', x: numberOr(values[0], 0), y: numberOr(values[1], 0), zoom: numberOr(values[2], 1), rotation: numberOr(values[4], 0), duration: numberOr(values[3], 0.5), easing: easings[values[5] as keyof typeof easings] ?? 'ease', wait: !/^(否|false)$/i.test(values[6] ?? '') };
     }
     case '隐藏': case '隐藏角色': {
-      const [name, mode, duration, wait, instance] = args();
+      const [name, mode, duration, wait, instance, motionName, motionSeconds, motionAmount] = args();
       const instanceId = parseActorInstance(instance);
       const character = named(project.characters, name ?? '');
-      const transition = sceneTransitionMode(mode || '溶解');
+      const transition = /^(移动|move)$/.test(mode ?? '') ? 'move' : sceneTransitionMode(mode || '溶解');
       if (!transition) throw new Error('角色转场支持无、溶解或淡入淡出。');
-      return character ? { kind: 'hide', characterId: character.id, ...(instanceId ? { instanceId } : {}), transition, ...(duration ? { duration: Number(duration) } : {}), ...(wait ? { wait: !/^(否|false)$/i.test(wait) } : {}) } : undefined;
+      const actorMotion = actorMotionFromText(project, character?.id, 'exit', motionName, motionSeconds, motionAmount);
+      return character ? { kind: 'hide', characterId: character.id, ...(instanceId ? { instanceId } : {}), transition, ...(actorMotion === undefined ? {} : { actorMotion }), ...(duration ? { duration: Number(duration) } : {}), ...(wait ? { wait: !/^(否|false)$/i.test(wait) } : {}) } : undefined;
     }
     case '显示角色': {
       const values = args();
       const character = effectiveCharacter(project, named(project.characters, values[0] ?? '')?.id ?? '');
       if (values[0] && !character) return;
       const expression = values[1] ? named(character?.expressions ?? [], values[1]) : character?.expressions.find(item => item.id === character.defaultExpressionId) ?? character?.expressions[0];
-      if (values.length > 16 || values.slice(2, 6).some(item => item && !Number.isFinite(Number(item)))) return;
+      if (values.length > 22 || values.slice(2, 6).some(item => item && !Number.isFinite(Number(item)))) return;
       const lifetime = parseActorLifetime(values[8]) ?? (!values[0] && !values[8] ? 'line' : undefined), instanceId = parseActorInstance(values[9]);
       const presetValue = values[7] || (!values.slice(2, 5).some(Boolean) ? 'default' : '');
       const presetRef = reference(presetValue).id ?? presetValue;
@@ -376,7 +454,9 @@ function parseTextCommandAction(project: Project, text: string): StageAction | u
         const rule = parseVisualRule(values[10 + index * 2] || undefined, values[11 + index * 2]);
         if (rule) actorTransitions[phase] = rule;
       }
-      return !character || expression ? { kind: 'show', characterId: character?.id ?? '', expressionId: character ? values[1] ? expression!.id : '' : reference(values[1] ?? '').id ?? values[1] ?? '', ...(lifetime ? { lifetime } : {}), ...(instanceId ? { instanceId } : {}), ...(manual ? {} : { presetId }), x: numberOr(values[2], 0.5), y: numberOr(values[4], 1), scale: numberOr(values[3], 1), layer: Math.round(numberOr(values[5], 10)), transition: 'dissolve', ...(values[6] ? { wait: !/^(否|false)$/i.test(values[6]) } : {}), ...(Object.keys(actorTransitions).length ? { actorTransitions } : {}) } : undefined;
+      const actorMotion = actorMotionFromText(project, character?.id, 'enter', values[16], values[17], values[18]);
+      const actorExitMotion = actorMotionFromText(project, character?.id, 'exit', values[19], values[20], values[21]);
+      return !character || expression ? { kind: 'show', characterId: character?.id ?? '', expressionId: character ? values[1] ? expression!.id : '' : reference(values[1] ?? '').id ?? values[1] ?? '', ...(lifetime ? { lifetime } : {}), ...(instanceId ? { instanceId } : {}), ...(manual ? {} : { presetId }), x: numberOr(values[2], 0.5), y: numberOr(values[4], 1), scale: numberOr(values[3], 1), layer: Math.round(numberOr(values[5], 10)), transition: 'dissolve', ...(values[6] ? { wait: !/^(否|false)$/i.test(values[6]) } : {}), ...(Object.keys(actorTransitions).length ? { actorTransitions } : {}), ...(actorMotion === undefined ? {} : { actorMotion }), ...(actorExitMotion === undefined ? {} : { actorExitMotion }) } : undefined;
     }
     case '效果': {
       const value = args()[0];
@@ -391,13 +471,19 @@ function parseTextCommandAction(project: Project, text: string): StageAction | u
       const split = command.value.search(/[，,]/);
       const graph = resolveBlueprintCall(availablePerformanceBlueprints(project), split < 0 ? command.value : command.value.slice(0, split));
       if (!graph) return;
-      const input: Record<string, string | number | boolean> = {};
+      const input: Record<string, BlueprintValue> = {};
       const parameterSource = split < 0 ? '' : command.value.slice(split + 1);
-      const parameters = parameterSource.trim().startsWith('{') ? Object.entries(parseParameters(parameterSource)).map(([name, raw]) => ({ pin: named(graph.exposedInputs, name), raw, name, source: undefined as string | undefined })) : bindArguments(parameterSource, graph.exposedInputs).bindings.filter(({ token }) => token.raw !== '').map(({ token, index }) => ({ pin: graph.exposedInputs[index], raw: argumentValue(token.raw), name: token.name ?? String(index + 1), source: token.raw }));
+      const parameters = parameterSource.trim().startsWith('{') ? Object.entries(blueprintParameterMap(parameterSource)).map(([name, raw]) => ({ pin: named(graph.exposedInputs, name), raw, name, source: undefined as string | undefined })) : bindArguments(parameterSource, graph.exposedInputs).bindings.filter(({ token }) => token.raw !== '').map(({ token, index }) => ({ pin: graph.exposedInputs[index], raw: argumentValue(token.raw), name: token.name ?? String(index + 1), source: token.raw }));
       for (const { pin, raw, name, source } of parameters) {
         if (!pin) throw new Error(`蓝图“${graph.name}”没有输入“${name}”。`);
         let argument = raw;
-        if (blueprintActorInstanceTargets(graph, pin.id, { blueprints: availablePerformanceBlueprints(project) }).length) {
+        if (pin.dataType === 'uiTransform' || pin.dataType === 'any' && source?.trimStart().startsWith('{')) {
+          if (typeof raw === 'string') {
+            try { argument = JSON.parse(raw); } catch { throw new Error(`蓝图参数“${pin.name}”需要有效的界面变换字典。`); }
+          }
+          if (!isUiTransform(argument)) throw new Error(`蓝图参数“${pin.name}”需要有效的界面变换字典。`);
+        } else if (typeof raw === 'object' && pin.dataType !== 'any') throw new Error(`蓝图参数“${pin.name}”不能使用界面变换字典。`);
+        else if (blueprintActorInstanceTargets(graph, pin.id, { blueprints: availablePerformanceBlueprints(project) }).length) {
           const token = source !== undefined && !/^["']/.test(source.trim()) ? source.trim() : typeof raw === 'number' ? String(raw) : raw;
           if (typeof token !== 'string') throw new Error('第几个需要填写从 1 开始的整数。');
           parseActorInstance(token);
@@ -454,7 +540,8 @@ export function expandStageAction(project: Project, action: StageAction, seen = 
 }
 
 export function applyTextScript(input: Project, source: string, sourceName?: string): TextParseResult {
-  const project = cloneData(input);
+  const project: Project = cloneData({ ...input, nodes: [] });
+  const oldNodesById = firstById(input.nodes);
   const occupiedStoryIds = playerFlowStoryIds(input);
   for (const chapter of input.chapters) occupiedStoryIds.chapter.add(chapter.id);
   for (const scene of input.scenes) occupiedStoryIds.scene.add(scene.id);
@@ -486,7 +573,7 @@ export function applyTextScript(input: Project, source: string, sourceName?: str
       const heading = textHeading(raw);
       const identity = heading ? reference(raw.slice(heading.nameFrom!)).id
         : /^\s*[@／/]/.test(raw) && (command?.name === '节点标记' || command?.name === '实例')
-          ? reference(command.value).id ?? (command.name === '实例' && referenceId.test(command.value.trim()) && input.nodes.some(node => node.id === command.value.trim()) ? command.value.trim() : undefined)
+          ? reference(command.value).id ?? (command.name === '实例' && referenceId.test(command.value.trim()) && oldNodesById.has(command.value.trim()) ? command.value.trim() : undefined)
           : undefined;
       if (identity) {
         const kind = heading?.kind === '章节' ? 'chapter' : heading?.kind === '小章节' ? 'scene' : 'node';
@@ -506,11 +593,11 @@ export function applyTextScript(input: Project, source: string, sourceName?: str
   }
   project.effects = [...project.effects.filter(item => !effects.some(effect => effect.id === item.id)), ...effects];
   let chapter: Project['chapters'][number] = project.chapters[0] ?? { id: storyKey('chapter', project.id), name: '第一章' };
-  const oldNodes = new Map<string, StoryNode[]>();
-  for (const node of project.nodes) oldNodes.set(node.name, [...(oldNodes.get(node.name) ?? []), node]);
+  const oldNodes = groupBy(input.nodes, node => node.name);
+  const oldNodesByLocalName = groupBy(input.nodes, node => `${node.sceneId}\0${node.name}`);
   const oldScenes = project.scenes;
   const oldChapters = project.chapters;
-  const oldLines = new Map(input.nodes.flatMap(node => node.kind === 'passage' ? node.lines.map(line => [line.id, line] as const) : []));
+  let oldLines: Map<string, StoryLine> | undefined;
   project.chapters = [];
   project.scenes = [];
   project.nodes = [];
@@ -522,6 +609,7 @@ export function applyTextScript(input: Project, source: string, sourceName?: str
   let pendingActions: StageAction[] = [];
   let pendingVoiceId: string | undefined;
   let pendingTextPresentation: TextPresentation | undefined;
+  const textPresentations = new Map<string, TextPresentation | undefined>();
   let pendingLineId: string | undefined;
   let pendingMarkupDeclaration: { sourceLine: number } | undefined;
   const quotedDialogueRows = new WeakMap<StoryLine, number>();
@@ -539,6 +627,7 @@ export function applyTextScript(input: Project, source: string, sourceName?: str
   let wasBlank = true;
   const links: { nodeId: string; port: string; name: string; sourceLine: number; transition?: SceneTransition }[] = [];
   const flowTransitions: (ReturnType<typeof parseFlowTransition> & { sourceLine: number })[] = [];
+  const presetDeclarations = new Map<GamePresetStoryNode, { sourceLine: number; inputs: { id: string; raw: string }[]; results: { value: string; sourceLine: number }[] }>();
   const sceneBases: { sceneId: string; value: string; sourceLine: number }[] = [];
   let entryReference: { value: string; sourceLine: number } | undefined;
   const explicit = new Set<string>();
@@ -556,9 +645,11 @@ export function applyTextScript(input: Project, source: string, sourceName?: str
   let chapterDeclared = false;
   const previousNode = (value: string, kind?: StoryNode['kind']) => {
     const ref = reference(value);
-    const identified = input.nodes.find(node => node.id === (ref.id ?? ref.name));
-    const candidates = (identified ? [identified] : ref.id ? [] : oldNodes.get(ref.name) ?? []).filter(node => !usedIds.has(node.id) && (!kind || node.kind === kind || kind === 'chapterTitle' && !!standaloneChapter(node)));
-    return candidates.find(node => node.sceneId === scene.id) ?? candidates[0];
+    const identified = oldNodesById.get(ref.id ?? ref.name);
+    const matches = (node: StoryNode) => !usedIds.has(node.id) && (!kind || node.kind === kind || kind === 'chapterTitle' && !!standaloneChapter(node));
+    if (identified) return matches(identified) ? identified : undefined;
+    if (ref.id) return;
+    return oldNodesByLocalName.get(`${scene.id}\0${ref.name}`)?.find(matches) ?? oldNodes.get(ref.name)?.find(matches);
   };
   const startChapter = (value: string) => {
     chapterDeclared = true;
@@ -626,6 +717,7 @@ export function applyTextScript(input: Project, source: string, sourceName?: str
       case 'call': current = { ...base, kind }; break;
       case 'return': current = { ...base, kind }; break;
       case 'end': current = { ...base, kind }; break;
+      case 'minigame': current = { ...(old?.kind === kind ? cloneData(old) : { kind, template: 'preset', title: name, prompt: '', password: '', caseSensitive: false, attempts: 3, targetClicks: 5, timeLimit: 10 }), ...base }; break;
       case 'chapterTitle': current = { ...base, kind, title: name, subtitle: '', duration: 2.5,
         ...(old?.kind === 'chapterTitle' && old.effect !== undefined ? { effect: old.effect } : {}),
         ...(old?.kind === 'chapterTitle' && old.backgroundId !== undefined ? { backgroundId: old.backgroundId } : {}),
@@ -645,7 +737,7 @@ export function applyTextScript(input: Project, source: string, sourceName?: str
       const labelSourceLine = nodeSourceLines.get(label.id)!;
       project.nodes.splice(project.nodes.indexOf(label), 1);
       usedIds.delete(label.id);
-      const node = begin(kind, textReference(label.name, label.id), original ?? input.nodes.find(node => node.id === label.id) ?? label, preserveOriginal);
+      const node = begin(kind, textReference(label.name, label.id), original ?? oldNodesById.get(label.id) ?? label, preserveOriginal);
       delete node.textHeading;
       if (label.flowchart) node.flowchart = label.flowchart; else delete node.flowchart;
       nodeSourceLines.set(node.id, labelSourceLine);
@@ -667,7 +759,7 @@ export function applyTextScript(input: Project, source: string, sourceName?: str
     if (read.spans.length || read.pauses.length) writeLineMarks(line, { spans: [...(line.textSpans ?? []), ...read.spans], pauses: [...(line.textPauses ?? []), ...read.pauses] }, line.text);
     if (syntax === 'quoted' && valid && (row || separator === '\n')) quotedDialogueRows.set(line, sourceLineNumber); else quotedDialogueRows.delete(line);
   };
-  const addDialogue = (speaker: string, text: string, continuation = false, recordSource = true, silent = false) => {
+  const addDialogue = (speaker: string | { id: string; name: string }, text: string, continuation = false, recordSource = true, silent = false) => {
     const syntax: TextMarkupSyntax = pendingMarkupDeclaration ? 'quoted' : 'legacy';
     if (pendingMarkupDeclaration) continuation = false;
     pendingMarkupDeclaration = undefined;
@@ -684,9 +776,10 @@ export function applyTextScript(input: Project, source: string, sourceName?: str
       return;
     }
     let speakerId: string | undefined;
-    if (speaker && !['旁白', '叙述', 'narrator'].includes(speaker.toLowerCase())) {
-      let character = named(project.characters, speaker);
-      if (!character) { character = { id: key('character', speaker), name: reference(speaker).name, color: palette[project.characters.length % palette.length], expressions: [] }; project.characters.push(character); }
+    if (typeof speaker !== 'string' || speaker && !narratorName.test(speaker)) {
+      const ref = typeof speaker === 'string' ? reference(speaker) : speaker;
+      let character = ref.id ? project.characters.find(item => item.id === ref.id) : named(project.characters, ref.name);
+      if (!character) { character = { id: ref.id ?? key('character', ref.name), name: ref.name, color: palette[project.characters.length % palette.length], expressions: [] }; project.characters.push(character); }
       speakerId = character.id;
     }
     const line: StoryLine = { id: pendingLineId && !usedLineIds.has(pendingLineId) ? pendingLineId : key('line', `${node.id}/${node.lines.length}`), ...(speakerId ? { speakerId } : {}), text: '', actions: pendingActions, ...(pendingVoiceId ? { voiceId: pendingVoiceId } : {}) };
@@ -775,7 +868,7 @@ export function applyTextScript(input: Project, source: string, sourceName?: str
         // The editor hides identity markers. A command inserted immediately
         // before a passage's first visible line may precede its marker; keep
         // it with that passage instead of manufacturing an empty dialogue.
-        const original = input.nodes.find(node => node.id === ref.id);
+        const original = oldNodesById.get(ref.id);
         if (original?.kind !== 'passage' && (pendingActions.length || pendingVoiceId || pendingTextPresentation || pendingLineId)) addDialogue('旁白', '', false, false);
         if (current?.kind === 'passage' && current.id === declaredPassageId && !current.lines.length) {
           const previousId = current.id, line = nodeSourceLines.get(previousId)!;
@@ -825,7 +918,7 @@ export function applyTextScript(input: Project, source: string, sourceName?: str
             const firstSourceLine = pendingLocations[0]?.sourceLine;
             const node = beginOperation('passage', moduleReference);
             node.name = moduleName;
-            const original = input.nodes.find(item => item.id === node.id);
+            const original = oldNodesById.get(node.id);
             if (isStandaloneNode(original) && original.textHeading !== false) delete node.textHeading;
             if (firstSourceLine) nodeSourceLines.set(node.id, Math.min(nodeSourceLines.get(node.id)!, firstSourceLine));
           }
@@ -886,7 +979,11 @@ export function applyTextScript(input: Project, source: string, sourceName?: str
         continue;
       }
       if (name === '文字演出' || name === '文字样式') {
-        try { pendingTextPresentation = parseTextPresentation(project, value); }
+        try {
+          if (!textPresentations.has(value)) textPresentations.set(value, parseTextPresentation(project, value));
+          const appearance = textPresentations.get(value);
+          pendingTextPresentation = appearance ? cloneData(appearance) : undefined;
+        }
         catch (error) { issue(error instanceof Error ? error.message : '文字演出设置无效。', index + 1, current?.id); }
         continue;
       }
@@ -906,6 +1003,10 @@ export function applyTextScript(input: Project, source: string, sourceName?: str
       if (name === '演出实例') {
         const snapshotReference = value.match(/^(.*?)\s+使用【([a-z][a-z0-9_]{0,63})】$/);
         const ref = reference(snapshotReference?.[1] ?? value);
+        if (!oldLines) {
+          oldLines = new Map();
+          for (const node of input.nodes) if (node.kind === 'passage') for (const line of node.lines) oldLines.set(line.id, line);
+        }
         const sourceLine = oldLines.get(ref.id ?? ref.name);
         const snapshotId = snapshotReference?.[2] ?? key('performance', ref.id ?? ref.name);
         let snapshot = project.effects.find(effect => effect.id === snapshotId);
@@ -918,6 +1019,46 @@ export function applyTextScript(input: Project, source: string, sourceName?: str
         pendingLocations.push({ sourceLine: index + 1, actionCount: pendingActions.length });
         if (sourceLine && !pendingLineId) pendingLineId = sourceLine.id;
         if (!snapshotReference && sourceLine?.voiceId) pendingVoiceId = sourceLine.voiceId;
+        continue;
+      }
+      if (name === '玩法预设') {
+        if (pendingActions.length || pendingVoiceId || pendingTextPresentation || pendingLineId) addDialogue('旁白', '', false, false);
+        try {
+          const identity = argumentText(bindArguments(value, [{ name: '预设' }], true).values[0]);
+          const preset = named(project.gamePresets ?? [], identity);
+          if (!preset) throw new Error(`玩法预设不存在或名称有歧义：${identity || '未选择'}。请先在当前作品添加预设，再选择准确名称。`);
+          const ports = uiPageInterface(project, preset.pageId)?.inputs ?? [];
+          const fields = [{ name: '预设', aliases: [] }, ...ports.map(port => ({ id: port.id, name: presetPortReference(port.name, port.id), aliases: [port.name] }))];
+          const bound = bindArguments(value, fields);
+          for (const { token } of bound.bindings) {
+            if (!token.name || reference(token.name).id) continue;
+            const label = token.name.toLowerCase();
+            if (fields.filter(field => ['id' in field ? field.id : undefined, field.name, ...field.aliases].some(candidate => candidate?.toLowerCase() === label)).length > 1) throw new Error(`玩法参数名称有歧义：${token.name}。请从补全列表选择具体输入。`);
+          }
+          const node = beginOperation('minigame', `玩法 ${preset.name}`.slice(0, 120));
+          if (node.kind !== 'minigame') throw new Error('无法创建玩法调用。');
+          node.template = 'preset'; node.presetId = preset.id;
+          delete node.presetInputs; delete node.presetOutputs;
+          delete node.success; delete node.failure; delete node.cancel; delete node.transitions;
+          presetDeclarations.set(node, { sourceLine: index + 1, inputs: ports.flatMap((port, portIndex) => {
+            const raw = bound.values[portIndex + 1];
+            return raw ? [{ id: port.id, raw }] : [];
+          }), results: [] });
+        } catch (error) { issue(error instanceof Error ? error.message : '玩法预设参数无效。', index + 1, current?.id); }
+        continue;
+      }
+      if (name === '玩法结果' || Object.hasOwn(gamePresetExit, name)) {
+        const declaration = current?.kind === 'minigame' ? presetDeclarations.get(current) : undefined;
+        if (!current || !declaration) { issue(`@${name} 需要写在 @玩法预设 后面。`, index + 1, current?.id); continue; }
+        if (name === '玩法结果') declaration.results.push({ value, sourceLine: index + 1 });
+        else try {
+          const port = gamePresetExit[name as keyof typeof gamePresetExit];
+          if (explicit.has(`${current.id}/${port}`)) throw new Error(`@${name} 不能重复填写。`);
+          const target = argumentText(bindArguments(value, commandSignature(name)!.parameters).values[0]);
+          if (!target) throw new Error(`@${name} 需要跳转目标，或填写“无”。`);
+          if (target !== '无') links.push({ nodeId: current.id, port, name: target, sourceLine: index + 1 });
+          explicit.add(`${current.id}/${port}`);
+        } catch (error) { issue(error instanceof Error ? error.message : '玩法出口无效。', index + 1, current.id); }
         continue;
       }
       if (['实例', '复用节点', '节点实例', '互动实例', '小游戏实例'].includes(name)) {
@@ -946,7 +1087,9 @@ export function applyTextScript(input: Project, source: string, sourceName?: str
         catch (error) { issue(error instanceof Error ? error.message : '跳转转场格式无效。', index + 1); continue; }
         if (transition) {
           const node = beginOperation('jump', `跳转 ${reference(transition.target).name}`);
-          links.push({ nodeId: node.id, port: 'target', name: transition.target, sourceLine: index + 1, transition: transition.transition });
+          if (transition.target === '无') {
+            if (node.kind === 'jump') node.sceneTransition = { ...transition.transition, fromSceneId: node.sceneId };
+          } else links.push({ nodeId: node.id, port: 'target', name: transition.target, sourceLine: index + 1, transition: transition.transition });
           current = undefined; declaredPassageId = undefined;
           continue;
         }
@@ -963,7 +1106,7 @@ export function applyTextScript(input: Project, source: string, sourceName?: str
         if (current?.kind !== 'choice') beginOperation('choice', `选择 ${project.nodes.length + 1}`);
         const choice = current as Extract<StoryNode, { kind: 'choice' }>;
         const parts = value.split(/\s*(?:->|→|前往)\s*/);
-        const original = input.nodes.find(node => node.id === choice.id);
+        const original = oldNodesById.get(choice.id);
         const oldChoice = original?.kind === 'choice' ? original.choices.find(item => item.text === parts[0] && !choice.choices.some(option => option.id === item.id)) ?? original.choices[choice.choices.length] : undefined;
         const marked = pendingChoiceId?.nodeId === choice.id ? pendingChoiceId.id : undefined;
         pendingChoiceId = undefined;
@@ -1036,6 +1179,12 @@ export function applyTextScript(input: Project, source: string, sourceName?: str
       continue;
     }
     if (/^[@／/]/.test(trimmed)) { issue(`未找到指令：${trimmed}`, index + 1, current?.id); continue; }
+    const quotedSpeaker = trimmed.match(quotedSpeakerHead);
+    if (quotedSpeaker) {
+      addDialogue({ id: quotedSpeaker[2], name: JSON.parse(quotedSpeaker[1]) }, trimmed.slice(quotedSpeaker[0].length));
+      wasBlank = false;
+      continue;
+    }
     // Chapter-like titles in imported prose often contain a colon, for
     // example “琼.第一回：归（崇祯五年）”. Detect them before the dialogue
     // pattern so they do not become a character named after the title.
@@ -1070,8 +1219,8 @@ export function applyTextScript(input: Project, source: string, sourceName?: str
   }
   for (const node of project.nodes) {
     if (node.kind !== 'passage' || instances.has(node.id)) continue;
-    const original = input.nodes.find(previous => previous.id === node.id);
-    preserveLineIds(original?.kind === 'passage' ? original.lines : [], node.lines, node.id, pinnedLines);
+    const original = oldNodesById.get(node.id);
+    preserveLineIds(original?.kind === 'passage' ? original.lines : [], node.lines, node.id, pinnedLines, usedLineIds);
   }
   if (!project.nodes.some(node => node.kind === 'start') && !entryReference) {
     const first = project.nodes[0];
@@ -1084,13 +1233,20 @@ export function applyTextScript(input: Project, source: string, sourceName?: str
     const ending = begin('end', '故事结束');
     nodeSourceLines.delete(ending.id);
   }
-  project.entryId = project.nodes.find(node => node.id === input.entryId)?.id ?? project.nodes[0].id;
+  const nodesById = firstById(project.nodes);
+  const nodesByScene = groupBy(project.nodes, node => node.sceneId);
+  project.entryId = nodesById.get(input.entryId)?.id ?? project.nodes[0].id;
   for (const [index, node] of project.nodes.entries()) {
     if (!explicit.has(`${node.id}/next`) && ['start', 'passage', 'set', 'call', 'chapterTitle'].includes(node.kind)) Object.assign(node, { next: project.nodes[index + 1]?.id });
   }
   const retainedEntries = new Map<string, string>();
+  let oldNodesByScene: Map<string, StoryNode[]> | undefined;
+  let retainedNodesById: Map<string, StoryNode> | undefined;
+  const entryLinks = new Map<string, typeof links[number]>();
+  for (const link of links) if (link.port === 'next' && !entryLinks.has(link.nodeId)) entryLinks.set(link.nodeId, link);
   const retainSceneEntry = (targetScene: Project['scenes'][number]) => {
-    const originalMembers = input.nodes.filter(item => item.sceneId === targetScene.id);
+    oldNodesByScene ??= groupBy(input.nodes, node => node.sceneId);
+    const originalMembers = oldNodesByScene.get(targetScene.id) ?? [];
     const start = originalMembers.find(item => item.kind === 'start');
     const entry = start?.kind === 'start' && start.next ? input.nodes.find(item => item.id === start.next) : originalMembers.find(item => item.kind !== 'start');
     if (!entry) return;
@@ -1105,15 +1261,17 @@ export function applyTextScript(input: Project, source: string, sourceName?: str
     // Imported prose may explicitly call a scene that is authored visually.
     // Retain only that entry's reachable dependencies, with their original IDs.
     const pending = [entry.id];
-    const kept = new Set(project.nodes.map(node => node.id));
-    const originals = new Map(input.nodes.map(node => [node.id, node]));
+    retainedNodesById ??= new Map(input.nodes.map(node => [node.id, node]));
     while (pending.length) {
       const id = pending.pop()!;
-      if (kept.has(id)) continue;
-      const original = originals.get(id);
+      if (nodesById.has(id)) continue;
+      const original = retainedNodesById.get(id);
       if (!original) continue;
-      kept.add(id);
-      project.nodes.push(cloneData(original));
+      const retained = cloneData(original);
+      project.nodes.push(retained);
+      nodesById.set(id, retained);
+      const members = nodesByScene.get(retained.sceneId);
+      if (members) members.push(retained); else nodesByScene.set(retained.sceneId, [retained]);
       keepScene(original.sceneId);
       for (const edge of targets(original)) if (edge.target) pending.push(edge.target);
     }
@@ -1124,40 +1282,42 @@ export function applyTextScript(input: Project, source: string, sourceName?: str
     if (resolving.has(targetScene.id)) return;
     const nextResolving = new Set(resolving).add(targetScene.id);
     if (!project.scenes.some(scene => scene.id === targetScene.id)) retainSceneEntry(targetScene);
-    const members = project.nodes.filter(node => node.sceneId === targetScene.id);
+    const members = nodesByScene.get(targetScene.id) ?? [];
     const start = members.find(node => node.kind === 'start');
     const retained = retainedEntries.get(targetScene.id);
-    if (retained) return project.nodes.find(node => node.id === retained);
+    if (retained) return nodesById.get(retained);
     if (start) {
       // A caller may appear before the destination's start command. Resolve
       // its authored link first instead of choosing an unrelated first block.
-      const entryLink = links.find(link => link.nodeId === start.id && link.port === 'next');
+      const entryLink = entryLinks.get(start.id);
       if (entryLink) return resolveTarget(entryLink.name, start, nextResolving).target;
-      if (start.next) return project.nodes.find(node => node.id === start.next);
+      if (start.next) return nodesById.get(start.next);
       if (explicit.has(`${start.id}/next`)) return;
     }
     return members.find(node => node.kind !== 'start');
   };
   const resolveTarget = (value: string, sourceNode?: StoryNode, resolving = new Set<string>()): { target?: StoryNode; ambiguous?: boolean } => {
     const ref = reference(value);
-    const scenes = [...new Map([...input.scenes, ...project.scenes].map(scene => [scene.id, scene])).values()];
-    const chapters = [...new Map([...input.chapters, ...project.chapters].map(chapter => [chapter.id, chapter])).values()];
-    const identified = project.nodes.find(node => node.id === (ref.id ?? ref.name));
+    const identified = nodesById.get(ref.id ?? ref.name);
     if (identified) return { target: identified };
+    const scenesById = new Map([...input.scenes, ...project.scenes].map(scene => [scene.id, scene]));
+    const chaptersById = new Map([...input.chapters, ...project.chapters].map(chapter => [chapter.id, chapter]));
+    const scenes = [...scenesById.values()], chapters = [...chaptersById.values()];
     const chapterEntry = (id: string) => sceneEntry(project.scenes.find(scene => scene.chapterId === id) ?? scenes.find(scene => scene.chapterId === id), resolving);
-    const chapter = chapters.find(chapter => chapter.id === (ref.id ?? ref.name));
-    const scene = scenes.find(scene => scene.id === (ref.id ?? ref.name));
+    const chapter = chaptersById.get(ref.id ?? ref.name);
+    const scene = scenesById.get(ref.id ?? ref.name);
     if (ref.id || chapter || scene) return { target: chapter ? chapterEntry(chapter.id) : sceneEntry(scene, resolving) };
+    const parsedScenesById = firstById(project.scenes);
     const candidates = project.nodes.filter(node => {
-      const owner = project.scenes.find(scene => scene.id === node.sceneId);
-      const chapter = chapters.find(chapter => chapter.id === owner?.chapterId);
+      const owner = parsedScenesById.get(node.sceneId);
+      const chapter = owner && chaptersById.get(owner.chapterId);
       return node.name === ref.name || `${owner?.name}/${node.name}` === ref.name || `${chapter?.name}/${owner?.name}/${node.name}` === ref.name;
     });
     const local = candidates.filter(node => node.sceneId === sourceNode?.sceneId);
     const nodes = local.length ? local : candidates;
     if (nodes.length) return nodes.length === 1 ? { target: nodes[0] } : { ambiguous: true };
-    const matches = scenes.filter(scene => scene.name === ref.name || `${chapters.find(chapter => chapter.id === scene.chapterId)?.name}/${scene.name}` === ref.name);
-    const owner = project.scenes.find(scene => scene.id === sourceNode?.sceneId);
+    const matches = scenes.filter(scene => scene.name === ref.name || `${chaptersById.get(scene.chapterId)?.name}/${scene.name}` === ref.name);
+    const owner = sourceNode && parsedScenesById.get(sourceNode.sceneId);
     const localScenes = matches.filter(scene => scene.chapterId === owner?.chapterId);
     const destinations = localScenes.length ? localScenes : matches;
     if (destinations.length) return destinations.length === 1 ? { target: sceneEntry(destinations[0], resolving) } : { ambiguous: true };
@@ -1165,7 +1325,7 @@ export function applyTextScript(input: Project, source: string, sourceName?: str
     return matchingChapters.length > 1 ? { ambiguous: true } : { target: matchingChapters[0] ? chapterEntry(matchingChapters[0].id) : undefined };
   };
   for (const link of links) {
-    const node = project.nodes.find(node => node.id === link.nodeId)!;
+    const node = nodesById.get(link.nodeId)!;
     const { target, ambiguous } = resolveTarget(link.name, node);
     if (!target) { issue(ambiguous ? `跳转目标名称有歧义，请选择具体目录项：${link.name}` : `找不到跳转目标或目标没有可执行入口：${link.name}`, link.sourceLine, node.id); continue; }
     if (node.kind === 'choice') node.choices.find(option => option.id === link.port)!.target = target.id;
@@ -1173,28 +1333,68 @@ export function applyTextScript(input: Project, source: string, sourceName?: str
     if (link.transition && node.kind === 'jump') node.sceneTransition = { ...link.transition, fromSceneId: node.sceneId, toSceneId: target.sceneId };
     if (node.kind !== 'choice' && target.kind === 'passage' && target.lines[0]) locations.push({ sourceLine: link.sourceLine, nodeId: target.id, line: target.lines[0], reference: true });
   }
-  for (const link of links) {
-    const node = project.nodes.find(node => node.id === link.nodeId)!;
-    if (!['jump', 'start', 'passage', 'set'].includes(node.kind)) continue;
-    const firstTarget = node.kind === 'jump' ? node.target : 'next' in node ? node.next : undefined;
-    if (!firstTarget) continue;
-    const seen = new Set<string>([node.id]);
-    let target = project.nodes.find(item => item.id === firstTarget);
+  for (const [node, declaration] of presetDeclarations) {
+    const preset = project.gamePresets!.find(item => item.id === node.presetId)!;
+    const definition = uiPageInterface(project, preset.pageId);
+    try {
+      const supplied = Object.fromEntries(declaration.inputs.map(({ id, raw }) => {
+        const port = definition!.inputs.find(input => input.id === id)!;
+        const resources = presetInputResources(project, preset.pageId, port.dataType);
+        const label = argumentText(raw);
+        if (!resources) return [id, port.dataType === 'string' ? label : argumentValue(raw)];
+        if (!label || label === '无') return [id, ''];
+        const resource = named(resources, label);
+        if (!resource) throw new Error(`玩法输入「${port.name}」的资源不存在或名称有歧义：${label}。`);
+        return [id, resource.id];
+      }));
+      if (declaration.inputs.length) node.presetInputs = gamePresetInputSchema.parse(supplied);
+    } catch (error) { issue(error instanceof Error ? error.message : '玩法输入无效。', declaration.sourceLine, node.id); }
+    const outputs = new Map<string, string>();
+    for (const result of declaration.results) try {
+      for (const token of argumentTokens(result.value)) {
+        if (!token.name || !token.raw) throw new Error('玩法结果格式为：页面结果=作品参数。');
+        const output = named(definition?.outputs ?? [], token.name);
+        const variable = named(project.variables, argumentText(token.raw));
+        if (!output) throw new Error(`页面结果不存在或名称有歧义：${token.name}。`);
+        if (!variable) throw new Error(`找不到作品参数或名称有歧义：${token.raw}。`);
+        if (outputs.has(output.id)) throw new Error(`页面结果「${output.name}」不能重复绑定。`);
+        outputs.set(output.id, variable.id);
+      }
+    } catch (error) { issue(error instanceof Error ? error.message : '玩法结果无效。', result.sourceLine, node.id); }
+    try {
+      if (outputs.size) node.presetOutputs = gamePresetOutputSchema.parse(Object.fromEntries(outputs));
+      gamePresetCall(project, node);
+    } catch (error) { issue(error instanceof Error ? error.message : '玩法调用无效。', declaration.sourceLine, node.id); }
+  }
+  const emptyCycles = new Map<string, boolean>();
+  const reachesEmptyCycle = (firstTarget: string) => {
+    const seen = new Set<string>();
+    let target = nodesById.get(firstTarget), cyclic = false;
     while (target) {
-      if (target.kind === 'passage' && target.lines.some(line => line.text.trim() || line.actions.flatMap(action => action.kind === 'effect' ? expandEffect(project, action.effectId) : [action]).some(action => action.kind === 'pause' && action.seconds > 0 || 'wait' in action && action.wait))) break;
-      if (seen.has(target.id)) { issue(`跳转会形成没有对白或等待的空循环：${link.name}`, link.sourceLine, node.id); break; }
+      const known = emptyCycles.get(target.id);
+      if (known !== undefined) { cyclic = known; break; }
+      if (seen.has(target.id)) { cyclic = true; break; }
       seen.add(target.id);
+      if (target.kind === 'passage' && target.lines.some(line => line.text.trim() || line.actions.flatMap(action => action.kind === 'effect' ? expandEffect(project, action.effectId) : [action]).some(action => action.kind === 'pause' && action.seconds > 0 || 'wait' in action && action.wait))) break;
       const next = target.kind === 'jump' ? target.target : target.kind === 'start' || target.kind === 'passage' || target.kind === 'set' ? target.next : undefined;
       if (!next) break;
-      target = project.nodes.find(item => item.id === next);
+      target = nodesById.get(next);
     }
+    for (const id of seen) emptyCycles.set(id, cyclic);
+    return cyclic;
+  };
+  for (const link of links) {
+    const node = nodesById.get(link.nodeId)!;
+    if (!['jump', 'start', 'passage', 'set'].includes(node.kind)) continue;
+    const firstTarget = node.kind === 'jump' ? node.target : 'next' in node ? node.next : undefined;
+    if (firstTarget && reachesEmptyCycle(firstTarget)) issue(`跳转会形成没有对白或等待的空循环：${link.name}`, link.sourceLine, node.id);
   }
   if (entryReference) {
     const { target, ambiguous } = resolveTarget(entryReference.value);
     if (target) project.entryId = target.id;
     else issue(ambiguous ? `故事入口名称有歧义：${entryReference.value}` : `找不到故事入口：${entryReference.value}`, entryReference.sourceLine);
   }
-  const sourceMap = locations.map(({ line, ...location }) => ({ ...location, lineId: line.id })).sort((a, b) => a.sourceLine - b.sourceLine);
+  const sourceMap = locations.map(({ line, ...location }) => ({ ...location, lineId: line.id }));
   const nodeLocations = [...nodeSourceLines].map(([nodeId, sourceLine]) => ({ nodeId, sourceLine })).sort((a, b) => a.sourceLine - b.sourceLine);
   const calledGraphs = new Set(project.nodes.flatMap(node => node.kind === 'passage' ? node.lines.flatMap(line => line.actions.flatMap(action => action.kind === 'blueprint' ? [action.blueprintId] : [])) : []));
   for (const graph of availablePerformanceBlueprints(project)) if (calledGraphs.has(graph.id)) installPerformanceBlueprint(project, graph);
@@ -1229,10 +1429,11 @@ export function applyTextScript(input: Project, source: string, sourceName?: str
   }
   sourceMap.sort((a, b) => a.sourceLine - b.sourceLine);
   pruneStoryGroups(project);
-  return { project, issues, sourceMap, nodeLocations };
+  return { project: withAuthorWorkflowFormat(project, input), issues, sourceMap, nodeLocations };
 }
 
 export function actionText(project: Project, action: StageAction): string {
+  const trackText = (track?: number) => track === undefined ? '' : `，轨道=${track}`;
   const asset = (id: string) => {
     const item=project.assets.find(item=>item.id===id);
     return !item?id:named(project.assets.filter(a=>a.kind===item.kind),item.name)?.id===id?item.name:textReference(item.name,id);
@@ -1240,15 +1441,20 @@ export function actionText(project: Project, action: StageAction): string {
   const character = (id: string) => project.characters.find(item => item.id === id)?.name ?? id;
   switch (action.kind) {
     case 'background': return `@背景：${serializeParameterValue(asset(action.assetId))}${action.transition !== 'dissolve' ? '，转场=' + ({ none: '无', fade: '淡入淡出', move: '移动', dissolve: '溶解' }[action.transition]) : ''}${action.duration !== undefined ? '，时长=' + action.duration : ''}${action.wait !== undefined ? '，等待完成=' + (action.wait ? '是' : '否') : ''}`;
-    case 'music': return `@背景音乐：${serializeParameterValue(asset(action.assetId) + (action.loop ? ' 循环' : ' 不循环'))}${action.fade !== .5 ? '，淡入=' + action.fade : ''}`;
+    case 'music': return `@背景音乐：${serializeParameterValue(asset(action.assetId) + (action.loop ? ' 循环' : ' 不循环'))}${action.fade !== .5 ? '，淡入=' + action.fade : ''}${trackText(action.track)}`;
     case 'sound': return `@音效：${serializeParameterValue(asset(action.assetId))}`;
     case 'unlock': return `@解锁素材：${serializeParameterValue(asset(action.assetId))}`;
-    case 'stopMusic': return `@停止音乐：${action.fade}`;
+    case 'stopMusic': return `@停止音乐：${action.fade}${trackText(action.track)}`;
+    case 'musicVolume': return `@音乐音量：${action.volume}${trackText(action.track)}${action.fade ? '，秒数=' + action.fade : ''}`;
     case 'hideInterface': return '@隐藏界面';
     case 'showInterface': return '@显示界面';
     case 'startDialogue': return '@开始台词演出';
     case 'pause': return `@等待：${action.seconds}`;
-    case 'hide': return `@隐藏角色：${character(action.characterId)}${action.transition !== 'dissolve' ? '，转场=' + ({ none: '无', fade: '淡入淡出', move: '移动', dissolve: '溶解' }[action.transition]) : ''}${action.duration !== undefined ? '，时长=' + action.duration : ''}${action.wait !== undefined ? '，等待完成=' + (action.wait ? '是' : '否') : ''}${actorInstanceNumber(action.instanceId) === 1 ? '' : action.instanceId ? '，' + (actorInstanceNumber(action.instanceId) === undefined ? '实例ID=' : '第几个=') + action.instanceId : ''}`;
+    case 'hide': {
+      const fields: string[] = [];
+      appendActorMotionText(project, action.characterId, 'exit', action.actorMotion, (name, value) => fields.push(name + '=' + serializeParameterValue(value)));
+      return `@隐藏角色：${character(action.characterId)}${action.transition !== 'dissolve' ? '，转场=' + ({ none: '无', fade: '淡入淡出', move: '移动', dissolve: '溶解' }[action.transition]) : ''}${action.duration !== undefined ? '，时长=' + action.duration : ''}${action.wait !== undefined ? '，等待完成=' + (action.wait ? '是' : '否') : ''}${actorInstanceNumber(action.instanceId) === 1 ? '' : action.instanceId ? '，' + (actorInstanceNumber(action.instanceId) === undefined ? '实例ID=' : '第几个=') + action.instanceId : ''}${fields.length ? '，' + fields.join('，') : ''}`;
+    }
     case 'show': {
       const fields: string[] = [];
       const add = (name: string, value: string | number) => fields.push(name + '=' + serializeParameterValue(value));
@@ -1277,6 +1483,8 @@ export function actionText(project: Project, action: StageAction): string {
           add(label + '秒数', rule.duration);
         }
       }
+      appendActorMotionText(project, action.characterId, 'enter', action.actorMotion, add);
+      appendActorMotionText(project, action.characterId, 'exit', action.actorExitMotion, add);
       return '@显示角色' + (fields.length ? '：' + fields.join('，') : '');
     }
     case 'shake': return `@震动：${action.direction === 'horizontal' ? '横向' : '纵向'}${action.duration !== undefined || action.amplitude !== undefined || action.wait !== undefined ? `，${action.duration ?? 0.6}，${action.amplitude ?? 20}，${action.wait === false ? '否' : '是'}` : ''}`;
@@ -1286,6 +1494,7 @@ export function actionText(project: Project, action: StageAction): string {
       const graph = availablePerformanceBlueprints(project).find(item => item.id === action.blueprintId);
       const parameters = Object.entries(action.inputs ?? {}).map(([id, value]) => {
         const pin = graph?.exposedInputs.find(pin => pin.id === id);
+        if (typeof value === 'object') return `${textReference(pin?.name ?? id, id)}=${JSON.stringify(value)}`;
         if (typeof value === 'string' && graph && blueprintActorInstanceTargets(graph, id, { blueprints: availablePerformanceBlueprints(project) }).length) {
           return `${textReference(pin?.name ?? id, id)}=${serializeParameterValue(value === '' ? '' : actorInstanceNumber(value) ?? value)}`;
         }
@@ -1388,10 +1597,11 @@ export function textPresentationText(project: Project, look?: TextPresentation, 
   return values.length ? [`@文字演出：${values.join('，')}`] : [];
 }
 
+const textPresentationParameters = commandSignature('文字演出')!.parameters;
+const textPresentationParamIndex = new Map(textPresentationParameters.map((item, index) => [item.name, index]));
 function parseTextPresentation(project: Project, value: string): TextPresentation | undefined {
-  const parameters = commandSignature('文字演出')!.parameters;
-  const raw = bindArguments(value, parameters).values;
-  const field = (name: string) => { const text = raw[parameters.findIndex(item => item.name === name)]; return text === undefined ? undefined : argumentValue(text); };
+  const raw = bindArguments(value, textPresentationParameters).values;
+  const field = (name: string) => { const text = raw[textPresentationParamIndex.get(name) ?? -1]; return text === undefined ? undefined : argumentValue(text); };
   const present = (name: string) => { const text = field(name); return text === undefined || text === '' ? undefined : text; };
   const word = <T extends string>(name: string, words: Record<T, string>, aliases: Record<string, T> = {}): T | undefined => {
     const text = present(name);
@@ -1517,19 +1727,94 @@ function flowchartHeadingOptions(options: StoryNode['flowchart'], flowStylesById
   const fields = [options?.visible === undefined ? '' : '流程图=' + (options.visible ? '是' : '否'), options?.name ? '显示名称=' + JSON.stringify(options.name) : '', options?.styleId ? '样式=' + JSON.stringify(textReference(flowStylesById.get(options.styleId)?.name ?? '缺失样式', options.styleId)) : ''].filter(Boolean);
   return fields.length ? '(' + fields.join('，') + ')' : '';
 }
-export function projectToText(project: Project): string {
+type TextPassage = Extract<StoryNode, { kind: 'passage' }>;
+
+function passageTextBody(project: Project, node: TextPassage, speakerLabel: (id?: string) => string, assetsById: ReadonlyMap<string, { name: string }>): string {
+  const output: string[] = [];
+  for (const line of node.lines) {
+    output.push(`@对白标记：${line.id}`);
+    output.push(...linePerformanceText(project, node, line));
+    if (!line.silent) output.push(...playbackText(line.playback));
+    if (line.voiceId) output.push(`@配音：${textReference(assetsById.get(line.voiceId)?.name ?? '配音', line.voiceId)}`);
+    if (!line.silent) output.push(...textPresentationText(project, line.textPresentation));
+    if (!line.silent) output.push(...dialogueMarkupRows(project, line, `${speakerLabel(line.speakerId)}：`));
+    else output.push(standaloneText(isStandaloneNode(node) ? node.name : undefined, line.playback));
+  }
+  return output.join('\n');
+}
+
+function sameTextContext(left: object, right: object, excluded: ReadonlySet<string>): boolean {
+  const leftKeys = Object.keys(left).filter(key => !excluded.has(key)), rightKeys = Object.keys(right).filter(key => !excluded.has(key));
+  return leftKeys.length === rightKeys.length && leftKeys.every(key => Object.hasOwn(right, key) && Object.is((left as Record<string, unknown>)[key], (right as Record<string, unknown>)[key]));
+}
+
+type TextContextField = { reference: WeakRef<object> } | { value: unknown };
+
+function textContextSnapshot(project: Project, excluded: ReadonlySet<string>): Map<string, TextContextField> {
+  return new Map<string, TextContextField>(Object.entries(project).filter(([key]) => !excluded.has(key)).map(([key, value]) => [key,
+    value !== null && typeof value === 'object' ? { reference: new WeakRef(value) } : { value }]));
+}
+
+function matchesTextContext(context: ReadonlyMap<string, TextContextField>, project: Project, excluded: ReadonlySet<string>): boolean {
+  const keys = Object.keys(project).filter(key => !excluded.has(key));
+  return context.size === keys.length && keys.every(key => {
+    const field = context.get(key);
+    if (!field) return false;
+    const value = project[key as keyof Project];
+    if ('value' in field) return Object.is(field.value, value);
+    const previous = field.reference.deref();
+    return previous !== undefined && Object.is(previous, value);
+  });
+}
+
+export function createProjectTextWriter(): (immutableProject: Project) => string {
+  let context: Map<string, TextContextField> | undefined;
+  let previousNodes: WeakRef<Project['nodes']> | undefined;
+  let previousText: string | undefined;
+  let bodies = new WeakMap<TextPassage, string>();
+  const rootExclusions = new Set(['nodes', 'scriptText']), nodeExclusions = new Set(['lines']);
+  return immutableProject => {
+    const beforeNodes = previousNodes?.deref();
+    const reusable = context && beforeNodes && matchesTextContext(context, immutableProject, rootExclusions) && (beforeNodes === immutableProject.nodes || beforeNodes.length === immutableProject.nodes.length && beforeNodes.every((node, index) => {
+      const next = immutableProject.nodes[index];
+      return node === next || node.kind === 'passage' && next.kind === 'passage' && sameTextContext(node, next, nodeExclusions);
+    }));
+    if (reusable && beforeNodes === immutableProject.nodes && previousText !== undefined) return previousText;
+    if (!reusable) bodies = new WeakMap();
+    const text = writeProjectText(immutableProject, bodies);
+    context = textContextSnapshot(immutableProject, rootExclusions);
+    previousNodes = new WeakRef(immutableProject.nodes);
+    previousText = text;
+    return text;
+  };
+}
+
+export function projectToText(project: Project): string { return writeProjectText(project); }
+
+function writeProjectText(project: Project, bodies?: WeakMap<TextPassage, string>): string {
   const output: string[] = [];
   const scenesByChapter = groupBy(project.scenes, scene => scene.chapterId);
   const nodesByScene = groupBy(project.nodes, node => node.sceneId);
   const nodesById = firstById(project.nodes);
   const scenesById = firstById(project.scenes);
   const charactersById = firstById(project.characters);
+  const charactersByName = groupBy(project.characters, character => character.name);
   const assetsById = firstById(project.assets);
   const variablesById = firstById(project.variables);
   const instancesById = firstById(project.ui.instances);
   const flowStylesById = firstById(project.ui.flowStyles);
   const graphsById = firstById(projectGraphs(project));
   const name = (id?: string) => id ? textReference(nodesById.get(id)?.name ?? '缺失节点', id) : '无';
+  const speakerLabel = (id?: string) => {
+    const character = id ? charactersById.get(id) : undefined;
+    if (!character) return '旁白';
+    const { name, id: characterId } = character;
+    const simple = !!name && name === name.trim() && !/^[@／/#;]/.test(name) && !/[:："\r\n]/.test(name) && !reference(name).id;
+    const unambiguous = charactersById.has(name) ? charactersById.get(name)?.id === characterId : charactersByName.get(name)?.length === 1;
+    if (simple && unambiguous && name.length <= 40 && !narratorName.test(name) && name !== '效果' && name !== '效果定义') return name;
+    const identified = textReference(name, characterId);
+    return simple && identified.length <= 40 ? identified : textReference(JSON.stringify(name), characterId);
+  };
   const ordered = project.chapters.flatMap(chapter => (scenesByChapter.get(chapter.id) ?? []).flatMap(scene => nodesByScene.get(scene.id) ?? []));
   const following = new Map(ordered.map((node, index) => [node.id, ordered[index + 1]]));
   const nextLines = (node: StoryNode, target?: string) => target && following.get(node.id)?.id === target && following.get(node.id)?.textHeading === false ? [] : [`@跳转：${name(target)}`];
@@ -1548,16 +1833,9 @@ export function projectToText(project: Project): string {
         const nodeReference = textReference(node.name, node.id);
         output.push(node.textHeading === false || isStandaloneNode(node) ? `@节点标记：${nodeReference}` : `# 段落${flowchartHeadingOptions(node.flowchart, flowStylesById)}：${nodeReference}`);
         if (node.kind === 'passage') {
-          for (const line of node.lines) {
-            output.push(`@对白标记：${line.id}`);
-            output.push(...linePerformanceText(project, node, line));
-            if (!line.silent) output.push(...playbackText(line.playback));
-            if (line.voiceId) output.push(`@配音：${textReference(assetsById.get(line.voiceId)?.name ?? '配音', line.voiceId)}`);
-            if (!line.silent) output.push(...textPresentationText(project, line.textPresentation));
-            const speaker = charactersById.get(line.speakerId ?? '')?.name ?? '旁白';
-            if (!line.silent) output.push(...dialogueMarkupRows(project, line, `${speaker}：`));
-            else output.push(standaloneText(isStandaloneNode(node) ? node.name : undefined, line.playback));
-          }
+          const cached = bodies?.get(node), body = cached ?? passageTextBody(project, node, speakerLabel, assetsById);
+          if (body) output.push(body);
+          if (bodies && cached === undefined) bodies.set(node, body);
           output.push(...nextLines(node, node.next));
         } else if (node.kind === 'start') output.push('@开始', ...nextLines(node, node.next));
         else if (node.kind === 'chapterTitle') {
@@ -1568,6 +1846,25 @@ export function projectToText(project: Project): string {
         else if (node.kind === 'choice' && !/[\r\n]/.test(node.prompt) && !node.choices.some(choice => choice.condition || /[\r\n]|->|→/.test(choice.text))) output.push(`@选择：${node.prompt}`, ...node.choices.flatMap(choice => [...(node.transitions && Object.keys(node.transitions).length ? [`@选项标记：${choice.id}`] : []), `@选项：${choice.text} -> ${name(choice.target)}`]));
         else if (node.kind === 'condition') output.push(`@条件：${textCondition(project, node.condition)}`, `@满足：${name(node.yes)}`, `@不满足：${name(node.no)}`);
         else if (node.kind === 'set') output.push(`@设置：${node.when ? '如果 ' + textCondition(project, node.when) + '，' : ''}${parameterReference(variablesById.get(node.variableId) ?? { id: node.variableId, name: '已删除参数' })} ${node.operation === 'add' ? '+=' : '='} ${(() => { const variable = variablesById.get(node.variableId); return variable?.type === 'asset' ? JSON.stringify(parameterAssetText(project, variable, node.value)) : typeof node.value === 'string' ? JSON.stringify(node.value) : node.value; })()}`, ...nextLines(node, node.next));
+        else if (node.kind === 'minigame' && node.template === 'preset' && node.presetId) {
+          const preset = project.gamePresets?.find(item => item.id === node.presetId), pageId = preset?.pageId ?? '';
+          const definition = uiPageInterface(project, pageId);
+          const inputs = Object.entries(node.presetInputs ?? {}).map(([id, value]) => {
+            const port = definition?.inputs.find(item => item.id === id);
+            const resource = port && typeof value === 'string' && presetInputResources(project, pageId, port.dataType)?.find(item => item.id === value);
+            const text = resource ? presetArgumentReference(resource.name, resource.id) : typeof value === 'string' ? JSON.stringify(value) : serializeParameterValue(value);
+            return `${presetPortReference(port?.name ?? id, id)}=${text}`;
+          });
+          output.push(`@玩法预设：${[presetArgumentReference(preset?.name ?? '缺失预设', node.presetId), ...inputs].join('，')}`);
+          for (const [id, variableId] of Object.entries(node.presetOutputs ?? {})) {
+            const port = definition?.outputs.find(item => item.id === id);
+            output.push(`@玩法结果：${presetPortReference(port?.name ?? id, id)}=${presetArgumentReference(variablesById.get(variableId)?.name ?? '缺失参数', variableId)}`);
+          }
+          for (const [label, port] of Object.entries(gamePresetExit)) {
+            const target = node[port];
+            if (target) output.push(`@${label}：${presetArgumentReference(nodesById.get(target)?.name ?? '缺失节点', target)}`);
+          }
+        }
         else if (node.kind === 'jump' || node.kind === 'call') {
           if (node.kind === 'jump' && node.sceneTransition) {
             output.push(jumpCommandText(name(node.target), node.sceneTransition));
@@ -1586,5 +1883,5 @@ export function projectToText(project: Project): string {
 }
 
 export function importedTextProject(text: string, name: string): TextParseResult {
-  return applyTextScript(createProject(name.replace(/\.[^.]+$/, '').slice(0, 200) || '导入作品'), text, name);
+  return applyTextScript(createAuthoringProject(name.replace(/\.[^.]+$/, '').slice(0, 200) || '导入作品'), text, name);
 }

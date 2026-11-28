@@ -22,10 +22,12 @@ export function AiSettings({ bridge, onSaved }: { bridge: StudioBridge; onSaved?
   const [ready, setReady] = useState(false), [busy, setBusy] = useState(false);
   const [models, setModels] = useState<string[]>([]), [loadingModels, setLoadingModels] = useState(false);
   const [message, setMessage] = useState(''), [error, setError] = useState('');
+  const [confirmReload, setConfirmReload] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false), [loading, setLoading] = useState(true);
   const [outdated, setOutdated] = useState(false);
   const [operation, setOperation] = useState<'save' | 'test' | 'models' | 'reset'>();
   const request = useRef<{ id: string; cancelled: boolean; kind: 'save' | 'test' | 'models' | 'reset' } | undefined>(undefined), loadVersion = useRef(0);
+  const addressInput = useRef<HTMLInputElement>(null), reloadButton = useRef<HTMLButtonElement>(null), focusAfterRead = useRef(false);
   const mounted = useRef(false), dirty = useRef(false), savedView = useRef<AiConfigView | undefined>(undefined);
   const onSavedRef = useRef(onSaved); onSavedRef.current = onSaved;
   const editConfig = (value: AiConfig) => { dirty.current = true; setConfig(value); };
@@ -56,7 +58,7 @@ export function AiSettings({ bridge, onSaved }: { bridge: StudioBridge; onSaved?
   const readConfig = async () => {
     if (!bridge.getAiConfig || request.current) return;
     const version = ++loadVersion.current;
-    setLoading(true); setError(''); setMessage('');
+    setLoading(true); setError(''); setMessage(''); setConfirmReload(false);
     try {
       const view = await bridge.getAiConfig();
       if (mounted.current && version === loadVersion.current) acceptView(view);
@@ -76,6 +78,12 @@ export function AiSettings({ bridge, onSaved }: { bridge: StudioBridge; onSaved?
       if (request.current) void activity.stopAll().catch(() => undefined);
     };
   }, [bridge]);
+  useEffect(() => {
+    if (loading || !focusAfterRead.current) return;
+    focusAfterRead.current = false;
+    if (ready && !saved?.loadIssue) addressInput.current?.focus();
+    else reloadButton.current?.focus();
+  }, [loading, ready, saved]);
   const save = async (test: boolean) => {
     const saveConfig = bridge.saveAiConfig;
     if (!saveConfig || !ready || loading || outdated || request.current || activity.busy()) return;
@@ -149,13 +157,17 @@ export function AiSettings({ bridge, onSaved }: { bridge: StudioBridge; onSaved?
   const blocked = !!issue && issue.kind !== 'keyUnavailable';
   const editable = desktopAi && ready && !loading && !busy && !activityBusy && !blocked;
   const canSave = editable && !outdated && (issue?.kind !== 'keyUnavailable' || !!apiKey.trim() || clearKey);
-  return <div className="ai-settings"><div className="ai-settings-heading"><h3>AI 服务</h3>{desktopAi && <button type="button" className="text-button" aria-label="重新读取配置" title="重新读取配置，会替换这里尚未保存的输入" disabled={busy || loading || activityBusy} onClick={() => void readConfig()}><RefreshCw size={13} />重新读取</button>}</div><p className="muted">填写地址、密钥和模型即可使用，支持 OpenAI 兼容接口和本地服务。</p>
+  const reload = () => { focusAfterRead.current = true; void readConfig(); };
+  const restore = () => { if (dirty.current && !outdated) setConfirmReload(true); else reload(); };
+  return <div className="ai-settings"><div className="ai-settings-heading"><h3>AI 服务</h3>{desktopAi && <button ref={reloadButton} type="button" className="text-button" aria-label="重新读取配置" title="从本机重新读取 AI 配置" disabled={busy || loading || activityBusy} onClick={restore}><RefreshCw size={13} />重新读取</button>}</div><p className="muted">AI 助手是可选工具，不连接服务也可以继续写作。支持兼容 OpenAI 的接口和本地服务。</p>
+    {desktopAi && <p className="ai-settings-local-note">「保存 AI 配置」仅写入本机；发送、获取模型列表和测试连接才会访问你填写的服务。</p>}
+    {confirmReload && <div className="ai-config-recovery"><strong>替换未保存的输入？</strong><p>重新读取会用本机已保存的地址、密钥设置和模型替换这里的输入。</p><div className="ai-recovery-actions"><button type="button" className="small-button" disabled={busy || loading || activityBusy} onClick={reload}>放弃输入并重新读取</button><button type="button" className="text-button" autoFocus onClick={() => { setConfirmReload(false); addressInput.current?.focus(); }}>继续填写</button></div></div>}
     {!desktopAi && <div className="ai-mode-notice" role="alert"><strong>请在桌面版使用 AI</strong><p>浏览器模式仍可编辑和保存工程。</p></div>}
     {loading && <p role="status">正在读取 AI 配置…</p>}
     {outdated && <p className="ai-config-conflict" role="alert">配置已在其他窗口更新。这里未保存的输入已保留，请先复制需要的内容，再点“重新读取”后保存。</p>}
     {desktopAi && (issue || !ready && !loading) && <div className="ai-config-recovery" role="alert">
       <strong>{issue?.kind === 'keyUnavailable' ? '需要重新设置密钥' : 'AI 配置暂时不可用'}</strong>
-      <p>{issue?.message ?? '读取失败，请重试。'}</p>
+      <p>{issue?.message ?? '本机配置尚未读取。请点「重新读取」，不会向服务发送请求。'}</p>
       {issue?.kind === 'keyUnavailable' && <p>重新填写密钥后保存；无密钥的服务可在“更多连接设置”中移除旧密钥。</p>}
       {issue?.canReset && bridge.resetAiConfig && !confirmReset && <div className="ai-recovery-actions"><button type="button" disabled={busy || loading || activityBusy} onClick={() => setConfirmReset(true)}>备份并重新配置</button></div>}
       {confirmReset && <div className="ai-reset-confirm"><p>先保留原配置文件，再恢复默认连接设置。聊天记录与工程不受影响。</p>
@@ -163,7 +175,7 @@ export function AiSettings({ bridge, onSaved }: { bridge: StudioBridge; onSaved?
       </div>}
     </div>}
     <fieldset disabled={!editable}>
-      <Field label="API 地址" hint="填写服务商提供的 API 根地址（例如 https://api.openai.com/v1），也可填写完整的 /chat/completions 地址。"><input aria-label="AI API 地址" value={config.baseUrl} onChange={event => { editConfig({ ...config, baseUrl: event.target.value }); setModels([]); }} spellCheck={false} /></Field>
+      <Field label="API 地址" hint="填写服务商提供的 API 根地址（例如 https://api.openai.com/v1），也可填写完整的 /chat/completions 地址。"><input ref={addressInput} aria-label="AI API 地址" value={config.baseUrl} onChange={event => { editConfig({ ...config, baseUrl: event.target.value }); setModels([]); }} spellCheck={false} /></Field>
       <Field label="API 密钥" hint={saved?.hasKey ? '已设置。留空保留现有密钥；更换服务域名时需要重新填写。' : '本地服务若不需要密钥，可以留空。'}><input type="password" autoComplete="off" aria-label="AI API 密钥" value={apiKey} onChange={event => { dirty.current = true; setKey(event.target.value); setClearKey(false); setModels([]); }} placeholder={saved?.hasKey && !clearKey ? '已设置，留空保留' : '按服务商要求填写'} /></Field>
       <div className="ai-model-section">
         <div className="ai-model-heading"><strong>模型</strong><button type="button" className="text-button" disabled={!bridge.listAiModels || !config.baseUrl.trim() || !!issue || outdated} onClick={() => void fetchModels()}><RefreshCw size={14} aria-hidden="true" />{loadingModels ? '正在获取模型…' : '获取模型列表'}</button></div>
@@ -177,7 +189,7 @@ export function AiSettings({ bridge, onSaved }: { bridge: StudioBridge; onSaved?
       </details>
     </fieldset>
     <p className="ai-storage-note">{!desktopAi ? '密钥仅在桌面版中设置。' : saved?.keyStorage === 'session' ? '当前密钥仅本次打开有效，退出后需重新输入。' : saved?.keyStorage === 'encrypted' ? '密钥已在本机加密保存，不进入工程和游戏。' : '尚未保存密钥；本地服务可留空。'}</p>
-    <div className="ai-setting-actions"><button type="button" className="small-button" disabled={!canSave} onClick={() => void save(false)}>{operation === 'save' ? '正在保存…' : '保存 AI 配置'}</button><button type="button" className="primary" disabled={!canSave || !config.model.trim()} onClick={() => void save(true)}>{operation === 'test' ? '正在连接…' : '保存并测试连接'}</button>{busy && (operation === 'test' || operation === 'models') && <button type="button" className="small-button" disabled={request.current?.cancelled} onClick={stopRequest}>停止请求</button>}</div>
+    <div className="ai-setting-actions"><button type="button" className="primary" disabled={!canSave} onClick={() => void save(false)}>{operation === 'save' ? '正在保存…' : '保存 AI 配置'}</button><button type="button" className="small-button" title="保存后向当前服务发送测试请求" disabled={!canSave || !config.model.trim() || !bridge.testAi} onClick={() => void save(true)}>{operation === 'test' ? '正在连接…' : '保存并测试连接'}</button>{busy && (operation === 'test' || operation === 'models') && <button type="button" className="small-button" disabled={request.current?.cancelled} onClick={stopRequest}>停止请求</button>}</div>
     {message && <p role="status">{message}</p>}{error && <p role="alert" className="ai-error">{error}</p>}
   </div>;
 }

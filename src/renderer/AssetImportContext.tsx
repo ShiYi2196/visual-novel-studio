@@ -1,11 +1,12 @@
 import { createContext } from 'react';
 import type { AssetImportOptions } from '../core/bridge';
 import type { Asset, Project } from '../core/model';
+import type { DiscoveredAssets } from '../core/asset-library';
 
 export const AssetImportContext = createContext<((options: AssetImportOptions) => Promise<Asset | undefined>) | undefined>(undefined);
 
 /** Merge imported resources only; a file dialog must not overwrite concurrent edits. */
-export function mergeImportedAssets(project: Project, imported: Project) {
+export function mergeImportedAssets(project: Project, imported: DiscoveredAssets) {
   const ids = new Set(project.assets.map(asset => asset.id));
   const added = imported.assets.filter(asset => !ids.has(asset.id));
   project.assets.push(...added);

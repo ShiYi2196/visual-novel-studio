@@ -5,6 +5,8 @@ import { resolveUiHierarchy, reparentUiComponent } from '../src/core/ui-hierarch
 import { resolveUiLayout, uiGeometryContains, uiTransformPoint, uiTransformVector, uiInverse, uiLayoutProblem, recoverUiLayout, uiLayoutPropertyFields, uiLayoutObservationProperties } from '../src/core/ui-layout';
 import { transformUiLayoutRect } from '../src/core/ui-transform';
 import { uiProperties, uiPropertyApplies, uiPropertyDefault, uiPropertyDefaults, uiPropertyValueProblem } from '../src/core/ui-properties';
+import { isUiAnimationProperty } from '../src/core/ui-animation';
+import { applyUiAnimationTrackSnapshot, uiAnimationInitial } from '../src/core/ui-animation-clips';
 import { appendUiPreviewEvent, previewUiLogic, type UiPreviewEvent } from '../src/core/ui-logic-preview';
 import { validateProject } from '../src/core/validate';
 import { validateBlueprints } from '../src/core/blueprint-validation';
@@ -113,12 +115,29 @@ test('layout versions and future fields round-trip; recovery is explicit and rev
   const restored=recoverUiLayout(saved);assert.equal(restored.version,1);assert.deepEqual(JSON.parse(restored.recovery!),f.panel.layout);assert.equal(saved.layout!.version,9);
 });
 
-test('layout property capabilities are typed, shared and do not falsely advertise animation',()=>{
+test('layout property capabilities allow animation only for scale and rotation',()=>{
   const f=createUiLayoutFixture();
-  for(const property of Object.keys(uiLayoutPropertyFields) as (keyof typeof uiLayoutPropertyFields)[]){const info=uiProperties[property];assert.equal(info.writable&&info.readable&&info.bindable&&info.preview&&info.runtime,true);assert.equal(info.animated,false);assert.equal(uiPropertyApplies(f.items[0],property,f.project),true);}
+  const animated = new Set<string>(['scaleX', 'scaleY', 'layoutRotation']);
+  for (const property of Object.keys(uiLayoutPropertyFields) as (keyof typeof uiLayoutPropertyFields)[]) {
+    const info = uiProperties[property];
+    assert.equal(info.writable && info.readable && info.bindable && info.preview && info.runtime, true, property);
+    assert.equal(info.animated, animated.has(property), property);
+    assert.equal(isUiAnimationProperty(property), animated.has(property), property);
+    assert.equal(uiPropertyApplies(f.items[0], property, f.project), true, property);
+  }
   for(const property of uiLayoutObservationProperties.filter(p=>!['scrollX','scrollY'].includes(p)))assert.equal(uiProperties[property].writable,false);
   assert.ok(uiPropertyValueProblem(f.project,'anchorX',2));assert.ok(uiPropertyValueProblem(f.project,'scaleX',Infinity));assert.ok(uiPropertyValueProblem(f.project,'scrollMode','diagonal'));
   assert.equal(uiPropertyValueProblem(f.project,'scaleX',-1),undefined);assert.equal(uiPropertyDefault(f.project,f.panel,'scrollY'),0);
+});
+
+test('transform tracks interpolate from authored layout values without rewriting the source', () => {
+  const authored = c('animated', { layout: { version: 1, scaleX: 2, scaleY: .5, rotation: 14 } });
+  const frame = structuredClone(authored);
+  for (const [property, end, middle] of [['scaleX', 4, 3], ['scaleY', 1.5, 1], ['layoutRotation', 54, 34]] as const) {
+    applyUiAnimationTrackSnapshot(frame, { id: property, componentId: authored.id, property, keys: [{ id: 'end', time: 1, value: end, easing: 'linear' }] }, .5, authored);
+    near(uiAnimationInitial(frame, property), middle);
+  }
+  assert.deepEqual(authored.layout, { version: 1, scaleX: 2, scaleY: .5, rotation: 14 });
 });
 
 test('inactive scheme children cannot alter active default geometry or flow slots',()=>{

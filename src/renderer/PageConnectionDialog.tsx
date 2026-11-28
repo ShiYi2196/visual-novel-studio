@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
-import type { Project, VariableValue } from '../core/model';
+import type { PageValue, Project } from '../core/model';
 import { uiPage, uiPageOpenProblem } from '../core/ui-pages';
 import { uiPageInputValues } from '../core/ui-page-interface';
 import { UiPageArgumentsEditor } from './UiPageArgumentsEditor';
@@ -24,7 +24,7 @@ export function PageConnectionDialog({ project, pageId, commit, storyPosition, o
   const dialog = useRef<HTMLDialogElement>(null);
   const returnFocus = useRef(document.activeElement as HTMLElement | null);
   const page = uiPage(project, pageId), openProblem = uiPageOpenProblem(project, pageId);
-  const [inputs, setInputs] = useState<Record<string, VariableValue>>({});
+  const [inputs, setInputs] = useState<Record<string, PageValue>>({});
   const [saveMode, setSaveMode] = useState<'save' | 'load'>('load');
   const [destination, setDestination] = useState<'story' | 'button' | GameFlowPhase | 'resource'>(openProblem ? 'resource' : storyPosition?.nodeId ? 'story' : 'beforeTitle');
   const [opening, setOpening] = useState<UiPageOpening>();

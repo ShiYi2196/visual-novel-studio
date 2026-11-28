@@ -37,6 +37,7 @@ function slotsToSpans(slots: readonly (TextSpanStyle | undefined)[]): TextSpan[]
 
 /** Fit marks to the text: in range, ordered, non-overlapping, equal neighbours merged. */
 export function normalizeTextMarks(text: string, marks: TextMarks): Required<TextMarks> {
+  if (!marks.spans?.length && !marks.pauses?.length) return { spans: [], pauses: [] };
   const length = Array.from(text).length;
   const pauses = new Map<number, number>();
   for (const pause of marks.pauses ?? []) if (pause.seconds > 0 && pause.at <= length) pauses.set(pause.at, pause.seconds);
@@ -312,6 +313,10 @@ export function plainTextMarkupRange(row: string, start: number, end: number, sy
 
 /** Write a line as one row per line break, the inverse of `parseTextMarkup`. */
 export function textMarkupRows(line: MarkedLine, parameters: (style: TextSpanStyle) => string, syntax: TextMarkupSyntax = 'legacy'): string[] {
+  if (!hasTextMarks(line)) {
+    if (syntax === 'quoted') return line.text.split('\n').map(row => !row || /[〖〗\r]|^\s|\s$/u.test(row) ? `〖${JSON.stringify(row)}〗` : row);
+    if (!line.text.includes('〖')) return line.text.split('\n');
+  }
   const { spans, pauses } = normalizeTextMarks(line.text, lineMarks(line));
   const characters = Array.from(line.text), marked = spans.length > 0 || pauses.length > 0;
   const slots = styleSlots(characters.length, spans), waits = new Map(pauses.map(pause => [pause.at, pause.seconds]));
@@ -436,10 +441,12 @@ export const lineMarkupRows = (project: Project, line: MarkedLine, syntax: TextM
  * Every styled part of that one line is then quoted, including ordinary words
  * starting with a quote; no unversioned text is reinterpreted. */
 export function lineMarkupSyntax(project: Project, line: MarkedLine): TextMarkupSyntax {
+  const trimmedWords = /\r/.test(line.text) || line.text.split('\n').some(row => /^\s|\s$/u.test(row));
+  if (trimmedWords) return 'quoted';
+  if (!line.textSpans?.length) return 'legacy';
   const characters = Array.from(line.text);
   const { spans } = normalizeTextMarks(line.text, lineMarks(line));
-  const trimmedWords = /\r/.test(line.text) || line.text.split('\n').some(row => /^\s|\s$/u.test(row));
-  return trimmedWords || spans.some(span => characters.slice(span.start, span.end).some(character => /[〖〗\r\n]/.test(character))
+  return spans.some(span => characters.slice(span.start, span.end).some(character => /[〖〗\r\n]/.test(character))
     || span.style.fontAssetId && /[〖〗｜|，,=＝;；"“”'\\\r\n]/.test(project.assets.find(asset => asset.id === span.style.fontAssetId)?.name ?? '')) ? 'quoted' : 'legacy';
 }
 

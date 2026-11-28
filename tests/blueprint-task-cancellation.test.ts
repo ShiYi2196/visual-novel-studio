@@ -109,12 +109,20 @@ test('returning to title discards page tasks and pending media instead of drawin
   const page = { id: 'stage_page', name: '演出页面', modal: true, components: p.ui.components.map(c => ({ ...c, page: 'custom' as const })) };
   page.components.push({ id: 'back', kind: 'button', page: 'custom', text: '返回标题', action: 'mainMenu', x: .5, y: .8, width: .2, height: .1 });
   p.ui.customPages.push(page); p.ui.components = []; f.graph.uiPageId = page.id;
-  const state = previewUiLogic(p, page.components, page.id, {}, [click('play'), advance(.75), click('back'), advance(2)], { timed: true });
+  const sample = (events: UiPreviewEvent[]) => previewUiLogic(p, page.components, page.id, {}, events, { timed: true, host: 'story' });
+  const request = [click('play'), advance(.75), click('back')], asking = sample(request);
+  const confirmation = asking.layers.at(-1)!;
+  assert.equal(confirmation.pageId, 'ui:messageBox'); assert.equal(confirmation.nativeConfirm, true);
+  const answer = (value: boolean): UiPreviewEvent => ({ kind: 'confirm', requestId: confirmation.instance, value });
+  const cancelled = sample([...request, answer(false)]);
+  assert.equal(cancelled.pageId, page.id); assert.ok(cancelled.stageWaiting > 0);
+  assert.deepEqual(cancelled.pageResults.map(result => [result.pageId, result.reason]), [['ui:messageBox', 'cancelled']]);
+  const state = sample([...request, answer(true), advance(2)]);
   assert.equal(state.pageId, 'ui:main');
   assert.equal(state.stageWaiting, 0);
   assert.equal(state.stage.sample.visuals.length, 0);
   assert.equal(state.stage.audio[0].duration, 500);
-  assert.equal(state.pageResults[0].reason, 'navigated');
+  assert.deepEqual(state.pageResults.map(result => [result.pageId, result.reason]), [['ui:messageBox', 'completed'], [page.id, 'navigated']]);
   assert.equal(state.incomplete, false);
 });
 
@@ -139,6 +147,49 @@ test('a button callback stays busy while its earlier run waits on a page it open
   assert.equal(state.variables.result, '尚未返回');
   assert.equal(state.variables.after, 0);
   assert.equal(state.incomplete, false);
+});
+
+test('two buttons can run a shared delayed callback and each guards its own repeated activation', () => {
+  const f = fixture(), shared = f.addGraph('共享按钮回调');
+  const delay = f.add(shared, 'delay', { seconds: 1 });
+  f.chain(shared, f.increment(shared, shared.nodes[0], 'base_clicks'), delay);
+  f.increment(shared, delay, 'after');
+  const [first, second] = f.project.ui.components;
+  first.action = 'blueprint'; first.blueprintId = shared.id;
+  delete second.action; delete second.blueprintId; second.events = { onClick: shared.id };
+  const clicks = [click(first.id), click(first.id), click(second.id), click(second.id)];
+  const pending = f.sample(clicks);
+  assert.equal(pending.variables.base_clicks, 2);
+  assert.equal(pending.variables.after, 0);
+  const completed = f.sample([...clicks, advance(1.1)]);
+  assert.equal(completed.variables.after, 2);
+  assert.equal(completed.incomplete, false);
+});
+
+test('closing and reopening rejects the old gesture, keyboard activation and pending button callback', () => {
+  const f = fixture(), shared = f.addGraph('等候后更新');
+  const page = f.project.ui.customPages[0], button = page.components[1];
+  button.blueprintId = shared.id;
+  const delay = f.add(shared, 'delay', { seconds: 1 });
+  f.chain(shared, f.increment(shared, shared.nodes[0], 'base_clicks'), delay);
+  f.increment(shared, delay, 'after');
+  const open = click('open_button'), close = click('close_button');
+  const old = f.sample([open]).layers.at(-1)!.instance;
+  const events: UiPreviewEvent[] = [open, click(button.id), close, open];
+  const current = f.sample(events).layers.at(-1)!.instance;
+  assert.notEqual(current, old);
+  events.push({ kind: 'button', componentId: button.id, pageInstance: current, trigger: 'press' },
+    { kind: 'button', componentId: button.id, pageInstance: old, trigger: 'cancel' },
+    { kind: 'button', componentId: button.id, pageInstance: old, trigger: 'release', inside: true },
+    { kind: 'click', componentId: button.id, pageInstance: old }, advance(1.1));
+  const pending = f.sample(events);
+  assert.equal(pending.layers.at(-1)!.components.find(row => row.component.id === button.id)?.state, 'pressed');
+  assert.equal(pending.variables.base_clicks, 1);
+  assert.equal(pending.variables.after, 1);
+  const completed = f.sample([...events, { kind: 'button', componentId: button.id, pageInstance: current, trigger: 'release', inside: true }, advance(1.1)]);
+  assert.equal(completed.variables.base_clicks, 2);
+  assert.equal(completed.variables.after, 2);
+  assert.equal(completed.incomplete, false);
 });
 
 test('repeated nonwaiting opens report alreadyOpen without replaying initialization', () => {
@@ -167,6 +218,6 @@ test('generated callbacks capture page tokens and cancellation guards cover loop
   assert.match(script, /call vn_blueprint_.* from vn_blueprint_nested_.*\n\s+if not vn_bp_task_alive\(vn_bp_task\):\n\s+\$ vn_bp_leave_frame\(\)\n\s+return/);
   assert.match(script, /call vn_confirm_prompt.*\n\s+if not vn_bp_task_alive\(vn_bp_task\):\n\s+\$ vn_bp_leave_frame\(\)\n\s+return/);
   assert.ok(screens.includes(`Function(vn_run_ui_show, "${f.show.id}", page_id="waiting_page")`));
-  assert.ok(screens.includes(`Function(vn_run_blueprint, "${f.closer.id}", page_id="waiting_page")`));
+  assert.ok(screens.includes(`Function(vn_run_blueprint, "${f.closer.id}", page_id="waiting_page", button_id="close_button")`));
   assert.ok(screens.includes('timer 0.5 repeat True action Function(vn_run_blueprint,'));
 });

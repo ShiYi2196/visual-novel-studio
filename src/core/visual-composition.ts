@@ -2,6 +2,7 @@ import { cloneData } from "./project-mutation";
 import { projectGraphs } from './project-resources';
 import { actionSchema, type Project, type VisualObject } from './model';
 import { applyVisualInputs, createVisualObject, retimeVisualObject, visualInputFields } from './visual-object';
+import { visualInputScalar } from './visual-parameters';
 
 export function assertCompositionInsertion(project: Pick<Project, 'blueprints' | 'timelinePresets'>, parentId: string, resourceId: string) {
   const visit = (id: string, stack: string[]) => {
@@ -33,7 +34,7 @@ export function compositionResourceRoot(project: Pick<Project, 'blueprints' | 't
     const link = graph!.links.find(item => item.toNodeId === node!.id && item.toPinId === 'object_' + field.key);
     const reader = graph!.nodes.find(item => item.id === link?.fromNodeId && item.type === 'getInput');
     const value = reader ? graph!.exposedInputs.find(item => item.id === reader.properties.inputId)?.defaultValue : node!.properties['object_' + field.key];
-    if (value !== undefined) values[field.key] = value;
+    if (value !== undefined) values[field.key] = visualInputScalar(field.name, value);
   }
   return applyVisualInputs(root, values);
 }
@@ -67,7 +68,7 @@ export function materializeVisualCompositions(project: Pick<Project, 'blueprints
     if (stack.includes(root.compositionId) || stack.length >= 16) throw new Error('组合资源不能循环嵌套，最多嵌套 16 层。');
     const source = instantiateVisualComposition(project, root.compositionId, root.instanceId);
     result = root.duration === source.duration ? source : retimeVisualObject(source, root.duration);
-    Object.assign(result, { name: root.name, layer: root.layer, startAt: root.startAt, width: root.width, height: root.height, keyframes: root.keyframes, parameterValues: root.parameterValues, wait: root.wait });
+    Object.assign(result, { name: root.name, layer: root.layer, startAt: root.startAt, width: root.width, height: root.height, keyframes: root.keyframes, variableFields: root.variableFields, parameterValues: root.parameterValues, wait: root.wait });
     result.maskAssetId = root.maskAssetId; result.dissolve = root.dissolve;
     // Instance animation is an additional transform; source effects remain authored in the resource.
     result.curves = root.curves;

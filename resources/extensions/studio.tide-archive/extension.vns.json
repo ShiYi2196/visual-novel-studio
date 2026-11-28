@@ -1,0 +1,26 @@
+{
+  "format": "vns-extension",
+  "formatVersion": 2,
+  "id": "studio.tide-archive",
+  "name": "潮痕档案 · 双点调查",
+  "version": "1.0.0",
+  "author": "叙事工坊",
+  "license": "CC0-1.0；原创布局、蓝图与文案，可使用、改写和分享。",
+  "description": "调查现场的两个物件，从所选调查点取得线索并返回剧本。标题、调查说明、两个调查点的名称和线索都可填写。",
+  "dependencies": [],
+  "bindings": [],
+  "provides": [
+    {
+      "kind": "gamePreset",
+      "id": "tide_quay_case",
+      "name": "信号室的夜潮"
+    }
+  ],
+  "project": "6d37a983b326d731dd112dc95c0902522d3c8744ecb89c9ab5787790fc906d0f",
+  "files": [
+    {
+      "path": "preview/cover.png",
+      "sha256": "4392b14cdc95a8ceab682bc4b4440d4dd25e03486807eacd4aaf457832960a3a"
+    }
+  ]
+}

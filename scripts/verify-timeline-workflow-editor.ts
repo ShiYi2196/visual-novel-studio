@@ -146,7 +146,23 @@ const gesture = async (item: Locator, delta: number, options: { edge?: 'left' | 
   const box = await handle.boundingBox(); assert.ok(box);
   const x = box.x + (options.edge ? box.width / 2 : Math.min(35, box.width / 2)), y = box.y + box.height / 2;
   await page!.mouse.move(x, y); await page!.mouse.down();
-  await page!.mouse.move(x + delta * await rootZoom(), y + (options.rowDelta ?? 0) * 54, { steps: 6 });
+  const dropX = x + delta * await rootZoom();
+  let dropY = y;
+  if (options.rowDelta) {
+    const geometry = await item.evaluate(async (element, { rowDelta, dropX }) => {
+      await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      const source = element.closest<HTMLElement>('.timeline-track[data-track-id]')!;
+      const tracks = Array.from(source.parentElement!.querySelectorAll<HTMLElement>(':scope > .timeline-track[data-track-id]'));
+      const target = tracks[tracks.indexOf(source) + rowDelta];
+      const rect = target.getBoundingClientRect(), dropY = rect.top + rect.height / 2;
+      const hit = document.elementFromPoint(dropX, dropY)?.closest<HTMLElement>('.timeline-track[data-track-id]');
+      return { source: source.dataset.trackId, target: target.dataset.trackId, hit: hit?.dataset.trackId, top: rect.top, bottom: rect.bottom, dropY };
+    }, { rowDelta: options.rowDelta, dropX });
+    report.crossTrackGesture = { ...geometry, startX: x, startY: y, dropX };
+    assert.equal(geometry.hit, geometry.target, '拖动前的实际落点必须命中预期主轨。');
+    dropY = geometry.dropY;
+  }
+  await page!.mouse.move(dropX, dropY, { steps: 6 });
   if (options.release !== false) await page!.mouse.up();
 };
 const shot = async (name: string) => {
@@ -308,7 +324,7 @@ try {
     await select(audioId);
     await expect(inspector().locator('.timeline-audio-properties')).toHaveCount(1);
     await expect(inspector().locator('.blueprint-properties')).toHaveCount(0);
-    await expect(inspector().getByText('灰色属性已关联参数，可在下方“可替换参数”中查看来源。', { exact: true })).toHaveCount(0);
+    await expect(inspector().getByText('灰色属性的值由变量或蓝图连线提供。', { exact: true })).toHaveCount(0);
     for (const label of ['音频片段名称', '音频片段时长', '音频截取起点', '音频片段音量', '音频淡入秒数', '音频淡出秒数']) await expect(inspector().getByLabel(label, { exact: true })).toHaveCount(1);
     const audioPlacement = await inspector().evaluate(panel => {
       const rect = (label: string) => panel.querySelector('[aria-label="' + label + '"]')!.getBoundingClientRect().toJSON();
@@ -317,22 +333,34 @@ try {
     assert.ok(audioPlacement.name.bottom <= audioPlacement.start.y && audioPlacement.start.bottom <= audioPlacement.track.y);
     assert.ok(Math.abs(audioPlacement.start.y - audioPlacement.duration.y) < 2);
     await expect(inspector().getByRole('button', { name: '浏览片段音频素材', exact: true })).toHaveCount(1);
-    const audioParameters = inspector().locator('.timeline-clip-parameters'); await expect(audioParameters).not.toHaveAttribute('open');
+    const audioParameters = inspector().locator('.timeline-clip-parameters'); await expect(audioParameters).not.toHaveAttribute('open'); await expect(audioParameters.locator(':scope > summary')).toHaveText('变量');
     await number('音频片段时长', 8); await number('音频截取起点', 1); await number('音频片段音量', 65); await number('音频淡入秒数', .5); await number('音频淡出秒数', .75);
     await audioParameters.locator(':scope > summary').click();
     await expect(audioParameters).toHaveAttribute('open');
-    const volumeParameter = audioParameters.locator('.timeline-parameter').filter({ has: page!.locator('span').filter({ hasText: /^片段音量$/ }) });
-    await expect(volumeParameter).toHaveCount(1); await volumeParameter.getByRole('button', { name: '设为参数', exact: true }).click();
+    const volumeParameter = audioParameters.locator('[data-parameter-key="clip_volume"]');
+    const audioSources = audioParameters.getByLabel('属性来源筛选', { exact: true }); await expect(audioSources).toHaveValue('public'); await expect(volumeParameter).toHaveCount(0);
+    const audioValue = field('音频片段音量');
+    const variableCount = async () => projectGraphs(await save()).find(item => item.id === graphId)!.exposedInputs.length;
+    const parameterCount = await variableCount(), propertyMenu = page!.getByRole('menu', { name: '属性操作', exact: true });
+    await audioSources.selectOption('all'); await volumeParameter.locator('.timeline-parameter-origin').click({ button: 'right' });
+    await expect(propertyMenu.getByRole('menuitem', { name: '设为变量', exact: true })).toBeVisible(); await page!.keyboard.press('Escape'); await expect(propertyMenu).toHaveCount(0); await audioSources.selectOption('public');
+    await audioValue.click({ button: 'right' }); await expect(propertyMenu.getByRole('menuitem', { name: '设为变量', exact: true })).toBeVisible();
+    await page!.keyboard.press('Escape'); await expect(propertyMenu).toHaveCount(0); assert.equal(await variableCount(), parameterCount);
+    await audioValue.click({ button: 'right' }); await propertyMenu.getByRole('menuitem', { name: '设为变量', exact: true }).click();
     await expect(field('音频片段音量')).toBeDisabled();
-    await expect(inspector().getByText('灰色属性已关联参数，可在下方“可替换参数”中查看来源。', { exact: true })).toBeVisible();
-    await expect(volumeParameter.getByRole('button', { name: '设为参数', exact: true })).toHaveCount(0);
+    await expect(inspector().getByText('灰色属性的值由变量或蓝图连线提供。', { exact: true })).toBeVisible();
+    await expect(volumeParameter.getByRole('button', { name: '设为时间轴变量', exact: true })).toHaveCount(0);
+    await expect(volumeParameter.locator('[data-source="public"]')).toContainText('时间轴变量 · 片段音量');
+    const clipVolume = volumeParameter.getByRole('spinbutton'); await expect(clipVolume).toHaveValue('65'); await clipVolume.fill('68'); await clipVolume.press('Tab'); await expect(audioValue).toHaveValue('68');
+    assert.equal(await variableCount(), parameterCount + 1);
     await shot('07-audio-parameters');
     await page!.getByRole('button', { name: '时间轴设置', exact: true }).click();
     await expect(page!.getByRole('region', { name: '时间轴设置', exact: true })).toBeVisible();
     const settingsParameters = page!.locator('.timeline-resource-parameters'); await expect(settingsParameters).not.toHaveAttribute('open');
-    await settingsParameters.locator(':scope > summary').click();
+    await settingsParameters.locator(':scope > summary').click(); await expect(settingsParameters.locator(':scope > summary')).toContainText('时间轴变量');
     const publicParameter = page!.locator('.timeline-public-parameter'); await expect(publicParameter).toHaveCount(1);
-    await publicParameter.locator('.timeline-parameter-default input').fill('0.7'); await publicParameter.locator('.timeline-parameter-default input').press('Tab');
+    await expect(publicParameter.getByLabel('变量名称 片段音量', { exact: true })).toHaveValue('片段音量');
+    const defaultVolume = publicParameter.locator('.timeline-parameter-default input'); await expect(defaultVolume).toHaveValue('68'); await defaultVolume.fill('70'); await defaultVolume.press('Tab');
     await page!.getByRole('button', { name: '返回片段属性', exact: true }).click();
     await expect(field('音频片段音量')).toHaveValue('70');
     const audioSaved = projectGraphs(await save()).find(item => item.id === graphId)!;
@@ -341,7 +369,7 @@ try {
     await page!.getByRole('button', { name: '时间轴设置', exact: true }).click(); await select(titleId);
     await expect(field('片段文字内容')).toHaveValue('第二回 · 山间归途');
     await expect(page!.getByRole('region', { name: '时间轴设置', exact: true })).toHaveCount(0);
-    checks.push('音频只有一套常用属性；可替换参数默认折叠，展开公开音量后基础值禁用，时间轴设置中默认值修改可回到片段生效，切换片段退出设置。');
+    checks.push('音频只有一套常用属性；变量默认折叠，右键创建音量变量后基础值禁用且来源提示更新，时间轴变量默认值可回到片段生效，切换片段退出设置。');
 
     phase = 'low zoom keyboard precision';
     await field('时间轴吸附').check();
@@ -400,8 +428,9 @@ try {
     const dragTrack = async (cancel: boolean) => {
       await trackHandle.scrollIntoViewIfNeeded();
       const handleBox = await trackHandle.boundingBox(); assert.ok(handleBox);
+      const nextTrack = await page!.locator(`.timeline-track[data-track-id="${orderBeforeDrag[1]}"]`).boundingBox(); assert.ok(nextTrack);
       await page!.mouse.move(handleBox.x + handleBox.width / 2, handleBox.y + handleBox.height / 2); await page!.mouse.down();
-      await page!.mouse.move(handleBox.x + handleBox.width / 2, handleBox.y + handleBox.height / 2 + 54, { steps: 6 });
+      await page!.mouse.move(handleBox.x + handleBox.width / 2, nextTrack.y + nextTrack.height / 2, { steps: 6 });
       if (cancel) await page!.keyboard.press('Escape');
       await page!.mouse.up();
     };
@@ -482,13 +511,13 @@ try {
 
     phase = 'paused video thumbnail and in-point';
     await select(videoId); await field('轨道缩放').selectOption('60');
-    const filmstrip = clip(videoId).locator('video.timeline-clip-filmstrip'); await expect(filmstrip).toHaveCount(1);
-    const mediaState = () => filmstrip.evaluate(element => {
-      const video = element as HTMLVideoElement;
-      return { paused: video.paused, time: video.currentTime, duration: video.duration, readyState: video.readyState };
-    });
-    // The editor serves local media through its own protocol. Read the actual
-    // rendered pixels, without weakening cross-origin canvas restrictions.
+    await canvas().evaluate(element => { element.scrollLeft = 0; });
+    const filmstrip = clip(videoId).locator('.timeline-video-thumbnail'), frames = filmstrip.locator('canvas.timeline-film-frame');
+    const mediaState = () => frames.evaluateAll(elements => elements.map(element => {
+      const frame = element as HTMLCanvasElement;
+      return { index: Number(frame.dataset.frameIndex), time: Number(frame.dataset.sourceTime), duration: Number(frame.dataset.sourceDuration) };
+    }));
+    const waitForStrip = () => expect.poll(async () => { const sampled = await mediaState(); return sampled.length > 1 && sampled.length <= 32 && sampled.every(frame => Number.isFinite(frame.time)); }, { timeout: 15000 }).toBe(true);
     const thumbnailPixels = async (evidence?: string) => {
       const bytes = await filmstrip.screenshot({ type: 'png', scale: 'css' }), png = PNG.sync.read(bytes);
       if (evidence) await fs.writeFile(path.join(output, evidence + '.png'), bytes);
@@ -501,31 +530,33 @@ try {
       }
       return { width: png.width, height: png.height, redCoverage: red / count, blueCoverage: blue / count };
     };
-    await expect.poll(async () => (await mediaState()).readyState).toBeGreaterThanOrEqual(2);
-    const red = await mediaState(); assert.ok(red.paused && red.time < .1 && Math.abs(red.duration - 6) < .2);
+    await waitForStrip(); await expect(filmstrip.locator('video')).toHaveCount(0);
+    const red = await mediaState(); assert.ok(red[0].index === 0 && red[0].time < .01 && Math.abs(red[0].duration - 6) < .2);
+    assert.ok(red.at(-1)!.time > 3 && red.at(-1)!.time < 4 && red.slice(1).every((frame, index) => frame.time > red[index].time));
     await expect.poll(async () => (await thumbnailPixels()).redCoverage).toBeGreaterThan(.3);
+    await expect.poll(async () => (await thumbnailPixels()).blueCoverage).toBeGreaterThan(.035);
     const redPixels = await thumbnailPixels('video-thumbnail-red');
     await field('轨道缩放').selectOption('240');
     await canvas().evaluate(element => { element.scrollLeft = element.scrollWidth; });
-    await expect(filmstrip).toHaveCount(0);
+    await expect(frames).toHaveCount(0);
     await canvas().evaluate(element => { element.scrollLeft = 0; });
-    await expect(filmstrip).toHaveCount(1);
-    await expect.poll(async () => (await mediaState()).readyState).toBeGreaterThanOrEqual(2);
-    await field('轨道缩放').selectOption('60');
+    await waitForStrip();
+    await field('轨道缩放').selectOption('60'); await expect.poll(mediaState).toEqual(red);
     await canvas().focus(); await page!.keyboard.press('Space'); await expect(playbackControl()).toHaveClass(/active/);
     await expect.poll(async () => Number((await field('当前时间').innerText()).split(' ')[0])).toBeGreaterThan(.25);
-    const playing = await mediaState(); assert.equal(playing.paused, true); assert.ok(Math.abs(playing.time - red.time) < .01);
+    const playing = await mediaState(); assert.deepEqual(playing, red); await expect(filmstrip.locator('video')).toHaveCount(0);
     await page!.keyboard.press('Space'); await expect(playbackControl()).not.toHaveClass(/active/);
     await number('视频素材入点', 3.5);
-    await expect.poll(async () => (await mediaState()).time).toBeCloseTo(3.5, 2);
+    await expect.poll(async () => (await mediaState())[0]?.time).toBeCloseTo(3.5, 2); await waitForStrip();
     await expect.poll(async () => (await thumbnailPixels()).blueCoverage).toBeGreaterThan(.3);
-    const blue = await mediaState(), bluePixels = await thumbnailPixels('video-thumbnail-blue'); assert.equal(blue.paused, true);
+    const blue = await mediaState(), bluePixels = await thumbnailPixels('video-thumbnail-blue');
+    assert.ok(blue.every(frame => frame.time >= 3.5 && frame.time < 6)); assert.ok(bluePixels.redCoverage < .05);
     await field('停止预览').click();
     await expect.poll(async () => Number((await field('当前时间').innerText()).split(' ')[0])).toBe(0);
-    assert.equal((await mediaState()).paused, true); assert.ok(Math.abs((await mediaState()).time - 3.5) < .01);
+    assert.deepEqual(await mediaState(), blue);
     assert.equal(visual(await save(), videoId, video.instanceId).action.mediaOffset, 3.5);
     report.videoThumbnail = { initial: red, duringPlayback: playing, afterInPoint: blue, redPixels, bluePixels }; await shot('09-video-static-thumbnail');
-    checks.push('根时间轴空格可播放／暂停，视频轨道封面始终暂停，不跟随预览播放；入点 3.5 秒后更新到蓝色帧，停止后保留该封面并保存入点。');
+    checks.push('根时间轴用连续静态画格呈现真实视频的红、蓝两段，滚出视口卸载，预览播放不改变画格；入点 3.5 秒后整带更新为蓝色，停止后保持并保存入点。');
 
     phase = 'save and reopen';
     const final = await save(); await fs.writeFile(path.join(output, 'saved-project-evidence.vns.json'), JSON.stringify(final, null, 2));

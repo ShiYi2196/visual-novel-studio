@@ -1,0 +1,147 @@
+import assert from 'node:assert/strict';
+import { expect, type Locator, type Page } from '@playwright/test';
+
+async function expectNoHorizontalOverflow(locator: Locator) {
+  await expect.poll(() => locator.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+}
+
+export async function verifyStoryUi(page: Page, shot: (name: string) => Promise<void>) {
+  const mode = (name: string) => page.getByRole('group', { name: '剧本编辑模式' }).getByRole('button', { name, exact: true });
+  const directory = page.getByRole('complementary', { name: '剧情目录', exact: true });
+  const preview = page.locator('.story-preview-content');
+  const firstModule = page.locator('.script-scroll .passage-section[data-node-kind="passage"]').first();
+  const initialLine = firstModule.getByRole('textbox', { name: '第1行对白', exact: true });
+  await page.locator('.view-tabs').getByRole('button', { name: '剧本', exact: true }).click();
+  await mode('模块编辑').click();
+  await expect(firstModule).toBeVisible();
+
+  const search = directory.getByRole('textbox', { name: '搜索剧情目录' });
+  const initialWords = await initialLine.inputValue();
+  assert.ok(initialWords.length > 0, '需要已保存的默认工程和首段对白');
+  await search.fill(initialWords.slice(0, 5));
+  await expect(directory.locator('.story-search-result')).toHaveCount(1);
+  await search.press('Enter');
+  await expect(firstModule.locator('.story-line.selected')).toHaveCount(1);
+  await directory.getByRole('button', { name: '清除剧情搜索', exact: true }).click();
+  await expect(search).toHaveValue('');
+  await expect(search).toBeFocused();
+  await directory.getByRole('button', { name: '收起剧情目录', exact: true }).click();
+  await page.getByRole('button', { name: '展开剧情目录', exact: true }).click();
+  await expect(directory.getByRole('button', { name: '添加章节', exact: true })).toBeVisible();
+  await expect(directory.getByRole('button', { name: '添加小章节', exact: true })).toBeVisible();
+  await directory.locator('.scene-row.active').getByRole('button', { name: '重命名小章节', exact: true }).click();
+  const sceneDialog = page.getByRole('dialog', { name: '重命名小章节', exact: true });
+  await sceneDialog.getByLabel('名称', { exact: true }).fill('不写入的小章节名');
+  await sceneDialog.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(directory.locator('.scene-row.active')).toContainText('开场');
+
+  await firstModule.getByRole('button', { name: '模块操作', exact: true }).click();
+  const moduleMenu = page.getByRole('menu', { name: '模块菜单', exact: true });
+  await moduleMenu.getByRole('menuitem', { name: '重命名', exact: true }).click();
+  const moduleName = firstModule.getByRole('textbox', { name: '模块名称', exact: true });
+  await moduleName.fill('不写入的模块名');
+  await moduleName.press('Escape');
+  await expect(firstModule.locator('.passage-header')).toHaveText('第一段');
+  await firstModule.getByRole('button', { name: '收起模块', exact: true }).click();
+  await expect(firstModule.locator('.module-body')).toHaveCount(0);
+  await expect(initialLine).toHaveCount(0);
+  await firstModule.getByRole('button', { name: '展开模块', exact: true }).click();
+  await expect(initialLine).toHaveValue(initialWords);
+  await shot('story-module-and-directory');
+
+  await mode('文本编辑').click();
+  const text = page.getByRole('textbox', { name: '中文文本剧本', exact: true });
+  const validSource = await text.inputValue();
+  await page.getByRole('button', { name: '插入指令', exact: true }).click();
+  const palette = page.getByRole('dialog', { name: '中文指令面板', exact: true });
+  await palette.getByRole('textbox', { name: '筛选中文指令', exact: true }).fill('等待');
+  await palette.locator('[data-node-picker-item="wait"]').click();
+  const parameters = page.getByRole('dialog', { name: '命令参数', exact: true });
+  await expect(parameters.getByRole('button', { name: '取消', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(parameters).toHaveCount(0);
+  await expect(text).toHaveValue(validSource);
+  await expect(text).toBeFocused();
+  const wordsAt = validSource.indexOf(initialWords);
+  assert.ok(wordsAt >= 0, '文本编辑中可找到夹具对白');
+  const draftAt = wordsAt === 0 ? 0 : validSource.lastIndexOf('\n', wordsAt - 1) + 1;
+  const draft = validSource.slice(0, draftAt) + '@等待：还未填秒数\n' + validSource.slice(draftAt);
+  await text.fill(draft);
+  await expect(page.locator('.story-text-draft-note')).toHaveAttribute('data-has-errors', 'true');
+  await mode('模块编辑').click();
+  await expect(mode('文本编辑')).toHaveAttribute('aria-pressed', 'true');
+  await expect(text).toHaveValue(draft);
+  await shot('story-text-retained-draft');
+  await text.fill(validSource);
+  await expect(page.locator('.story-text-draft-note')).toHaveAttribute('data-has-errors', 'false');
+  await page.getByRole('button', { name: '应用到项目', exact: true }).click();
+
+  await preview.getByRole('button', { name: '暂停实时预览', exact: true }).click();
+  await expect(preview).toHaveAttribute('data-preview-phase', 'suspended');
+  await expect(preview.locator('.text-live-preview')).toHaveCount(0);
+  await preview.getByRole('button', { name: '结构', exact: true }).click();
+  await expect(preview).toHaveAttribute('data-preview-phase', 'structure');
+  await expect(preview.locator('.text-preview-row.dialogue').filter({ hasText: initialWords })).toBeVisible();
+  await expect(preview.locator('.text-live-preview')).toHaveCount(0);
+  await preview.getByRole('button', { name: '画面', exact: true }).click();
+  await expect(preview).toHaveAttribute('data-preview-phase', 'suspended');
+  await preview.getByRole('button', { name: '恢复实时预览', exact: true }).click();
+  await expect(preview.locator('.text-live-preview')).toBeVisible();
+  await shot('story-text-preview-resumed');
+
+  await mode('流程编辑').click();
+  const flow = page.getByRole('region', { name: '剧本流程编辑', exact: true });
+  const canvas = flow.getByRole('region', { name: '流程图', exact: true });
+  await expect(canvas).toHaveAttribute('data-flow-scope', 'content');
+  await canvas.getByRole('button', { name: '适应全图', exact: true }).click();
+  await canvas.getByRole('button', { name: '打开章节：第一章', exact: true }).click();
+  await expect(canvas).toHaveAttribute('data-flow-scope', /^chapter:/);
+  await canvas.getByRole('button', { name: '适应全图', exact: true }).click();
+  const passage = canvas.getByRole('textbox', { name: '段落台词', exact: true });
+  const newWords = `${initialWords}船艏的灯也亮了。`;
+  await expect(passage).toHaveValue(`旁白：${initialWords}`);
+  await passage.fill(`旁白：${newWords}`);
+  await expect(passage).toHaveValue(`旁白：${newWords}`);
+  await passage.press('Escape');
+  await expect(preview).toContainText(newWords);
+  await shot('story-flow-inline-and-preview');
+
+  await mode('模块编辑').click();
+  await expect(initialLine).toHaveValue(newWords);
+  const divider = page.getByRole('separator', { name: '调整文本与预览宽度', exact: true });
+  const initialRatio = Number(await divider.getAttribute('aria-valuenow'));
+  for (let index = 0; index < 16; index++) await divider.press('ArrowRight');
+  await expect(divider).toHaveAttribute('aria-valuenow', '75');
+  await expectNoHorizontalOverflow(preview.locator('.preview-panel-heading'));
+  await page.getByLabel('添加剧情节点', { exact: true }).selectOption('interaction');
+  await preview.getByRole('button', { name: '编辑舞台', exact: true }).click();
+  const stage = preview.locator('.preview-interaction-stage');
+  await expect(stage.getByLabel('参考演出', { exact: true })).toHaveValue(':automatic');
+  await stage.getByLabel('参考演出', { exact: true }).selectOption({ label: '无参考演出' });
+  await stage.getByLabel('参考演出', { exact: true }).selectOption(':automatic');
+  await expectNoHorizontalOverflow(stage.locator('.stage-controls'));
+  const hotspot = stage.getByRole('button', { name: '互动区域 互动区域', exact: true });
+  await hotspot.scrollIntoViewIfNeeded();
+  const left = () => hotspot.evaluate(element => (element as HTMLElement).style.left);
+  const initialLeft = await left();
+  const drag = async () => {
+    const box = await hotspot.boundingBox();
+    assert.ok(box && box.width > 12 && box.height > 12, '互动区域可命中');
+    await page.mouse.move(box.x + box.width * .45, box.y + box.height * .45);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * .75, box.y + box.height * .45, { steps: 4 });
+    await expect.poll(left).not.toBe(initialLeft);
+  };
+  await drag();
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect.poll(left).toBe(initialLeft);
+  await drag();
+  await page.mouse.up();
+  await expect.poll(left).not.toBe(initialLeft);
+  await shot('story-stage-narrow');
+  await page.getByRole('button', { name: '撤销文本修改', exact: true }).click();
+  await expect.poll(left).toBe(initialLeft);
+  const stepsBack = Math.round((75 - initialRatio) / 2);
+  for (let index = 0; index < stepsBack; index++) await divider.press('ArrowLeft');
+}

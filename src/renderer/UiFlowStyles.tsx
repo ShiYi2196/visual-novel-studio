@@ -63,7 +63,7 @@ export function UiFlowStyles({ project, component, commit, assetUrl, selectedId,
   const edit = (change: (style: FlowStyle) => void, options?: { separate?: boolean }) => {
     if (!current || !active()) return;
     try {
-      commit('节点外观预设', draft => {
+      const result = commit('节点外观预设', draft => {
         if (!active() || draft.id !== project.id) return;
         const target = draft.ui.flowStyles?.find(style => style.id === selectedId);
         if (!target) return;
@@ -76,6 +76,7 @@ export function UiFlowStyles({ project, component, commit, assetUrl, selectedId,
         if (draft.ui.flowStyles?.some(style => style.id !== target.id && style.name.trim() === nextName)) throw new Error('已有同名预设，请换一个名称。');
         if (draft.scriptText) draft.scriptText.content = renameFlowStyleReferences(draft.scriptText.content, target.id, oldName, target.name);
       }, options);
+      if (result === false) return;
       setNotice('');
     } catch (error) { setNotice(error instanceof Error ? error.message : String(error)); }
   };
@@ -84,7 +85,7 @@ export function UiFlowStyles({ project, component, commit, assetUrl, selectedId,
     const id = makeId('flow_style');
     let written = false;
     try {
-      commit('添加节点外观预设', draft => {
+      const result = commit('添加节点外观预设', draft => {
         if (!active() || draft.id !== project.id) return;
         const available = draft.ui.flowStyles ?? [];
         if (available.length >= 128) throw new Error('节点外观预设已达 128 个，请先整理未使用的预设。');
@@ -93,6 +94,7 @@ export function UiFlowStyles({ project, component, commit, assetUrl, selectedId,
         (draft.ui.flowStyles ??= []).push({ id, name: availableFlowStyleName(available, copy ? copy.name + ' 副本' : '新预设'), ...(copy ? { skin: cloneData(copy.skin), style: cloneData(copy.style) } : {}) });
         written = true;
       }, { separate: true });
+      if (result === false) return;
     } catch (error) { setNotice(error instanceof Error ? error.message : String(error)); return; }
     if (written) { setNotice(''); onSelect(id); }
   };
@@ -100,12 +102,13 @@ export function UiFlowStyles({ project, component, commit, assetUrl, selectedId,
     if (!current || !active()) return;
     let removed = false;
     try {
-      commit('删除节点外观预设', draft => {
+      const result = commit('删除节点外观预设', draft => {
         if (!active() || draft.id !== project.id || !draft.ui.flowStyles?.some(style => style.id === selectedId)) return;
         if (flowStyleUsages(draft, selectedId).length) throw new Error('此预设仍有剧情引用，请先替换所有使用位置。');
         draft.ui.flowStyles = draft.ui.flowStyles.filter(style => style.id !== selectedId);
         removed = true;
       }, { separate: true });
+      if (result === false) return;
     } catch (error) { setNotice(error instanceof Error ? error.message : String(error)); return; }
     if (removed) { setNotice(''); onSelect(''); }
   };

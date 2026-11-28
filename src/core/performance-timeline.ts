@@ -13,7 +13,7 @@ import { performanceTiming, actionTiming } from './performance-timing';
 import { placeTimelineClip, timelineOverlap } from './timeline-editing';
 import { timelineSamplingGraphIds } from './timeline-sampling-scope';
 
-export const timelineNodeTypes = ['startDialogue', 'showBackground', 'showCharacter', 'hideCharacter', 'showChapter', 'camera', 'shake', 'playMusic', 'playSound', 'stopMusic'] as const;
+export const timelineNodeTypes = ['startDialogue', 'showBackground', 'showCharacter', 'hideCharacter', 'showChapter', 'camera', 'shake', 'playMusic', 'playSound', 'stopMusic', 'setMusicVolume'] as const;
 export interface TimelineClip { nodeId: string; trackId: string; at: number; duration: number; entranceDuration?: number }
 export interface TimelineTrack { id: string; name: string }
 export interface TimelineLifetime { nodeId: string; instanceId: string; name: string; kind: 'actor' | 'visual'; at: number; until: number; openEnded: boolean; persistent?: boolean; depth?: number; objectPath?: number[] }
@@ -25,7 +25,7 @@ const actorActionKey = (action: StageAction) => {
 
 /** Move an actor's display interval and its associated commands as one edit. */
 export function moveTimelineActorLifetime(project: Project, graph: BlueprintGraph, sourceId: string, at: number) {
-  const model = performanceTimeline(project, graph), rows = performanceLifetimes(project, graph);
+  const model = performanceTimeline(project, graph), rows = performanceLifetimes(project, graph, model);
   if (model.reason) throw new Error(model.reason);
   const row = rows.find(row => row.nodeId === sourceId && row.kind === 'actor');
   if (!row) throw new Error('角色显示区间已不存在。');
@@ -37,7 +37,7 @@ export function moveTimelineActorLifetime(project: Project, graph: BlueprintGrap
   for (const clip of [...model.clips].sort((a, b) => a.at - b.at)) {
     if (clip.nodeId === sourceId) { reached = true; moved.add(sourceId); continue; }
     if (!reached) continue;
-    const actions = timelineNodeActions(project, graph, graph.nodes.find(node => node.id === clip.nodeId)!);
+    const actions = model.actionsByNode.get(clip.nodeId) ?? [];
     if (actions.some(action => action.kind === 'show' && actorKey(action) === row.instanceId || action.kind === 'background' && !row.persistent)) break;
     if (actions.some(action => actorActionKey(action) === row.instanceId)) moved.add(clip.nodeId);
   }
@@ -48,9 +48,9 @@ export function moveTimelineActorLifetime(project: Project, graph: BlueprintGrap
   // A replacement/background boundary is not owned by this interval. Create a
   // dedicated end if needed, and reject a move that a shared boundary cuts short.
   if (!row.openEnded) setTimelineActorEnd(draftProject, draft, sourceId, Math.round((row.until + delta) * 1000000) / 1000000);
-  const nextClips = performanceTimeline(draftProject, draft).clips;
-  if (model.clips.some(clip => !moved.has(clip.nodeId) && nextClips.find(next => next.nodeId === clip.nodeId)?.at !== clip.at)) throw new Error('移动需要改动未关联的边界动作，请先调整相邻区间。');
-  const nextRows = performanceLifetimes(draftProject, draft);
+  const nextModel = performanceTimeline(draftProject, draft);
+  if (model.clips.some(clip => !moved.has(clip.nodeId) && nextModel.clips.find(next => next.nodeId === clip.nodeId)?.at !== clip.at)) throw new Error('移动需要改动未关联的边界动作，请先调整相邻区间。');
+  const nextRows = performanceLifetimes(draftProject, draft, nextModel);
   for (const other of rows.filter(item => item.kind === 'actor' && item.instanceId === row.instanceId && item.nodeId !== sourceId)) {
     const next = nextRows.find(item => item.nodeId === other.nodeId && item.instanceId === other.instanceId);
     if (!next || next.at !== other.at || next.openEnded !== other.openEnded || !other.openEnded && next.until !== other.until) throw new Error('移动会改变同一角色实例的其他显示区间，请先调整相邻区间或使用不同实例。');
@@ -64,20 +64,19 @@ export function setTimelineActorEnd(project: Project, graph: BlueprintGraph, sou
   const model = performanceTimeline(project, graph), source = graph.nodes.find(node => node.id === sourceId);
   const sourceClip = model.clips.find(clip => clip.nodeId === sourceId);
   if (!source || !sourceClip) throw new Error('角色片段已不存在。');
-  const actor = timelineNodeActions(project, graph, source).find(action => action.kind === 'show');
+  const actor = model.actionsByNode.get(sourceId)?.find(action => action.kind === 'show');
   if (!actor || actor.kind !== 'show') throw new Error('请选择角色显示区间。');
   if (!Number.isFinite(end) || end < sourceClip.at) throw new Error('隐藏时间不能早于角色显示时间。');
   if (graph.links.some(link => link.toNodeId === sourceId && ['characterId', 'instanceId'].includes(link.toPinId))) throw new Error('角色实例由数据连线控制，请在蓝图中连接对应隐藏动作。');
   const key = actorKey(actor);
-  const persistent = performanceLifetimes(project, graph).find(row => row.nodeId === sourceId && row.instanceId === key)?.persistent;
+  const persistent = performanceLifetimes(project, graph, model).find(row => row.nodeId === sourceId && row.instanceId === key)?.persistent;
   const hides: TimelineClip[] = [];
   let boundary: TimelineClip | undefined;
   let reachedSource = false;
   for (const clip of [...model.clips].sort((a, b) => a.at - b.at)) {
     if (clip.nodeId === sourceId) { reachedSource = true; continue; }
     if (!reachedSource) continue;
-    const node = graph.nodes.find(node => node.id === clip.nodeId)!;
-    const actions = timelineNodeActions(project, graph, node);
+    const actions = model.actionsByNode.get(clip.nodeId) ?? [];
     if (actions.some(action => action.kind === 'show' && actorKey(action) === key || action.kind === 'background' && !persistent)) {
       if (end > clip.at) throw new Error('此角色会先被替换或随背景清除，隐藏时间不能越过该边界。');
       boundary = clip;
@@ -101,15 +100,14 @@ export function setTimelineActorEnd(project: Project, graph: BlueprintGraph, sou
 }
 
 /** Visible instance lifetimes, distinct from the duration of their appearance commands. */
-export function performanceLifetimes(project: Project, graph: BlueprintGraph) {
-  const model = performanceTimeline(project, graph), lifetimes: TimelineLifetime[] = [];
+export function performanceLifetimes(project: Project, graph: BlueprintGraph, model = performanceTimeline(project, graph)) {
+  const lifetimes: TimelineLifetime[] = [];
   const actors = new Map<string, { row: TimelineLifetime; persistent: boolean }>(), visuals = new Map<string, TimelineLifetime>();
   const objects = new Map<TimelineLifetime, VisualObject>();
   const close = (row: TimelineLifetime, at: number) => { row.until = Math.min(row.until, at); row.openEnded = false; };
   for (const clip of [...model.clips].sort((a, b) => a.at - b.at)) {
-    const node = graph.nodes.find(node => node.id === clip.nodeId)!;
     let at = clip.at;
-    for (const action of timelineNodeActions(project, graph, node)) {
+    for (const action of model.actionsByNode.get(clip.nodeId) ?? []) {
       if (action.kind === 'background') {
         for (const row of visuals.values()) close(row, at);
         visuals.clear();
@@ -118,7 +116,7 @@ export function performanceLifetimes(project: Project, graph: BlueprintGraph) {
         const id = actorKey(action), prior = actors.get(id);
         if (prior) close(prior.row, at);
         const persistent = action.lifetime === 'persistent' || (action.lifetime === undefined && !!prior?.persistent);
-        const row: TimelineLifetime = { nodeId: node.id, instanceId: id, name: timelineActorName(project, action), kind: 'actor', at, until: model.until, openEnded: true, persistent };
+        const row: TimelineLifetime = { nodeId: clip.nodeId, instanceId: id, name: timelineActorName(project, action), kind: 'actor', at, until: model.until, openEnded: true, persistent };
         lifetimes.push(row); actors.set(id, { row, persistent });
       } else if (action.kind === 'hide') {
         const id = actorKey(action), prior = actors.get(id);
@@ -126,7 +124,7 @@ export function performanceLifetimes(project: Project, graph: BlueprintGraph) {
         actors.delete(id);
       } else if (action.kind === 'visual') {
         const prior = visuals.get(action.instanceId); if (prior) close(prior, at);
-        const row: TimelineLifetime = { nodeId: node.id, instanceId: action.instanceId, name: action.name, kind: 'visual', at, until: at + action.duration, openEnded: false };
+        const row: TimelineLifetime = { nodeId: clip.nodeId, instanceId: action.instanceId, name: action.name, kind: 'visual', at, until: at + action.duration, openEnded: false };
         lifetimes.push(row); visuals.set(action.instanceId, row); objects.set(row, action);
       }
       at += performanceTiming([action]).at;
@@ -186,6 +184,10 @@ export function timelinePath(graph: BlueprintGraph, project?: Project) {
 }
 
 export function timelineNodeActions(project: Project, graph: BlueprintGraph, node: BlueprintNode, visualTimeScales?: Map<string, number>) {
+  return sampleTimelineNode(project, graph, node, timelineSamplingGraphIds, visualTimeScales);
+}
+
+function sampleTimelineNode(project: Project, graph: BlueprintGraph, node: BlueprintNode, samplingGraphIds: typeof timelineSamplingGraphIds, visualTimeScales?: Map<string, number>) {
   const event = graph.nodes.find(node => node.type === 'event')!;
   const isolated: BlueprintGraph = { ...graph, timeline: undefined, links: graph.links.filter(link => !execLink(graph, link.fromNodeId, link.fromPinId)).concat({ id: 'timeline_sample', fromNodeId: event.id, fromPinId: 'exec', toNodeId: node.id, toPinId: 'exec_in' }) };
   if (graph.timeline && node.type === 'callFunction') {
@@ -198,7 +200,7 @@ export function timelineNodeActions(project: Project, graph: BlueprintGraph, nod
   }
   const context = previewActionContext(project);
   context.samplingTimelineNode = true;
-  context.samplingGraphIds = timelineSamplingGraphIds(project, isolated);
+  context.samplingGraphIds = samplingGraphIds(project, isolated);
   context.visualTimeScales = visualTimeScales;
   context.speakerId = project.characters[0]?.id;
   return expandPreviewActions(withProjectGraphs({ ...project }, [...projectGraphs(project).filter(item => item.id !== graph.id), isolated]), [{ kind: 'blueprint', blueprintId: graph.id }], context);
@@ -225,7 +227,7 @@ export function editTimelineVisualLifetime(project: Project, graph: BlueprintGra
   if (!Number.isFinite(delta)) throw new Error('时间调整必须是有限数值。');
   if (graph.links.some(link => link.toNodeId === nodeId && link.toPinId.startsWith('object_'))) throw new Error('组合参数由连线控制，请在动画属性或蓝图中修改。');
   const model = performanceTimeline(project, graph), clip = model.clips.find(clip => clip.nodeId === nodeId);
-  const row = performanceLifetimes(project, graph).find(row => row.nodeId === nodeId && row.instanceId === instanceId);
+  const row = performanceLifetimes(project, graph, model).find(row => row.nodeId === nodeId && row.instanceId === instanceId);
   if (model.reason || !clip || !row) throw new Error(model.reason ?? '找不到子对象的显示区间。');
   const parent = timelinePropertyObject(project, graph, nodeId, path.slice(0, -1), clip.at);
   if (!parent || parent.action.kind !== 'visual' || !(parent.scale > 0)) throw new Error('无法确定组合的时间比例。');
@@ -256,7 +258,7 @@ export function setTimelineVisualPropertiesAt(project: Project, graph: Blueprint
   const model = performanceTimeline(project, graph), clip = model.clips.find(clip => clip.nodeId === nodeId);
   if (model.reason || !clip) throw new Error(model.reason ?? '找不到对象片段。');
   const resolved = timelinePropertyObject(project, graph, nodeId, path, clip.at);
-  const lifetime = performanceLifetimes(project, graph).find(row => row.nodeId === nodeId && row.instanceId === instanceId);
+  const lifetime = performanceLifetimes(project, graph, model).find(row => row.nodeId === nodeId && row.instanceId === instanceId);
   if (!resolved || !lifetime || !Number.isFinite(time) || time < lifetime.at || time > lifetime.until || lifetime.until <= lifetime.at) throw new Error('请把播放头移到对象的存续区间内。');
   let object = root; for (const index of path) object = object.children![index];
   const originalPatch = { ...patch };
@@ -325,11 +327,16 @@ export function addTimelineActorAnimation(project: Project, graph: BlueprintGrap
 export function performanceTimeline(project: Project, graph: BlueprintGraph) {
   const path = timelinePath(graph, project), tracks = [...(graph.timeline?.tracks ?? [])], clips: TimelineClip[] = [];
   const actionsByNode = new Map<string, StageAction[]>();
+  const scopes = new WeakMap<BlueprintGraph['nodes'], ReturnType<typeof timelineSamplingGraphIds>>();
+  const samplingGraphIds: typeof timelineSamplingGraphIds = (currentProject, isolated) => {
+    if (!scopes.has(isolated.nodes)) scopes.set(isolated.nodes, timelineSamplingGraphIds(currentProject, isolated));
+    return scopes.get(isolated.nodes);
+  };
   let at = 0, until = 0;
   for (const node of path.nodes) {
     if (node.type === 'delay') { at = node.id === graph.timeline?.tailNodeId ? Math.max(at, until) : at + Math.max(0, Number(blueprintInputValue(node, 'seconds') ?? 0)); continue; }
     if (!supported(node, project)) continue;
-    const actions = timelineNodeActions(project, graph, node), timing = performanceTiming(actions);
+    const actions = sampleTimelineNode(project, graph, node, samplingGraphIds), timing = performanceTiming(actions);
     actionsByNode.set(node.id, actions);
     const entrance = actions.length === 1 && actions[0].kind === 'show' && actions[0].afterOffsets ? actionTiming(actions[0]).duration : undefined;
     const assigned = graph.timeline?.clips.find(clip => clip.nodeId === node.id)?.trackId;

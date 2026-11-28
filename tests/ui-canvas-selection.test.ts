@@ -2,11 +2,28 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { UiComponent } from '../src/core/model';
 import { resolveUiHierarchy } from '../src/core/ui-hierarchy';
-import { uiCanvasClickSelection, uiCanvasHitIds, uiCanvasIsBackdrop, uiCanvasMoveTarget } from '../src/core/ui-canvas-selection';
+import { uiCanvasClickSelection, uiCanvasHitIds, uiCanvasIsBackdrop, uiCanvasMoveTarget, uiCanvasPartScope } from '../src/core/ui-canvas-selection';
 
 const viewport = { width: 1000, height: 500 };
 const component = (id: string, patch: Partial<UiComponent> = {}): UiComponent => ({ id, kind: 'button', page: 'main', text: id, x: .2, y: .2, width: .2, height: .2, ...patch });
 const rows = (components: UiComponent[]) => resolveUiHierarchy(components, { viewport, design: true });
+
+test('a hand-built control opens one installed part at a time and ordinary children remain independent', () => {
+  const components = [component('host', { kind: 'panel' }), component('button', { parentId: 'host', templatePart: 'button' }),
+    component('picture', { kind: 'image', parentId: 'button', templatePart: 'icon' }), component('decoration', { kind: 'text', parentId: 'host' })];
+  const closed = uiCanvasPartScope(components);
+  const hits = ['picture', 'button', 'host'];
+  assert.equal(closed.owners.get('picture'), 'host');
+  assert.equal(closed.owners.has('decoration'), false);
+  assert.equal(closed.enter(hits), 'button');
+  assert.equal(closed.enter(['decoration', ...hits]), undefined);
+  assert.equal(closed.enter(['host']), undefined);
+  const within = uiCanvasPartScope(components, 'button');
+  assert.equal(within.parentId, 'host');
+  assert.equal(within.owners.get('picture'), 'button');
+  assert.equal(within.enter(hits), 'picture');
+  assert.equal(uiCanvasPartScope(components, 'picture').parentId, 'button');
+});
 
 test('canvas picking uses rendered stacking, inherited visibility/locks and root bounds', () => {
   const source = rows([

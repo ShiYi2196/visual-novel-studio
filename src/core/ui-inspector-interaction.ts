@@ -1,12 +1,15 @@
 import type { BlueprintNode, Condition, Project, UiComponent } from './model';
 import { projectGraphs } from './project-resources';
-import { uiControlValueType, uiTextInput } from './ui-control-events';
-import { uiButtonEvents, type UiButtonEvent } from './ui-button-events';
-import { uiImageEvents, type UiImageEvent } from './ui-image';
-import { uiVideoEvents, type UiVideoEvent } from './ui-video';
-import { uiSpineEvents, type UiSpineEvent } from './ui-spine';
+import { uiControlValueType, uiInputEventComponent } from './ui-control-events';
+import type { UiButtonEvent } from './ui-button-events';
+import type { UiImageEvent } from './ui-image';
+import type { UiVideoEvent } from './ui-video';
+import type { UiSpineEvent } from './ui-spine';
 import { uiPage } from './ui-pages';
 import { actionName } from './ui-names';
+import { uiRepeatSource } from './ui-repeat';
+import { gameListEntry } from './game-data';
+import { uiComponentEvents } from './ui-component-registry';
 import { uiClickHandlers, findUiControlEvent, uiEventAuthoringGraph, ownsUiEventGraph, ensureUiClickEvent, ensureUiButtonEvent, ensureUiValueChangedEvent, ensureUiTextCommittedEvent, ensureUiImageEvent, ensureUiVideoEvent, ensureUiSpineEvent } from './ui-logic';
 
 export function uiInspectorPageId(project: Project, component: UiComponent, pageId?: string): string | undefined {
@@ -29,29 +32,23 @@ export function uiConditionDescription(project: Project, condition: Condition): 
 export interface UiInspectorControlEvent {
   id: string;
   label: string;
+  description?: string;
   type: Extract<BlueprintNode['type'], 'eventClick' | 'eventButton' | 'eventValueChanged' | 'eventTextCommitted' | 'eventImage' | 'eventVideo' | 'eventSpine'>;
   trigger?: UiButtonEvent | UiImageEvent | UiVideoEvent | UiSpineEvent;
 }
 
 /** Input modes depend on their binding, not on the original palette item. */
-export function uiInspectorControlEvents(project: Project, component: UiComponent): UiInspectorControlEvent[] {
-  const events: UiInspectorControlEvent[] = [];
-  if (component.kind === 'button') {
-    events.push({ id: 'click', label: '点击时', type: 'eventClick' });
-    for (const [trigger, info] of Object.entries(uiButtonEvents)) events.push({ id: 'button:' + trigger, label: info.name, type: 'eventButton', trigger: trigger as UiButtonEvent });
-  }
-  if (uiControlValueType(project, component)) events.push({ id: 'value', label: '值改变时', type: 'eventValueChanged' });
-  if (uiTextInput(project, component)) events.push({ id: 'commit', label: '文字提交时', type: 'eventTextCommitted' });
-  if (component.kind === 'image') for (const [trigger, label] of Object.entries(uiImageEvents)) events.push({ id: 'image:' + trigger, label, type: 'eventImage', trigger: trigger as UiImageEvent });
-  if (component.kind === 'video') for (const [trigger, label] of Object.entries(uiVideoEvents)) events.push({ id: 'video:' + trigger, label, type: 'eventVideo', trigger: trigger as UiVideoEvent });
-  if (component.kind === 'spine') for (const [trigger, label] of Object.entries(uiSpineEvents)) events.push({ id: 'spine:' + trigger, label, type: 'eventSpine', trigger: trigger as UiSpineEvent });
-  return events;
+export function uiInspectorControlEvents(project: Project, component: UiComponent, pageId?: string): UiInspectorControlEvent[] {
+  if (uiRepeatSource(project, component)) return [];
+  const input = component.objectId && (component.kind === 'preference' || component.kind === 'preferenceChoice');
+  const projected = input && !component.parameterId && !component.preference ? uiInputEventComponent(project, component.id, uiInspectorPageId(project, component, pageId)) : undefined;
+  return uiComponentEvents(project, projected ?? component);
 }
 
 /** Reuse the existing entry; new entries never write into inherited/shared graphs. */
 export function ensureUiInspectorEvent(project: Project, component: UiComponent, eventId: string, pageId?: string, independent = false) {
   const owner = uiInspectorPageId(project, component, pageId);
-  const event = uiInspectorControlEvents(project, component).find(item => item.id === eventId);
+  const event = uiInspectorControlEvents(project, component, owner).find(item => item.id === eventId);
   if (!owner || !event) throw new Error('此控件没有这个可用事件。');
   const existing = !independent && findUiControlEvent(project, owner, component.id, event.type, event.trigger);
   if (existing) return { graphId: existing.g.id, nodeId: existing.n.id, inherited: !ownsUiEventGraph(project, existing.g, owner) };
@@ -69,8 +66,10 @@ export function ensureUiInspectorEvent(project: Project, component: UiComponent,
 /** Same page and scheme filtering and same execution order as the player. */
 export function uiInspectorInteractionSummary(project: Project, component: UiComponent, pageId?: string, includeVisibility = true): string {
   const owner = uiInspectorPageId(project, component, pageId);
+  const source = uiRepeatSource(project, component);
+  if (component.kind === 'button' && source) return [component.disabled && '已禁用', component.recordAction === 'activate' && gameListEntry(source).action ? `点击 → ${gameListEntry(source).action!.name}` : '尚未设置本行操作'].filter(Boolean).join(' · ');
   if (component.kind !== 'button') {
-    const events = owner ? uiInspectorControlEvents(project, component).filter(event => findUiControlEvent(project, owner, component.id, event.type, event.trigger)) : [];
+    const events = owner ? uiInspectorControlEvents(project, component, owner).filter(event => findUiControlEvent(project, owner, component.id, event.type, event.trigger)) : [];
     if (!includeVisibility) {
       const control = uiControlValueType(project, component);
       return [control && component.disabled && '已禁用', control && component.readOnly && '只读',

@@ -3,35 +3,65 @@ import { uiPageInterface, uiPageInterfaceKnown, uiPageInputValues } from './ui-p
 import { blueprintNodeDefaults, blueprintPin, connectBlueprintPins, createBlueprintGraph, synchronizeBlueprintSignatures } from './blueprint';
 import { gameFlowPathDiagnostics } from './game-flow-analysis';
 import { availableBlueprintName } from './blueprint-names';
-import { pageButtonProject, uiPageUsages } from './ui-page-usages';
+import { confirmationPageRemovalProblem, pageButtonProject, uiPageUsages } from './ui-page-usages';
 export { pageButtonProject, pageConnectionButtons, uiPageUsages, type UiPageUsage } from './ui-page-usages';
 import { addProjectGraphs, projectGraphs } from './project-resources';
-import { createUiEventGraph, ensureUiClickEvent, uiClickHandlers, uiPageComponents } from './ui-logic';
-import { editableUiComponent, makeId, maxBlueprintOutputs, type VariableValue, type BlueprintGraph, type CustomUiPage, type Diagnostic, type Project } from './model';
+import { requireProjectFormat, uiConfirmationProjectFormat } from './project-format';
+import { createUiEventGraph, ensureUiClickEvent, uiButtonPrimaryActionEditProblem, uiClickHandlers, uiPageComponents } from './ui-logic';
+import { insertUiAuthoringObject } from './ui-object-recipes';
+import { editableUiComponent, effectiveUiTheme, makeId, maxBlueprintOutputs, type BlueprintValue, type BlueprintGraph, type CustomUiPage, type Diagnostic, type Project } from './model';
 import { gameFlowPhaseNames, type GameFlowPhase } from './game-flow-schema';
 import { flowStepNodeId, gameFlowAttachments, gameFlowSteps, gameFlowTopologyDiagnostics } from './game-flow-graph';
 import { gameFlowTransitionDiagnostics } from './game-flow-transitions';
-import { flowPageOpening, openingModalFromInput, resolveUiPageOpening, uiPageOpeningProblem, type UiPageOpening } from './ui-page-opening';
+import { flowPageOpening, openingModalFromInput, resolveUiPageOpening, uiPageOpeningPresets, uiPageOpeningProblem, type UiPageOpening } from './ui-page-opening';
+import { baseConfirmationInterface } from './ui-confirmation-schema';
+import { buildUiConfirmationLayout } from './ui-confirmation-layout';
 export { gameFlow, gameFlowSteps, editGameFlowSteps, addGameFlowStep } from './game-flow-graph';
 
 /** New pages separate their event graph from external calls. Old mixed graphs are left untouched. */
 export function createCustomUiPage(project: Project, name: string): CustomUiPage {
   if (project.ui.customPages.length >= 64) throw new Error('自定义页面数量已达到上限。');
-  const id = makeId('custom_page'), buttonId = makeId('ui');
-  const page = { id, name, modal: true, background: project.ui.background, components: [
-    { id: makeId('ui'), page: 'custom' as const, kind: 'text' as const, text: name, name: '页面标题', x: .25, y: .2, width: .5, height: .15, style: { align: 'center' as const, fontSize: 32 } },
-    { id: buttonId, page: 'custom' as const, kind: 'button' as const, text: '关闭', name: '关闭按钮', x: .4, y: .7, width: .2, height: .1 },
-  ] };
-  project.ui.customPages.push(page);
-  const graph = createUiEventGraph(project, id, name), click = ensureUiClickEvent(project, graph, buttonId, id), close = blueprintNodeDefaults('closeUiPage');
+  const id = makeId('custom_page'), page: CustomUiPage = { id, name, modal: true, background: project.ui.background, components: [] };
+  const scoped: Project = { ...project, ui: { ...project.ui, customPages: [...project.ui.customPages, page] } };
+  insertUiAuthoringObject(scoped, id, 'text', { name: '页面标题', text: name, x: .25, y: .2, width: .5, height: .15, style: { align: 'center', fontSize: 32 } });
+  const button = insertUiAuthoringObject(scoped, id, 'button', { name: '关闭按钮', text: '关闭', action: undefined, x: .4, y: .7, width: .2, height: .1 });
+  const input = page.components.find(component => component.objectId === button.id && component.kind === 'button');
+  if (!input) throw new Error('关闭按钮没有可接收点击的交互组件，未创建页面。');
+  const graph = createUiEventGraph(scoped, id, name), click = ensureUiClickEvent(scoped, graph, input.id, id), close = blueprintNodeDefaults('closeUiPage');
+  click.name = `${button.name} · 点击时`;
   close.properties = { pageId: id, result: '完成', reason: 'completed' }; close.x = 500; close.y = click.y;
-  graph.nodes.push(close); connectBlueprintPins(graph, click.id, 'exec', close.id, 'exec_in'); return page;
+  graph.nodes.push(close);
+  const problem = connectBlueprintPins(graph, click.id, 'exec', close.id, 'exec_in');
+  if (problem) throw new Error(problem);
+  project.ui.customPages.push(page);
+  addProjectGraphs(project, graph);
+  requireProjectFormat(project, scoped.schemaVersion);
+  return page;
+}
+
+export function createConfirmationPage(project: Project, name: string) {
+  if (project.ui.customPages.length >= 64) throw new Error('自定义页面数量已达到上限。');
+  const label = name.trim();
+  if (!label || label.length > 120) throw new Error('请输入确认框页面名称，最多 120 字。');
+  const pageId = makeId('custom_page'), colors = effectiveUiTheme(project.ui);
+  const { components, messageRoute: _messageRoute, actionRoutes: _actionRoutes, ...layout } = buildUiConfirmationLayout({ pageId, colors, makeId: role => makeId('ui_confirm_' + role) });
+  const page: CustomUiPage = { id: pageId, name: label, modal: true, opening: { ...uiPageOpeningPresets.dialog.value },
+    dialogMotion: { preset: 'none', duration: .18, windowId: layout.windowRootId }, components };
+  project.ui.customPages.push(page);
+  (project.ui.pageInterfaces ??= {})[pageId] = baseConfirmationInterface();
+  requireProjectFormat(project, uiConfirmationProjectFormat);
+  return { ...layout, page };
 }
 
 /** Delete only the page-owned definition; external graphs remain repairable. */
 export function removeCustomUiPage(project: Project, pageId: string) {
   if (!project.ui.customPages.some(page => page.id === pageId)) throw new Error('页面已不存在。');
+  const preset = project.gamePresets?.find(item => item.pageId === pageId);
+  if (preset) throw new Error(`玩法预设“${preset.name}”仍使用此页面，请先移除预设或将其改到其他页面。`);
+  if (project.extensions?.installed.some(record => record.resources.some(resource => resource.kind === 'gamePage' && resource.projectId === pageId))) throw new Error('这是扩展提供的游戏页，请在扩展管理中移除或解除关联。');
   if (project.minigames.some(game => game.uiPageId === pageId)) throw new Error('旧兼容定义仍引用此页面，请先移除该引用。');
+  const confirmation = confirmationPageRemovalProblem(project, pageId);
+  if (confirmation) throw new Error(confirmation);
   project.ui.customPages = project.ui.customPages.filter(page => page.id !== pageId);
   if (project.ui.pageInterfaces) {
     delete project.ui.pageInterfaces[pageId];
@@ -43,7 +73,7 @@ export function removeCustomUiPage(project: Project, pageId: string) {
   }
 }
 
-export interface UiPageCallOptions { inputs?: Record<string, VariableValue>; saveMode?: 'save' | 'load'; opening?: UiPageOpening }
+export interface UiPageCallOptions { inputs?: Record<string, BlueprintValue>; saveMode?: 'save' | 'load'; opening?: UiPageOpening }
 export function createPageCall(project: Project, pageId: string, wait?: boolean, modal?: boolean, options: UiPageCallOptions = {}): BlueprintGraph {
   const overrides = { ...(wait === undefined ? {} : { wait }), ...(modal === undefined ? {} : { input: modal ? 'block' as const : 'controls' as const }), ...options.opening };
   const settings = resolveUiPageOpening(project, pageId, overrides);
@@ -92,6 +122,10 @@ export function connectPageToButton(project: Project, pageId: string, buttonPage
   const scoped = pageButtonProject(project, instanceId);
   if (!uiPageComponents(scoped, buttonPageId).some(c => c.id === componentId && c.kind === 'button')) throw new Error('按钮已不存在或不属于所选页面。');
   if (buttonPageId === pageId) throw new Error('页面不能通过自己的按钮重复打开自身，请选择其他页面的按钮。');
+  if (mode === 'replace') {
+    const problem = uiButtonPrimaryActionEditProblem(scoped, buttonPageId, componentId);
+    if (problem) throw new Error(problem + '也可以选择追加，保留原主操作。');
+  }
   const targetInstance = buttonPageId.startsWith('ui:') ? scoped.ui.activeInstanceId ?? 'base' : 'base';
   if (uiPageUsages(project, pageId).some(use => use.componentId === componentId && use.pageId === buttonPageId && (use.instanceId ?? 'base') === targetInstance && !(mode === 'replace' && use.key.endsWith(':action')))) throw new Error('此按钮已经接入该页面，请修改现有调用。');
   // Resolve inherited controls into the chosen scheme without changing the active game scheme.

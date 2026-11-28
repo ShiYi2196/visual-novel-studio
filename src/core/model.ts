@@ -4,12 +4,28 @@ import { uiHierarchyProblems, uiSubtreeIds } from './ui-hierarchy';
 import { playerPreferenceKeys, playerPreferences, validPlayerPreference } from './preferences';
 import { exportSettingsSchema } from './export-settings';
 import { gameFlowSchema } from './game-flow-schema';
+import { gamePresetInputSchema, gamePresetOutputSchema, gamePresetSchema } from './game-preset-schema';
 import { storyGroupSchema, storyGroupProblems } from './story-groups-schema';
 import { uiPageOpeningSchema } from './ui-page-opening-schema';
 import { flowTransitionsSchema } from './flow-transition-schema';
 import { actorInstanceError, actorInstanceProblem, parseActorInstance } from './actor-instance-identity';
 import { playerFlowContentSchema } from './player-flow-content-schema';
 import { uiComponentPageProblems } from './ui-component-page';
+import { canStoreUiTemplates, iconScaleFormat, iconScaleVersionMessage, projectContentVersionProblem, projectFormatVersion, uiConfirmationProjectFormat, uiTemplateVersionMessage } from './project-format';
+import { projectExtensionsSchema } from './extension-state';
+import { behaviorScriptSchema, uiBehaviorDefinitionSchema, uiComponentKinds, uiScriptBehaviorSchema } from './behavior-script-schema';
+import { nativeBlueprintSchema, runtimeExtensionManifestSchema } from './runtime-extension-schema';
+import { uiTextFormatSchema } from './ui-text-format';
+import { uiActions, uiControllerOwnerProblem, uiControllerSchema, uiTextBindings } from './ui-controller-schema';
+import { uiStageDisplayAttachmentProblem, uiStageDisplaySchema } from './ui-stage-display';
+import { uiDialogueIndicatorSchema, uiPageAudioSchema, uiPageMediaAttachmentProblem, uiPageSoundSchema } from './ui-page-media-schema';
+import { systemRowData, systemRowLists, systemRowPageSizeLimit } from './ui-system-list-schema';
+import { blueprintValueSchema } from './ui-transform-value';
+import { baseConfirmationInterface, confirmationComponentProblem, confirmBeforeClickSchema, defaultConfirmationPageId, dialogMotionSchema, transformInputSchema, uiConfirmationSchema } from './ui-confirmation-schema';
+import { buildUiConfirmationLayout } from './ui-confirmation-layout';
+
+export { blueprintValueSchema, uiTransformSchema, type BlueprintValue, type PageValue, type UiTransform } from './ui-transform-value';
+export type { ConfirmBeforeClick, UiConfirmation, UiDialogMotion, UiTransformInput, SystemConfirmationKey } from './ui-confirmation-schema';
 
 const id = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/);
 const actorInstanceId = z.string().refine(value => actorInstanceProblem(value) === undefined, actorInstanceError).transform(parseActorInstance).optional();
@@ -56,8 +72,16 @@ export type AnimationKeyframe = z.infer<typeof keyframeSchema>;
 export const visualCurveKeySchema = z.object({ at: z.number().nonnegative(), value: z.number().finite(), easing: z.enum(['linear', 'ease', 'easein', 'easeout', 'outquad']) });
 export const actorCurvesSchema = z.partialRecord(z.enum(['x', 'y', 'scale', 'rotation', 'opacity']), z.array(visualCurveKeySchema).min(1).max(64));
 export const moveOffsetsSchema = actorCurvesSchema.refine(curves => Object.values(curves).every(frames => frames?.every(frame => frame.at <= 1)), '移动偏移关键帧需位于 0～1 的进度内');
+const actorMotionParameters = { duration: z.number().finite().nonnegative().optional(), amount: z.number().finite().optional() };
+export const actorMotionCallSchema = z.object({ id, ...actorMotionParameters });
+export type ActorMotionCall = z.infer<typeof actorMotionCallSchema>;
+export const actorMotionDefinitionSchema = z.object({ id, name: z.string().trim().min(1).max(80), phase: z.enum(['enter', 'exit']), duration: z.number().finite().nonnegative(), amount: z.number().finite(), curves: moveOffsetsSchema });
+export type ActorMotionDefinition = z.infer<typeof actorMotionDefinitionSchema>;
+const actorMotionSelection = z.union([actorMotionCallSchema, z.literal(false)]).optional();
 export const cameraCurvesSchema = z.partialRecord(z.enum(['x', 'y', 'zoom', 'rotation']), z.array(visualCurveKeySchema).min(1).max(64));
 export const particleLifeCurvesSchema = z.partialRecord(z.enum(['size', 'opacity', 'forceX', 'forceY', 'speed', 'red', 'green', 'blue']), z.array(visualCurveKeySchema.extend({ at: z.number().min(0).max(1) })).min(1).max(64));
+const particleEmissionRectSchema = z.object({ x: z.number().finite(), y: z.number().finite(), width: z.number().positive(), height: z.number().positive() });
+export type ParticleEmissionRect = z.infer<typeof particleEmissionRectSchema>;
 export const textEffectsSchema = z.object({ outlineWidth: z.number().nonnegative().optional(), outlineColor: color.optional(), outlineOpacity: z.number().min(0).max(1).optional(), shadowX: z.number().finite().optional(), shadowY: z.number().finite().optional(), shadowBlur: z.number().nonnegative().optional(), shadowColor: color.optional(), shadowOpacity: z.number().min(0).max(1).optional() });
 export const visualObjectSchema = z.object({
   kind: z.literal('visual'), instanceId: id, name: z.string().max(120),
@@ -73,6 +97,7 @@ export const visualObjectSchema = z.object({
     targets: z.array(z.object({ instanceId: id, path: z.array(z.union([z.string(), z.number().int().nonnegative()])).min(1).max(12) })).min(1).max(128),
   })).max(128).optional(),
   parameterValues: z.record(id, value).optional(),
+  variableFields: z.array(z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/)).max(128).optional(),
   get children(): z.ZodOptional<z.ZodArray<typeof visualObjectSchema>> { return z.array(visualObjectSchema).max(128).optional(); },
   width: z.number().positive(), height: z.number().positive(), layer: z.number().int(),
   color: color.default('#ffffff'), fontSize: z.number().int().positive().default(60), fontAssetId: id.optional(),
@@ -101,25 +126,26 @@ export const visualObjectSchema = z.object({
     seed: z.number().int().min(0).max(1000000).optional(),
     lifeCurves: z.partialRecord(z.enum(['size', 'opacity', 'forceX', 'forceY', 'red', 'green', 'blue']), z.array(visualCurveKeySchema.extend({ at: z.number().min(0).max(1) })).min(1).max(64)).optional(),
     emissionStart: z.number().nonnegative(), timeScale: z.number().positive(), sizeScale: z.number().positive(), motionScale: z.number().nonnegative(),
-    rect: z.object({ x: z.number().finite(), y: z.number().finite(), width: z.number().positive(), height: z.number().positive() }),
+    rect: particleEmissionRectSchema,
   }).optional(),
   ripple: z.object({ strength: z.number().min(0).max(1), speed: z.number().finite() }).optional(),
   dissolve: z.object({ start: z.number().nonnegative(), end: z.number().nonnegative(), from: z.number().min(-1).max(1), to: z.number().min(-1).max(1) }).optional(),
   curves: z.partialRecord(z.enum(['x', 'y', 'scale', 'scaleX', 'scaleY', 'rotation', 'opacity', 'dissolveStrength', 'rippleStrength', 'rippleSpeed']), z.array(visualCurveKeySchema).min(1).max(64)).optional(),
-  particles: z.object({ count: z.number().int().min(1), seed: z.number().int().min(0).max(1000000), lifetime: z.number().positive(), speed: z.number().nonnegative(), direction: z.number().finite(), spread: z.number().min(0).max(360), size: z.number().positive(), endSize: z.number().nonnegative(), lifeCurves: particleLifeCurvesSchema.optional() }).optional(),
+  particles: z.object({ count: z.number().int().min(1), seed: z.number().int().min(0).max(1000000), lifetime: z.number().positive(), speed: z.number().nonnegative(), direction: z.number().finite(), spread: z.number().min(0).max(360), size: z.number().positive(), endSize: z.number().nonnegative(), lifeCurves: particleLifeCurvesSchema.optional(), rect: particleEmissionRectSchema.optional() }).optional(),
 });
 export type VisualObject = z.infer<typeof visualObjectSchema>;
 export const actionSchema = z.discriminatedUnion('kind', [
   visualObjectSchema,
   z.object({ kind: z.literal('hideVisual'), instanceId: id, exitTransition: actorTransitionRuleSchema.optional(), wait: z.boolean().optional() }),
   z.object({ kind: z.literal('background'), assetId: id, transition, ...appearanceTiming }),
-  z.object({ kind: z.literal('show'), actorTransitions: actorTransitionsSchema.optional(), moveOffsets: moveOffsetsSchema.optional(), afterOffsets: actorCurvesSchema.optional(), characterId: z.union([id, z.literal('')]).default(''), expressionId: z.string().max(240).default(''), instanceId: actorInstanceId, lifetime: z.enum(['line', 'persistent']).optional(), presetId: id.optional(), x: z.number().finite(), y: z.number().finite(), scale: z.number().finite(), layer: z.number().int(), transition, ...appearanceTiming }),
-  z.object({ kind: z.literal('hide'), characterId: id, instanceId: actorInstanceId, transition, ...appearanceTiming }),
-  z.object({ kind: z.literal('music'), assetId: id, loop: z.boolean().default(true), fade: z.number().nonnegative().default(0) }),
+  z.object({ kind: z.literal('show'), actorTransitions: actorTransitionsSchema.optional(), actorMotion: actorMotionSelection, actorExitMotion: actorMotionSelection, moveOffsets: moveOffsetsSchema.optional(), afterOffsets: actorCurvesSchema.optional(), characterId: z.union([id, z.literal('')]).default(''), expressionId: z.string().max(240).default(''), instanceId: actorInstanceId, lifetime: z.enum(['line', 'persistent']).optional(), presetId: id.optional(), x: z.number().finite(), y: z.number().finite(), scale: z.number().finite(), layer: z.number().int(), transition, ...appearanceTiming }),
+  z.object({ kind: z.literal('hide'), characterId: id, instanceId: actorInstanceId, actorMotion: actorMotionSelection, transition, ...appearanceTiming }),
+  z.object({ kind: z.literal('music'), assetId: id, loop: z.boolean().default(true), fade: z.number().nonnegative().default(0), track: z.number().int().positive().optional() }),
   z.object({ kind: z.literal('sound'), assetId: id }),
   z.object({ kind: z.literal('unlock'), assetId: id }),
   z.object({ kind: z.literal('audioClip'), instanceId: id, name: z.string().default('音频'), assetId: id, duration: z.number().finite().nonnegative(), sourceDuration: z.number().finite().nonnegative().optional(), offset: z.number().finite().nonnegative().default(0), volume: z.number().min(0).max(1).default(1), fadeIn: z.number().finite().nonnegative().default(0), fadeOut: z.number().finite().nonnegative().default(0), bus: z.enum(['music', 'sound', 'voice']).default('sound'), wait: z.boolean().default(false) }),
-  z.object({ kind: z.literal('stopMusic'), fade: z.number().nonnegative().default(0) }),
+  z.object({ kind: z.literal('stopMusic'), fade: z.number().nonnegative().default(0), track: z.number().int().positive().optional() }),
+  z.object({ kind: z.literal('musicVolume'), track: z.number().int().positive().optional(), volume: z.number().min(0).max(1), fade: z.number().nonnegative().default(0) }),
   z.object({ kind: z.literal('pause'), seconds: z.number().nonnegative() }),
   z.object({ kind: z.literal('hideInterface') }),
   z.object({ kind: z.literal('showInterface') }),
@@ -128,7 +154,7 @@ export const actionSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('camera'), x: z.number().finite(), y: z.number().finite(), zoom: z.number().finite(), rotation: z.number().finite(), duration: z.number().nonnegative(), easing, wait: z.boolean().default(false), curves: cameraCurvesSchema.optional() }),
   z.object({ kind: z.literal('shake'), direction: z.enum(['horizontal', 'vertical']), duration: z.number().nonnegative().optional(), amplitude: z.number().finite().optional(), wait: z.boolean().optional() }),
   z.object({ kind: z.literal('effect'), effectId: id }),
-  z.object({ kind: z.literal('blueprint'), blueprintId: id, inputs: z.record(id, value).optional(), actorTransitions: actorTransitionsSchema.optional() }),
+  z.object({ kind: z.literal('blueprint'), blueprintId: id, inputs: z.record(id, blueprintValueSchema).optional(), actorTransitions: actorTransitionsSchema.optional() }),
   z.object({ kind: z.literal('chapter'), title: z.string(), subtitle: z.string().default(''), duration: z.number().nonnegative().default(2.5), effect: z.enum(['none', 'fade', 'ink']).optional(), backgroundId: id.optional(), titleImageId: id.optional(), soundId: id.optional(), wait: z.boolean().optional(), layer: z.number().int().optional() }),
   z.object({ kind: z.literal('characterFeature'), characterId: id, featureId: id }),
 ]);
@@ -242,7 +268,7 @@ export const nodeSchema = z.discriminatedUnion('kind', [
   z.object({ ...base, kind: z.literal('chapterTitle'), title: z.string(), subtitle: z.string().default(''), duration: z.number().nonnegative().default(2.5),
     effect: z.enum(['none', 'fade', 'ink']).optional(), backgroundId: id.optional(), titleImageId: id.optional(), soundId: id.optional(), playback: performancePlaybackSchema.optional(), next }),
   z.object({ ...base, kind: z.literal('interaction'), prompt: z.string(), showHints: z.boolean().default(true), hotspots: z.array(hotspotSchema).min(1).max(64), timeoutSeconds: z.number().nonnegative().default(0), timeout: next, cancel: next }),
-  z.object({ ...base, kind: z.literal('minigame'), template: z.enum(['password', 'timedClicks', 'custom']), title: z.string(), prompt: z.string(), password: z.string().max(128).default('1234'), caseSensitive: z.boolean().default(false), attempts: z.number().int().min(1).default(3), targetClicks: z.number().int().min(1).default(5), timeLimit: z.number().int().min(1).default(10), minigameId: id.optional(), success: next, failure: next, cancel: next }),
+  z.object({ ...base, kind: z.literal('minigame'), template: z.enum(['password', 'timedClicks', 'custom', 'preset']), title: z.string(), prompt: z.string(), password: z.string().max(128).default('1234'), caseSensitive: z.boolean().default(false), attempts: z.number().int().min(1).default(3), targetClicks: z.number().int().min(1).default(5), timeLimit: z.number().int().min(1).default(10), minigameId: id.optional(), presetId: id.optional(), presetInputs: gamePresetInputSchema.optional(), presetOutputs: gamePresetOutputSchema.optional(), success: next, failure: next, cancel: next }),
 ]);
 export type StoryNode = z.infer<typeof nodeSchema>;
 export type NodeKind = StoryNode['kind'];
@@ -302,6 +328,8 @@ export const characterSchema = z.object({
   baseCharacterId: id.optional(),
   defaultExpressionId: id.optional(),
   actorTransitions: actorTransitionsSchema.optional(),
+  actorMotions: z.array(actorMotionDefinitionSchema).max(64).optional(),
+  defaultActorMotions: z.object({ enter: actorMotionSelection, exit: actorMotionSelection }).optional(),
   portraitFraming: z.object({ x: z.number().finite().default(0.5), top: z.number().min(-1).max(0.9).default(0.16), visibleFraction: z.number().min(0.1).max(1).default(0.64) }).optional(),
   displayPresets: z.array(characterDisplayPresetSchema).max(64).optional(),
   defaultDisplayPresetId: id.optional(),
@@ -324,7 +352,20 @@ export const parameterAssetKinds = ['image', 'audio', 'video'] as const;
 export type ParameterAssetKind = typeof parameterAssetKinds[number];
 /** How a number reads to authors and players: plain with an optional unit, or a 0–1 ratio shown as a percentage. */
 export const numberDisplayShape = { display: z.enum(['number', 'percent']).optional(), unit: z.string().max(12).optional() };
+/**
+ * What the running game itself knows and offers to pages and blueprints. A
+ * parameter with a `source` reads one of these and is never stored or written;
+ * its `initial` is only the sample shown while designing. See game-data.ts.
+ */
+/** Lists the game keeps; a panel can show itself once for each of their records. */
+export const gameListKeys = ['history', 'choices', ...systemRowLists] as const;
+export type GameListKey = typeof gameListKeys[number];
+export const gameDataKeys = ['speaker', 'hasSpeaker', 'dialogue', 'chapter', 'scene', 'skipping', 'autoForward',
+  // One record of 台词记录: only a panel repeated for that list has a value for these.
+  'historySpeaker', 'historyHasSpeaker', 'historyDialogue', 'choiceText', 'choiceEnabled', 'choiceSelected', ...systemRowData] as const;
+export type GameDataKey = typeof gameDataKeys[number];
 export const variableSchema = z.object({ id, name: z.string(), type: z.enum(['number', 'boolean', 'string', 'asset']), assetKind: z.enum(parameterAssetKinds).optional(), initial: value, persistent: z.boolean().default(false), parameterSetId: id.optional(),
+  source: z.enum(gameDataKeys).optional(),
   // Absence preserves the old group's reset rule without rewriting on load.
   resetWithSettings: z.boolean().optional(),
   setting: z.object({ visible: z.boolean().optional(), min: z.number().finite().optional(), max: z.number().finite().optional(), step: z.number().positive().optional(), options: z.array(z.string().max(200)).max(64).optional(), ...numberDisplayShape }).optional(),
@@ -357,21 +398,21 @@ export const blueprintPinSchema = z.object({
   id: z.string().regex(/^[a-z][a-zA-Z0-9_]{0,67}$/),
   name: z.string().min(1).max(120),
   direction: z.enum(['input', 'output']),
-  dataType: z.enum(['exec', 'boolean', 'number', 'string', 'asset', 'scene', 'character', 'ui', 'component', 'any']),
+  dataType: z.enum(['exec', 'boolean', 'number', 'string', 'asset', 'scene', 'character', 'ui', 'component', 'uiTransform', 'any']),
   required: z.boolean().default(false),
-  defaultValue: value.optional(),
+  defaultValue: blueprintValueSchema.optional(),
 });
 export type BlueprintPin = z.infer<typeof blueprintPinSchema>;
 export const maxBlueprintInputs = 128;
 export const maxBlueprintOutputs = 32;
 export const blueprintNodeSchema = z.object({
   id,
-  type: z.enum(['event', 'eventClick', 'eventButton', 'eventValueChanged', 'eventTextCommitted', 'eventImage', 'eventVideo', 'eventSpine', 'eventKey', 'eventTimer', 'eventPage', 'getPageInput', 'getPageOutput', 'setPageOutput', 'preventPageClose', 'showUiPage', 'closeUiPage', 'random', 'formatText', 'sequence', 'branch', 'doOnce', 'gate', 'throttle', 'debounce', 'startTask', 'cancelTask', 'waitTask', 'taskStatus', 'compare', 'select', 'switchValue', 'selectByKey', 'not', 'and', 'or', 'xor', 'clamp', 'abs', 'round', 'inRange', 'nearlyEqual', 'mapRange', 'lerp', 'setVariable', 'getVariable', 'getInput', 'literal', 'math', 'delay', 'forLoop', 'callFunction', 'callMacro', 'sceneAction', 'switchScene', 'showBackground', 'showCharacter', 'startDialogue', 'showChapter', 'camera', 'shake', 'savedAction', 'hideCharacter', 'playMusic', 'playSound', 'stopMusic', 'uiAction', 'editUiControlOptions', 'getUiControlOption', 'focusUiComponent', 'setUiControlRange', 'resetUiControlRange', 'setUiProperty', 'getUiProperty', 'getUiDefault', 'resetUiProperty', 'animateUiProperty', 'stopUiAnimation', 'playUiAnimation', 'stopUiAnimationPlayback', 'resetUiComponent', 'playUiVideo', 'pauseUiVideo', 'stopUiVideo', 'playSpine', 'pauseSpine', 'setSpineSpeed', 'setPlayerPreference', 'getPlayerPreference', 'setMinigameValue', 'getMinigameValue', 'finishMinigame', 'confirmMessage', 'effect', 'setOutput', 'return', 'comment']),
+  type: z.enum(['event', 'eventClick', 'eventButton', 'eventValueChanged', 'eventTextCommitted', 'eventImage', 'eventVideo', 'eventSpine', 'eventKey', 'eventTimer', 'eventPage', 'getPageInput', 'getPageOutput', 'setPageOutput', 'preventPageClose', 'showUiPage', 'closeUiPage', 'uiComponentRoute', 'makeUiTransform', 'random', 'formatText', 'sequence', 'branch', 'doOnce', 'gate', 'throttle', 'debounce', 'startTask', 'cancelTask', 'waitTask', 'taskStatus', 'compare', 'select', 'switchValue', 'selectByKey', 'not', 'and', 'or', 'xor', 'clamp', 'abs', 'round', 'inRange', 'nearlyEqual', 'mapRange', 'lerp', 'setVariable', 'getVariable', 'getInput', 'literal', 'math', 'delay', 'forLoop', 'callFunction', 'callMacro', 'sceneAction', 'switchScene', 'showBackground', 'showCharacter', 'startDialogue', 'showChapter', 'camera', 'shake', 'savedAction', 'hideCharacter', 'playMusic', 'playSound', 'stopMusic', 'setMusicVolume', 'uiAction', 'editUiControlOptions', 'getUiControlOption', 'focusUiComponent', 'setUiControlRange', 'resetUiControlRange', 'setUiProperty', 'getUiProperty', 'getUiDefault', 'resetUiProperty', 'animateUiProperty', 'stopUiAnimation', 'playUiAnimation', 'stopUiAnimationPlayback', 'resetUiComponent', 'playUiVideo', 'pauseUiVideo', 'stopUiVideo', 'playSpine', 'pauseSpine', 'setSpineSpeed', 'setPlayerPreference', 'getPlayerPreference', 'setMinigameValue', 'getMinigameValue', 'finishMinigame', 'confirmMessage', 'effect', 'setOutput', 'return', 'comment']),
   name: z.string().min(1).max(120),
   x: z.number().finite(),
   y: z.number().finite(),
   pins: z.array(blueprintPinSchema).max(4096).default([]),
-  properties: z.record(z.string(), value).default({}),
+  properties: z.record(z.string(), blueprintValueSchema).default({}),
   pageOpening: uiPageOpeningSchema.optional(),
   collapsed: z.boolean().default(false),
 });
@@ -385,6 +426,9 @@ export const blueprintLinkSchema = z.object({
 });
 export type BlueprintLink = z.infer<typeof blueprintLinkSchema>;
 export const blueprintGraphSchema = z.object({
+  native: nativeBlueprintSchema.optional(),
+  script: behaviorScriptSchema.optional(),
+  componentDefinition: uiBehaviorDefinitionSchema.optional(),
   localVariables: z.array(blueprintVariableSchema).max(128).optional(),
   description: z.string().max(4000).optional(),
   id,
@@ -428,14 +472,28 @@ export const uiPageAppearanceSchema = z.object({
   clickSoundId: z.union([id, z.literal('')]).optional(),
 });
 export type UiPageAppearance = z.infer<typeof uiPageAppearanceSchema>;
+export const stageViewportSchema = z.strictObject({
+  objectId: id.optional(),
+  x: z.number().finite(), y: z.number().finite(),
+  width: z.number().finite().positive(), height: z.number().finite().positive(),
+  fit: z.enum(['contain', 'cover']),
+});
+export type StageViewport = z.infer<typeof stageViewportSchema>;
 export const uiPageSettingsSchema = z.object({
   appearance: uiPageAppearanceSchema.optional(),
+  dialogMotion: dialogMotionSchema.optional(),
   layout: z.enum(['native', 'custom']).optional(),
   backgroundId: id.optional(), background: color.optional(),
   backgroundOpacity: z.number().min(0).max(1).optional(),
   showQuickMenu: z.boolean().optional(),
+  stageViewport: stageViewportSchema.nullable().optional(),
 });
-export const uiPagesSchema = z.partialRecord(uiPageSchema, uiPageSettingsSchema);
+export type UiPageSettings = z.infer<typeof uiPageSettingsSchema>;
+export const uiPagesSchema = z.partialRecord(uiPageSchema, uiPageSettingsSchema).superRefine((pages, context) => {
+  for (const [slot, settings] of Object.entries(pages)) if (slot !== 'say' && settings?.stageViewport !== undefined) {
+    context.addIssue({ code: 'custom', path: [slot, 'stageViewport'], message: '请在对话页设置整部作品的演出区域。' });
+  }
+});
 export const uiRelativeRectSchema = z.object({ x: z.number().finite(), y: z.number().finite(), width: z.number().nonnegative(), height: z.number().nonnegative() });
 export const spinePlaybackSchema = z.object({
   animation: z.string().optional(), skin: z.string().optional(),
@@ -474,16 +532,54 @@ export const uiLayoutSchema = z.object({
 }).passthrough();
 export type UiLayout = z.infer<typeof uiLayoutSchema>;
 /** The original design value stays on the component when its live value comes from a parameter. */
-export const uiPropertyControlSchema = z.object({ mode: z.enum(['follow', 'sync']), parameterId: id });
+export const uiPropertyControlSchema = z.object({
+  mode: z.enum(['follow', 'sync']), parameterId: id.optional(), preference: z.enum(playerPreferenceKeys).optional(),
+  preferenceCharacterId: id.optional(), format: uiTextFormatSchema.optional(),
+}).superRefine((control, context) => {
+  if (!!control.parameterId === !!control.preference) context.addIssue({ code: 'custom', message: '属性必须选择一个参数或玩家设置作为来源。' });
+  if (control.preference && control.mode !== 'follow') context.addIssue({ code: 'custom', message: '文字显示只能单向读取玩家设置。' });
+  if (control.preferenceCharacterId && control.preference !== 'characterVolume') context.addIssue({ code: 'custom', message: '只有角色单独音量需要选择角色。' });
+  if (control.format && control.mode !== 'follow') context.addIssue({ code: 'custom', message: '格式化文字只能单向显示，不能写回来源。' });
+});
 export type UiPropertyControl = z.infer<typeof uiPropertyControlSchema>;
+const uiTemplateKind = z.enum(['imageButton', 'volumeRow']);
+const uiTemplateTextStyle = z.object({ fontSize: z.number().int().positive() }).passthrough();
 export const uiComponentSchema = z.object({
   id, page: uiPageSchema,
+  objectRoot: z.literal(true).optional(),
+  objectId: id.optional(),
+  active: z.boolean().optional(), visible: z.boolean().optional(),
+  transformInput: transformInputSchema.optional(),
+  confirmBeforeClick: confirmBeforeClickSchema.optional(),
+  scriptBehaviors: z.array(uiScriptBehaviorSchema).max(16).optional(),
   parentId: id.optional(),
+  template: z.object({ kind: uiTemplateKind }).passthrough().optional(),
+  templatePart: z.enum(['icon', 'title', 'slider', 'button', 'progress', 'video', 'spine', 'parameterControl']).optional(),
+  /** Present on a title while it uses the template's materialized font size. */
+  templateFontSize: z.number().int().positive().optional(),
+  /** Missing entries use the behavior of buttons saved before components were detachable. */
+  buttonBehaviors: z.object({ sound: z.boolean().optional(), tooltip: z.boolean().optional(), shortcut: z.boolean().optional(),
+    /** Keep a legacy caption fallback independent from later title visibility edits. */
+    tooltipFromText: z.boolean().optional(),
+  }).passthrough().optional(),
   childLayer: z.enum(['background', 'foreground']).optional(),
   inheritState: z.boolean().optional(),
+  /** A panel shown once for every record of a list the game keeps (core/ui-repeat.ts);
+   * the panel around it is the area the rows scroll in. */
+  repeat: z.object({
+    source: z.enum(gameListKeys),
+    /** Pixels between two rows. */
+    gap: z.number().finite().nonnegative().optional(),
+    /** Only the latest records; all of them when absent. */
+    limit: z.number().int().positive().optional(),
+    pageSize: z.number().int().min(1).max(systemRowPageSizeLimit).optional(),
+    scrollbar: z.boolean().optional(),
+  }).optional(),
+  recordAction: z.literal('activate').optional(),
+  recordImage: z.literal('thumbnail').optional(),
   name: z.string().max(120).optional(),
   editor: z.object({ hidden: z.boolean().optional(), locked: z.boolean().optional(), listOrder: z.number().finite().optional() }).optional(),
-  kind: z.enum(['text', 'button', 'image', 'video', 'spine', 'panel', 'progress', 'choiceList', 'saveSlots', 'preference', 'preferenceChoice', 'pauseMenu', 'historyList', 'galleryGrid', 'musicTrackList', 'voiceCollection', 'chapterList', 'chapterTitle', 'messageBox', 'staffRoll', 'keyboard', 'flowchart', 'gameOver']),
+  kind: z.enum(uiComponentKinds),
   text: z.string().default(''), assetId: id.optional(), posterId: id.optional(), loop: z.boolean().optional(), value: z.number().min(0).max(1).optional(),
   tooltip: z.string().max(200).optional(), shortcut: z.string().max(64).optional(),
   skin: uiSkinSchema.optional(),
@@ -506,10 +602,10 @@ export const uiComponentSchema = z.object({
     pageTextColor: color.optional(), pageSelectedTextColor: color.optional(),
     captionMode: z.enum(['time', 'story']).optional(),
     fixedAutoSlot: z.boolean().optional(), pageCount: z.number().int().min(1).optional(),
-    chapter: uiRelativeRectSchema.optional(), slotAction: uiRelativeRectSchema.optional(),
+    chapter: uiRelativeRectSchema.optional(), date: uiRelativeRectSchema.optional(), slotAction: uiRelativeRectSchema.optional(),
     slotActionSkin: uiSkinSchema.optional(), slotSaveSkin: uiSkinSchema.optional(), autoSlotSkin: uiSkinSchema.optional(), numberSkin: uiSkinSchema.optional(), numberTextColor: color.optional(),
     summaryFontSize: z.number().int().positive().optional(),
-    textStyles: z.partialRecord(z.enum(['chapter', 'caption', 'number', 'navigation', 'historyName', 'historyText']), z.object({
+    textStyles: z.partialRecord(z.enum(['chapter', 'caption', 'date', 'number', 'navigation', 'historyName', 'historyText']), z.object({
       fontAssetId: id.optional(), fontSize: z.number().int().positive().optional(), textColor: uiColor.optional(),
       align: z.enum(['left', 'center', 'right']).optional(),
     })).optional(),
@@ -548,12 +644,14 @@ export const uiComponentSchema = z.object({
     historyScrollbar: z.object({ rect: uiRelativeRectSchema, trackId: id.optional(), trackWidth: z.number().positive().optional(), thumb: uiSkinSchema.optional() }).optional(),
     voiceButtonSize: z.number().positive().optional(), voiceReplaySkin: uiSkinSchema.optional(), voiceFavoriteSkin: uiSkinSchema.optional(),
   }).optional(),
-  action: z.enum(['start', 'load', 'preferences', 'gallery', 'music', 'quit', 'save', 'history', 'auto', 'skip',
-    'return', 'mainMenu', 'rollback', 'window', 'fullscreen', 'mute', 'skipSeen', 'skipAll', 'transitions',
-    'pause', 'chapterSelect', 'voiceCollection', 'flowchart', 'staff', 'blueprint', 'hideInterface',
-    'musicPrevious', 'musicNext', 'musicPlayPause', 'musicStop', 'musicLoop', 'musicShuffle', 'setPlayerPreference', 'resetPreferences', 'voiceSettings', 'confirmYes', 'confirmNo', 'minigameSuccess', 'minigameFailure', 'minigameCancel']).optional(),
+  action: z.enum(uiActions).optional(),
   blueprintId: id.optional(),
-  binding: z.enum(['title', 'speaker', 'dialogue', 'tooltip', 'confirmation', 'minigameTitle', 'minigamePrompt', 'minigameStatus']).optional(),
+  binding: z.enum(uiTextBindings).optional(),
+  controller: uiControllerSchema.optional(),
+  stageDisplay: uiStageDisplaySchema.optional(),
+  pageAudio: uiPageAudioSchema.optional(),
+  dialogueIndicator: uiDialogueIndicatorSchema.optional(),
+  pageSound: uiPageSoundSchema.optional(),
   clickMode: z.enum(['append', 'replace']).optional(),
   flowEvent: z.object({ visible: z.boolean().optional(), name: z.string().max(120).optional() }).optional(),
   /** Stable origin of an authored replacement; changing its action must not restore the native button. */
@@ -567,7 +665,7 @@ export const uiComponentSchema = z.object({
   events: z.object({ beforeClick: id.optional(), onClick: id.optional(), onShow: id.optional() }).optional(),
   hoverSoundId: id.nullable().optional(), clickSoundId: id.nullable().optional(),
   preference: z.enum(playerPreferenceKeys).optional(), preferenceValue: value.optional(), preferenceCharacterId: id.optional(),
-  slider: z.object({ trackColor: uiColor.optional(), fillColor: uiColor.optional(), thumbColor: uiColor.optional(), trackId: id.optional(), fillId: id.optional(), thumb: uiSkinSchema.optional(), trackHeight: z.number().positive().optional(), thumbWidth: z.number().positive().optional(), thumbHeight: z.number().positive().optional(), showLabel: z.boolean().optional(), reverse: z.boolean().optional() }).optional(),
+  slider: z.object({ trackColor: uiColor.optional(), fillColor: uiColor.optional(), thumbColor: uiColor.optional(), trackId: id.optional(), fillId: id.optional(), thumb: uiSkinSchema.optional(), trackHeight: z.number().positive().optional(), thumbWidth: z.number().positive().optional(), thumbHeight: z.number().positive().optional(), showLabel: z.boolean().optional(), showPercentage: z.boolean().optional(), reverse: z.boolean().optional() }).optional(),
   selector: z.object({ options: z.array(z.object({ label: z.string().min(1), value })).min(1).max(64), popupBackgroundId: id.optional(), arrowId: id.optional(), itemSkin: uiSkinSchema.optional(), itemHeight: z.number().positive().optional() }).optional(),
   style: z.object({
     fontSize: z.number().int().positive().optional(), fontAssetId: id.optional(), textColor: uiColor.optional(), letterSpacing: z.number().finite().optional(),
@@ -583,10 +681,21 @@ export const uiComponentSchema = z.object({
     captionParts: z.array(z.object({ fontAssetId: id.optional(), fontSize: z.number().positive().optional(), color: uiColor.optional(), gap: z.number().nonnegative().optional(), letterSpacing: z.number().finite().optional() })).max(8).optional(),
     shadowColor: uiColor.optional(), shadowOpacity: z.number().min(0).max(1).optional(),
     align: z.enum(['left', 'center', 'right']).optional(),
+    textBox: z.literal('caption').optional(),
   }).optional(),
   x: z.number().finite(), y: z.number().finite(),
   width: z.number().nonnegative(), height: z.number().nonnegative(),
 }).superRefine((component, context) => {
+  const confirmationProblem = confirmationComponentProblem(component);
+  if (confirmationProblem) context.addIssue({ code: 'custom', path: [confirmationProblem.field], message: confirmationProblem.message });
+  const controllerProblem = uiControllerOwnerProblem(component);
+  if (controllerProblem) context.addIssue({ code: 'custom', path: ['controller'], message: controllerProblem });
+  const stageDisplayProblem = uiStageDisplayAttachmentProblem(component);
+  if (stageDisplayProblem) context.addIssue({ code: 'custom', path: ['stageDisplay'], message: stageDisplayProblem });
+  const pageMediaProblem = uiPageMediaAttachmentProblem(component);
+  if (pageMediaProblem) context.addIssue({ code: 'custom', path: [component.pageAudio ? 'pageAudio' : component.pageSound ? 'pageSound' : 'dialogueIndicator'], message: pageMediaProblem });
+  if (component.objectRoot && (component.kind !== 'panel' || component.objectId)) context.addIssue({ code: 'custom', path: ['objectRoot'], message: '空对象必须是独立的布局容器，不能同时作为其他对象的组件。' });
+  if (component.objectId && (component.parentId || component.layout || component.template || component.templatePart || component.x !== 0 || component.y !== 0 || component.width !== 1 || component.height !== 1)) context.addIssue({ code: 'custom', path: ['objectId'], message: '同一对象上的组件共用对象的布局；需要独立位置时请创建子对象。' });
   const groupIds = new Set<string>();
   for (const [index, group] of (component.list?.galleryGroups ?? []).entries()) {
     if (groupIds.has(group.id)) context.addIssue({ code: 'custom', path: ['list', 'galleryGroups', index, 'id'], message: '图鉴分组 ID 不能重复。' });
@@ -595,8 +704,9 @@ export const uiComponentSchema = z.object({
   }
   for (const problem of uiComponentPageProblems(component)) context.addIssue({ code: 'custom', path: [problem.path], message: problem.message });
   if (component.kind === 'preference' || component.kind === 'preferenceChoice') {
-    if (!component.preference && !component.parameterId) context.addIssue({ code: 'custom', path: ['preference'], message: '请选择玩家设置或参数。' });
-    else if (!component.parameterId && component.kind === 'preference' && playerPreferences[component.preference!].type !== 'number') context.addIssue({ code: 'custom', path: ['preference'], message: '滑条只能控制数值设置。' });
+    if (!component.preference && !component.parameterId) {
+      if (!component.objectId) context.addIssue({ code: 'custom', path: ['preference'], message: '请选择玩家设置或参数。' });
+    } else if (!component.parameterId && component.kind === 'preference' && playerPreferences[component.preference!].type !== 'number') context.addIssue({ code: 'custom', path: ['preference'], message: '滑条只能控制数值设置。' });
     else if (!component.parameterId && component.kind === 'preferenceChoice') for (const [index, option] of (component.selector?.options ?? []).entries()) {
       if (!validPlayerPreference(component.preference!, option.value)) context.addIssue({ code: 'custom', path: ['selector', 'options', index, 'value'], message: '选项值与所选设置不匹配。' });
     }
@@ -618,6 +728,7 @@ export type FlowStyle = z.infer<typeof flowStyleSchema>;
 export const customUiPageSchema = z.object({
   id, name: z.string().min(1).max(120),
   opening: uiPageOpeningSchema.optional(),
+  dialogMotion: dialogMotionSchema.optional(),
   appearance: uiPageAppearanceSchema.optional(),
   components: z.array(uiComponentSchema).max(uiComponentLimit).default([]),
   backgroundId: id.optional(), background: uiColor.optional(), modal: z.boolean().default(true),
@@ -637,7 +748,7 @@ export const uiAnimationKeySchema = z.object({
   easing: z.enum(['linear', 'ease', 'easein', 'easeout']).default('linear'),
 });
 export const uiAnimationTrackSchema = z.object({
-  id, componentId: id, property: z.enum(['x', 'y', 'width', 'height', 'opacity', 'value']),
+  id, componentId: id, property: z.enum(['x', 'y', 'width', 'height', 'opacity', 'value', 'scaleX', 'scaleY', 'layoutRotation']),
   keys: z.array(uiAnimationKeySchema).min(1).max(1024),
 });
 export const uiAnimationClipSchema = z.object({
@@ -647,12 +758,53 @@ export const uiAnimationClipSchema = z.object({
 export type UiAnimationKey = z.infer<typeof uiAnimationKeySchema>;
 export type UiAnimationTrack = z.infer<typeof uiAnimationTrackSchema>;
 export type UiAnimationClip = z.infer<typeof uiAnimationClipSchema>;
+export const uiPrefabSchema = z.strictObject({
+  version: z.literal(1), id, name: z.string().trim().min(1).max(120), revision: z.number().int().positive(), rootId: id,
+  controllerOnly: z.literal(true).optional(),
+  components: z.array(uiComponentSchema).min(1).max(uiComponentLimit),
+  graphs: z.array(blueprintGraphSchema).max(256), animations: z.array(uiAnimationClipSchema).max(256),
+  bindings: z.array(z.strictObject({ id, name: z.string().min(1).max(120), type: z.enum(['boolean', 'number', 'string', 'image', 'audio', 'video']), access: z.enum(['read', 'readWrite']) })).max(256),
+  exposed: z.array(z.strictObject({ id, name: z.string().trim().min(1).max(120), componentId: id, path: z.string().min(1).max(200).regex(/^[a-zA-Z][a-zA-Z0-9]*(\.[a-zA-Z][a-zA-Z0-9]*)*$/) })).max(256),
+}).superRefine((prefab, context) => {
+  const controls = new Set(prefab.components.map(component => component.id));
+  if (prefab.controllerOnly) {
+    const root = prefab.components[0];
+    const allowed = new Set(['id', 'name', 'kind', 'page', 'text', 'objectRoot', 'controller', 'active', 'visible', 'x', 'y', 'width', 'height']);
+    if (!root?.objectRoot || !root.controller || root.controller.routes.length || root.text || prefab.components.length !== 1 || prefab.graphs.length || prefab.animations.length || prefab.exposed.length
+      || Object.entries(root).some(([key, value]) => value !== undefined && !allowed.has(key))) context.addIssue({ code: 'custom', path: ['controllerOnly'], message: '控制器逻辑预制体只能保存一个无外观的空对象和未接线的槽位，不能包含目标、子对象、外观或附属逻辑。' });
+  }
+  const internal = uiPrefabInternalIds(prefab);
+  if (new Set(internal).size !== internal.length || new Set(prefab.bindings.map(binding => binding.id)).size !== prefab.bindings.length || new Set(prefab.exposed.map(field => field.id)).size !== prefab.exposed.length) context.addIssue({ code: 'custom', message: '预制体的内部标识、变量或公开字段重复。' });
+  if (!controls.has(prefab.rootId) || prefab.components.some(component => {
+    const ownerId = component.parentId ?? component.objectId;
+    return component.id === prefab.rootId ? !!ownerId : !ownerId || !controls.has(ownerId);
+  })) context.addIssue({ code: 'custom', path: ['rootId'], message: '预制体必须有唯一根对象，所有组件和子对象必须属于它。' });
+  for (const problem of uiHierarchyProblems(prefab.components)) context.addIssue({ code: 'custom', path: ['components'], message: problem.message });
+  if (prefab.exposed.some(field => !controls.has(field.componentId) || ['id', 'parentId', 'objectId', 'objectRoot', 'page', 'template', 'templatePart', 'editor', 'controller'].includes(field.path.split('.')[0]) || field.path.split('.').some(part => ['__proto__', 'prototype', 'constructor'].includes(part)))) context.addIssue({ code: 'custom', path: ['exposed'], message: '公开字段必须指向预制体中可编辑的控件属性。' });
+  if (prefab.animations.some(animation => animation.tracks.some(track => !controls.has(track.componentId)))) context.addIssue({ code: 'custom', path: ['animations'], message: '预制体动画不能操作外部控件。' });
+});
+export type UiPrefab = z.infer<typeof uiPrefabSchema>;
+export function uiPrefabInternalIds(prefab: { components: UiComponent[]; graphs: BlueprintGraph[]; animations: UiAnimationClip[] }): string[] {
+  return [...prefab.components.flatMap(component => [component.id, ...(component.list?.galleryGroups?.map(group => group.id) ?? []), ...(component.scriptBehaviors?.map(behavior => behavior.id) ?? [])]),
+    ...prefab.graphs.flatMap(graph => [graph.id, ...graph.nodes.map(node => node.id), ...graph.links.map(link => link.id), ...(graph.localVariables?.map(variable => variable.id) ?? []), ...(graph.timeline?.tracks.map(track => track.id) ?? [])]),
+    ...prefab.animations.flatMap(animation => [animation.id, ...animation.tracks.flatMap(track => [track.id, ...track.keys.map(key => key.id)])])];
+}
+export const uiPrefabInstanceSchema = z.strictObject({
+  id, prefabId: id, pageId: z.string().min(1).max(80), uiInstanceId: id.optional(), rootId: id,
+  ids: z.record(id, id), bindings: z.record(id, id), baseline: uiPrefabSchema,
+}).superRefine((instance, context) => {
+  const internal = uiPrefabInternalIds(instance.baseline), targets = Object.values(instance.ids);
+  if (instance.prefabId !== instance.baseline.id || instance.rootId !== instance.ids[instance.baseline.rootId] || internal.some(id => !Object.hasOwn(instance.ids, id)) || targets.length !== internal.length || new Set(targets).size !== targets.length) context.addIssue({ code: 'custom', path: ['ids'], message: '预制体实例的内部标识映射不完整或重复，不能安全恢复。' });
+  if (instance.baseline.bindings.some(binding => !Object.hasOwn(instance.bindings, binding.id)) || Object.keys(instance.bindings).some(id => !instance.baseline.bindings.some(binding => binding.id === id))) context.addIssue({ code: 'custom', path: ['bindings'], message: '预制体实例的变量绑定不完整或包含失效条目。' });
+});
+export type UiPrefabInstance = z.infer<typeof uiPrefabInstanceSchema>;
 /** One typed contract for every page address, including engine-backed templates. */
 export const uiPageParameterSchema = blueprintPinSchema.extend({
   id,
-  dataType: z.enum(['boolean', 'number', 'string', 'asset', 'scene', 'character', 'ui', 'component']),
-});
+  dataType: z.enum(['boolean', 'number', 'string', 'asset', 'scene', 'character', 'ui', 'component', 'uiTransform']),
+}).refine(parameter => parameter.defaultValue === undefined || (parameter.dataType === 'uiTransform') === (typeof parameter.defaultValue === 'object'), { path: ['defaultValue'], message: '只有界面变换参数可以使用变换字典作为默认值。' });
 export type UiPageParameter = z.infer<typeof uiPageParameterSchema>;
+export const uiPageInterfaceVersion = 1;
 export const uiPageInterfaceSchema = z.object({
   // Unknown versions are retained, diagnosed, and recovered only by explicit author action.
   version: z.number().int().min(1),
@@ -662,6 +814,10 @@ export const uiPageInterfaceSchema = z.object({
 });
 export type UiPageInterface = z.infer<typeof uiPageInterfaceSchema>;
 export const themeSchema = z.object({
+  confirmation: uiConfirmationSchema.optional(),
+  prefabs: z.array(uiPrefabSchema).max(256).optional(),
+  prefabInstances: z.array(uiPrefabInstanceSchema).max(1024).optional(),
+  componentTemplates: z.object({ imageButton: uiTemplateTextStyle.optional(), volumeRow: uiTemplateTextStyle.optional() }).passthrough().optional(),
   pageInterfaces: z.record(z.string().min(1).max(80), uiPageInterfaceSchema).optional(),
   /** Definitions are shared by UI schemes; values belong to a live page instance. */
   pageVariables: z.record(z.string().min(1).max(80), z.array(blueprintVariableSchema).max(128)).optional(),
@@ -681,7 +837,9 @@ export const themeSchema = z.object({
 export type UiTheme = z.infer<typeof themeSchema>;
 
 export const projectSchema = z.object({
-  schemaVersion: z.literal(1), id, name: z.string().min(1).max(200), version: z.string().regex(/^\d+\.\d+\.\d+$/),
+  schemaVersion: projectFormatVersion, id, name: z.string().min(1).max(200), version: z.string().regex(/^\d+\.\d+\.\d+$/),
+  extensions: z.lazy(() => projectExtensionsSchema).optional(),
+  runtimeExtensions: z.array(runtimeExtensionManifestSchema).max(128).optional(),
   playerDefaults: z.partialRecord(z.enum(playerPreferenceKeys), value).optional(),
   /** Author adjustments to the built-in player settings: menu name, slider range, visibility and display. */
   playerPreferenceSettings: z.partialRecord(z.enum(playerPreferenceKeys), z.object({ name: z.string().trim().min(1).max(40).optional(), min: z.number().finite().optional(), max: z.number().finite().optional(), step: z.number().finite().positive().optional(), visible: z.boolean().optional(), ...numberDisplayShape })).optional(),
@@ -696,6 +854,7 @@ export const projectSchema = z.object({
   timelinePresets: z.array(blueprintGraphSchema).max(256).optional(),
   textPresets: z.array(textPresetSchema).max(128).optional(),
   minigames: z.array(minigameDefinitionSchema).max(128).default([]),
+  gamePresets: z.array(gamePresetSchema).max(128).optional(),
   contentBrowser: z.object({
     folders: z.array(z.object({ id, name: z.string().trim().min(1).max(80), parentId: id.optional(), category: assetCategorySchema.optional() })).max(512).default([]),
     assignments: z.record(z.string(), id).default({}),
@@ -706,14 +865,30 @@ export const projectSchema = z.object({
   scenes: z.array(sceneSchema),
   nodes: z.array(nodeSchema), entryId: id, ui: themeSchema,
 }).superRefine((project, context) => {
+  const versionProblem = projectContentVersionProblem(project);
+  if (versionProblem) context.addIssue({ code: 'custom', path: ['schemaVersion'], message: versionProblem });
+  if (!canStoreUiTemplates(project)) context.addIssue({ code: 'custom', path: ['schemaVersion'], message: uiTemplateVersionMessage });
+  if (project.schemaVersion < iconScaleFormat(project.exportSettings)) context.addIssue({ code: 'custom', path: ['schemaVersion'], message: iconScaleVersionMessage });
   for (const problem of storyGroupProblems(project)) context.addIssue({ code: 'custom', path: ['storyGroups', project.storyGroups!.findIndex(group => group.id === problem.groupId)], message: problem.message });
   const check = (components: UiComponent[], path: (string | number)[]) => {
-    for (const problem of uiHierarchyProblems(components)) context.addIssue({ code: 'custom', path: [...path, components.findIndex(c => c.id === problem.id), 'parentId'], message: problem.message });
+    for (const problem of uiHierarchyProblems(components)) {
+      const index = components.findIndex(component => component.id === problem.id);
+      context.addIssue({ code: 'custom', path: [...path, index, components[index]?.objectId ? 'objectId' : 'parentId'], message: problem.message });
+    }
   };
   check(project.ui.components, ['ui', 'components']);
   project.ui.customPages.forEach((page, i) => check(page.components, ['ui', 'customPages', i, 'components']));
   project.ui.instances?.forEach((instance, i) => check(effectiveUiComponents({ ...project.ui, activeInstanceId: instance.id }), ['ui', 'instances', i, 'components']));
   const styleNames = new Set<string>(), styleIds = new Set<string>();
+  const prefabIds = new Set<string>(), instanceIds = new Set<string>(), mappedIds = new Set<string>();
+  project.ui.prefabs?.forEach((prefab, index) => {
+    if (prefabIds.has(prefab.id)) context.addIssue({ code: 'custom', path: ['ui', 'prefabs', index], message: '预制体标识重复。' });
+    prefabIds.add(prefab.id);
+  });
+  project.ui.prefabInstances?.forEach((instance, index) => {
+    if (instanceIds.has(instance.id) || Object.values(instance.ids).some(id => mappedIds.has(id))) context.addIssue({ code: 'custom', path: ['ui', 'prefabInstances', index], message: '多个预制体实例复用了内部标识，无法保证各自独立。' });
+    instanceIds.add(instance.id); Object.values(instance.ids).forEach(id => mappedIds.add(id));
+  });
   project.ui.flowStyles?.forEach((style, i) => {
     if (styleNames.has(style.name) || styleIds.has(style.id)) context.addIssue({ code: 'custom', path: ['ui', 'flowStyles', i], message: '流程图样式名称和标识不能重复。' });
     styleNames.add(style.name); styleIds.add(style.id);
@@ -741,7 +916,9 @@ export function effectiveCharacter(project: Project, characterId: string, seen =
   const features = [...(base.features ?? []), ...(character.features ?? [])];
   const featureMap = new Map(features.map(item => [item.id, item]));
   const displayPresets = [...new Map([...(base.displayPresets ?? []), ...(character.displayPresets ?? [])].map(item => [item.id, item])).values()];
-  return { ...base, ...character, ...(base.actorTransitions || character.actorTransitions ? { actorTransitions: { ...base.actorTransitions, ...character.actorTransitions } } : {}), blueprintId: character.blueprintDisabled ? undefined : character.blueprintId ?? base.blueprintId, blueprintDisabled: character.blueprintDisabled ?? (character.blueprintId ? undefined : base.blueprintDisabled), expressions: [...expressionMap.values()], features: [...featureMap.values()], displayPresets, ...(base.textPresentation || character.textPresentation ? { textPresentation: { ...base.textPresentation, ...character.textPresentation, ...(base.textPresentation?.textEffects || character.textPresentation?.textEffects ? { textEffects: { ...base.textPresentation?.textEffects, ...character.textPresentation?.textEffects } } : {}) } } : {}) };
+  const actorMotions = [...new Map([...(base.actorMotions ?? []), ...(character.actorMotions ?? [])].map(item => [item.id, item])).values()];
+  const defaultActorMotions = { ...base.defaultActorMotions, ...character.defaultActorMotions };
+  return { ...base, ...character, ...(base.actorTransitions || character.actorTransitions ? { actorTransitions: { ...base.actorTransitions, ...character.actorTransitions } } : {}), ...(actorMotions.length ? { actorMotions } : {}), ...(Object.keys(defaultActorMotions).length ? { defaultActorMotions } : {}), blueprintId: character.blueprintDisabled ? undefined : character.blueprintId ?? base.blueprintId, blueprintDisabled: character.blueprintDisabled ?? (character.blueprintId ? undefined : base.blueprintDisabled), expressions: [...expressionMap.values()], features: [...featureMap.values()], displayPresets, ...(base.textPresentation || character.textPresentation ? { textPresentation: { ...base.textPresentation, ...character.textPresentation, ...(base.textPresentation?.textEffects || character.textPresentation?.textEffects ? { textEffects: { ...base.textPresentation?.textEffects, ...character.textPresentation?.textEffects } } : {}) } } : {}) };
 }
 
 export function characterFeatureActions(project: Project, characterId: string, featureId: string): StageAction[] {
@@ -890,13 +1067,14 @@ export function inheritanceReaches<T extends { id: string }>(items: T[], from: s
 }
 
 export function makeId(prefix = 'n'): string { return `${prefix}_${crypto.randomUUID().replaceAll('-', '')}`; }
-export function createProject(name = '未命名作品'): Project {
+/** Minimal data seed for imports, packages and old-format fixtures; use createAuthoringProject for a new author workspace. */
+export function createProject(name = '未命名作品', options: { confirmationLayout?: boolean } = {}): Project {
   const chapterId = makeId('chapter');
   const sceneId = makeId('scene');
   const startId = makeId();
   const passageId = makeId();
   const endId = makeId();
-  return {
+  const project: Project = {
     schemaVersion: 1, id: makeId('project'), name, version: '1.0.0', width: 1280, height: 720,
     resourceSettings: { importMode: 'copy', directory: 'assets', syncFolders: true },
     assets: [], characters: [], variables: [], effects: [], blueprints: [], timelinePresets: [], minigames: [], chapters: [{ id: chapterId, name: '第一章' }],
@@ -908,7 +1086,17 @@ export function createProject(name = '未命名作品'): Project {
     ],
     ui: { accent: '#1b8a78', background: '#141819', textColor: '#f5f7f7', fontSize: 28, dialogueHeight: 0.27, dialogueOpacity: 0.88, components: [], customPages: [] },
   };
+  if (options.confirmationLayout) {
+    const layout = buildUiConfirmationLayout({ pageId: defaultConfirmationPageId, colors: project.ui, makeId: role => makeId('confirm_' + role) });
+    project.ui.components = layout.components;
+    project.ui.pages = { messageBox: { layout: 'custom', dialogMotion: { preset: 'none', duration: .18, windowId: layout.windowRootId } } };
+    project.ui.pageInterfaces = { [defaultConfirmationPageId]: baseConfirmationInterface() };
+    project.schemaVersion = uiConfirmationProjectFormat;
+  }
+  return project;
 }
+
+export function createAuthoringProject(name?: string): Project { return createProject(name, { confirmationLayout: true }); }
 
 export function targets(node: StoryNode): { port: string; target?: string }[] {
   switch (node.kind) {

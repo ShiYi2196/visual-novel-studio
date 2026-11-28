@@ -4,12 +4,14 @@ import assert from 'node:assert/strict';
 import { projectSchema } from '../src/core/model';
 import { loadProject, saveProject } from '../src/desktop/project-store';
 import { addAihongUiSounds } from './lib/aihong-ui-sounds';
+import { requireLegacyAihongLayout } from './lib/aihong-legacy-layout';
 
 const files = process.argv.slice(2);
 for (const file of files.length ? files : ['resources/templates/aihong/project.vns.json', 'artifacts/aihong-template/project.vns.json']) {
   const resolved = path.resolve(file), directory = path.dirname(resolved);
   const session = await loadProject(resolved), project = session.project;
   assert.ok(project.ui.components.some(c => c.id === 'ai_title_start'), 'Not an Aihong-based project');
+  requireLegacyAihongLayout(project);
   const before = JSON.stringify(project), stamp = new Date().toISOString().replaceAll(':', '-');
   const backup = files.length ? resolved + '.before-ui-sounds-' + stamp : path.resolve('artifacts/aihong-ui-sounds/template-backups', (resolved.includes('resources') ? 'bundled-' : 'generated-') + stamp + '.json');
   await fs.mkdir(path.dirname(backup), { recursive: true });

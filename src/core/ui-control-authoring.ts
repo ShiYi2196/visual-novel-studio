@@ -45,7 +45,7 @@ export function changeUiControlBinding(project: Project, component: UiComponent,
   if (binding === before) return;
   if (binding.startsWith('parameter:')) {
     const parameter = project.variables.find(variable => variable.id === binding.slice(10));
-    if (!parameter || parameter.type === 'asset' || component.action === 'setPlayerPreference') throw new Error('请选择有效的数值、开关或文字参数。');
+    if (!parameter || parameter.type === 'asset' || parameter.source || component.action === 'setPlayerPreference') throw new Error('请选择有效且可写的数值、开关或文字参数。');
     component.parameterId = parameter.id;
     delete component.preference;
     delete component.preferenceValue;
@@ -53,6 +53,7 @@ export function changeUiControlBinding(project: Project, component: UiComponent,
     // Parameter options come from their source. Keep the inactive native
     // dropdown intact so switching back does not discard custom labels.
   } else {
+    if (component.templatePart === 'parameterControl') throw new Error('变量输入组件只能绑定作品变量；内置音量请使用音量滑条组件。');
     if (!Object.hasOwn(playerPreferences, binding)) throw new Error('请选择有效的玩家设置。');
     const preference = binding as PlayerPreference;
     if (component.action !== 'setPlayerPreference' && !['preferences', 'voiceSettings'].includes(component.page)) throw new Error('内置玩家设置控件应放在设置或角色音量页；当前页面可绑定作品参数。');

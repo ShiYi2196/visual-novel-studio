@@ -1,9 +1,11 @@
-import { useEffect, useId, useRef, useState, isValidElement, cloneElement, type ButtonHTMLAttributes, type ReactNode, type ReactElement } from "react";
+import { memo, useEffect, useId, useRef, useState, isValidElement, cloneElement, type ButtonHTMLAttributes, type HTMLAttributes, type ReactNode, type ReactElement } from "react";
+import { flushSync } from 'react-dom';
 import { ChevronDown, CircleHelp, Plus, Trash2 } from "lucide-react";
 import { NumberInput } from './NumberInput';
 import { useUiPropertyControlField } from './UiPropertyControl';
 import type { UiProperty } from '../core/ui-properties';
 import { parameterKind, parameterKindNames, parameterSets, parameterSetFor, setParameterKind, type ParameterKind } from '../core/parameter-sets';
+import { parameterSuits } from '../core/game-data';
 import { AssetReferenceInput } from './AssetReferenceInput';
 import type {
   Condition,
@@ -32,23 +34,28 @@ export function IconButton({
 }
 export function Field({
   label,
+  labelContent,
   children,
   hint,
   layout = 'auto',
   uiProperty,
+  onContextMenu,
+  onKeyDown,
+  ...targetProps
 }: {
   label: string;
+  labelContent?: ReactNode;
   children: ReactNode;
   hint?: string;
   /** Simple fields may share a row with their label where the inspector has room. */
-  layout?: 'auto' | 'stacked';
+  layout?: 'auto' | 'inline' | 'stacked';
   /** The runtime property represented by this root-control field. */
   uiProperty?: UiProperty;
-}) {
+} & Pick<HTMLAttributes<HTMLDivElement>, 'onContextMenu' | 'onKeyDown' | 'title'>) {
   const labelId = useId();
   const propertyControl = useUiPropertyControlField(uiProperty, label);
   const toggle = !propertyControl.bound && isValidElement<{ type?: string }>(children) && children.type === 'input' && children.props.type === 'checkbox';
-  const simple = propertyControl.bound || layout === 'auto' && isValidElement<{ type?: string; multiple?: boolean; size?: number }>(children) && (
+  const simple = propertyControl.bound || layout === 'inline' || layout === 'auto' && isValidElement<{ type?: string; multiple?: boolean; size?: number }>(children) && (
     children.type === NumberInput
     || children.type === 'input' && ['text', 'number', 'email', 'tel', 'url', 'search', 'password'].includes(children.props.type ?? 'text')
     || children.type === 'select' && !children.props.multiple && (children.props.size ?? 1) <= 1
@@ -58,9 +65,9 @@ export function Field({
   const control = !explicitLabel && isValidElement(children) && (children.type === NumberInput || typeof children.type === 'string' && ['input', 'select', 'textarea'].includes(children.type))
     ? cloneElement(children as ReactElement<Record<string, unknown>>, { 'aria-labelledby': labelId }) : children;
   return (
-    <div className={`field${toggle ? ' field-toggle' : ''}${simple ? ' field-simple' : ''}${hint ? ' field-with-help' : ''}`} data-ui-property={propertyControl.enabled ? uiProperty : undefined} data-ui-property-bound={propertyControl.bound || undefined} onContextMenu={propertyControl.onContextMenu} onKeyDown={propertyControl.onFieldKeyDown}>
+    <div {...targetProps} className={`field${toggle ? ' field-toggle' : ''}${simple ? ' field-simple' : ''}${hint ? ' field-with-help' : ''}`} data-ui-property={propertyControl.enabled ? uiProperty : undefined} data-ui-property-bound={propertyControl.bound || undefined} onContextMenu={propertyControl.enabled ? propertyControl.onContextMenu : onContextMenu} onKeyDown={propertyControl.enabled ? propertyControl.onFieldKeyDown : onKeyDown}>
       <label className="field-control">
-        <span className="field-label" id={labelId} tabIndex={propertyControl.labelTabIndex}>{label}</span>
+        <span className="field-label" id={labelId} tabIndex={propertyControl.labelTabIndex}>{labelContent ?? label}</span>
         {propertyControl.bound ? propertyControl.replacement : control}
       </label>
       {hint && <details className="field-help"><summary aria-label={`${label}说明`} title={hint}><CircleHelp size={13} aria-hidden="true" /></summary><small>{hint}</small></details>}
@@ -80,7 +87,18 @@ export function ToolbarMenu({ label, children }: { label: string; children: Reac
   }, [open]);
   return <details ref={menu} className="toolbar-menu" onToggle={event => setOpen(event.currentTarget.open)}
     onBlur={event => { if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false; }}
-    onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); event.currentTarget.open = false; event.currentTarget.querySelector('summary')?.focus(); } }}>
+    onKeyDown={event => {
+      if (event.defaultPrevented || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+      const element = event.currentTarget;
+      if (event.key === 'Escape' && element.open) { event.preventDefault(); event.stopPropagation(); element.open = false; element.querySelector('summary')?.focus(); return; }
+      if (!(event.target instanceof HTMLElement) || !event.target.closest('summary, button') || !['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
+      event.preventDefault(); event.stopPropagation(); element.open = true;
+      const buttons = Array.from(element.querySelectorAll<HTMLButtonElement>('.toolbar-menu-items button:enabled')).filter(button => button.getClientRects().length);
+      if (!buttons.length) return;
+      const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : event.key === 'ArrowDown' ? (index + 1) % buttons.length : index <= 0 ? buttons.length - 1 : index - 1;
+      buttons[next].focus();
+    }}>
     <summary className="small-button">{label}<ChevronDown size={13} aria-hidden="true" /></summary>
     <div className="toolbar-menu-items" role="group" aria-label={label} onClick={event => { if ((event.target as Element).closest('button') && menu.current) menu.current.open = false; }}>{children}</div>
   </details>;
@@ -152,13 +170,17 @@ export function ConditionEditor({
   condition,
   onChange,
   groupBySet = false,
+  readable = parameterSuits,
 }: {
   project: Project;
   condition: Condition;
   onChange: (condition: Condition) => void;
   groupBySet?: boolean;
+  /** Which parameters this place can read. One already chosen stays listed, so it can be seen and replaced. */
+  readable?: (variable: Variable) => boolean;
 }) {
-  const first = project.variables[0];
+  const first = project.variables.find(variable => readable(variable));
+  const offered = project.variables.filter(variable => readable(variable) || condition.kind === "compare" && variable.id === condition.variableId);
   const fresh = (): Condition =>
     first
       ? {
@@ -207,7 +229,7 @@ export function ConditionEditor({
             <option value="" disabled>
               选择状态
             </option>
-            {groupBySet ? parameterSets(project).map(set => <optgroup key={set.id} label={set.name}>{project.variables.filter(variable => parameterSetFor(project, variable).id === set.id).map(variable => <option key={variable.id} value={variable.id}>{variable.name}</option>)}</optgroup>) : project.variables.map((v) => (
+            {groupBySet ? parameterSets(project).map(set => <optgroup key={set.id} label={set.name}>{offered.filter(variable => parameterSetFor(project, variable).id === set.id).map(variable => <option key={variable.id} value={variable.id}>{variable.name}</option>)}</optgroup>) : offered.map((v) => (
               <option key={v.id} value={v.id}>
                 {v.name}
               </option>
@@ -255,6 +277,7 @@ export function ConditionEditor({
               <ConditionEditor
                 project={project}
                 groupBySet={groupBySet}
+                readable={readable}
                 condition={child}
                 onChange={(changed) =>
                   onChange({
@@ -298,6 +321,7 @@ export function ConditionEditor({
         <ConditionEditor
           project={project}
           groupBySet={groupBySet}
+          readable={readable}
           condition={condition.condition}
           onChange={(next) => onChange({ kind: "not", condition: next })}
         />
@@ -305,6 +329,19 @@ export function ConditionEditor({
     </div>
   );
 }
+
+const TargetOptions = memo(function TargetOptions({ scenes, nodes }: Pick<Project, 'scenes' | 'nodes'>) {
+  const grouped = new Map<string, Project['nodes']>();
+  for (const node of nodes) {
+    const group = grouped.get(node.sceneId);
+    if (group) group.push(node);
+    else grouped.set(node.sceneId, [node]);
+  }
+  return <>{scenes.map(scene => <optgroup key={scene.id} label={scene.name}>
+    {grouped.get(scene.id)?.map(node => <option key={node.id} value={node.id}>{node.name}</option>)}
+  </optgroup>)}</>;
+}, (before, after) => before.scenes === after.scenes && (before.nodes === after.nodes || before.nodes.length === after.nodes.length
+  && before.nodes.every((node, index) => node === after.nodes[index] || node.id === after.nodes[index].id && node.sceneId === after.nodes[index].sceneId && node.name === after.nodes[index].name)));
 
 export function TargetSelect({
   project,
@@ -319,24 +356,60 @@ export function TargetSelect({
   label?: string;
   empty?: string;
 }) {
+  const select = useRef<HTMLSelectElement>(null);
+  const [activeProject, setActiveProject] = useState<string>();
+  const deferred = project.nodes.length > 200;
+  const loaded = !deferred || activeProject === project.id;
+  const loadOptions = () => {
+    if (!loaded) flushSync(() => setActiveProject(project.id));
+  };
+  useEffect(() => {
+    if (activeProject && (!deferred || activeProject !== project.id)) {
+      setActiveProject(undefined);
+      return;
+    }
+    if (!deferred || activeProject !== project.id) return;
+    let frame = 0;
+    const release = () => {
+      if (frame) cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        const source = select.current;
+        const controls = source?.getAttribute('aria-controls');
+        const panel = controls ? document.getElementById(controls)?.closest('[data-editor-select-search]') : undefined;
+        if (source !== document.activeElement && !panel?.contains(document.activeElement)) setActiveProject(undefined);
+      });
+    };
+    window.addEventListener('focusin', release, true);
+    window.addEventListener('focusout', release, true);
+    window.addEventListener('pointerdown', release, true);
+    window.addEventListener('click', release, true);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('focusin', release, true);
+      window.removeEventListener('focusout', release, true);
+      window.removeEventListener('pointerdown', release, true);
+      window.removeEventListener('click', release, true);
+    };
+  }, [deferred, activeProject, project.id]);
+  const selected = deferred && value ? project.nodes.find(node => node.id === value) : undefined;
+  const selectedScene = selected && project.scenes.find(scene => scene.id === selected.sceneId);
   return (
     <select
+      ref={select}
       aria-label={label}
       value={value ?? ""}
+      onPointerDownCapture={loadOptions}
+      onMouseDownCapture={loadOptions}
+      onClickCapture={loadOptions}
+      onKeyDownCapture={loadOptions}
+      onFocus={loadOptions}
       onChange={(e) => onChange(e.target.value || undefined)}
     >
       <option value="">{empty}</option>
-      {project.scenes.map((scene) => (
-        <optgroup key={scene.id} label={scene.name}>
-          {project.nodes
-            .filter((n) => n.sceneId === scene.id)
-            .map((n) => (
-              <option key={n.id} value={n.id}>
-                {n.name}
-              </option>
-            ))}
-        </optgroup>
-      ))}
+      {deferred && value && !selectedScene && <option value={value} disabled>{selected?.name ?? `缺失段落 · ${value}`}</option>}
+      {loaded ? <TargetOptions scenes={project.scenes} nodes={project.nodes} />
+        : selected && selectedScene ? <optgroup label={selectedScene.name}><option value={selected.id}>{selected.name}</option></optgroup> : null}
     </select>
   );
 }

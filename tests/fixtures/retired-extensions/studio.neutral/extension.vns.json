@@ -1,0 +1,34 @@
+{
+  "format": "vns-extension",
+  "formatVersion": 2,
+  "id": "studio.neutral",
+  "name": "中性基础界面",
+  "version": "1.0.2",
+  "author": "叙事工坊",
+  "license": "本包的原创布局和入门示例可在作品中使用、修改和分享。不含第三方图片、音频或字体文件；显示文字使用编辑器运行时已有的字体。",
+  "description": "深灰底、浅色正文的标题、对白和选项页面。各页可分别采用、编辑和恢复，台词、选项及系统操作使用作品原有内容。",
+  "dependencies": [],
+  "bindings": [],
+  "provides": [
+    {
+      "kind": "page",
+      "id": "page_main",
+      "name": "标题页",
+      "slot": "main"
+    },
+    {
+      "kind": "page",
+      "id": "page_say",
+      "name": "对话页",
+      "slot": "say"
+    },
+    {
+      "kind": "page",
+      "id": "page_choice",
+      "name": "选项页",
+      "slot": "choice"
+    }
+  ],
+  "project": "b5cb783fcff3f045881acb55369180b42420c3d9dbeb70654622c8550fec3708",
+  "files": []
+}

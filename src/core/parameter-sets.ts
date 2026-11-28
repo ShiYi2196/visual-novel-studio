@@ -1,7 +1,6 @@
 import { cloneData } from "./project-mutation";
 import { formatNumber } from './preferences';
-import { makeId, effectiveUiComponents, localUiComponents, parameterDefaultsSchema, uiComponentLimit, variableAssetKind, type ParameterAssetKind, type ParameterDefaults, type ParameterSet, type Project, type Variable, type VariableValue } from './model';
-import { uiPage } from './ui-pages';
+import { makeId, parameterDefaultsSchema, variableAssetKind, type ParameterAssetKind, type ParameterDefaults, type ParameterSet, type Project, type Variable, type VariableValue } from './model';
 
 export const storyParametersId = 'parameters_story';
 export const gameParametersId = 'parameters_game';
@@ -21,11 +20,13 @@ export function parameterSetDefaults(set: ParameterSet): ParameterDefaults {
 }
 /** Pure compatibility read. Current creation defaults must not change old members. */
 export function parameterResetsWithSettings(project: Project, variable: Variable): boolean {
+  // Game data has no stored value to restore.
+  if (variable.source) return false;
   return variable.resetWithSettings ?? parameterSetFor(project, variable).kind === 'settings';
 }
 export function parametersResetWithSettings(project: Project): Variable[] {
   const legacySettings = new Set(parameterSets(project).filter(set => set.kind === 'settings').map(set => set.id));
-  return project.variables.filter(variable => variable.resetWithSettings ?? legacySettings.has(variable.parameterSetId ?? storyParametersId));
+  return project.variables.filter(variable => !variable.source && (variable.resetWithSettings ?? legacySettings.has(variable.parameterSetId ?? storyParametersId)));
 }
 function materializeParameterReset(project: Project, variable: Variable) {
   variable.resetWithSettings ??= parameterResetsWithSettings(project, variable);
@@ -122,13 +123,15 @@ export type ParameterClipboard =
 export function copyParameterSet(project: Project, setId: string): ParameterClipboard {
   const set = parameterSets(project).find(set => set.id === setId);
   if (!set) throw new Error('参数集不存在。');
+  // Each game value needs one parameter; a copied group carries only the work's own.
   return cloneData({ kind: 'set', set: { ...set, defaults: parameterSetDefaults(set) }, variables: project.variables
-    .filter(variable => parameterSetFor(project, variable).id === setId)
+    .filter(variable => !variable.source && parameterSetFor(project, variable).id === setId)
     .map(variable => ({ ...variable, resetWithSettings: parameterResetsWithSettings(project, variable) })) });
 }
 export function copyParameter(project: Project, variableId: string, cut = false): ParameterClipboard {
   const variable = project.variables.find(variable => variable.id === variableId);
   if (!variable) throw new Error('参数不存在。');
+  if (variable.source && !cut) throw new Error('每项游戏数据只需要一个参数，不能复制；可以剪切到其他参数集。');
   return cloneData({ kind: 'variable', variable: { ...variable, resetWithSettings: parameterResetsWithSettings(project, variable) }, cut, projectId: project.id });
 }
 export function moveParameter(project: Project, variableId: string, setId: string) {
@@ -161,30 +164,6 @@ export function pasteParameter(project: Project, clipboard: ParameterClipboard, 
     return { setId, variableId: moveParameter(project, clipboard.variable.id, setId) };
   }
   return { setId, variableId: cloneVariable(clipboard.variable, setId) };
-}
-/** Addressable pages accepting authored controls; the old chapter layout is edited as a timeline. */
-export function parameterControlPageProblem(project: Project, pageId: string): string | undefined {
-  const page = uiPage(project, pageId);
-  if (!page) return '页面已不存在，请重新选择。';
-  if (page.disabled) return '该页面已停用，请先启用或选择其他页面。';
-  if (page.kind === 'chapterTitle') return '章节标题已由时间轴编辑，请选择其他页面。';
-}
-export function createParameterControl(project: Project, parameterId: string, pageId = 'ui:preferences') {
-  const variable = project.variables.find(variable => variable.id === parameterId);
-  if (!variable) throw new Error('参数不存在。');
-  if (variable.type === 'asset') throw new Error('素材参数请通过控件属性关联或蓝图使用。');
-  const problem = parameterControlPageProblem(project, pageId);
-  if (problem) throw new Error(problem);
-  const page = uiPage(project, pageId)!;
-  const customPage = !page.template ? project.ui.customPages.find(item => item.id === page.id)! : undefined;
-  const effective = customPage?.components ?? effectiveUiComponents(project.ui);
-  const existing = effective.find(component => component.parameterId === parameterId && component.page === page.kind && ['preference', 'preferenceChoice'].includes(component.kind));
-  if (existing) return existing.id;
-  const components = customPage?.components ?? localUiComponents(project.ui);
-  if (components.length >= uiComponentLimit) throw new Error('目标界面的控件已达上限，请先移除不需要的控件。');
-  const id = makeId('ui');
-  components.push({ id, name: variable.name, kind: 'preference', page: page.kind, parameterId, text: variable.name, x: .12, y: .72, width: .64, height: .12 });
-  return id;
 }
 export function parameterValueText(value: VariableValue) { return typeof value === 'boolean' ? value ? '开启' : '关闭' : String(value); }
 /** The text-script form of an asset value: its name, 名称【id】 when the name is shared, or 无. */

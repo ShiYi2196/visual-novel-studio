@@ -13,7 +13,7 @@ import { isolateRenpySaves } from './lib/renpy-saves';
 // Run only after the coordinated implementation/build is complete. All assets,
 // saves and generated games belong to this run; the author's game is never read.
 const sdk = process.env.VNS_RENPY_SDK ?? path.resolve('resources/runtime');
-const output = path.resolve('artifacts/ui-inspector-appearance-runtime', new Date().toISOString().replaceAll(':', '-') + '-' + process.pid);
+const output = path.resolve(process.env.VNS_ARTIFACT_ROOT ?? 'artifacts', 'ui-inspector-appearance-runtime', new Date().toISOString().replaceAll(':', '-') + '-' + process.pid);
 const source = path.join(output, 'source'), game = path.join(output, 'game');
 const pixelReportPath = path.join(output, 'pixels.json');
 interface PixelSample { name: string; passed: boolean; actual: unknown; expected: unknown }

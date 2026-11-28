@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { defaultPageParts } from './lib/default-page-parts';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { createBlueprintTaskFixture } from './lib/blueprint-task-fixture';
@@ -28,7 +29,7 @@ try {
   const q = JSON.stringify, click = (id: string) => '    click id ' + q('vn_component_' + id) + ' pos (0.5, 0.5)';
   const start = ['    pause until screen "main_menu"', '    click id "vn_main_start" pos (0.5, 0.5)', '    pause until "准备验收通用任务。"'];
   const open = ['    run Jump(' + q('vn_node_' + f.interactive.id) + ')', '    pause until eval (' + q(f.page.id) + ' in vn_ui_open_pages)'];
-  const close = [click(f.page.components[1].id), '    pause until "通用任务页面已返回。"', '    assert eval (not vn_ui_open_pages and not vn_ui_state_records and not vn_bp_live_frames)', '    assert eval (not any(vn_bp_async_active(record) for record in vn_bp_async_tasks.values()))', '    assert eval (len(renpy.game.contexts) == 1 and vn_bp_frame is None and vn_bp_wait is None)'];
+  const close = [click(defaultPageParts(f.page).closeInput.id), '    pause until "通用任务页面已返回。"', '    assert eval (not vn_ui_open_pages and not vn_ui_state_records and not vn_bp_live_frames)', '    assert eval (not any(vn_bp_async_active(record) for record in vn_bp_async_tasks.values()))', '    assert eval (len(renpy.game.contexts) == 1 and vn_bp_frame is None and vn_bp_wait is None)'];
   const test = [
     "testsuite global:", "    before testcase:", "        $ _test.timeout = 18.0", "        $ _test.transition_timeout = 0.05", "        $ _test.screenshot_directory = \"tests/screenshots\"", "        $ preferences.text_cps = 0", "    after testcase:", "        if eval not main_menu:", "            run MainMenu(confirm=False)", "        pause until screen \"main_menu\"", "    teardown:", "        exit", "",
     'testcase task_same_event_debounce:', ...start, ...open,
@@ -73,10 +74,10 @@ try {
     '    assert eval (vn_var_started == 1 and vn_bp_async_result(vn_var_handle)["outputs"] == {"value_output": 7, "false_output": False, "empty_output": ""})', ...close, '',
     'testcase task_cancel_animation_resource:', ...start, ...open,
     click('task_animation'), '    pause until eval (bool(vn_ui_animations))', '    pause 0.2', click('task_cancel'),
-    '    $ renpy.test.testexecution.task_cancelled_opacity = vn_ui_get(' + q(f.page.components[0].id) + ', "opacity")',
+    '    $ renpy.test.testexecution.task_cancelled_opacity = vn_ui_get(' + q(defaultPageParts(f.page).titleText.id) + ', "opacity")',
     '    pause 1.4', '    assert eval (vn_var_finished == 0 and not vn_ui_animations)',
     '    assert eval (0 < renpy.test.testexecution.task_cancelled_opacity < 1)',
-    '    assert eval (abs(vn_ui_get(' + q(f.page.components[0].id) + ', "opacity") - renpy.test.testexecution.task_cancelled_opacity) < 0.03)', ...close, '',
+    '    assert eval (abs(vn_ui_get(' + q(defaultPageParts(f.page).titleText.id) + ', "opacity") - renpy.test.testexecution.task_cancelled_opacity) < 0.03)', ...close, '',
     'testcase task_queued_save_remaining_quiet_time:', ...start, ...open,
     '    $ vn_var_quiet = 1.5', click('task_debounce'), '    pause 0.2', '    run FileSave("task_queued", confirm=False, slot=True)',
     '    pause until eval (vn_var_finished == 1)', '    run FileLoad("task_queued", confirm=False, slot=True)',

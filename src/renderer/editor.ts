@@ -4,11 +4,12 @@ import { resolveShowAction } from '../core/character-presets';
 import { useCallback, useRef, useState } from "react";
 import {
   connectNode,
-  createProject,
+  createAuthoringProject,
   effectiveScene,
   makeId,
   targets,
   type Project,
+  type UiComponent,
   type StoryNode,
   type StoryLine,
   type StageAction,
@@ -18,9 +19,16 @@ import { shareProjectBranches, singleProjectChange } from "../core/project-histo
 import { mutateProject } from '../core/project-mutation';
 import { relocateProjectAssets, type AssetRelocation } from '../core/asset-relocation';
 import { pruneStoryGroups } from '../core/story-groups';
+import { requireProjectFormat, withAuthorWorkflowFormat } from '../core/project-format';
+import type { ExtensionEditGuard, ExtensionEditOptions } from '../core/extension-edit-guard';
+import { useExtensionEditGuard } from './useExtensionEditGuard';
 
-export type Commit = (label: string, edit: (project: Project) => void, options?: { separate?: boolean }) => void;
-export type EditorView = "script" | "text" | "blueprint" | "ui" | "flowchart";
+type HistoryScope = 'export';
+export type CommitOptions = { separate?: boolean; scope?: HistoryScope } & ExtensionEditOptions;
+type HistoryEntry = { project: Project; scope?: HistoryScope };
+export type Commit = (label: string, edit: (project: Project) => void, options?: CommitOptions) => Project | false | void;
+export type EditUiComponent = (change: (component: UiComponent, draft: Project) => void, options?: { separate?: boolean }) => void;
+export type EditorView = "script" | "text" | "storyFlow" | "blueprint" | "ui" | "flowchart";
 export type LibraryKind = "scenes" | "assets" | "characters" | "variables";
 export const nodeNames: Record<StoryNode["kind"], string> = {
   start: "流程起点",
@@ -47,6 +55,7 @@ export const actionNames: Record<StageAction["kind"], string> = {
   sound: "播放音效",
   unlock: "解锁素材",
   stopMusic: "停止音乐",
+  musicVolume: "背景音乐音量",
   pause: "等待",
   hideInterface: "隐藏界面",
   showInterface: "显示界面",
@@ -65,38 +74,40 @@ export const actionNames: Record<StageAction["kind"], string> = {
 export const authorableActions = (Object.entries(actionNames) as [StageAction['kind'], string][])
   .filter(([kind]) => kind !== 'characterFeature');
 
-export function useProjectHistory(initial?: Project) {
+export function useProjectHistory(initial?: Project, permissionGuard?: ExtensionEditGuard) {
+  const extensionEditGuard = useExtensionEditGuard(permissionGuard);
   const [project, setProject] = useState<Project>(
-    () => initial ?? createProject(),
+    () => initial ?? createAuthoringProject(),
   );
   const [revision, setRevision] = useState(0);
   const [savedProject, setSavedProject] = useState<Project | null>(project);
-  const past = useRef<Project[]>([]);
-  const future = useRef<Project[]>([]);
+  const past = useRef<HistoryEntry[]>([]);
+  const future = useRef<HistoryEntry[]>([]);
   const current = useRef(project);
-  const lastEdit = useRef<{ label: string; time: number; field?: string }>({ label: "", time: 0 });
-  const accept = useCallback((label: string, prepared: Project, options?: { separate?: boolean }) => {
-    const next = shareProjectBranches(current.current, prepared);
+  const lastEdit = useRef<{ label: string; time: number; field?: string; scope?: HistoryScope }>({ label: "", time: 0 });
+  const accept = useCallback((label: string, prepared: Project, options?: CommitOptions) => {
+    const next = withAuthorWorkflowFormat(shareProjectBranches(current.current, prepared), current.current);
     if (next === current.current) return current.current;
+    if (!options?.bypassExtensionEditGuard && !extensionEditGuard.allow(current.current, next)) return false;
     const now = Date.now();
     // Typing into one field is one undo step; a quick edit of another field
     // with the same label is not. Multi-field commits (drags) keep merging.
     const field = singleProjectChange(current.current, next);
-    if (options?.separate || lastEdit.current.label !== label || lastEdit.current.field !== field || now - lastEdit.current.time > 700) {
-      past.current.push(current.current);
+    if (options?.separate || lastEdit.current.label !== label || lastEdit.current.scope !== options?.scope || lastEdit.current.field !== field || now - lastEdit.current.time > 700) {
+      past.current.push({ project: current.current, scope: options?.scope });
       if (past.current.length > 100) past.current.shift();
     }
-    lastEdit.current = { label: options?.separate ? '' : label, time: now, field };
+    lastEdit.current = { label: options?.separate ? '' : label, time: now, field, scope: options?.scope };
     future.current = [];
     current.current = next;
     setProject(next);
     setRevision((r) => r + 1);
     return next;
-  }, []);
-  const commit = useCallback((label: string, edit: (draft: Project, before: Project) => void, options?: { separate?: boolean }) => {
+  }, [extensionEditGuard]);
+  const commit = useCallback((label: string, edit: (draft: Project, before: Project) => void, options?: CommitOptions) => {
     return accept(label, mutateProject(current.current, edit), options);
   }, [accept]);
-  const commitPrepared = useCallback((label: string, prepare: (before: Project) => Project | undefined, options?: { separate?: boolean }) => {
+  const commitPrepared = useCallback((label: string, prepare: (before: Project) => Project | undefined, options?: CommitOptions) => {
     const prepared = prepare(current.current);
     return prepared ? accept(label, prepared, options) : current.current;
   }, [accept]);
@@ -110,8 +121,8 @@ export function useProjectHistory(initial?: Project) {
       scriptText: currentScriptText(content, before.scriptText?.sourceName),
     };
     const now = Date.now();
-    if (lastEdit.current.label !== label || now - lastEdit.current.time > 700) {
-      past.current.push(before);
+    if (lastEdit.current.label !== label || lastEdit.current.scope || now - lastEdit.current.time > 700) {
+      past.current.push({ project: before });
       if (past.current.length > 100) past.current.shift();
     }
     lastEdit.current = { label, time: now };
@@ -121,25 +132,20 @@ export function useProjectHistory(initial?: Project) {
     setRevision((revision) => revision + 1);
     return next;
   }, []);
-  const undo = useCallback(() => {
-    const previous = past.current.pop();
-    if (!previous) return;
-    future.current.push(current.current);
-    current.current = previous;
+  const step = useCallback((from: HistoryEntry[], to: HistoryEntry[], scope?: HistoryScope) => {
+    const entry = from.at(-1);
+    // A dialog may traverse its own consecutive edits, never skip over another workspace's change.
+    if (!entry || (scope && entry.scope !== scope)) return;
+    from.pop(); to.push({ project: current.current, scope: entry.scope });
+    current.current = entry.project;
     lastEdit.current = { label: "", time: 0 };
-    setProject(previous);
+    setProject(entry.project);
     setRevision((r) => r + 1);
   }, []);
-  const redo = useCallback(() => {
-    const next = future.current.pop();
-    if (!next) return;
-    past.current.push(current.current);
-    current.current = next;
-    lastEdit.current = { label: "", time: 0 };
-    setProject(next);
-    setRevision((r) => r + 1);
-  }, []);
+  const undo = useCallback((scope?: HistoryScope) => step(past.current, future.current, scope), [step]);
+  const redo = useCallback((scope?: HistoryScope) => step(future.current, past.current, scope), [step]);
   const reset = useCallback((next: Project, saved = true) => {
+    extensionEditGuard.reset();
     current.current = next;
     past.current = [];
     future.current = [];
@@ -147,9 +153,10 @@ export function useProjectHistory(initial?: Project) {
     setProject(next);
     setRevision(0);
     setSavedProject(saved ? next : null);
-  }, []);
+  }, [extensionEditGuard]);
   return {
     project,
+    extensionEditGuard,
     getProject: () => current.current,
     commit,
     commitPrepared,
@@ -161,10 +168,18 @@ export function useProjectHistory(initial?: Project) {
     dirty: project !== savedProject,
     checkpoint: () => { lastEdit.current = { label: "", time: 0 }; },
     markSaved: (snapshot: Project) => setSavedProject(snapshot),
-    acceptAssetRelocations: (snapshot: Project, relocations: AssetRelocation[] = []) => {
+    acceptAssetRelocations: (snapshot: Project, relocations: AssetRelocation[] = [], minimumFormat?: Project['schemaVersion']) => {
       const cache = new Map<Project, Project>();
-      const remap = (value: Project) => { let next = cache.get(value); if (!next) { next = relocateProjectAssets(value, relocations); cache.set(value, next); } return next; };
-      past.current = past.current.map(remap); future.current = future.current.map(remap);
+      const remap = (value: Project) => {
+        const cached = cache.get(value);
+        if (cached) return cached;
+        let next = relocateProjectAssets(value, relocations);
+        if (minimumFormat !== undefined && next.schemaVersion < minimumFormat) { next = { ...next }; requireProjectFormat(next, minimumFormat); }
+        cache.set(value, next);
+        return next;
+      };
+      const remapEntry = (entry: HistoryEntry) => ({ ...entry, project: remap(entry.project) });
+      past.current = past.current.map(remapEntry); future.current = future.current.map(remapEntry);
       current.current = remap(current.current); setProject(current.current);
       return remap(snapshot);
     },

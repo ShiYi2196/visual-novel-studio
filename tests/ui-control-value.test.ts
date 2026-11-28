@@ -42,3 +42,64 @@ test('missing bindings cannot silently create nodes for a different variable or 
  }
  assert.equal(uiControlValue(project,{...control,kind:'text'}),undefined);
 });
+
+for (const mode of ['follow', 'sync'] as const) test(`current-value shortcuts use the ${mode} parameter instead of changing the original music volume`, () => {
+  const project = createProject('事件图音量来源');
+  project.playerDefaults = { musicVolume: .7 };
+  project.variables.push(
+    { id: 'preview_volume', name: '预览音量', type: 'number', initial: .9, persistent: false },
+    { id: 'slider_limit', name: '滑条上限', type: 'number', initial: .5, persistent: false },
+  );
+  const slider: UiComponent = {
+    id: 'music_slider', kind: 'preference', page: 'preferences', text: '音量', preference: 'musicVolume',
+    x: 0, y: 0, width: .6, height: .1,
+    propertyControls: { normalizedValue: { mode, parameterId: 'preview_volume' }, maximum: { mode: 'follow', parameterId: 'slider_limit' } },
+  };
+  project.ui.components.push(slider);
+  const value = uiControlValue(project, slider);
+  assert.ok(value?.shortcuts);
+  assert.equal(value.mode, mode);
+  assert.equal(value.read.properties.variableId, 'preview_volume');
+  assert.deepEqual(value.write, { type: 'setVariable', properties: { variableId: 'preview_volume', value: .9 } });
+  assert.equal(value.shortcuts.some(action => action.id === 'override-control-value'), false);
+  const componentWrites = value.shortcuts.filter(action => action.node.type === 'setUiProperty');
+  assert.equal(componentWrites.length, mode === 'sync' ? 1 : 0);
+  if (mode === 'sync') assert.deepEqual(componentWrites[0].node.properties, { componentId: slider.id, property: 'numberValue', value: .5, writeMode: 'source' });
+
+  const action = mode === 'sync' ? componentWrites[0].node : value.write;
+  const graph = createUiEventGraph(project, 'ui:preferences', '页面显示时设置音量');
+  const write = blueprintNodeDefaults(action.type);
+  Object.assign(write.properties, action.properties, { value: .3 });
+  graph.nodes.push(write);
+  synchronizeBlueprintSignatures(project);
+  assert.equal(connectBlueprintPins(graph, graph.nodes[0].id, 'exec', write.id, 'exec_in'), undefined);
+  const saved = projectSchema.parse(JSON.parse(JSON.stringify(project)));
+  const result = previewUiLogic(saved, saved.ui.components, 'ui:preferences');
+  assert.equal(result.incomplete, false);
+  assert.equal(result.controlValues[slider.id], .3);
+  assert.equal(result.variables.preview_volume, .3);
+  assert.equal(result.preferences.musicVolume, .7);
+
+  delete slider.propertyControls!.normalizedValue;
+  const restored = uiControlValue(project, slider);
+  assert.equal(restored?.write?.type, 'setPlayerPreference');
+  assert.equal(restored.write.properties.preference, 'musicVolume');
+  assert.ok(restored.shortcuts?.some(action => action.id === 'override-control-value'));
+});
+
+test('broken and ambiguous current-value links never offer a shortcut to the original setting', () => {
+  const project = createProject('修复音量来源');
+  project.variables.push({ id: 'flag', type: 'boolean', name: '开关', initial: false, persistent: false }, { id: 'number', type: 'number', name: '音量', initial: .4, persistent: false });
+  const slider: UiComponent = { id: 'slider', page: 'preferences', kind: 'preference', preference: 'musicVolume', text: '', x: 0, y: 0, width: 1, height: .1 };
+  const links: NonNullable<UiComponent['propertyControls']>[] = [
+    { numberValue: { mode: 'follow', parameterId: 'missing' } },
+    { numberValue: { mode: 'sync', parameterId: 'flag' } },
+    { numberValue: { mode: 'sync', parameterId: 'number' }, normalizedValue: { mode: 'sync', parameterId: 'number' } },
+  ];
+  for (const propertyControls of links) {
+    const value = uiControlValue(project, { ...slider, propertyControls });
+    assert.ok(value?.error);
+    assert.equal(value.shortcuts, undefined);
+    assert.equal(value.write, undefined);
+  }
+});

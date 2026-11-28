@@ -11,6 +11,7 @@ import { rawSavedBlueprintAction } from '../src/core/blueprint-authoring';
 import { insertTimelineAction, performanceLifetimes, timelineNodeActions } from '../src/core/performance-timeline';
 import { compileProject } from '../src/runtime/compiler';
 import { launchDesktopFixture } from './lib/desktop-fixture';
+import { showTimelineLifetimeRows } from './lib/timeline-lifetime-rows';
 
 const root=path.resolve('.'),output=path.join(root,'artifacts/nested-lifetime-bindings',new Date().toISOString().replaceAll(':','-'));await fs.mkdir(output,{recursive:true});
 const project=createProject('组合显示区间与参数验收');
@@ -26,7 +27,7 @@ const original=JSON.stringify(project),projectFile=path.join(output,'project.vns
 const app=await launchDesktopFixture({root,projectFile,profile:path.join(output,'profile')}),page=await app.firstWindow();page.setDefaultTimeout(10000);const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
 const life=(id:string)=>page.locator('.lifetime-span[data-instance-id="'+id+'"]');
 const interval=async(id:string,start:number,end:number)=>{await expect.poll(async()=>Number(await life(id).getAttribute('data-start'))).toBeCloseTo(start,6);await expect.poll(async()=>Number(await life(id).getAttribute('data-end'))).toBeCloseTo(end,6);};
-const open=async()=>{await page.locator('[data-workspace-tab="blueprint"]').click();await page.getByLabel('演出目标',{exact:true}).selectOption('graph:'+timeline.id);await page.getByLabel('轨道缩放',{exact:true}).selectOption('60');await page.getByLabel('显示实例生命周期',{exact:true}).check();};
+const open=async()=>{await page.locator('[data-workspace-tab="blueprint"]').click();await page.getByLabel('演出目标',{exact:true}).selectOption('graph:'+timeline.id);await page.getByLabel('轨道缩放',{exact:true}).selectOption('60');await showTimelineLifetimeRows(page,group);};
 const seek=async(time:number)=>{const box=await page.getByLabel('时间标尺',{exact:true}).boundingBox();assert.ok(box);await page.mouse.click(box.x+130+time*60,box.y+12);};
 try{
  await expect(page.locator('.project-title strong')).toHaveText(project.name,{timeout:45000});await open();await interval('child',1,4);

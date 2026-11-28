@@ -1,4 +1,5 @@
 import { openContentFilters } from './lib/ui-disclosures';
+import { createUiDesignObject } from './lib/ui-design-controls';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { createServer } from 'node:http';
@@ -72,7 +73,7 @@ try {
  await click('撤销上次修改');await expect.poll(async()=>(await snapshot()).assets.find(a=>a.id===rig.id)?.name).toBe('rig');await click('重做上次修改');await expect.poll(async()=>(await snapshot()).assets.find(a=>a.id===rig.id)?.name).toBe('已命名的标题动画');
  checks.push('Spine骨骼/atlas/两张配图选择逐阶段取消；版本错误与缺图失败；等待配图不提前完成；实际动画/图集/PMA转换、重复保留名称与历史、撤销重做');
 
- await click('打开界面编辑');await page.getByRole('button',{name:'添加组件',exact:true}).click();await page.getByLabel('添加组件菜单',{exact:true}).getByRole('button',{name:'文字',exact:true}).click();await choose([]);
+ await click('打开界面编辑');await createUiDesignObject(page,'text');await choose([]);
  for(const name of ['导入素材文件夹…','导入骨骼动画…']) {await click(name);await expect(status).toContainText('界面有未保存');expect(await app.evaluate(()=>(globalThis as any).assetChoice.index)).toBe(0);}
  await expect(page.getByRole('button',{name:'保存界面',exact:true})).toBeEnabled();await page.locator('[data-workspace-tab="script"]').click();await page.getByRole('dialog',{name:'保存界面修改',exact:true}).getByRole('button',{name:'不保存',exact:true}).click();
  expect(await fs.readFile(projectFile,'utf8')).toBe(before);await click('保存工程');await expect(page.locator('.dirty-dot')).toHaveCount(0);const saved=JSON.parse(await fs.readFile(projectFile,'utf8'));expect(saved.assets).toHaveLength(3);expect(saved.scriptText.content).toContain('导入等待期间保留的修改。');expect(saved.assets.find((a:any)=>a.id===rig.id).name).toBe('已命名的标题动画');for(const file of assetFiles(rig))await fs.access(path.join(path.dirname(projectFile),file));

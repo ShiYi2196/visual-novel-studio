@@ -1,13 +1,13 @@
 /* Full-row disclosure controls keep native keyboard and expanded semantics. */
-#root details:not(.toolbar-menu):not(.field-help) > summary {
+#root details:not(.toolbar-menu, .field-help, .ui-card-menu) > summary {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 40px;
-  padding: 10px 12px;
+  min-height: var(--author-control-height, 28px);
+  padding: 6px 9px;
   margin: 0;
   border: 1px solid var(--editor-border, #394249);
-  border-radius: 8px;
+  border-radius: var(--author-control-radius, 5px);
   background: var(--editor-panel, #252d33);
   color: var(--editor-text, #e5e9eb);
   font-size: 13px;
@@ -17,21 +17,23 @@
   list-style: none;
   user-select: none;
 }
-#root details:not(.toolbar-menu):not(.field-help) > summary::-webkit-details-marker { display: none; }
-#root details:not(.toolbar-menu):not(.field-help) > summary::before { content: none; }
-#root details:not(.toolbar-menu):not(.field-help) > summary::after {
-  content: '展开 ＋';
+#root details:not(.toolbar-menu, .field-help, .ui-card-menu) > summary::-webkit-details-marker { display: none; }
+#root details:not(.toolbar-menu, .field-help, .ui-card-menu) > summary::before { content: none; }
+#root details:not(.toolbar-menu, .field-help, .ui-card-menu) > summary::after {
+  content: '';
   flex: 0 0 auto;
   margin-left: auto;
-  font-size: 12px;
-  font-weight: 400;
+  width: 7px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
   opacity: .75;
-  transform: none;
+  transform: translateY(-2px) rotate(45deg);
 }
-#root details[open]:not(.toolbar-menu):not(.field-help) > summary { margin-bottom: 12px; }
-#root details[open]:not(.toolbar-menu):not(.field-help) > summary::after { content: '收起 −'; }
-#root details:not(.toolbar-menu):not(.field-help) > summary:hover { border-color: var(--editor-accent, #70bbae); }
-#root details:not(.toolbar-menu):not(.field-help) > summary:focus-visible { outline: 2px solid var(--editor-accent, #70bbae); outline-offset: 2px; }
+#root details[open]:not(.toolbar-menu, .field-help, .ui-card-menu) > summary { margin-bottom: var(--author-field-spacing, 8px); }
+#root details[open]:not(.toolbar-menu, .field-help, .ui-card-menu) > summary::after { transform: translateY(2px) rotate(225deg); }
+#root details:not(.toolbar-menu, .field-help, .ui-card-menu) > summary:hover { border-color: var(--editor-accent, #70bbae); }
+#root details:not(.toolbar-menu, .field-help, .ui-card-menu) > summary:focus-visible { outline: 2px solid var(--editor-accent, #70bbae); outline-offset: 2px; }
 #root .field.field-toggle { display: flex; flex-direction: row; align-items: center; min-height: 36px; margin: 6px 0; }
 #root .field-toggle .field-control { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; flex: 1; min-height: 36px; cursor: pointer; }
 #root .field-toggle .field-label { margin: 0; color: var(--editor-text, #e5e9eb); }

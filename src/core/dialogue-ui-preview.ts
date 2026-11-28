@@ -1,12 +1,18 @@
-import type { Project, UiComponent, VariableValue } from './model';
+import { effectiveUiComponents, type Project, type UiComponent, type VariableValue } from './model';
 import { matches } from './preview-route';
 import { uiTooltip } from './ui';
 import { uiActionAvailable } from './ui-availability';
 import { uiControlDefinition, uiControlEffectiveValue, uiControlPrimaryProperty, uiControlValueProblem } from './ui-control-properties';
 import { resolveUiHierarchy } from './ui-hierarchy';
 import { uiPageTheme } from './ui-page-settings';
+import { resolveUiControllerPage } from './ui-controller-routes';
 import type { UiPropertyControlSnapshot } from './ui-property-control-snapshot';
 import { uiProperties, uiPropertyValueProblem } from './ui-properties';
+
+export function dialoguePreviewBody(project: Project) {
+  const components = effectiveUiComponents(project.ui).filter(component => component.page === 'say');
+  return resolveUiControllerPage(project, components, 'ui:say').components.find(component => component.kind === 'text' && component.binding === 'dialogue');
+}
 
 /** Resolve the dialogue's already-sampled components as one hierarchy. This
  * samples state and inherited geometry without executing a second UI graph. */

@@ -3,21 +3,22 @@ import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { createProject } from '../src/core/model';
-import { TemplateLibrary } from '../src/desktop/template-library';
+import { retiredBundledTemplateIds, TemplateLibrary } from '../src/desktop/template-library';
 import { autosaveProject, saveProject } from '../src/desktop/project-store';
 
 async function fixture(t: TestContext) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'vns-templates-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const bundled = path.join(root, 'bundled'), library = new TemplateLibrary(path.join(root, 'templates'), bundled);
-  await saveProject(path.join(bundled, 'project.vns.json'), createProject('哀鸿示例'));
+  await saveProject(path.join(bundled, 'neutral', 'project.vns.json'), createProject('中性示例'));
   return { root, bundled, library };
 }
 
 test('templates can be created, saved, reopened and copied with separate identities', async t => {
   const { library } = await fixture(t);
-  assert.deepEqual((await library.list()).map(item => item.id), ['aihong']);
+  assert.deepEqual((await library.list()).map(item => item.id), ['builtin:neutral']);
   const original = await library.create('自制模板');
   original.project.variables.push({ id: 'score', name: '积分', type: 'number', initial: 42, persistent: false });
   original.project.name = '已改名的模板';
@@ -35,15 +36,15 @@ test('templates can be created, saved, reopened and copied with separate identit
 
 test('editing built-in template creates a local version and future projects use it', async t => {
   const { root, library, bundled } = await fixture(t);
-  const before = await fs.readFile(path.join(bundled, 'project.vns.json'), 'utf8');
-  const editable = await library.open('aihong');
+  const before = await fs.readFile(path.join(bundled, 'neutral', 'project.vns.json'), 'utf8');
+  const editable = await library.open('builtin:neutral');
   editable.project.version = '2.0.0'; await saveProject(editable.path!, editable.project);
-  const next = await library.createProject('新项目', 'aihong', path.join(root, 'projects'));
+  const next = await library.createProject('新项目', 'builtin:neutral', path.join(root, 'projects'));
   assert.equal(next.project.version, '2.0.0');
   assert.notEqual(next.project.id, editable.project.id);
   assert.equal(next.template, undefined);
   assert.equal(library.identify(next.path), undefined);
-  assert.equal(await fs.readFile(path.join(bundled, 'project.vns.json'), 'utf8'), before);
+  assert.equal(await fs.readFile(path.join(bundled, 'neutral', 'project.vns.json'), 'utf8'), before);
   assert.equal((await library.list())[0].customized, true);
 });
 
@@ -77,15 +78,141 @@ test('only saved changes are used for creation while editor restores recovery dr
   assert.equal(game.project.version, template.project.version);
 });
 
+test('neutral installations omit the missing legacy template and preserve portable shared extension media', async t => {
+  const { root } = await fixture(t);
+  const library = new TemplateLibrary(path.join(root, 'neutral-templates'), path.join(root, 'not-installed'));
+  assert.deepEqual(await library.list(), []);
+  const template = await library.create('本地界面');
+  const bytes = Buffer.from('same payload');
+  const media = `vns-extension-media/${createHash('sha256').update(bytes).digest('hex')}.png`;
+  const source = path.dirname(template.path!);
+  await fs.mkdir(path.join(source, 'vns-extension-media'));
+  await fs.writeFile(path.join(source, media), bytes);
+  for (const id of ['backdrop', 'panel']) template.project.assets.push({ id, kind: 'image', name: id, category: 'ui', path: media });
+  await saveProject(template.path!, template.project);
+  const copy = await library.createProject('副本', template.template!.id, root);
+  assert.deepEqual(copy.project.assets.map(asset => asset.path), [media, media]);
+  assert.deepEqual(await fs.readFile(path.join(path.dirname(copy.path!), media)), bytes);
+});
+
+test('bundled templates are discovered from ordinary project folders without a game-specific list', async t => {
+  const { root } = await fixture(t);
+  const bundled = path.join(root, 'catalog'), library = new TemplateLibrary(path.join(root, 'local'), bundled);
+  await saveProject(path.join(bundled, 'neutral', 'project.vns.json'), createProject('中性默认工程'));
+  await saveProject(path.join(bundled, 'another-game', 'project.vns.json'), createProject('另一套工程'));
+  await saveProject(path.join(bundled, 'not a slug', 'project.vns.json'), createProject('不应出现'));
+  await saveProject(path.join(bundled, '.hidden', 'project.vns.json'), createProject('隐藏工程'));
+  await fs.mkdir(path.join(bundled, 'broken'));
+  await fs.writeFile(path.join(bundled, 'broken', 'project.vns.json'), '{broken');
+  const templates = await library.list();
+  assert.deepEqual(templates.map(item => item.id), ['builtin:another-game', 'builtin:broken', 'builtin:neutral']);
+  assert.equal(templates.find(item => item.id === 'builtin:neutral')?.name, '中性默认工程');
+  assert.equal(templates.find(item => item.id === 'builtin:broken')?.available, false);
+  assert.ok(templates.every(item => item.builtin));
+  const created = await library.createProject('新作品', 'builtin:another-game', path.join(root, 'projects'));
+  assert.equal(created.project.name, '新作品');
+  assert.equal(created.project.extensions, undefined);
+  assert.equal(created.template, undefined);
+});
+
+test('generic built-in templates keep local saved changes and recovery drafts after the bundled copy disappears', async t => {
+  const { root } = await fixture(t);
+  const bundled = path.join(root, 'catalog'), library = new TemplateLibrary(path.join(root, 'local'), bundled);
+  const original = await saveProject(path.join(bundled, 'neutral', 'project.vns.json'), createProject('中性默认工程'));
+  const editable = await library.open('builtin:neutral');
+  assert.deepEqual(library.identify(editable.path), { id: 'builtin:neutral' });
+  editable.project.name = '本机改名';
+  editable.project.version = '2.0.0';
+  await saveProject(editable.path!, editable.project);
+  await autosaveProject(editable.path!, { ...editable.project, version: '9.0.0' });
+  await fs.utimes(editable.path!, new Date(0), new Date(0));
+  await fs.rename(path.dirname(original.path!), path.join(root, 'removed-bundle'));
+  const [listed] = await library.list();
+  assert.equal(listed.id, 'builtin:neutral');
+  assert.equal(listed.name, '本机改名');
+  assert.equal(listed.customized, true);
+  assert.equal((await library.open('builtin:neutral')).project.version, '9.0.0');
+  const copied = await library.createProject('保存版作品', 'builtin:neutral', path.join(root, 'projects'));
+  assert.equal(copied.project.version, '2.0.0');
+  assert.notEqual(copied.project.id, editable.project.id);
+});
+
+test('legacy local template paths and identifiers remain aliases without acquiring an extension record', async t => {
+  const { root } = await fixture(t);
+  const bundled = path.join(root, 'catalog'), local = path.join(root, 'local'), library = new TemplateLibrary(local, bundled);
+  await saveProject(path.join(bundled, 'aihong', 'project.vns.json'), createProject('旧研究工程'));
+  assert.deepEqual(await library.list(), [], '仅为兼容保留的研究文件不能成为新建模板');
+  const project = createProject('我的旧模板');
+  project.version = '3.0.0';
+  project.variables.push({ id: 'score', name: '我的积分', type: 'number', initial: 17, persistent: false });
+  const saved = await saveProject(path.join(local, 'aihong', 'project.vns.json'), project);
+  assert.deepEqual(library.identify(saved.path), { id: 'aihong' });
+  const [listed] = await library.list();
+  assert.equal(listed.id, 'aihong');
+  assert.equal(listed.name, '我的旧模板');
+  assert.equal(listed.builtin, false, '已保存的作者模板继续保留，但不再显示为内置游戏入口');
+  for (const id of ['aihong', 'builtin:aihong'] as const) {
+    const opened = await library.open(id);
+    assert.equal(opened.path, saved.path);
+    assert.equal(opened.project.id, project.id);
+    assert.equal(opened.project.extensions, undefined);
+    const copied = await library.createProject('副本-' + id.replace(':', '-'), id, path.join(root, 'projects'));
+    assert.equal(copied.project.variables[0].initial, 17);
+    assert.equal(copied.project.version, '3.0.0');
+    assert.equal(copied.project.extensions, undefined);
+  }
+  await fs.rename(path.join(bundled, 'aihong'), path.join(root, 'removed-legacy-bundle'));
+  assert.equal((await library.list())[0].id, 'aihong');
+  assert.equal((await library.open('builtin:aihong')).project.id, project.id);
+});
+
+test('the old single-project template root still opens explicitly but is not advertised', async t => {
+  const { root } = await fixture(t);
+  const bundled = path.join(root, 'legacy-single'), library = new TemplateLibrary(path.join(root, 'legacy-profile'), bundled);
+  await saveProject(path.join(bundled, 'project.vns.json'), createProject('旧研究工程'));
+  assert.deepEqual(await library.list(), []);
+  assert.equal((await library.open('aihong')).project.name, '旧研究工程');
+  assert.equal((await library.list())[0].id, 'aihong');
+});
+
+test('an unreadable local built-in template never silently falls back to the bundled version', async t => {
+  const { root } = await fixture(t);
+  const bundled = path.join(root, 'catalog'), library = new TemplateLibrary(path.join(root, 'local'), bundled);
+  await saveProject(path.join(bundled, 'neutral', 'project.vns.json'), createProject('发行工程'));
+  const local = await library.open('builtin:neutral');
+  await autosaveProject(local.path!, { ...local.project, name: '本机恢复内容' });
+  await fs.writeFile(local.path!, '{invalid');
+  await fs.utimes(local.path!, new Date(0), new Date(0));
+  assert.equal((await library.list())[0].available, false);
+  await assert.rejects(library.createProject('拒绝悄悄换版', 'builtin:neutral', root));
+  const recovered = await library.open('builtin:neutral');
+  assert.equal(recovered.project.name, '本机恢复内容');
+  assert.equal(recovered.recovered, true);
+});
+
+test('a built-in template with a missing primary file opens its local recovery without replacing it from the bundle', async t => {
+  const { root } = await fixture(t);
+  const bundled = path.join(root, 'catalog'), library = new TemplateLibrary(path.join(root, 'local'), bundled);
+  const shipped = await saveProject(path.join(bundled, 'neutral', 'project.vns.json'), createProject('发行工程'));
+  const local = await library.open('builtin:neutral');
+  await autosaveProject(local.path!, { ...local.project, name: '本机尚未保存的内容' });
+  await fs.unlink(local.path!);
+  const recovered = await library.open('builtin:neutral');
+  assert.equal(recovered.project.id, local.project.id);
+  assert.equal(recovered.project.name, '本机尚未保存的内容');
+  assert.notEqual(recovered.project.id, shipped.project.id);
+  await assert.rejects(fs.access(local.path!), { code: 'ENOENT' });
+});
+
 test('invalid template identifiers and existing project directories never overwrite files', async t => {
   const { root, library } = await fixture(t);
-  for (const id of ['branching', '../escape', 'user:../../escape', 'user:C:\\escape']) {
+  for (const id of ['branching', '../escape', 'user:../../escape', 'user:C:\\escape', 'builtin:../escape', 'builtin:a/b', 'builtin:a..b', 'builtin:C:\\escape']) {
     await assert.rejects(library.create('无效模板', id as never), /模板不存在/);
   }
   await assert.rejects(library.create('  '), /名称/);
   const game = await library.createProject('重名', 'blank', root);
   const before = await fs.readFile(game.path!, 'utf8');
-  await assert.rejects(library.createProject('重名', 'aihong', root), /同名文件夹/);
+  await assert.rejects(library.createProject('重名', 'builtin:neutral', root), /同名文件夹/);
   assert.equal(await fs.readFile(game.path!, 'utf8'), before);
   assert.equal(library.identify(path.join(root, 'project.vns.json')), undefined);
 });
@@ -113,4 +240,60 @@ test('the editor save dialog creates from a template in an existing folder witho
   await assert.rejects(library.createProjectFile('不能覆盖', template.template!.id, file), /已有工程文件/);
   assert.equal(await fs.readFile(file, 'utf8'), before);
   assert.deepEqual(await fs.readdir(path.join(library.root, '.staging')), []);
+});
+
+test('retired interface templates are skipped before reading while similar names remain discoverable', async context => {
+  const { root } = await fixture(context);
+  const bundled = path.join(root, 'catalog'), library = new TemplateLibrary(path.join(root, 'local'), bundled);
+  for (const slug of retiredBundledTemplateIds) {
+    await fs.mkdir(path.join(bundled, slug), { recursive: true });
+    await fs.writeFile(path.join(bundled, slug, 'project.vns.json'), '{invalid retired content');
+  }
+  await saveProject(path.join(bundled, 'studio-martial-growth', 'project.vns.json'), createProject('玩法模板'));
+  await saveProject(path.join(bundled, 'studio-wayfarer-gameplay', 'project.vns.json'), createProject('独立玩法模板'));
+  assert.deepEqual((await library.list()).map(item => item.id), ['builtin:studio-martial-growth', 'builtin:studio-wayfarer-gameplay']);
+  for (const slug of retiredBundledTemplateIds) {
+    await assert.rejects(library.open(`builtin:${slug}`), /内置界面模板已撤下/);
+    await assert.rejects(library.createProject('旧入口', `builtin:${slug}`, root), /内置界面模板已撤下/);
+  }
+});
+
+test('saved retired templates remain personal templates with independent copies and local recovery', async context => {
+  const { root } = await fixture(context);
+  const local = path.join(root, 'local'), library = new TemplateLibrary(local, path.join(root, 'missing-bundled'));
+  for (const slug of retiredBundledTemplateIds) {
+    const project = createProject(`我改过的${slug}`);
+    project.version = '2.3.4';
+    const saved = await saveProject(path.join(local, `builtin-${slug}`, 'project.vns.json'), project);
+    await autosaveProject(saved.path!, { ...project, name: '我尚未保存的修改' });
+    await fs.utimes(saved.path!, new Date(0), new Date(0));
+    const listed = (await library.list()).find(item => item.id === `builtin:${slug}`)!;
+    assert.equal(listed.builtin, false);
+    assert.equal(listed.customized, true);
+    assert.equal(listed.name, project.name);
+    assert.match(listed.description, /原示例已不再随附/);
+    const copied = await library.createProject(`独立副本-${slug}`, `builtin:${slug}`, root);
+    assert.equal(copied.project.version, '2.3.4');
+    assert.notEqual(copied.project.id, project.id);
+    assert.equal((await library.open(`builtin:${slug}`)).project.name, '我尚未保存的修改');
+    await fs.unlink(saved.path!);
+    assert.equal((await library.open(`builtin:${slug}`)).project.id, project.id);
+    await assert.rejects(fs.access(saved.path!), { code: 'ENOENT' });
+  }
+});
+
+test('the current bundled catalog retains the gameplay template and blank creation without sample story', async context => {
+  const { root } = await fixture(context);
+  const library = new TemplateLibrary(path.join(root, 'actual-library'), path.resolve('resources/templates'));
+  const templates = await library.list();
+  assert.deepEqual(templates.map(item => item.id), ['builtin:studio-martial-growth']);
+  assert.ok(templates.every(item => item.available && item.builtin));
+  const blank = await library.createProject('空白起点', 'blank', root);
+  assert.equal(blank.project.assets.length, 0);
+  assert.equal(blank.project.extensions, undefined);
+  assert.equal(blank.project.nodes.filter(node => node.kind === 'passage').flatMap(node => node.lines).some(line => line.text), false);
+  const gameplay = await library.createProject('玩法起点', 'builtin:studio-martial-growth', root);
+  assert.ok(gameplay.project.variables.length > 0);
+  assert.ok(gameplay.project.blueprints.length > 0);
+  assert.notEqual(gameplay.project.id, blank.project.id);
 });

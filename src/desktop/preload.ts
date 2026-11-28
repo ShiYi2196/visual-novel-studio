@@ -2,7 +2,83 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { AiEditorAction, AiWorkspaceContext, StudioBridge, RuntimeEvent } from '../core/bridge';
 import type { AiProgress } from '../core/ai-workflow';
 
+let editorPluginCancelKey: string | undefined;
+
 const bridge: StudioBridge = {
+  openContentWindow: context => ipcRenderer.invoke('studio:content-window-open', context),
+  closeContentWindow: () => ipcRenderer.invoke('studio:content-window-close'),
+  updateContentWindowContext: context => ipcRenderer.invoke('studio:content-window-update', context),
+  getContentWindowContext: () => ipcRenderer.invoke('studio:content-window-get'),
+  onContentWindowContext(callback) {
+    const listener = (_event: Electron.IpcRendererEvent, context: import('../core/content-window').ContentWindowContext) => callback(context);
+    ipcRenderer.on('studio:content-window-context', listener);
+    return () => ipcRenderer.removeListener('studio:content-window-context', listener);
+  },
+  onContentWindowState(callback) {
+    const listener = (_event: Electron.IpcRendererEvent, open: boolean) => callback(open);
+    ipcRenderer.on('studio:content-window-state', listener);
+    return () => ipcRenderer.removeListener('studio:content-window-state', listener);
+  },
+  requestContentWindowAction: request => ipcRenderer.invoke('studio:content-window-action', request),
+  setContentWindowSelection: packet => ipcRenderer.send('studio:content-window-selection', packet),
+  onContentWindowSelection(callback) {
+    const listener = (_event: Electron.IpcRendererEvent, packet: import('../core/resource-session').BrowserResourceSelection) => callback(packet);
+    ipcRenderer.on('studio:content-window-selection', listener);
+    return () => ipcRenderer.removeListener('studio:content-window-selection', listener);
+  },
+  onContentWindowAction(callback) {
+    const listener = async (_event: Electron.IpcRendererEvent, packet: { id: number; request: import('../core/content-window').ContentWindowRequest }) => {
+      let result: import('../core/content-window').ContentWindowResult;
+      try { result = await callback(packet.request); }
+      catch (error) { result = { ok: false, message: (error instanceof Error ? error.message : String(error)).slice(0, 6000) }; }
+      ipcRenderer.send('studio:content-window-result', { id: packet.id, result });
+    };
+    ipcRenderer.on('studio:content-window-action', listener);
+    return () => ipcRenderer.removeListener('studio:content-window-action', listener);
+  },
+  openExtensionWindow: (context, packageId) => ipcRenderer.invoke('studio:extensions-window-open', context, packageId),
+  closeExtensionWindow: () => ipcRenderer.invoke('studio:extensions-window-close'),
+  updateExtensionWindowContext: context => ipcRenderer.invoke('studio:extensions-window-update', context),
+  getExtensionWindowContext: () => ipcRenderer.invoke('studio:extensions-window-get'),
+  setExtensionWindowBusy: busy => ipcRenderer.invoke('studio:extensions-window-busy', busy),
+  async requestExtensionWindowAction(action) {
+    if (action.kind !== 'editor-plugin-run') return ipcRenderer.invoke('studio:extensions-window-action', action);
+    if (editorPluginCancelKey) throw new Error('上一个编辑器工具仍在运行，请先完成或取消。');
+    const cancelKey = crypto.randomUUID();
+    editorPluginCancelKey = cancelKey;
+    try { return await ipcRenderer.invoke('studio:extensions-window-action', action, cancelKey); }
+    finally { editorPluginCancelKey = undefined; }
+  },
+  onExtensionWindowContext(callback) {
+    const listener = (_event: Electron.IpcRendererEvent, context: import('../core/extension-window').ExtensionWindowContext) => callback(context);
+    ipcRenderer.on('studio:extensions-window-context', listener);
+    return () => ipcRenderer.removeListener('studio:extensions-window-context', listener);
+  },
+  onExtensionWindowState(callback) {
+    const listener = (_event: Electron.IpcRendererEvent, open: boolean) => callback(open);
+    ipcRenderer.on('studio:extensions-window-state', listener);
+    return () => ipcRenderer.removeListener('studio:extensions-window-state', listener);
+  },
+  onExtensionWindowNavigate(callback) {
+    const listener = (_event: Electron.IpcRendererEvent, packageId: string) => callback(packageId);
+    ipcRenderer.on('studio:extensions-window-navigate', listener);
+    return () => ipcRenderer.removeListener('studio:extensions-window-navigate', listener);
+  },
+  onExtensionWindowCloseBlocked(callback) {
+    const listener = () => callback();
+    ipcRenderer.on('studio:extensions-window-close-blocked', listener);
+    return () => ipcRenderer.removeListener('studio:extensions-window-close-blocked', listener);
+  },
+  onExtensionWindowAction(callback) {
+    const listener = async (_event: Electron.IpcRendererEvent, request: { id: number; action: import('../core/extension-window').ExtensionWindowAction }) => {
+      let result: import('../core/extension-window').ExtensionWindowResult;
+      try { result = await callback(request.action, request.id); }
+      catch (error) { result = { status: 'failed', message: (error instanceof Error ? error.message : String(error)).slice(0, 6000) }; }
+      ipcRenderer.send('studio:extensions-window-action-result', { id: request.id, result });
+    };
+    ipcRenderer.on('studio:extensions-window-action', listener);
+    return () => ipcRenderer.removeListener('studio:extensions-window-action', listener);
+  },
   requestUiPreviewAction: action => ipcRenderer.invoke('studio:ui-preview-action', action),
   onUiPreviewAction(callback) {
     const listener = async (_event: Electron.IpcRendererEvent, request: { id: number; action: import('../core/ui-preview-actions').UiPreviewAction }) => {
@@ -86,8 +162,42 @@ const bridge: StudioBridge = {
   },
   getInitial: () => ipcRenderer.invoke('studio:initial'),
   getProjectHub: () => ipcRenderer.invoke('studio:project-hub'),
+  extensionCatalog: () => ipcRenderer.invoke('studio:extensions-list'),
+  runtimeExtensionCatalog: () => ipcRenderer.invoke('studio:runtime-extensions-list'),
+  addRuntimeExtensionSource: () => ipcRenderer.invoke('studio:runtime-extensions-add-source'),
+  createRuntimeExtension: () => ipcRenderer.invoke('studio:runtime-extensions-create'),
+  publishRuntimeExtension: () => ipcRenderer.invoke('studio:runtime-extensions-publish'),
+  setRuntimeExtensionTrust: (manifest, trusted) => ipcRenderer.invoke('studio:runtime-extensions-trust', manifest, trusted),
+  listEditorPlugins: () => ipcRenderer.invoke('studio:editor-plugins-list'),
+  addEditorPluginSource: () => ipcRenderer.invoke('studio:editor-plugins-import'),
+  createEditorPlugin: () => ipcRenderer.invoke('studio:editor-plugins-create'),
+  publishEditorPlugin: () => ipcRenderer.invoke('studio:editor-plugins-publish'),
+  setEditorPluginEnabled: (manifest, fingerprint, enabled) => ipcRenderer.invoke('studio:editor-plugins-enable', manifest, fingerprint, enabled),
+  runEditorPlugin: (manifest, fingerprint, commandId, values, context, requestId) => ipcRenderer.invoke('studio:editor-plugins-run', manifest, fingerprint, commandId, values, context, requestId),
+  takeEditorPluginPreview: (token, context) => ipcRenderer.invoke('studio:editor-plugins-take', token, context),
+  async cancelEditorPlugin() {
+    if (editorPluginCancelKey) await ipcRenderer.invoke('studio:editor-plugins-cancel', editorPluginCancelKey);
+  },
+  extensionSource: (id, version) => ipcRenderer.invoke('studio:extensions-source', id, version),
+  createExtensionDevelopment: manifest => ipcRenderer.invoke('studio:extensions-development', manifest),
+  extensionDevelopmentSettings: project => ipcRenderer.invoke('studio:extensions-development-settings', project),
+  saveExtensionDevelopmentSettings: (project, selection, metadata) => ipcRenderer.invoke('studio:extensions-save-development-settings', project, selection, metadata),
+  extensionMountStatus: (project, packageId) => ipcRenderer.invoke('studio:extensions-mount-status', project, packageId),
+  previewExtensionMount: (project, packageId, mode) => ipcRenderer.invoke('studio:extensions-mount-preview', project, packageId, mode),
+  extensionStorage: (project, packageId) => ipcRenderer.invoke('studio:extensions-storage', project, packageId),
+  openExtensionDirectory: (packageId, version) => ipcRenderer.invoke('studio:extensions-directory', packageId, version),
+  extensionLibraryLocation: () => ipcRenderer.invoke('studio:extensions-location'),
+  chooseExtensionLibraryLocation: () => ipcRenderer.invoke('studio:extensions-choose-location'),
+  moveExtensionLibrary: token => ipcRenderer.invoke('studio:extensions-move-library', token),
+  addExtensionSource: () => ipcRenderer.invoke('studio:extensions-add-source'),
+  prepareExtension: (project, command, expectedPath, manifest) => ipcRenderer.invoke('studio:extensions-prepare', project, command, expectedPath, manifest),
+  applyExtension: (project, command, expectedPath, manifest, mount) => ipcRenderer.invoke('studio:extensions-apply', project, command, expectedPath, manifest, mount),
+  repairExtensionMedia: (project, packageId) => ipcRenderer.invoke('studio:extensions-repair-media', project, packageId),
+  exportExtension: (project, selection, metadata) => ipcRenderer.invoke('studio:extensions-export', project, selection, metadata),
   createTemplate: (name, source) => ipcRenderer.invoke('studio:template-create', name, source),
   editTemplate: id => ipcRenderer.invoke('studio:template-edit', id),
+  previewTemplateUpgrade: id => ipcRenderer.invoke('studio:template-upgrade-preview', id),
+  upgradeTemplate: (id, revision) => ipcRenderer.invoke('studio:template-upgrade', id, revision),
   openRecentProject: file => ipcRenderer.invoke('studio:project-hub-open', file),
   relocateProject: (file, current) => ipcRenderer.invoke('studio:project-relocate', file, current),
   recoverRecentProject: file => ipcRenderer.invoke('studio:project-recover', file),

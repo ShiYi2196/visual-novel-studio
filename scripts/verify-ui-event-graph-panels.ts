@@ -68,11 +68,11 @@ try {
   const beforeBrowsing = await fs.readFile(projectFile, 'utf8');
 
   // "我的界面" groups fold under their category bar and stay folded when the panel opens again.
-  await toggle('控件').click(); await expect(toggle('控件')).toHaveAttribute('aria-expanded', 'false'); await expect(library.locator('.ui-event-components')).toBeHidden();
+  await toggle('对象与组件').click(); await expect(toggle('对象与组件')).toHaveAttribute('aria-expanded', 'false'); await expect(library.locator('.ui-event-components')).toBeHidden();
   await page.getByLabel('界面编辑模式').getByRole('button', { name: '设计', exact: true }).click();
   await page.getByLabel('界面编辑模式').getByRole('button', { name: '事件图', exact: true }).click();
-  await expect(toggle('控件')).toHaveAttribute('aria-expanded', 'false'); await expect(library.locator('.ui-event-components')).toBeHidden();
-  await toggle('控件').click(); await expect(library.locator('.ui-event-components')).toBeVisible();
+  await expect(toggle('对象与组件')).toHaveAttribute('aria-expanded', 'false'); await expect(library.locator('.ui-event-components')).toBeHidden();
+  await toggle('对象与组件').click(); await expect(library.locator('.ui-event-components')).toBeVisible();
   // A category's own add button unfolds it first, so the new form is visible.
   await toggle('变量').click(); await expect(library.getByLabel('状态列表作用域')).toBeHidden();
   await library.getByRole('button', { name: '新建变量', exact: true }).click();

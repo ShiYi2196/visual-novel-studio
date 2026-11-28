@@ -1,0 +1,98 @@
+{
+  "format": "vns-extension",
+  "formatVersion": 2,
+  "id": "studio.martial-growth",
+  "name": "松风手札 · 日程与检定",
+  "version": "1.1.1",
+  "author": "叙事工坊",
+  "license": "本包的原创布局、玩法蓝图和示例文字以 CC0-1.0 提供，可使用、修改和分享。不包含第三方游戏素材。",
+  "description": "可绑定作品变量的日程推进与一次性属性检定，附独立结果面板。随机点数先保存再计算，界面只读结果，状态随剧情存档和回退。",
+  "dependencies": [],
+  "bindings": [
+    {
+      "id": "martial_day",
+      "name": "手札 · 当前日程",
+      "type": "number",
+      "access": "readWrite"
+    },
+    {
+      "id": "martial_courage",
+      "name": "手札 · 胆识",
+      "type": "number",
+      "access": "readWrite"
+    },
+    {
+      "id": "martial_skill",
+      "name": "手札 · 身法",
+      "type": "number",
+      "access": "readWrite"
+    },
+    {
+      "id": "martial_roll",
+      "name": "手札 · 已保存的骰点",
+      "type": "number",
+      "access": "readWrite"
+    },
+    {
+      "id": "martial_score",
+      "name": "手札 · 检定总值",
+      "type": "number",
+      "access": "readWrite"
+    },
+    {
+      "id": "martial_passed",
+      "name": "手札 · 是否通过",
+      "type": "boolean",
+      "access": "readWrite"
+    },
+    {
+      "id": "martial_settled",
+      "name": "手札 · 是否已经结算",
+      "type": "boolean",
+      "access": "readWrite"
+    },
+    {
+      "id": "martial_settlements",
+      "name": "手札 · 结算次数",
+      "type": "number",
+      "access": "readWrite"
+    },
+    {
+      "id": "martial_state_version",
+      "name": "手札 · 状态版本（当前为1）",
+      "type": "number",
+      "access": "read"
+    },
+    {
+      "id": "martial_result_text",
+      "name": "手札 · 结果文字",
+      "type": "string",
+      "access": "readWrite"
+    }
+  ],
+  "provides": [
+    {
+      "kind": "page",
+      "id": "page_say",
+      "name": "对话页",
+      "slot": "say"
+    },
+    {
+      "kind": "blueprint",
+      "id": "martial_advance_day",
+      "name": "日程推进"
+    },
+    {
+      "kind": "blueprint",
+      "id": "martial_resolve_trial",
+      "name": "一次性属性检定"
+    },
+    {
+      "kind": "prefab",
+      "id": "martial_attribute_card",
+      "name": "手札 · 数值卡片"
+    }
+  ],
+  "project": "31534efaba4a204d0ca8ab8de7ae3c4e49cc0333d8412d1362502690f68ef144",
+  "files": []
+}

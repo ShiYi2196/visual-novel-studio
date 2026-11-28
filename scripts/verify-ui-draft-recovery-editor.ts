@@ -64,14 +64,14 @@ try {
   record('仅编辑界面也会生成恢复副本；进程重启后仍为可放弃草稿，放弃后再次重启不会复活。');
 
   phase = 'unfinished UI';
-  await interaction(); await page!.getByLabel('点击行为', { exact: true }).selectOption('blueprint');
+  await interaction(); await page!.getByLabel('点击动作', { exact: true }).selectOption('blueprint');
   await text('尚未选择蓝图'); await waitRecovery('尚未选择蓝图');
   assert.equal(projectSchema.safeParse((await recovery()).uiDraft).success, false);
   await close(); await launch(); await ui(); await interaction();
-  await expect(page!.getByLabel('点击行为', { exact: true })).toHaveValue('blueprint');
+  await expect(page!.getByLabel('点击动作', { exact: true })).toHaveValue('blueprint');
   await button('保存界面').click(); await expect(page!.locator('.status-bar')).toContainText('失败');
   assert.equal(await fs.readFile(projectFile, 'utf8'), primary);
-  await page!.getByLabel('点击行为', { exact: true }).selectOption('start'); await button('保存界面').click();
+  await page!.getByLabel('点击动作', { exact: true }).selectOption('start'); await button('保存界面').click();
   await expect(page!.locator('.dirty-dot')).toHaveCount(0, { timeout: 45000 }); await expect.poll(absent).toBe(true);
   await close(); await launch(); await ui(); await expect(page!.getByLabel('文字', { exact: true })).toHaveValue('尚未选择蓝图');
   await expect(button('保存界面')).toBeDisabled();
@@ -109,7 +109,7 @@ try {
   record('主工程与界面同时改动时分别恢复；放弃界面仍保留剧情改动和其恢复副本。');
 
   phase = 'close unfinished without saving';
-  await close(); await launch(true); await ui(); await interaction(); await page!.getByLabel('点击行为', { exact: true }).selectOption('blueprint');
+  await close(); await launch(true); await ui(); await interaction(); await page!.getByLabel('点击动作', { exact: true }).selectOption('blueprint');
   await text('关闭时放弃的未完成控件'); await waitRecovery('关闭时放弃的未完成控件');
   const child = app!.process();
   await app!.evaluate(({ dialog, BrowserWindow }) => {
@@ -122,7 +122,7 @@ try {
   await expect.poll(() => child.exitCode !== null || child.signalCode !== null, { timeout: 20000 }).toBe(true);
   processes.push({ pid: child.pid, exited: true }); app = undefined;
   await expect.poll(absent).toBe(true); await launch(); await ui(); await interaction();
-  await expect(page!.getByLabel('点击行为', { exact: true })).toHaveValue('start'); await expect(button('保存界面')).toBeDisabled();
+  await expect(page!.getByLabel('点击动作', { exact: true })).toHaveValue('start'); await expect(button('保存界面')).toBeDisabled();
   record('原生关闭提示可以放弃未完成的界面控件，进程退出并清除恢复副本；不绕过正常保存校验。');
   assert.deepEqual(errors, []); report.status = 'passed';
   await fs.writeFile(path.join(output, 'saved-evidence.json'), JSON.stringify(await disk(), null, 2));

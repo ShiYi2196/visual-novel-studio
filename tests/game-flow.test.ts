@@ -9,6 +9,7 @@ import { compileProject } from '../src/runtime/compiler';
 import { mutateProject } from '../src/core/project-mutation';
 import { applyUiDraft } from '../src/core/ui-draft';
 import { projectToText, applyTextScript } from '../src/core/text-script';
+import { defaultPageParts } from '../scripts/lib/default-page-parts';
 
 function append(p: Project, graph: BlueprintGraph, previous: BlueprintNode, type: BlueprintNode['type'], properties: Record<string, VariableValue>) {
   const node = blueprintNodeDefaults(type); node.properties = properties; graph.nodes.push(node); synchronizeBlueprintSignatures(p);
@@ -27,12 +28,42 @@ test('new pages own only their internal events, while external calls expose resu
   const { p, page } = fixture(), events = p.blueprints.find(g => g.uiPageId === page.id)!;
   assert.equal(events.nodes.some(n => n.type === 'showUiPage'), false);
   assert.equal(events.nodes.filter(n => n.type === 'eventClick').length, 1);
+  const { titleObject, titleText, closeObject, closeInput, closeText } = defaultPageParts(page);
+  assert.deepEqual(page.components.filter(item => !item.objectId).map(item => item.id), [titleObject.id, closeObject.id]);
+  assert.equal(titleText.text, page.name);
+  assert.equal(closeText.text, '关闭');
+  assert.equal(closeInput.text, '');
+  assert.equal(closeInput.action, undefined);
+  assert.equal(closeInput.skin?.hideText, true);
+  assert.deepEqual(page.components.filter(item => item.objectId === closeObject.id).map(item => item.kind).sort(), ['button', 'image', 'text']);
+  assert.equal(events.nodes.find(node => node.type === 'eventClick')?.properties.componentId, closeInput.id);
+  assert.equal(p.schemaVersion, 17);
   const call = createPageCall(p, page.id, true, false);
   assert.equal(call.uiPageId, undefined);
   assert.deepEqual(call.exposedOutputs.map(pin => pin.id), ['result', 'reason']);
   const serialized = projectSchema.parse(JSON.parse(JSON.stringify(p)));
   assert.equal(serialized.blueprints.find(g => g.id === events.id)?.uiPageId, page.id);
   assert.deepEqual(compileProject(serialized).diagnostics.filter(d => d.severity === 'error'), []);
+});
+
+test('page creation preserves earlier page identities and a full graph library leaves no partial page or format upgrade', () => {
+  const project = createProject();
+  const first = createCustomUiPage(project, '第一页');
+  createCustomUiPage(project, '第二页');
+  first.background = '#122334';
+  assert.equal(project.ui.customPages.find(page => page.id === first.id)?.background, '#122334');
+  const edited = mutateProject(project, draft => {
+    const page = createCustomUiPage(draft, '草稿页');
+    defaultPageParts(page).closeText.text = '返回';
+  });
+  assert.equal(defaultPageParts(edited.ui.customPages[2]).closeText.text, '返回');
+  assert.equal(project.ui.customPages.length, 2);
+
+  const full = createProject();
+  full.blueprints = Array.from({ length: 256 }, (_entry, index) => createBlueprintGraph('function', `已有蓝图 ${index}`));
+  const original = structuredClone(full);
+  assert.throws(() => createCustomUiPage(full, '未完成页面'), /蓝图数量/);
+  assert.deepEqual(full, original);
 });
 
 test('adding a page before a button preserves one execution of every existing click binding', () => {
@@ -47,7 +78,7 @@ test('adding a page before a button preserves one execution of every existing cl
   assert.deepEqual(uiClickHandlers(p, 'ui:main', button.id).map(h => h.graphId), [connected.id, originalEvent.id, old.id]);
   let view = previewUiLogic(p, p.ui.components, 'ui:main', {}, [{ kind: 'click', componentId: button.id }], { timed: true });
   assert.equal(view.variables.order, ''); assert.equal(view.waitingPages.length, 1); assert.equal(view.layers.at(-1)?.modal, false);
-  view = previewUiLogic(p, p.ui.components, 'ui:main', {}, [{ kind: 'click', componentId: button.id }, { kind: 'click', componentId: page.components[1].id }], { timed: true });
+  view = previewUiLogic(p, p.ui.components, 'ui:main', {}, [{ kind: 'click', componentId: button.id }, { kind: 'click', componentId: defaultPageParts(page).closeInput.id }], { timed: true });
   assert.equal(view.variables.order, 'primary'); assert.deepEqual(view.waitingPages, []); assert.equal(view.incomplete, false);
   assert.throws(() => connectPageToButton(p, page.id, 'ui:main', button.id, 'append'), /已经接入/);
   const screens = compileProject(p).files['game/screens.rpy'];

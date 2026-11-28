@@ -1,14 +1,32 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { blueprintNodeDefaults, connectBlueprintPins } from '../src/core/blueprint';
+import { blueprintNodeDefaults, blueprintPin, connectBlueprintPins, createBlueprintGraph } from '../src/core/blueprint';
 import { blueprintFromPerformance } from '../src/core/blueprint-authoring';
 import { chapterBlueprintPair, createChapterPerformance } from '../src/core/chapter-performances';
-import { createProject, type StageAction, type VisualObject } from '../src/core/model';
+import { createProject, type BlueprintGraph, type StageAction, type VisualObject } from '../src/core/model';
 import { expandPreviewActions, previewActionContext } from '../src/core/preview-actions';
 import { performanceTiming } from '../src/core/performance-timing';
 import { timelineCallPreviewProject } from '../src/core/timeline-call-preview';
 
 const visualObjects = (action: StageAction): VisualObject[] => action.kind === 'visual' ? [action, ...(action.children ?? []).flatMap(visualObjects)] : [];
+
+test('nested preview captures sparse transform arguments without filling omitted fields or writing project state', () => {
+  const project = createProject(), child = createBlueprintGraph('function', '确认框布局');
+  const layout = () => blueprintPin('layout', '窗口变换', 'input', 'uiTransform', { width: .5 });
+  child.exposedInputs.push(layout()); project.blueprints.push(child);
+  const wrap = (target: BlueprintGraph) => {
+    const graph = blueprintFromPerformance(project, [{ kind: 'blueprint', blueprintId: target.id }]);
+    const call = graph.nodes.find(node => node.type === 'callFunction')!, reader = blueprintNodeDefaults('getInput');
+    graph.exposedInputs.push(layout()); reader.properties.inputId = 'layout'; reader.pins[0].dataType = 'uiTransform'; graph.nodes.push(reader);
+    assert.equal(connectBlueprintPins(graph, reader.id, 'value', call.id, 'arg_layout'), undefined);
+    project.blueprints.push(graph);
+    return { graph, parent: { graphId: graph.id, callNodeId: call.id } };
+  };
+  const inner = wrap(child), outer = wrap(inner.graph), before = structuredClone(project);
+  const view = timelineCallPreviewProject(project, child.id, [outer.parent, inner.parent], { layout: { x: 0, opacity: 0 } });
+  assert.deepEqual(view.blueprints.find(graph => graph.id === child.id)!.exposedInputs[0].defaultValue, { x: 0, opacity: 0 });
+  assert.deepEqual(project, before);
+});
 
 test('child preview forwards edited chapter defaults to both visible text and glyph emitters', () => {
   const project = createProject();

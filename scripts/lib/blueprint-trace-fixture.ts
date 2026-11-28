@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { defaultPageParts } from './default-page-parts';
 import { createProject, type BlueprintGraph, type BlueprintNode, type UiComponent } from '../../src/core/model';
 import { blueprintNodeDefaults, blueprintPin, connectBlueprintPins, createBlueprintGraph, synchronizeBlueprintSignatures } from '../../src/core/blueprint';
 import { createCustomUiPage } from '../../src/core/game-flow';
@@ -9,7 +10,7 @@ export function createBlueprintTraceFixture() {
   const project = createProject('蓝图执行轨迹验收'); project.id = 'blueprint_trace_fixture';
   project.variables.push({ id: 'trace_result', name: '作品观察结果', type: 'number', initial: -1, persistent: false });
   const root = createCustomUiPage(project, '执行轨迹测试页'), child = createCustomUiPage(project, '可取消的子页面');
-  root.components[0].y = .06; root.components[1].y = .86;
+  const parts = defaultPageParts(root); parts.titleObject.y = .06; parts.closeObject.y = .86;
   const rootGraph = project.blueprints.find(graph => graph.uiPageId === root.id)!;
   const node = (graph: BlueprintGraph, type: BlueprintNode['type'], properties: BlueprintNode['properties'] = {}, name?: string) => {
     const value = blueprintNodeDefaults(type); Object.assign(value.properties, properties); if (name) value.name = name; graph.nodes.push(value); return value;

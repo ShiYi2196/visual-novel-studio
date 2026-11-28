@@ -133,7 +133,7 @@ test('scene, character, and UI instances can invoke reusable blueprints', () => 
   assert.match(story, /call vn_blueprint_bp_instance from vn_blueprint_call_bp_instance/);
   assert.match(story, /call vn_blueprint_bp_instance from vn_character_blueprint_hero/);
   assert.match(compiled.files['game/screens.rpy'], /on "show" action Function\(vn_ui_native_page_shown, "ui:main", \["bp_instance"\]\)/);
-  assert.match(compiled.files['game/screens.rpy'], /action VnUiActions\("ui:main", \[Function\(vn_ui_play_click, "ui_blueprint_button"\), Function\(vn_run_blueprint, "bp_instance", page_id="ui:main"\)\]\)/);
+  assert.ok(compiled.files['game/screens.rpy'].includes('action VnUiActions("ui:main", [Function(vn_ui_play_click, "ui_blueprint_button"), Function(vn_run_blueprint, "bp_instance", page_id="ui:main", button_id="ui_blueprint_button")], component_id="ui_blueprint_button")'));
 });
 
 test('extended Aihong UI pages accept reusable components and compile safe screens', () => {
@@ -492,7 +492,9 @@ test('custom UI exports its asset and command without developer filesystem paths
     { id: 'portrait_image', page: 'say', kind: 'image', assetId: 'portrait', text: '', x: 0.02, y: 0.5, width: 0.2, height: 0.3 },
   ];
   const screens = compileProject(project).files['game/screens.rpy'];
-  assert.match(screens, /id "vn_component_load_button"[\s\S]*?action VnUiActions\("ui:main", \[Function\(vn_ui_play_click, "load_button"\), VnUiMenu\("load"\)\]\)/);
+  const loadButton = screens.split('screen vn_components_main_component_load_button(')[1].split('\nscreen ')[0];
+  assert.ok(loadButton.includes('id "vn_component_load_button"'));
+  assert.ok(loadButton.includes('action VnUiActions("ui:main", [Function(vn_ui_play_click, "load_button"), VnUiMenu("load")], component_id="load_button")'));
   assert.match(screens, /VnUiImageSurface\("portrait_image", vn_ui_skin\("portrait_image", .*True\)/);
   assert.match(compileProject(project).files['game/vn_ui.rpy'] ?? Object.values(compileProject(project).files).join('\n'), /"image": "portrait"/);
   for (const name of ['save', 'load', 'preferences', 'history', 'gallery', 'music_room', 'confirm', 'quick_menu']) assert.ok(screens.includes(`screen ${name}(`));

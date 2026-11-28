@@ -18,6 +18,8 @@
 .ui-inspector-graph-field > select { flex: 1; width: 0; }
 .ui-inspector-event-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 5px 8px; padding: 6px 0; border-bottom: 1px solid var(--editor-border); font-size: 12px; }
 .ui-inspector-event-inherited { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 4px; color: var(--editor-muted); font-size: 11px; }
+.ui-inspector-event-description { flex-basis: 100%; color: var(--editor-muted); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+.ui-click-action-description { margin: 3px 0 8px; color: var(--editor-muted); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
 .ui-inspector-condition .condition-editor { min-width: 0; }
 .ui-inspector-condition .condition-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 .ui-inspector-condition .condition-fields > * { min-width: 0; width: 100%; }
@@ -35,3 +37,17 @@
 .ui-parameter-binding-card { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; padding: 8px; border: 1px solid var(--editor-border); border-radius: 4px; font-size: 11px; overflow-wrap: anywhere; }
 .ui-parameter-binding-card .button-row { flex-wrap: wrap; gap: 4px; }
 .ui-parameter-binding-card .ui-field-help { margin: 2px 0; }
+.ui-volume-readout {
+  position: absolute;
+  inset-inline-end: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  overflow: hidden;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.ui-volume-slider-input { appearance: none; margin: 0; padding: 0; border: 0; }
+.ui-volume-slider-input::-webkit-slider-thumb { appearance: none; width: var(--preference-thumb-width); height: 100%; }

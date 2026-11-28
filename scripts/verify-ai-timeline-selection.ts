@@ -15,6 +15,7 @@ import { createProject } from '../src/core/model';
 import { defaultAiConfig } from '../src/core/ai';
 import { saveProject } from '../src/desktop/project-store';
 import { launchDesktopFixture } from './lib/desktop-fixture';
+import { showTimelineLifetimeRows } from './lib/timeline-lifetime-rows';
 const root=path.resolve('.'),output=path.join(root,'artifacts/ai-timeline-selection',new Date().toISOString().replaceAll(':','-')),profile=path.join(output,'profile'),projectFile=path.join(output,'project/project.vns.json');
 await fs.mkdir(profile,{recursive:true});
 const project=createProject('时间轴选择验证');const object=createVisualObject('group'),child=createVisualObject('text'),sibling=createVisualObject('text');child.text='原始子对象文字';sibling.text='保留兄弟对象文字';object.children=[child,sibling];const graph=blueprintFromPerformance(project,[{kind:'stopMusic',fade:0},object],'时间轴');graph.timelineComponent=true;project.blueprints.push(graph);const model=performanceTimeline(project,graph);arrangePerformanceTimeline(project,graph,model.clips.map((c,i)=>({...c,at:i*1})),model.tracks);const chosen=graph.nodes.find(n=>n.type==='savedAction')!,other=graph.nodes.find(n=>n.type==='stopMusic')!;await saveProject(projectFile,project);let requests=0;
@@ -39,6 +40,7 @@ try {
  await assistant.getByRole('button',{name:'应用选中的 1 项修改',exact:true}).click();const canvas=page.locator('.timeline-clip[data-node-id="'+targetId+'"]');await expect(canvas).toContainText('AI草稿更新');expect(await fs.readFile(projectFile,'utf8')).toBe(before);
  await assistant.getByRole('button',{name:'撤销上次修改',exact:true}).click();await expect(canvas).not.toContainText('AI草稿更新');
  await assistant.getByRole('button',{name:'重做上次修改',exact:true}).click();await expect(canvas).toContainText('AI草稿更新');
+ await showTimelineLifetimeRows(page,object);
  await page.locator('.lifetime-span[data-instance-id="'+child.instanceId+'"]').click();await expect(assistant.locator('.ai-workspace-context')).toContainText('子对象：'+child.name);await assistant.getByLabel('发给 AI 的内容',{exact:true}).fill('将当前选中的子对象文字改成AI子对象更新，保持兄弟对象和外层组合不变');await assistant.getByRole('button',{name:'发送',exact:true}).click();await assistant.getByRole('button',{name:'应用选中的 1 项修改',exact:true}).last().click();
  await expect(page.getByLabel('对象文字',{exact:true})).toHaveValue('AI子对象更新');expect(requests).toBe(3);expect(await fs.readFile(projectFile,'utf8')).toBe(before);
  await assistant.getByRole('button',{name:'撤销上次修改',exact:true}).last().click();await expect(page.getByLabel('对象文字',{exact:true})).toHaveValue(child.text);

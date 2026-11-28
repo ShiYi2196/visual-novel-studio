@@ -8,8 +8,10 @@ import type { Project } from '../core/model';
 import type { ExportCheck, RunResult } from '../core/bridge';
 import { androidConfiguration, distributionCommand, exportDiagnostics, exportPlatformNames, exportSettings } from '../core/export-settings';
 import { atomicWrite } from '../desktop/project-store';
-import { buildProject, preserveCompiledGame, runRenpy } from './service';
+import { buildProject, clearRuntimeExtensionBuild, preserveCompiledGame, runRenpy } from './service';
 import { packageSingleExe, singleExeEntry } from './single-exe';
+import { prepareRuntimeExtensions } from '../desktop/runtime-extension-library';
+import { runtimeExtensionCodeDirectory } from '../core/runtime-extension-schema';
 
 const execute = promisify(execFile);
 const exists = (file: string) => fs.stat(file).then(stat => stat.isFile()).catch(() => false);
@@ -18,7 +20,7 @@ export { androidAbis };
 export function exportBuildDirectory(project: Project, userData: string, temporary: string): string {
   const id = randomUUID().replaceAll('-', '').slice(0, 12);
   const candidate = path.join(userData, 'builds', id);
-  const relative = ['game/fonts/SourceHanSansLite.ttf', ...project.assets.map(asset => 'game/' + asset.path), `dist/12345678/${exportSettings(project).fileName}-${project.version}-win.zip`];
+  const relative = ['game/fonts/SourceHanSansLite.ttf', ...project.assets.map(asset => 'game/' + asset.path), ...(project.runtimeExtensions ?? []).flatMap(manifest => manifest.files.map(file => `game/${runtimeExtensionCodeDirectory}/${'0'.repeat(64)}/${file.path}`)), `dist/12345678/${exportSettings(project).fileName}-${project.version}-win.zip`];
   return process.platform === 'win32' && relative.some(file => path.join(candidate, file).length >= 245) ? path.join(temporary, 'vns-builds', id) : candidate;
 }
 export function androidSigningDirectory(project: Pick<Project, 'id'>, projectDir: string): string {
@@ -50,6 +52,13 @@ export interface ExportEnvironment {
 export async function checkExportEnvironment(project: Project, options: ExportEnvironment, jdk = probeJdk): Promise<ExportCheck> {
   const settings = exportSettings(project), checks: ExportCheck['checks'] = [];
   const add = (id: string, label: string, ready: boolean, detail: string) => checks.push({ id, label, status: ready ? 'ready' : 'missing', detail });
+  if (project.runtimeExtensions?.length) {
+    try {
+      if (settings.platform !== 'windows') throw new Error('当前作品使用 Windows 高级代码扩展，不能导出 Android。');
+      await prepareRuntimeExtensions(project, options.projectDir);
+      add('runtimeExtensions', '高级代码扩展', true, '所有已安装版本的本机信任和文件校验通过，仅 Windows 游戏运行时可用。');
+    } catch (error) { add('runtimeExtensions', '高级代码扩展', false, error instanceof Error ? error.message : String(error)); }
+  }
   const sdk = options.sdkRoot;
   const runtimeReady = !!sdk && await exists(path.join(sdk, 'renpy.py')) && await exists(path.join(sdk, 'lib/py3-windows-x86_64/python.exe'));
   add('runtime', '游戏运行时', runtimeReady, runtimeReady ? `Ren’Py · ${sdk}` : '未找到 Ren’Py 运行时。');
@@ -170,6 +179,8 @@ export async function exportProject(options: GameExportOptions, dependencies: Ga
     const staging = path.join(buildDir, 'dist', randomUUID().slice(0, 8));
     await fs.mkdir(staging, { recursive: true });
     const started = Date.now();
+    try { await prepareRuntimeExtensions(project, options.projectDir); }
+    catch (error) { await clearRuntimeExtensionBuild(path.join(buildDir, 'game')); throw error; }
     options.onData?.(`正在导出 ${exportPlatformNames[platform]} 游戏…\n`);
     const distribution = await dependencies.distribute(sdkRoot, path.join(sdkRoot, 'launcher'), distributionCommand(project, buildDir, staging), { timeoutMs: platform === 'android' ? 1_200_000 : 300_000, onData: options.onData, env: options.processEnv });
     log += distribution.log;

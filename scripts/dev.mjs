@@ -2,12 +2,16 @@ import { spawn } from 'node:child_process';
 import { appendFileSync, mkdirSync, writeFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createInterface } from 'node:readline';
+import { devExitMessage, isDevWindowReady } from './lib/dev-lifecycle.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const logFile = path.join(root, 'artifacts', 'dev-launcher.log');
 let server;
 let child;
 let logReady = false;
+let windowReady = false;
+let lifecycle;
 const output = (data, error = false) => {
   (error ? process.stderr : process.stdout).write(data);
   if (logReady) appendFileSync(logFile, data);
@@ -54,26 +58,35 @@ try {
   }
   output('正在打开编辑器窗口…\n');
   delete env.ELECTRON_RUN_AS_NODE;
+  env.VNS_DEV_LAUNCHER = '1';
   child = spawn(electron, [root], { cwd: root, env, stdio: ['inherit', 'pipe', 'pipe'], windowsHide: true });
+  // Read complete lines: Windows pipe chunks can split or combine the ready marker.
+  // Electron's main-process PID must match the executable we actually launched.
+  lifecycle = createInterface({ input: child.stdout });
+  lifecycle.on('line', line => { if (isDevWindowReady(line, child.pid)) windowReady = true; });
   child.stdout.on('data', data => output(data));
   child.stderr.on('data', data => output(data, true));
+  child.once('spawn', () => output(`编辑器进程 PID：${child.pid}\n`));
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
-  const code = await new Promise((resolve, reject) => {
+  const { code, signal } = await new Promise((resolve, reject) => {
     child.once('error', reject);
-    child.once('close', (exitCode, signal) => {
-      if (signal) reject(new Error(`编辑器进程已被 ${signal} 中断。`));
-      else resolve(exitCode ?? 1);
-    });
+    child.once('close', (code, signal) => resolve({ code, signal }));
   });
-  if (code !== 0) throw new Error(`编辑器退出，错误码 ${code}。`);
-  output('编辑器已关闭。\n');
+  const abnormal = code !== 0 || Boolean(signal);
+  output(`进程结束时间：${new Date().toISOString()}，PID：${child.pid}，退出码：${code ?? '未知'}，信号：${signal ?? '无'}，主窗口已就绪：${windowReady ? '是' : '否'}。\n`);
+  output(`${devExitMessage(windowReady, code, signal)}\n`, abnormal);
+  if (abnormal) {
+    output(`开发运行记录：${logFile}\n`, true);
+    process.exitCode = code === 0 ? 1 : (code ?? 1);
+  }
 } catch (error) {
-  output(`启动失败：${error instanceof Error ? error.stack : String(error)}\n`, true);
-  if (logReady) output(`启动记录：${logFile}\n`, true);
+  output(`${windowReady ? '开发运行出错' : '启动失败'}：${error instanceof Error ? error.stack : String(error)}\n`, true);
+  if (logReady) output(`开发运行记录：${logFile}\n`, true);
   process.exitCode = 1;
 } finally {
   process.off('SIGINT', stop);
   process.off('SIGTERM', stop);
+  lifecycle?.close();
   await server?.close();
 }

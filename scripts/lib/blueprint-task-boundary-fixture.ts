@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { defaultPageParts } from './default-page-parts';
 import { createProject, newNode, type BlueprintGraph, type BlueprintNode, type UiComponent } from '../../src/core/model';
 import { blueprintNodeDefaults, blueprintPin, connectBlueprintPins, createBlueprintGraph, synchronizeBlueprintSignatures } from '../../src/core/blueprint';
 import { createCustomUiPage } from '../../src/core/game-flow';
@@ -24,7 +25,7 @@ export function createBlueprintTaskBoundaryFixture() {
   wire(early, earlyLoop, node(early, 'setOutput', { outputId: 'completed', value: true }), 'completed');
   const short = graph('调度中的短任务'); chain(short, short.nodes[0], node(short, 'setVariable', { variableId: 'short_done', value: 1 }));
   const page = createCustomUiPage(project, '任务边界工作台'), pageGraph = project.blueprints.find(g => g.uiPageId === page.id)!;
-  page.components[0].y = .025; page.components[1].y = .88;
+  const parts = defaultPageParts(page); parts.titleObject.y = .025; parts.closeObject.y = .88;
   const buttons: Record<string, BlueprintNode> = {};
   const button = (id: string, text: string, target: BlueprintGraph, first?: number, last?: number) => {
     const i = Object.keys(buttons).length, component: UiComponent = { id, text, kind: 'button', page: 'custom', x: .06 + i % 2 * .47, y: .16 + Math.floor(i / 2) * .17, width: .4, height: .11 };

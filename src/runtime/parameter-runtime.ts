@@ -175,6 +175,8 @@ init python:
 
     def vn_parameter_get(parameter_id):
         info = vn_parameter_info[parameter_id]
+        # Game data is asked of the game each time; nothing is stored for it.
+        if info.get("source"): return vn_game_data(info["source"])
         owner = persistent if info["persistent"] else renpy.store
         return getattr(owner, "vn_var_" + parameter_id, info["initial"])
 
@@ -186,6 +188,7 @@ init python:
         for parameter_id, value in values.items():
             info = vn_parameter_info.get(parameter_id)
             if info is None: raise Exception("来源参数已不存在，请重新选择。")
+            if info.get("source"): raise Exception(info["name"] + "是游戏数据，只能读取，不能修改。")
             if not vn_parameter_value_valid(info, value):
                 raise Exception(info["name"] + "的参数类型不匹配。")
 
@@ -233,13 +236,15 @@ init python:
     config.after_load_callbacks.append(vn_parameter_animation_save_reset)
     config.start_callbacks.append(vn_parameter_animation_save_reset)
 
-    def vn_parameter_set(parameter_id, value, refresh=True, _ui_animation=False):
-        values = {parameter_id: value}
+    def vn_parameter_set_many(values, refresh=True, _ui_animation=False):
         vn_parameter_validate_values(values)
         changes = vn_ui_property_validate_changes(values)
         vn_parameter_commit_values(values, _ui_animation)
         vn_ui_property_changes_applied(changes)
         if refresh: renpy.restart_interaction()
+
+    def vn_parameter_set(parameter_id, value, refresh=True, _ui_animation=False):
+        vn_parameter_set_many({parameter_id: value}, refresh, _ui_animation)
 
     def vn_parameter_asset_valid(info, value):
         assets = globals().get("vn_bp_assets", {})
@@ -250,6 +255,8 @@ init python:
         # compatible player values; repair only values the new type cannot use.
         changed = False
         for parameter_id, info in vn_parameter_info.items():
+            # Game data has no stored value to repair.
+            if info.get("source"): continue
             # Explicit property sources report invalid saved values at their
             # use site. Never silently replace those values with an initial.
             if vn_ui_parameter_readers.get(parameter_id): continue
@@ -285,12 +292,20 @@ init python:
         info = vn_parameter_info[parameter_id]
         return max(0.0, min(1.0, (vn_parameter_get(parameter_id) - info["min"]) / max(0.001, info["max"] - info["min"])))
 
-    class VnParameterValue(BarValue, FieldEquality):
+    class VnParameterPageEquality(FieldEquality):
+        def __eq__(self, other):
+            return FieldEquality.__eq__(self, other) and getattr(self, "page_key", None) == getattr(other, "page_key", None)
+
+        def __hash__(self):
+            return FieldEquality.__hash__(self) ^ hash(getattr(self, "page_key", None))
+
+    class VnParameterValue(BarValue, VnParameterPageEquality):
         equality_fields = ("parameter_id", "reverse", "component_id", "screen_available")
-        def __init__(self, parameter_id, reverse=False, component_id=None, screen_available=None):
+        def __init__(self, parameter_id, reverse=False, component_id=None, screen_available=None, page_key=None):
             self.component_id, self.screen_available = component_id, screen_available
             self.parameter_id = parameter_id
             self.reverse = reverse
+            self.page_key = page_key
         def get_adjustment(self):
             if self.component_id: return vn_ui_control_bar_adjustment(self.component_id, self.changed, self.reverse, self.screen_available)
             info = vn_parameter_info[self.parameter_id]
@@ -299,7 +314,7 @@ init python:
             value = max(0, min(info["max"], current) - info["min"])
             return ui.adjustment(adjustable=span > 0, range=span or 1.0, value=span - value if self.reverse else value, changed=self.changed, step=info["step"])
         def changed(self, value):
-            if self.component_id: return vn_ui_control_bar_changed(self.component_id, value, self.reverse)
+            if self.component_id: return vn_ui_control_bar_changed(self.component_id, value, self.reverse, getattr(self, "page_key", None))
             info = vn_parameter_info[self.parameter_id]
             span = info["max"] - info["min"]
             if span <= 0: return
@@ -308,12 +323,13 @@ init python:
         def get_style(self):
             return "slider", "vslider"
 
-    class VnParameterInput(InputValue, FieldEquality):
+    class VnParameterInput(InputValue, VnParameterPageEquality):
         equality_fields = ("parameter_id", "component_id")
         default = False
-        def __init__(self, parameter_id, component_id=None):
+        def __init__(self, parameter_id, component_id=None, page_key=None):
             self.component_id = component_id
             self.parameter_id = parameter_id
+            self.page_key = page_key
         def get_text(self):
             return str(vn_ui_control_get(self.component_id) if self.component_id else vn_parameter_get(self.parameter_id))
         def set_text(self, text):
@@ -323,7 +339,7 @@ init python:
             if text == self.get_text():
                 return
             if self.component_id:
-                vn_ui_control_set(self.component_id, text[:int(vn_ui_get(self.component_id, "maxLength"))])
+                vn_ui_control_set(self.component_id, text[:int(vn_ui_get(self.component_id, "maxLength"))], getattr(self, "page_key", None))
             else:
                 vn_parameter_set(self.parameter_id, text, False)
 
@@ -332,7 +348,7 @@ init python:
             if current != self or not active:
                 return
             renpy.set_editable_input_value(self, False)
-            if self.component_id and vn_input_available(self.component_id):
+            if self.component_id and vn_ui_control_output_current(self.component_id, getattr(self, "page_key", None)) and vn_input_available(self.component_id):
                 vn_ui_control_commit(self.component_id, method)
             renpy.restart_interaction()
 
@@ -350,7 +366,10 @@ screen vn_text_input_events():
 screen vn_parameter_control(parameter_id, width=700, height=95, font_size=26, color="#ffffff", font=${pythonLiteral(font)}, caption=None, component_id=None, layout_rows=None):
     $ screen_available = vn_ui_control_available(component_id, layout_rows)
     $ identity = "vn_component_" + component_id if component_id else "vn_parameter_" + parameter_id
-    $ info = vn_parameter_info[parameter_id]
+    $ page_output = vn_ui_controls[component_id].get("pageOutput") if component_id else None
+    $ page_key = vn_ui_control_event_key(component_id) if component_id else None
+    $ screen_available = screen_available and (not page_output or page_key is not None)
+    $ info = page_output if page_output else vn_parameter_info[parameter_id]
     $ value = vn_ui_control_get(component_id) if component_id else vn_parameter_get(parameter_id)
     $ options = vn_ui_control_options(component_id) if component_id and vn_ui_controls[component_id].get("choice") else [dict(label=entry, value=entry) for entry in (info.get("setting") or {}).get("options") or []]
     $ is_choice = vn_ui_controls[component_id].get("choice", False) if component_id else bool(options)
@@ -369,9 +388,9 @@ screen vn_parameter_control(parameter_id, width=700, height=95, font_size=26, co
         clipping True
         text (caption or info["name"]) substitute False font font size title_size color color xmaximum width ymaximum title_height layout "nobreak"
         if info["type"] == "boolean":
-            textbutton ("开启" if value else "关闭") action (Function(vn_ui_control_set, component_id, not value) if component_id else Function(vn_parameter_set, parameter_id, not value)) sensitive screen_available selected bool(value) text_font font text_size body_size text_color color id (identity + "_toggle") ypos (title_height + gap) ysize body_height yminimum 0 padding (min(8, int(width * 0.1)), 0) text_yalign 0.5
+            textbutton ("开启" if value else "关闭") action (Function(vn_ui_control_set, component_id, not value, page_key) if component_id else Function(vn_parameter_set, parameter_id, not value)) sensitive screen_available selected bool(value) text_font font text_size body_size text_color color id (identity + "_toggle") ypos (title_height + gap) ysize body_height yminimum 0 padding (min(8, int(width * 0.1)), 0) text_yalign 0.5
         elif info["type"] == "number":
-            bar value VnParameterValue(parameter_id, component_id=component_id, screen_available=screen_available) xsize width ysize max(1, min(body_height, int(height * 0.25))) ypos (title_height + gap) id identity
+            bar value VnParameterValue(parameter_id, component_id=component_id, screen_available=screen_available, page_key=page_key) xsize width ysize max(1, min(body_height, int(height * 0.25))) ypos (title_height + gap) id identity
         elif is_choice:
             $ scrollbar_height = max(1, min(8, int(body_height * 0.2)))
             $ choice_height = max(1, body_height - scrollbar_height)
@@ -390,7 +409,7 @@ screen vn_parameter_control(parameter_id, width=700, height=95, font_size=26, co
                     for option_index, option in enumerate(options):
                         textbutton vn_ui_literal(option["label"]) action (VnSelectControlOption(component_id, option_index, options_key, options_task, screen_available) if component_id else Function(vn_parameter_set, parameter_id, option["value"])) selected vn_preference_equal(value, option["value"]) text_font font text_size max(1, min(body_size, int(choice_height * 0.7))) text_color color text_layout "nobreak" substitute False id (identity + "_option_" + str(option_index)) ysize choice_height yminimum 0 padding (min(8, int(width * 0.1)), 0) text_yalign 0.5
         else:
-            $ input_value = VnParameterInput(parameter_id, component_id)
+            $ input_value = VnParameterInput(parameter_id, component_id, page_key)
             button:
                 action input_value.Enable()
                 sensitive screen_available

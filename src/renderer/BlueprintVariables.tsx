@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { createPortal } from 'react-dom';
 import { CircleHelp, Plus, Trash2, Variable as VariableIcon } from 'lucide-react';
 import { UiLibraryHeading, type UiLibraryCollapse } from './UiLibraryHeading';
-import type { BlueprintGraph, BlueprintVariable, Project, Variable, VariableValue } from '../core/model';
+import type { BlueprintGraph, BlueprintValue, BlueprintVariable, Project, Variable, VariableValue } from '../core/model';
 import { blueprintStateScopes, blueprintVariableOwner, blueprintVariableUsages, changeBlueprintVariable, createBlueprintVariable, removeBlueprintVariable, validBlueprintStateValue, type BlueprintStateOwner, type BlueprintStateScope } from '../core/blueprint-state';
 import { defaultBlueprintValue, synchronizeBlueprintSignatures, type BlueprintNodeType } from '../core/blueprint';
 import { BLUEPRINT_MEMBER_MIME, blueprintMemberAccess, type BlueprintMemberReference } from '../core/blueprint-member-access';
@@ -24,7 +24,7 @@ interface VariableTarget { scope: BlueprintStateScope; pageId: string }
 
 interface Props {
   project: Project; graph?: BlueprintGraph; pageId?: string; commit: Commit; canAddNode: boolean;
-  add: (type: BlueprintNodeType, properties?: Record<string, VariableValue>) => void; onNotice: (message: string) => void;
+  add: (type: BlueprintNodeType, properties?: Record<string, BlueprintValue>) => void; onNotice: (message: string) => void;
   pageOnly?: boolean;
   /** Folds the section in the event graph's left panel. */
   collapse?: UiLibraryCollapse;

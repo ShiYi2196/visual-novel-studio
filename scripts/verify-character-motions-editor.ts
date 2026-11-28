@@ -1,0 +1,144 @@
+import assert from 'node:assert/strict';
+import { createHash, randomUUID } from 'node:crypto';
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+import { expect, type ElectronApplication, type Locator, type Page } from '@playwright/test';
+import { blueprintFromPerformance } from '../src/core/blueprint-authoring';
+import { createProject, projectSchema, type StageAction } from '../src/core/model';
+import { saveProject } from '../src/desktop/project-store';
+import { fitBlueprintCanvas } from './lib/blueprint-canvas';
+import { launchDesktopFixture } from './lib/desktop-fixture';
+import { openStoryMode } from './lib/story-workspace';
+import { cleanVerificationDirectories } from './lib/verification-cleanup';
+
+assert.ok(!process.env.VNS_INSTALLED_EXE, '请使用同轮源码编译的开发版。');
+const root = path.resolve('.');
+const artifactRoot = path.resolve(process.env.VNS_ARTIFACT_ROOT ?? 'artifacts/character-motions-2026-11-27');
+const output = path.join(artifactRoot, 'editor', `run-${new Date().toISOString().replaceAll(':', '-')}-${randomUUID().slice(0, 8)}`);
+const projectFile = path.join(output, 'fixture/project.vns.json'), profile = path.join(output, 'profile');
+const project = createProject('角色入场与离场动画专项');
+project.assets.push({ id: 'portrait', name: '合成验收立绘', path: 'portrait.svg', kind: 'image', width: 180, height: 300 });
+project.characters.push({ id: 'actor', name: '验收角色', color: '#ffffff', expressions: [{ id: 'normal', name: '通常', assetId: 'portrait' }], displayPresets: [{ id: 'station', name: '目标站位', x: .72, y: .64, scale: .8, useDefaultFraming: false }], defaultDisplayPresetId: 'station' });
+const show: StageAction = { kind: 'show', characterId: 'actor', expressionId: 'normal', presetId: 'station', x: .72, y: .64, scale: .8, layer: 10, lifetime: 'persistent', transition: 'dissolve' };
+const hide: StageAction = { kind: 'hide', characterId: 'actor', transition: 'dissolve' };
+const passage = project.nodes.find(node => node.kind === 'passage')!;
+passage.lines = [{ id: 'actor_motion_show', text: '在指定站位落地。', actions: [show] }, { id: 'actor_motion_hide', text: '离开后继续。', actions: [hide] }];
+const graph = blueprintFromPerformance(project, [show], '蓝图调用样例');
+project.blueprints.push(graph);
+const showNode = graph.nodes.find(node => node.type === 'showCharacter')!;
+const checks: string[] = [], errors: string[] = [];
+const report: Record<string, unknown> = { status: 'running', checks, errors, temporaryPaths: [path.dirname(projectFile), profile] };
+let app: ElectronApplication | undefined, page: Page, failure: unknown, phase = '准备夹具', enterId = '', exitId = '';
+const capture = async (name: string) => page.screenshot({ path: path.join(output, name + '.png') });
+const record = (name: string) => { checks.push(name); console.log(`通过：${name}`); };
+const number = (scope: Locator, name: string) => scope.getByRole('spinbutton', { name, exact: true });
+const editNumber = async (scope: Locator, name: string, value: string) => { const field = number(scope, name); await field.fill(value); await field.press('Tab'); };
+const select = (scope: Locator, name: string) => scope.getByRole('combobox', { name, exact: true });
+const characterPanel = async () => {
+  await page.locator('[data-workspace-tab="characters"]').click();
+  await page.locator('.character-item[data-character-id="actor"]').click();
+  await page.getByRole('tab', { name: '角色动画', exact: true }).click();
+  return page.getByRole('tabpanel', { name: '角色动画', exact: true });
+};
+const actionPanel = async (kind: 'show' | 'hide') => {
+  await openStoryMode(page, 'script');
+  const row = page.locator('#line-actor_motion_' + kind);
+  await row.locator('textarea').click();
+  await row.locator(`.line-effect-chip[data-action-kind="${kind}"]`).click();
+  return row.getByRole('region', { name: kind === 'show' ? '编辑显示角色' : '编辑隐藏角色', exact: true });
+};
+const read = async () => projectSchema.parse(JSON.parse(await fs.readFile(projectFile, 'utf8')));
+try {
+  await fs.mkdir(path.dirname(projectFile), { recursive: true });
+  await fs.writeFile(path.join(path.dirname(projectFile), 'portrait.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="180" height="300"><rect width="180" height="300" fill="#b95051"/></svg>');
+  await saveProject(projectFile, project);
+  report.buildHtmlSha256 = createHash('sha256').update(await fs.readFile(path.join(root, 'dist/index.html'))).digest('hex');
+  app = await launchDesktopFixture({ root, profile, projectFile });
+  page = await app.firstWindow(); page.setDefaultTimeout(12000); page.on('pageerror', error => errors.push(error.message));
+  await app.evaluate(({ BrowserWindow }) => { const window = BrowserWindow.getAllWindows()[0]; if (window.isMaximized()) window.unmaximize(); window.setContentSize(1440, 960); });
+  await expect(page.locator('.project-title strong')).toHaveText(project.name, { timeout: 45000 });
+
+  phase = '新建并编辑入场与离场';
+  let panel = await characterPanel();
+  await panel.getByRole('button', { name: '新建入场动画', exact: true }).click();
+  enterId = await select(panel, '编辑角色动画').inputValue();
+  await panel.getByRole('textbox', { name: '动画名称', exact: true }).fill('落到标记');
+  await editNumber(panel, '动画时长（秒）', '0.9');
+  await select(panel, '默认入场动画').selectOption(enterId);
+  await expect(panel.getByRole('button', { name: '删除所选动画', exact: true })).toBeDisabled();
+  const image = panel.locator('.actor-motion-preview').getByRole('img');
+  const progress = panel.getByRole('slider', { name: '角色动画预览进度', exact: true });
+  await progress.focus(); await progress.press('Home');
+  const start = await image.evaluate(img => parseFloat((img as HTMLImageElement).style.top));
+  await progress.press('End');
+  const end = await image.evaluate(img => parseFloat((img as HTMLImageElement).style.top));
+  assert.ok(Math.abs(start + 16) < .01 && Math.abs(end - 64) < .01, `预览起点 ${start}，落点 ${end}`);
+  await capture('01-authored-entrance');
+  await panel.getByRole('button', { name: '新建离场动画', exact: true }).click();
+  exitId = await select(panel, '编辑角色动画').inputValue();
+  await select(panel, '默认离场动画').selectOption(exitId);
+  record(phase);
+
+  phase = '单次参数及无动画覆盖';
+  let action = await actionPanel('show');
+  await select(action, '入场动画').selectOption(enterId);
+  await editNumber(action, '入场动画秒数', '0');
+  await editNumber(action, '入场动画幅度', '0.5');
+  await select(action, '离场动画').selectOption('__none');
+  await capture('02-single-call');
+  await action.getByRole('button', { name: '还原入场动画参数', exact: true }).click();
+  await expect(number(action, '入场动画秒数')).toHaveValue('');
+  await expect(number(action, '入场动画幅度')).toHaveValue('');
+  await editNumber(action, '入场动画秒数', '0');
+  await editNumber(action, '入场动画幅度', '0.5');
+  action = await actionPanel('hide');
+  await select(action, '离场动画').selectOption(exitId);
+  await editNumber(action, '离场动画秒数', '0.4');
+  record(phase);
+
+  phase = '蓝图调用并保存重开';
+  await page.locator('[data-workspace-tab="blueprint"]').click();
+  await page.getByLabel('蓝图资源', { exact: true }).selectOption('graph:' + graph.id);
+  await fitBlueprintCanvas(page);
+  await page.locator(`.react-flow__node[data-id="${showNode.id}"] .graph-node-title strong`).click();
+  const inspector = page.getByRole('complementary', { name: '蓝图属性', exact: true });
+  await select(inspector, '入场动画').selectOption(enterId);
+  await editNumber(inspector, '入场动画幅度', '0.25');
+  await capture('03-blueprint-call');
+  await page.getByRole('button', { name: '保存工程', exact: true }).click();
+  await expect(page.locator('.dirty-dot')).toHaveCount(0);
+  const saved = await read(), savedPassage = saved.nodes.find(node => node.id === passage.id);
+  assert.ok(savedPassage?.kind === 'passage');
+  const [authoredShow, authoredHide] = savedPassage.lines.map(line => line.actions[0]);
+  assert.ok(authoredShow.kind === 'show' && authoredHide.kind === 'hide');
+  assert.equal(saved.schemaVersion, 19);
+  assert.deepEqual(authoredShow.actorMotion, { id: enterId, duration: 0, amount: .5 });
+  assert.equal(authoredShow.actorExitMotion, false);
+  assert.deepEqual(authoredHide.actorMotion, { id: exitId, duration: .4 });
+  assert.deepEqual(JSON.parse(String(saved.blueprints.find(item => item.id === graph.id)?.nodes.find(node => node.id === showNode.id)?.properties.actorMotion)), { id: enterId, amount: .25 });
+  await fs.copyFile(projectFile, path.join(output, 'saved-project.json'));
+  await page.reload(); await expect(page.locator('.project-title strong')).toHaveText(project.name);
+  panel = await characterPanel();
+  await expect(select(panel, '默认入场动画')).toHaveValue(enterId);
+  await expect(select(panel, '默认离场动画')).toHaveValue(exitId);
+  action = await actionPanel('show');
+  await expect(select(action, '入场动画')).toHaveValue(enterId);
+  await expect(number(action, '入场动画秒数')).toHaveValue('0');
+  await expect(number(action, '入场动画幅度')).toHaveValue('0.5');
+  assert.deepEqual(errors, []);
+  record(phase); report.status = 'passed';
+} catch (error) {
+  failure = error; report.status = 'failed'; report.phase = phase; report.error = String(error);
+  if (app) await capture('failure').catch(() => undefined);
+} finally {
+  if (app) { const child = app.process(); await app.close(); report.processExited = child.exitCode !== null || child.signalCode !== null; }
+  await fs.mkdir(output, { recursive: true });
+  try {
+    assert.ok(!app || report.processExited);
+    const cleanup = await cleanVerificationDirectories(output, ['fixture', 'profile']);
+    report.cleanup = cleanup; assert.deepEqual(cleanup.errors, []);
+  } catch (error) { failure ??= error; report.status = 'failed'; report.cleanupError = String(error); }
+  await fs.writeFile(path.join(output, 'report.json'), JSON.stringify(report, null, 2));
+  console.log(path.join(output, 'report.json'));
+}
+if (failure) throw failure;

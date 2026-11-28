@@ -4,7 +4,8 @@ export const uiNativePageDefaults = `default vn_ui_native_page_sessions = {}
 default vn_ui_native_page_serial = 0
 `;
 
-export const uiNativePageRuntime = `
+export function createUiNativePageRuntime(detachedMaster = false): string {
+  return `
     def vn_ui_input_key(text):
         # The required Input belongs to renpy.input, not a project/minigame
         # variable. Send through its normal filter/caret/length/IME handling.
@@ -14,8 +15,16 @@ export const uiNativePageRuntime = `
         widget = renpy.get_displayable("input", "input")
         if widget is None or not widget.editable:
             return
+        # A focused virtual key also receives button_select on Return. Let the
+        # Input handle that same event, including its action, IME and result.
+        trigger = renpy.display.interface.last_event
+        if trigger is not None and renpy.map_event(trigger, "input_enter"):
+            return widget.event(trigger, 0, 0, widget.st)
         pygame = renpy.display.behavior.pygame
-        event = pygame.event.Event(pygame.KEYDOWN, key=pygame.K_BACKSPACE, unicode="", mod=0) if text is None else pygame.event.Event(pygame.TEXTINPUT, text=str(text))
+        if text is None:
+            event = pygame.event.Event(pygame.KEYDOWN, key=pygame.K_BACKSPACE, unicode="", mod=0, repeat=False)
+        else:
+            event = pygame.event.Event(pygame.TEXTINPUT, text=str(text))
         try:
             return widget.event(event, 0, 0, 0)
         except renpy.display.core.IgnoreEvent:
@@ -37,7 +46,7 @@ export const uiNativePageRuntime = `
         if not current or current.get("closed") or current.get("navigation") is not None or current.get("owner") is not session.get("owner"):
             return False
         parent = session.get("parentTask")
-        if parent and not vn_bp_task_alive(parent):
+        if parent and not current.get("confirmation") and not vn_bp_task_alive(parent):
             return False
         screen = vn_ui_native_page_screen(session)
         if screen is not None and screen.scope.get("_vn_native_page_tokens", {}).get(session["page"]) == session["token"]:
@@ -49,12 +58,16 @@ export const uiNativePageRuntime = `
         return bool(renpy.game.after_rollback and current.get("didShow") and vn_ui_native_page_context(session) is not None)
 
     def vn_ui_native_page_displayable(page_id):
+        if page_id == vn_ui_confirmation_default or page_id in vn_custom_pages:
+            return vn_ui_confirmation_screen(page_id)
         names = vn_ui_native_page_screens.get(page_id, [])
-        layers = ["screens"] + [layer for layer in config.layers if layer != "screens"]
+        layers = ["screens"] + [layer for layer in config.layers${detachedMaster ? ' + ["master"]' : ''} if layer != "screens"]
         return next((item for name in names for layer in layers for item in [renpy.get_screen(name, layer=layer)] if item is not None and item.screen_name[0] in names), None)
 
     def vn_ui_native_page_scope(page_id, create=True, migrating=False):
         global vn_ui_native_page_serial, vn_ui_native_open_request
+        if page_id == vn_ui_confirmation_default or page_id in vn_custom_pages:
+            return vn_ui_confirmation_current(page_id)
         screen = vn_ui_native_page_displayable(page_id)
         if screen is None:
             return None
@@ -90,6 +103,7 @@ export const uiNativePageRuntime = `
             vn_ui_native_open_request = dict(request, used=True, key=("native", page_id, token))
         # Do not rediscover this very screen while creating its interface owner.
         task = dict(page=page_id, pageToken=token, native=session, minigame=None, flow=vn_flow_active_step)
+        migrating = migrating or (vn_ui_page_migration_pending or {}).get("owner") is renpy.context() or renpy.game.after_rollback and vn_ui_page_schema == 0
         vn_ui_interface_prepare(page_id, supplied, system=supplied is None, task=task, migrated=migrating)
         return session
 
@@ -105,8 +119,10 @@ export const uiNativePageRuntime = `
             return
         if blueprint_ids:
             renpy.retain_after_load()
+        vn_ui_page_audio_show(page_id, ("native", session["token"]))
         task = vn_bp_task_create(page_id)
         vn_ui_interface_created(page_id)
+        if vn_bp_task_alive(task): vn_script_page_show(page_id)
         for blueprint_id in blueprint_ids:
             if not vn_bp_task_alive(task):
                 break
@@ -173,6 +189,7 @@ export const uiNativePageRuntime = `
                 if not getattr(self, "force", False):
                     vn_ui_interface_blur_for_close(record)
                 vn_game_flow_source_page_closing(self.page_id, record["task"]["native"])
+                vn_ui_page_audio_end(self.page_id, ("native", record["task"]["native"]["token"]))
                 record["task"]["native"]["closed"] = True
                 vn_ui_interface_end(record, self.completion)
             vn_ui_native_page_close_result = dict(self.completion)
@@ -212,6 +229,7 @@ export const uiNativePageRuntime = `
         record = vn_ui_interface_records.get(key)
         if record and reason != "navigated":
             vn_ui_interface_blur(record)
+        vn_ui_page_audio_end(session["page"], ("native", session["token"]))
         session["closed"] = True
         if record:
             vn_ui_interface_end(record, vn_ui_interface_completion(session["page"], "", reason, record=record))
@@ -223,6 +241,7 @@ export const uiNativePageRuntime = `
             native = record["task"].get("native")
             if native and native.get("owner") is renpy.context():
                 value = vn_ui_interface_completion(record["page"], "", "cancelled", record=record)
+                vn_ui_page_audio_end(record["page"], ("native", native["token"]))
                 native["closed"] = True
                 vn_ui_interface_end(record, value)
                 if completion is None:
@@ -236,6 +255,8 @@ export const uiNativePageRuntime = `
         vn_ui_native_pages_prune.running = True
         try:
             for session in list(vn_ui_native_page_sessions.values()):
+                if session.get("confirmation"):
+                    continue
                 parent = session.get("parentTask")
                 if parent and not vn_bp_task_alive(parent) and not session.get("closed") and session.get("navigation") is None:
                     key = ("native", session["page"], session["token"])
@@ -246,8 +267,10 @@ export const uiNativePageRuntime = `
                     # Unwind the owning menu context, not a callback copy.
                     session["navigation"] = VnUiClosePageNavigation(session["page"], completion, key, True)
             expired = [session for session in list(vn_ui_native_page_sessions.values()) if not vn_ui_native_page_alive(session)]
+            for session in expired:
+                vn_ui_page_audio_end(session["page"], ("native", session["token"]))
             for page_id in {session["page"] for session in expired}:
-                if not any(session["page"] == page_id and vn_ui_native_page_alive(session) for session in vn_ui_native_page_sessions.values()):
+                if page_id not in vn_ui_open_pages and not any(session["page"] == page_id and vn_ui_native_page_alive(session) for session in vn_ui_native_page_sessions.values()):
                     vn_ui_page_release(page_id)
             for session in expired:
                 if session.get("navigation") is None:
@@ -312,3 +335,6 @@ export const uiNativePageRuntime = `
         def predict(self):
             renpy.display.behavior.predict_action(self.action)
 `;
+}
+
+export const uiNativePageRuntime = createUiNativePageRuntime();

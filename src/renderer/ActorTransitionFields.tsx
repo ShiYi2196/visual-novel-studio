@@ -2,7 +2,7 @@ import { RotateCcw } from 'lucide-react';
 import { actorTransitionDefaults, actorTransitionModes, actorTransitionPhases, actorTransitionSeconds, parseActorTransitions } from '../core/actor-transitions';
 import { blueprintInputValue } from '../core/blueprint';
 import { effectiveCharacter, type ActorTransitions, type ActorTransitionRule, type BlueprintGraph, type BlueprintNode, type Project } from '../core/model';
-import { IconButton } from './components';
+import { Field, IconButton } from './components';
 import { NumberInput } from './NumberInput';
 
 type Phase = keyof ActorTransitions;
@@ -22,17 +22,17 @@ export function ActorTransitionFields({ value, defaults = actorTransitionDefault
     const next = { ...value }; delete next[phase];
     onChange(Object.keys(next).length ? next : undefined);
   };
-  return <fieldset className="actor-transition-fields" aria-label={label}><legend>{label}</legend>
+  return <fieldset className="actor-transition-fields compact-parameters" aria-label={label}><legend>{label}</legend>
     {Object.entries(actorTransitionPhases).map(([id, name]) => {
       const phase = id as Phase, rule = value?.[phase] ?? defaults[phase], source = sourceFor(phase);
       const unresolved = !!source?.unresolved && !value?.[phase];
       const sourceText = source && (source.unresolved ? `跟随${source.label}` : `${describeRule(defaults[phase])}（${source.label}）`);
       return <div className={'field-row' + (source ? '' : ' actor-transition-direct')} key={phase}>
-        <label className="field">{name}<select aria-label={label + ' · ' + name} title={value?.[phase] || !source ? describeRule(rule) : sourceText} value={source ? value?.[phase]?.mode ?? '' : rule.mode} onChange={event => {
+        <Field label={name}><select aria-label={label + ' · ' + name} title={value?.[phase] || !source ? describeRule(rule) : sourceText} value={source ? value?.[phase]?.mode ?? '' : rule.mode} onChange={event => {
           if (!event.target.value) reset(phase);
           else onChange({ ...value, [phase]: { mode: event.target.value as typeof rule.mode, duration: rule.duration ?? .5 } });
-        }}>{source && <option value="">{sourceText}</option>}{Object.entries(actorTransitionModes).map(([mode, text]) => <option key={mode} value={mode}>{text}</option>)}</select></label>
-        <label className="field">时长（秒）<NumberInput aria-label={label + ' · ' + name + '时长'} type="number" min={0} step={.1} disabled={unresolved || rule.mode === 'none'} placeholder={unresolved ? '运行时确定' : undefined} title={unresolved ? sourceText : undefined} value={unresolved ? '' : actorTransitionSeconds(rule)} onChange={event => onChange({ ...value, [phase]: { ...rule, duration: Math.max(0, Number(event.target.value) || 0) } })} /></label>
+        }}>{source && <option value="">{sourceText}</option>}{Object.entries(actorTransitionModes).map(([mode, text]) => <option key={mode} value={mode}>{text}</option>)}</select></Field>
+        <Field label="时长（秒）"><NumberInput aria-label={label + ' · ' + name + '时长'} type="number" min={0} step={.1} disabled={unresolved || rule.mode === 'none'} placeholder={unresolved ? '运行时确定' : undefined} title={unresolved ? sourceText : undefined} value={unresolved ? '' : actorTransitionSeconds(rule)} onChange={event => onChange({ ...value, [phase]: { ...rule, duration: Math.max(0, Number(event.target.value) || 0) } })} /></Field>
         {!source && <IconButton className="actor-transition-reset" title={`还原${name}：${describeRule(defaults[phase])}`} disabled={!value?.[phase]} onClick={() => reset(phase)}><RotateCcw size={13} /></IconButton>}
       </div>;
     })}

@@ -1,11 +1,12 @@
 import { actionSchema, makeId, type BlueprintNode, type BlueprintPin, type StageAction, type VariableValue } from './model';
 
 export type AudioClip = Extract<StageAction, { kind: 'audioClip' }>;
+export const audioBusNames = { music: '音乐', sound: '音效', voice: '语音' } as const;
 export function createAudioClip(assetId: string, name: string, duration: number, bus: AudioClip['bus'] = 'sound'): AudioClip {
   return { kind: 'audioClip', instanceId: makeId('audio'), assetId, name, duration, sourceDuration: duration, offset: 0, volume: 1, fadeIn: 0, fadeOut: 0, bus, wait: false };
 }
 export function audioClipFields(clip: AudioClip) {
-  return ([['assetId', '音频素材', 'asset'], ['duration', '片段时长', 'number'], ['offset', '素材截取起点', 'number'], ['volume', '片段音量', 'number'], ['fadeIn', '淡入秒数', 'number'], ['fadeOut', '淡出秒数', 'number']] as const)
+  return ([['assetId', '音频素材', 'asset'], ['duration', '片段时长', 'number'], ['offset', '素材截取起点', 'number'], ['volume', '片段音量', 'number'], ['fadeIn', '淡入秒数', 'number'], ['fadeOut', '淡出秒数', 'number'], ['bus', '音量分类', 'string']] as const)
     .map(([key, name, type]) => ({ key, name, type, value: clip[key] }));
 }
 /** Metadata belongs to the authored source, so an asset override must not inherit its length. */
@@ -14,6 +15,7 @@ export function applyAudioClipInputs(clip: AudioClip, values: Record<string, Var
   for (const field of audioClipFields(clip)) {
     const value = values[field.key];
     if (value === undefined || field.key === 'assetId' && value === '') continue;
+    if (field.key === 'bus' && (typeof value !== 'string' || !Object.hasOwn(audioBusNames, value))) throw new Error('音量分类必须是音乐、音效或语音。');
     if (field.type === 'number' && (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || field.key === 'volume' && value > 1)) throw new Error(field.name + '超出允许范围。');
     (result as unknown as Record<string, unknown>)[field.key] = value;
   }

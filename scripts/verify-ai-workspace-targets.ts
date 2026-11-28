@@ -1,4 +1,5 @@
 import { openContentFilters } from './lib/ui-disclosures';
+import { createUiDesignObject } from './lib/ui-design-controls';
 import { PNG } from 'pngjs';
 import { createVisualObject } from '../src/core/visual-object';
 import { blueprintFromPerformance } from '../src/core/blueprint-authoring';
@@ -41,7 +42,7 @@ try{
  await click('高级UI：目标控件');await expect(page.locator('.ui-advanced-workspace')).toBeVisible();await expect(page.locator('[data-ui-component-id="control"]')).toHaveAttribute('aria-pressed','true');await expect(assistant.locator('.ai-workspace-context')).toContainText('目标控件');
  await click('高级UI：自定义控件');await expect(page.locator('[data-ui-component-id="custom_control"]')).toHaveAttribute('aria-pressed','true');
  await click('定位：目标控件');await expect(page.locator('.ui-advanced-workspace')).toHaveCount(0);await expect(page.locator('.ui-component[data-component-id="control"]')).toHaveClass(/selected/);
- await page.getByRole('button',{name:'添加组件',exact:true}).click();await page.getByLabel('添加组件菜单',{exact:true}).getByRole('button',{name:'文字',exact:true}).click();await expect(page.locator('[data-hierarchy-id]')).toHaveCount(2);
+ await createUiDesignObject(page,'text');await expect(page.locator('[data-hierarchy-id]')).toHaveCount(2);
  await click('打开高级界面编辑');await expect(page.locator('.ui-advanced-workspace')).toBeVisible();await expect(page.getByRole('button',{name:'保存界面',exact:true})).toBeEnabled();await expect(page.getByRole('dialog',{name:'保存界面修改',exact:true})).toHaveCount(0);
  await click('打开界面编辑');await expect(page.locator('.ui-advanced-workspace')).toHaveCount(0);await expect(page.locator('[data-hierarchy-id]')).toHaveCount(2);
  await click('定位：未分类 / 同名素材');const leave=page.getByRole('dialog',{name:'保存界面修改',exact:true});await expect(leave).toBeVisible();await leave.getByRole('button',{name:'取消',exact:true}).click();await expect(assistant.locator('.ai-editor-commands').first()).toContainText('已取消定位');await expect(page.locator('[data-hierarchy-id]')).toHaveCount(2);

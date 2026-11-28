@@ -270,6 +270,7 @@ export function patchTextDocument(document: TextDocument, source: string, edit: 
 /** After applying a rename, show the current label at every stable reference. */
 export function refreshTextReferenceNames(project: Project, source: string): string {
   const names = new Map([...project.chapters, ...project.scenes, ...project.nodes, ...project.variables, ...project.assets, ...project.characters, ...project.effects, ...projectGraphs(project), ...projectGraphs(project).flatMap(graph => graph.exposedInputs), ...(project.ui.instances ?? []), ...(project.ui.flowStyles ?? []), ...project.characters.flatMap(character => [...character.expressions, ...(character.features ?? [])])].map(item => [item.id, item.name]));
+  const presetNames = new Map(project.gamePresets?.map(preset => [preset.id, preset.name]));
   if (/[@／/]\s*连线过渡\s*[:：]/.test(source)) for (const node of project.nodes) {
     if (node.kind === 'choice') for (const option of node.choices) names.set(option.id, option.text);
     if (node.kind === 'interaction') for (const hotspot of node.hotspots) names.set(hotspot.id, hotspot.name);
@@ -279,12 +280,15 @@ export function refreshTextReferenceNames(project: Project, source: string): str
       if (span.from !== span.nameTo) continue;
       const id = line.slice(span.from, span.to).match(/^【([^】]+)】$/)?.[1];
       const graph = id && /^\s*[@／/]\s*$/.test(line.slice(0, span.nameFrom)) ? projectGraphs(project).find(graph => graph.id === id) : undefined;
-      const name = graph ? blueprintCallName(graph) : id ? names.get(id) : undefined;
+      const presetCommand = /^\s*[@／/]\s*玩法(?:预设|结果|成功|失败|取消)\s*[:：]/.test(line);
+      const portKey = presetCommand && /^\s*[=＝]/.test(line.slice(span.to));
+      const presetReference = /^\s*[@／/]\s*玩法预设\s*[:：]\s*(?:预设\s*[=＝]\s*)?["']?$/.test(line.slice(0, span.nameFrom));
+      const name = graph ? blueprintCallName(graph) : id && !portKey ? (presetReference ? presetNames : names).get(id) : undefined;
       if (name) {
         const quote = line[span.nameFrom - 1];
         // A renamed transition owner/port may introduce commas or newlines.
         // Quote its whole reference instead of changing the argument count.
-        if (quote !== '"' && quote !== "'" && /^\s*[@／/]\s*连线过渡\s*[:：]/.test(line) && /[\r\n"'\\，,;；=：:]/.test(name)) {
+        if (quote !== '"' && quote !== "'" && (presetCommand || /^\s*[@／/]\s*连线过渡\s*[:：]/.test(line)) && /[\r\n"'\\，,;；=＝：:\[\]{}]/.test(name)) {
           line = line.slice(0, span.nameFrom) + JSON.stringify(name + line.slice(span.from, span.to)) + line.slice(span.to);
           continue;
         }

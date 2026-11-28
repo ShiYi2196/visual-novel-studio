@@ -57,9 +57,10 @@ try {
   await page.getByLabel('搜索演出素材', { exact: true }).fill('默认红图');
   await button('添加素材 默认红图').click();
   await page.getByLabel('搜索演出素材', { exact: true }).fill('');
-  await page.locator('.visual-clip-inspector').getByRole('tab', { name: '可替换参数', exact: true }).click();
+  await page.locator('.visual-clip-inspector').getByRole('tab', { name: '变量', exact: true }).click();
+  await page.getByLabel('属性来源筛选', { exact: true }).selectOption('all');
   const parameter = page.locator('.visual-parameter-row[data-parameter-key="assetId"]');
-  await parameter.getByRole('button', { name: '公开到时间轴', exact: true }).click();
+  await parameter.getByRole('button', { name: '设为时间轴变量', exact: true }).click();
   await expect.poll(async () => projectGraphs((await context())?.project).find(g => g.id === timelineId)?.exposedInputs.length).toBe(1);
   current = (await context())!;
   const inputId = projectGraphs(current.project).find(g => g.id === timelineId)!.exposedInputs[0].id;

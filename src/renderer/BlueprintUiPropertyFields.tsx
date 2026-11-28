@@ -110,7 +110,9 @@ export function BlueprintUiPropertyValue({ project, graph, node, pin, edit, labe
   const limit = control?.preference ? playerPreferences[control.preference].limit : undefined;
   const min = row?.property === 'numberValue' ? limit?.min : row?.property === 'optionIndex' ? 0 : info?.min;
   const max = row?.property === 'numberValue' ? limit?.max : row?.property === 'optionIndex' ? undefined : info?.max;
-  return <BlueprintValueInput compact={surface === 'card'} unit={info?.unit} project={project} label={label} type={info && row ? uiPropertyPinType(row.property)! : pin.dataType} value={value} onChange={change} assetKind={info?.resource} min={min} max={max} step={info?.integer ? 1 : 'any'} />;
+  const type = info && row ? uiPropertyPinType(row.property) : undefined;
+  if (!type) return <small role="status">属性已失效，请重新选择。</small>;
+  return <BlueprintValueInput compact={surface === 'card'} unit={info?.unit} project={project} label={label} type={type} value={value} onChange={change} assetKind={info?.resource} min={min} max={max} step={info?.integer ? 1 : 'any'} />;
 }
 
 interface PropertyFieldsProps extends BlueprintFieldProps {

@@ -5,20 +5,26 @@ import { blueprintKindNames } from './blueprint';
 import { parameterDisplayValue, parameterTypeName } from './parameter-sets';
 import { categoryAcceptsKind, folderCategory } from './asset-library';
 import { blueprintCallName, renameBlueprint, blueprintCommandReference } from './blueprint-names';
+import { collectReferences, projectIdentities, projectShape, referenceContext, type ReferenceKind, type ReferencePath } from './project-references';
+import { packageGraphContent, packagePageGraphs } from './content-package-page-graphs';
 
-export type ContentKind = Asset['kind'] | 'blueprint' | 'timeline' | 'character' | 'variable' | 'scene';
-export interface ContentItem { key: string; id: string; kind: ContentKind; name: string; detail: string; assetId?: string; path?: string; callName?: string }
-export const contentKindNames: Record<ContentKind, string> = { image: '图片', audio: '音频', video: '视频', font: '字体', spine: '骨骼动画', script: '脚本', blueprint: '蓝图', timeline: '时间轴预设', character: '角色', variable: '状态', scene: '场景' };
+export type ContentKind = Asset['kind'] | 'blueprint' | 'timeline' | 'character' | 'variable' | 'scene' | 'prefab';
+export interface ContentItem { key: string; id: string; kind: ContentKind; name: string; detail: string; assetId?: string; path?: string; callName?: string; readOnly?: true }
+export const contentKindNames: Record<ContentKind, string> = { image: '图片', audio: '音频', video: '视频', font: '字体', spine: '骨骼动画', script: '脚本', blueprint: '蓝图', timeline: '时间轴预设', character: '角色', variable: '状态', scene: '场景', prefab: '控件预制体' };
 
 export function projectContent(project: Project): ContentItem[] {
+  const graphs = projectGraphs(project), graphIds = new Set(graphs.map(graph => graph.id));
   return [
     ...project.assets.map(a => ({ key: `asset:${a.id}`, id: a.id, kind: a.kind, name: a.name, assetId: a.id, path: a.path,
       detail: a.width && a.height ? `${a.width} × ${a.height}` : a.kind === 'spine' ? `${a.spine?.animations.length ?? 0} 段动画` : contentKindNames[a.kind] })),
-    ...projectGraphs(project).map(g => {
-      const owners = projectGraphs(project).filter(owner => owner.id !== g.id && owner.nodes.some(node => node.properties.graphId === g.id));
+    ...graphs.map(g => {
+      const owners = graphs.filter(owner => owner.id !== g.id && owner.nodes.some(node => node.properties.graphId === g.id));
       const timeline = `${g.timeline?.tracks.length ?? 0} 轨道 · ${g.exposedInputs.length} 参数${owners.length ? ` · 调用方：${owners.map(owner => owner.name).join('、')}` : ''}`;
-      return { key: graphResourceKey(g), id: g.id, kind: isTimelineResource(g) ? 'timeline' as const : 'blueprint' as const, name: g.name, callName: blueprintCallName(g), detail: isTimelineResource(g) ? timeline : `${blueprintKindNames[g.kind]} · ${g.nodes.length} 节点 · @${blueprintCallName(g)}` };
+      return { key: graphResourceKey(g), id: g.id, kind: isTimelineResource(g) ? 'timeline' as const : 'blueprint' as const, name: g.name, callName: blueprintCallName(g), detail: isTimelineResource(g) ? timeline : g.script ? `文本行为 · ${g.exposedInputs.length} 输入 · @${blueprintCallName(g)}` : `${blueprintKindNames[g.kind]} · ${g.nodes.length} 节点 · @${blueprintCallName(g)}` };
     }),
+    ...(project.extensions?.installed ?? []).flatMap(record => [...packagePageGraphs(record).values()].filter(({ graph }) => !graphIds.has(graph.id)).map(preview => packageGraphContent(record.id, preview))),
+    ...(project.ui.prefabs ?? []).map(prefab => ({ key: `prefab:${prefab.id}`, id: prefab.id, kind: 'prefab' as const, name: prefab.name,
+      detail: `${prefab.components.length} 个控件 · ${prefab.exposed.length} 个公开字段 · ${prefab.bindings.length} 个变量接口` })),
     ...project.characters.map(c => ({ key: `character:${c.id}`, id: c.id, kind: 'character' as const, name: c.name, detail: `${c.expressions.length} 个表情`, assetId: c.expressions[0]?.assetId })),
     ...project.variables.map(v => ({ key: `variable:${v.id}`, id: v.id, kind: 'variable' as const, name: v.name, detail: `${parameterTypeName(v)} · ${parameterDisplayValue(project, v)}` })),
     ...project.scenes.map(s => ({ key: `scene:${s.id}`, id: s.id, kind: 'scene' as const, name: s.name, detail: `${project.chapters.find(c => c.id === s.chapterId)?.name ?? '场景'} · ${project.nodes.filter(n => n.sceneId === s.id).length} 节点` })),
@@ -52,12 +58,14 @@ export function createContentFolder(project: Project, name: string, parentId?: s
 }
 
 export function moveContent(project: Project, keys: string[], folderId?: string) {
+  if (folderId && !project.contentBrowser?.folders.some(f => f.id === folderId)) return;
+  const existing = new Set(projectContent(project).filter(item => !item.readOnly).map(item => item.key));
+  keys = keys.filter(key => existing.has(key));
+  if (!keys.length) return 0;
   const state = contentState(project);
-  if (folderId && !state.folders.some(f => f.id === folderId)) return;
-  const existing = new Set(projectContent(project).map(item => item.key));
   const category = folderCategory(project, folderId);
   let count = 0;
-  for (const key of keys) if (existing.has(key)) {
+  for (const key of keys) {
     const asset = key.startsWith('asset:') ? project.assets.find(item => key === `asset:${item.id}`) : undefined;
     if (category && asset && categoryAcceptsKind(category, asset.kind)) asset.category = category;
     if (folderId) state.assignments[key] = folderId; else delete state.assignments[key];
@@ -88,9 +96,9 @@ export function removeContentFolder(project: Project, folderId: string) {
 
 export function renameContent(project: Project, item: ContentItem, name: string) {
   const clean = name.trim().slice(0, 120);
-  if (!clean) return;
+  if (!clean || item.readOnly) return;
   if (item.kind === 'blueprint' || item.kind === 'timeline') { renameBlueprint(project, item.id, { name: clean }); return; }
-  const collection = item.kind === 'scene' ? project.scenes : item.kind === 'character' ? project.characters : item.kind === 'variable' ? project.variables : project.assets;
+  const collection = item.kind === 'prefab' ? project.ui.prefabs ?? [] : item.kind === 'scene' ? project.scenes : item.kind === 'character' ? project.characters : item.kind === 'variable' ? project.variables : project.assets;
   const target = collection.find(entry => entry.id === item.id);
   if (target) target.name = clean;
 }
@@ -140,24 +148,29 @@ export function contentRemovalSelection(project: Project, selection: string[]) {
   const selected = new Set(selection);
   const folders = (project.contentBrowser?.folders ?? []).filter(folder => folderTrail(project, folder.id).some(ancestor => selected.has('folder:' + ancestor.id)));
   const folderIds = new Set(folders.map(folder => folder.id));
-  const items = projectContent(project).filter(item => selected.has(item.key) || folderIds.has(project.contentBrowser?.assignments[item.key] ?? ''));
+  const items = projectContent(project).filter(item => !item.readOnly && (selected.has(item.key) || folderIds.has(project.contentBrowser?.assignments[item.key] ?? '')));
   return { items, folders, keys: [...folders.map(folder => 'folder:' + folder.id), ...items.map(item => item.key)] };
 }
 
 /** Delete the complete selection atomically; references outside it must be resolved first. */
 export function removeContentSelection(project: Project, keys: string[]) {
   const removal = contentRemovalSelection(project, keys), chosen = removal.items;
+  if (!removal.keys.length) return 0;
   keys = removal.keys;
-  const retained = withProjectGraphs({ ...project, assets: project.assets.filter(item => !keys.includes('asset:' + item.id)), characters: project.characters.filter(item => !keys.includes('character:' + item.id)), variables: project.variables.filter(item => !keys.includes('variable:' + item.id)), scenes: project.scenes.filter(item => !keys.includes('scene:' + item.id)) }, projectGraphs(project).filter(item => !keys.includes(graphResourceKey(item))));
+  const retained = withProjectGraphs({ ...project, assets: project.assets.filter(item => !keys.includes('asset:' + item.id)), characters: project.characters.filter(item => !keys.includes('character:' + item.id)), variables: project.variables.filter(item => !keys.includes('variable:' + item.id)), scenes: project.scenes.filter(item => !keys.includes('scene:' + item.id)), ui: project.ui.prefabs ? { ...project.ui, prefabs: project.ui.prefabs.filter(item => !keys.includes('prefab:' + item.id)) } : project.ui }, projectGraphs(project).filter(item => !keys.includes(graphResourceKey(item))));
+  const references = collectReferences(retained, projectShape, referenceContext(projectIdentities(project), project.variables, project));
+  const described = new Set(references.filter(reference => !reference.key).map(reference => JSON.stringify(reference.path)));
+  const typedUses = new Set(references.filter(reference => reference.role === 'use' && reference.path[0] !== 'contentBrowser').map(reference => `${reference.kind}:${reference.id}`));
   const used = new Set<string>();
-  const inspect = (value: unknown, key = ''): void => {
+  const inspect = (value: unknown, key = '', path: ReferencePath = []): void => {
     if (['id', 'name', 'text', 'subtitle', 'sourcePath', 'path', 'scriptText', 'contentBrowser'].includes(key)) return;
     if (typeof value === 'string') {
+      if (described.has(JSON.stringify(path))) return;
       used.add(value);
       for (const match of value.matchAll(/【([a-z][a-z0-9_]{0,63})】/g)) used.add(match[1]);
-      if (key === 'action') { try { inspect(JSON.parse(value)); } catch { /* Not a saved action. */ } }
-    } else if (Array.isArray(value)) value.forEach(item => inspect(item));
-    else if (value && typeof value === 'object') Object.entries(value).forEach(([name, item]) => inspect(item, name));
+      if (key === 'action') { try { inspect(JSON.parse(value), key, path); } catch { /* Not a saved action. */ } }
+    } else if (Array.isArray(value)) value.forEach((item, index) => inspect(item, '', [...path, index]));
+    else if (value && typeof value === 'object') Object.entries(value).forEach(([name, item]) => inspect(item, name, [...path, name]));
   };
   inspect(retained);
   const graphs = projectGraphs(project);
@@ -168,9 +181,11 @@ export function removeContentSelection(project: Project, keys: string[]) {
     if (called) used.add(called.id);
     if (/^\s*[@／/](?!\/)/.test(row)) inspect(row);
   }
-  const blocked = chosen.filter(item => used.has(item.id));
+  const referenceKind = (item: ContentItem): ReferenceKind => item.kind === 'prefab' ? 'uiPrefab' : item.kind === 'blueprint' || item.kind === 'timeline' ? 'graph' : item.kind === 'character' || item.kind === 'variable' || item.kind === 'scene' ? item.kind : 'asset';
+  const blocked = chosen.filter(item => used.has(item.id) || typedUses.has(`${referenceKind(item)}:${item.id}`));
   if (blocked.length) throw new Error('仍被所选范围之外的剧情、蓝图、时间轴或界面引用，无法删除：' + blocked.map(item => item.name).join('、') + '。请先解除引用。');
   project.assets = retained.assets; setProjectGraphs(project, projectGraphs(retained)); project.characters = retained.characters; project.variables = retained.variables; project.scenes = retained.scenes;
+  if (project.ui.prefabs) project.ui.prefabs = retained.ui.prefabs;
   const state = contentState(project);
   const removedFolders = new Set(removal.folders.map(folder => folder.id));
   for (const [key, folder] of Object.entries(state.assignments)) if (keys.includes(key) || removedFolders.has(folder)) delete state.assignments[key];

@@ -5,26 +5,23 @@ import { TextMotionFields } from './TextMotionFields';
 import { KeyframeEditor, NumberField } from './Inspector';
 import { Field } from './components';
 import { VisualCurvesEditor } from './VisualCurvesEditor';
-import { createVisualObject, retimeVisualObject } from '../core/visual-object';
+import { createVisualObject, retimeVisualObject, type VisualTransformProperty } from '../core/visual-object';
 import { CompositionTimeline } from './CompositionTimeline';
-import { ParticleLifeCurves } from './ParticleLifeCurves';
+import { ParticleInspector } from './ParticleInspector';
 import { ImageTransformFields } from './ImageTransformFields';
 import { canonicalImageVisual, imageTransform } from '../core/image-transform';
 import { isSimpleMediaVisual, mediaLifetime, mediaLifetimeNames, withMediaLifetime, type MediaLifetime } from '../core/media-command';
 import { VisualTextAppearanceFields } from './VisualTextAppearanceFields';
+import { TimelineVariableField, type TimelineVariableActionFor } from './TimelineVariableLabel';
+import { NumberInput } from './NumberInput';
+import { dissolveFieldLabels, visualEffectCurveForField, visualEffectVariableBlockReason } from '../core/visual-effect-variables';
 
-export function VisualObjectEditor({ project, object, onChange, onSeek, onOpenObject, start = 0, trackLayer = false, effectsOnly = false, textAppearanceInBasics = false }: { project: Project; object: VisualObject; onChange: (object: VisualObject) => void; onSeek?: (time: number) => void; onOpenObject?: (instanceId: string) => void; start?: number; trackLayer?: boolean; effectsOnly?: boolean; /** The caller already exposes the complete static text appearance in its basic tab. */ textAppearanceInBasics?: boolean }) {
+export function VisualObjectEditor({ project, object, onChange, onSeek, onOpenObject, start = 0, trackLayer = false, effectsOnly = false, textAppearanceInBasics = false, lockedPose, variableAction, computed, boundEffects }: { project: Project; object: VisualObject; onChange: (object: VisualObject) => void; onSeek?: (time: number) => void; onOpenObject?: (instanceId: string) => void; start?: number; trackLayer?: boolean; effectsOnly?: boolean; lockedPose?: ReadonlySet<VisualTransformProperty>; variableAction?: TimelineVariableActionFor; computed?: ReadonlySet<string>; boundEffects?: ReadonlySet<string>; /** The caller already exposes the complete static text appearance in its basic tab. */ textAppearanceInBasics?: boolean }) {
   const scaleTiming = !!object.retimeOnDuration;
   const simpleImage = object.content === 'image' && isSimpleMediaVisual(object) ? canonicalImageVisual(project, object) : undefined;
   const simpleText = object.content === 'text' && isSimpleMediaVisual(object);
-  const setGlyphSource = (source?: 'image' | 'text') => onChange({ ...object,
-    text: source === 'text' && !object.glyphParticles ? object.text || '新的文字' : object.text,
-    glyphParticles: source ? {
-      count: 200, emissionStart: 2.5, timeScale: 1, sizeScale: 1, motionScale: 1,
-      rect: { x: 0, y: 0, width: 1, height: 1 }, ...object.glyphParticles, source,
-      assetId: source === 'image' ? object.glyphParticles?.assetId ?? project.assets.find(a => a.kind === 'image')?.id : object.glyphParticles?.assetId,
-    } : undefined,
-  });
+  const lockedCurves = new Set([...lockedPose ?? [], ...Array.from(boundEffects ?? [], visualEffectCurveForField).filter(key => key !== undefined)]);
+  const effectNumber = (key: string, label: string, value: number, onEdit: (value: number) => void, step: number, min?: number, max?: number) => <TimelineVariableField key={key} fieldKey={key} variableAction={variableAction} label={label}><NumberInput aria-label={label} value={Number(value.toPrecision(15))} min={min} max={max} step={step} disabled={computed?.has('object_' + key) || !!visualEffectVariableBlockReason(object, key)} onChange={event => onEdit(event.target.valueAsNumber)} /></TimelineVariableField>;
   let time = start;
   return <section aria-label="演出对象属性">
     {!effectsOnly && object.content === 'group' && <details open className="ui-property-group"><summary>组合内容</summary>
@@ -55,32 +52,19 @@ export function VisualObjectEditor({ project, object, onChange, onSeek, onOpenOb
     {(object.content === 'image' || object.content === 'video') && <Field label={object.content === 'video' ? '视频适配' : '图片适配'}><select value={object.imageFit ?? 'stretch'} onChange={event => onChange({ ...object, imageFit: event.target.value as VisualObject['imageFit'] })}><option value="stretch">拉伸填满</option><option value="contain">完整显示</option><option value="cover">等比铺满</option></select></Field>}
     {object.content === 'image' && <Field label="图片垂直对齐"><select value={object.imageAlign ?? 'center'} onChange={event => onChange({ ...object, imageAlign: event.target.value as VisualObject['imageAlign'] })}><option value="top">顶部</option><option value="center">居中</option><option value="bottom">底部</option></select></Field>}
     </>}
-    {(object.content === 'text' || object.glyphParticles?.source === 'text') && !textAppearanceInBasics && <VisualTextAppearanceFields project={project} object={object} includeContent={!effectsOnly} onChange={patch => onChange({ ...object, ...patch })} />}
-    {object.content === 'text' && <TextMotionFields motion={object.textMotion} onChange={textMotion => onChange({ ...object, textMotion })} />}
-    {!effectsOnly && object.content !== 'image' && object.content !== 'video' && object.content !== 'text' && object.glyphParticles?.source !== 'text' && <Field label="对象颜色"><input type="color" value={object.color} onChange={event => onChange({ ...object, color: event.target.value })} /></Field>}
-    {object.content === 'particles' && <details className="ui-property-group"><summary>字形发射</summary>
-      <Field label="从图片字形发射"><input type="checkbox" checked={!!object.glyphParticles && object.glyphParticles.source !== 'text'} disabled={!object.glyphParticles && !project.assets.some(a => a.kind === 'image') || object.glyphParticles?.source === 'text' && !project.assets.some(a => a.kind === 'image')} onChange={event => setGlyphSource(event.target.checked ? 'image' : undefined)} /></Field>
-      <Field label="从文字字形发射"><input type="checkbox" checked={object.glyphParticles?.source === 'text'} onChange={event => setGlyphSource(event.target.checked ? 'text' : undefined)} /></Field>
-      {object.glyphParticles && <>
-        <p className="muted">{object.glyphParticles.source === 'text' ? '按对象文字的字形发射' : project.assets.find(asset => asset.id === object.glyphParticles?.assetId)?.emissionMesh ? '按图片附带的网格区域发射' : '按图片不透明区域发射'}，相同种子生成相同的粒子分布与运动。普通粒子参数在此模式下不生效。</p>
-        <NumberField label="字形随机种子" value={object.glyphParticles.seed ?? 0} min={0} step={1} onChange={seed => onChange({ ...object, glyphParticles: { ...object.glyphParticles!, seed: Math.max(0, Math.min(1000000, Math.round(seed))) } })} />
-        {object.glyphParticles.source !== 'text' && <Field label="字形来源图片"><AssetReferenceInput project={project} kind="image" label="字形来源图片" value={object.glyphParticles.assetId} empty="选择图片" onChange={value => onChange({ ...object, glyphParticles: { ...object.glyphParticles!, assetId: value } })} /></Field>}
-        {([['count', '字形粒子数量', 1, Infinity], ['emissionStart', '字形发射开始 秒', 0, Infinity], ['timeScale', '字形模拟速度', .01, Infinity], ['sizeScale', '字形粒子大小倍率', .01, Infinity], ['motionScale', '字形运动倍率', 0, Infinity]] as const).map(([key, label, min, max]) => <NumberField key={key} label={label} value={object.glyphParticles![key]} min={min} step={key === 'count' ? 1 : .1} onChange={value => onChange({ ...object, glyphParticles: { ...object.glyphParticles!, [key]: Math.max(min, Math.min(max, key === 'count' ? Math.round(value) : value)) } })} />)}
-        {(['x', 'y', 'width', 'height'] as const).map(key => <NumberField key={key} label={`字形区域${({ x: '横向位置', y: '纵向位置', width: '宽度', height: '高度' })[key]} %`} value={object.glyphParticles!.rect[key] * 100} step={1} onChange={value => onChange({ ...object, glyphParticles: { ...object.glyphParticles!, rect: { ...object.glyphParticles!.rect, [key]: key === 'width' || key === 'height' ? Math.max(.001, value / 100) : value / 100 } } })} />)}
-      </>}
-    </details>}
+    {(object.content === 'text' || object.glyphParticles?.source === 'text') && !textAppearanceInBasics && <VisualTextAppearanceFields project={project} object={object} includeContent={!effectsOnly} typographyOnly={object.content === 'particles'} onChange={patch => onChange({ ...object, ...patch })} />}
+    {effectsOnly && variableAction && <VisualTransitionsEditor variableAction={variableAction} computed={computed} value={object.visualTransitions} onChange={visualTransitions => onChange({ ...object, visualTransitions })} />}
+    {object.content === 'text' && <TextMotionFields motion={object.textMotion} variableAction={variableAction} computed={computed} onChange={textMotion => onChange({ ...object, textMotion })} />}
+    {!effectsOnly && ['solid', 'group'].includes(object.content) && <Field label="对象颜色"><input type="color" value={object.color} onChange={event => onChange({ ...object, color: event.target.value })} /></Field>}
+    {!effectsOnly && object.content === 'particles' && <ParticleInspector key={object.instanceId} project={project} object={object} onChange={onChange} />}
     <details className="ui-property-group"><summary>遮罩与消散</summary>
-      <Field label="透明度遮罩"><AssetReferenceInput project={project} kind="image" label="透明度遮罩" value={object.maskAssetId} empty="无遮罩" onChange={value => onChange({ ...object, maskAssetId: value })} /></Field>
-      <Field label="启用笔触消散"><input type="checkbox" checked={!!object.dissolve} onChange={event => onChange({ ...object, dissolve: event.target.checked ? { start: object.duration * .4, end: object.duration * .9, from: 1, to: -1 } : undefined })} /></Field>
-      {object.dissolve && (['start', 'end', 'from', 'to'] as const).map(key => <NumberField key={key} label={{ start: '消散开始 秒', end: '消散结束 秒', from: '起始遮罩强度', to: '结束遮罩强度' }[key]} value={object.dissolve![key]} step={.1} onChange={value => onChange({ ...object, dissolve: { ...object.dissolve!, [key]: key === 'start' || key === 'end' ? Math.max(0, value) : Math.max(-1, Math.min(1, value)) } })} />)}
+      <TimelineVariableField label="透明度遮罩" fieldKey="maskAssetId" variableAction={variableAction}><AssetReferenceInput project={project} kind="image" label="透明度遮罩" disabled={computed?.has('object_maskAssetId')} value={object.maskAssetId} empty="无遮罩" onChange={value => onChange({ ...object, maskAssetId: value })} /></TimelineVariableField>
+      <Field label="启用笔触消散"><input type="checkbox" checked={!!object.dissolve} disabled={lockedCurves.has('dissolveStrength')} title={lockedCurves.has('dissolveStrength') ? '先解除消散属性的关联' : undefined} onChange={event => onChange({ ...object, dissolve: event.target.checked ? { start: object.duration * .4, end: object.duration * .9, from: 1, to: -1 } : undefined })} /></Field>
+      {object.dissolve && (['start', 'end', 'from', 'to'] as const).map(key => effectNumber('dissolve_' + key, dissolveFieldLabels[key], object.dissolve![key], value => onChange({ ...object, dissolve: { ...object.dissolve!, [key]: value } }), .1, key === 'start' || key === 'end' ? 0 : -1, key === 'from' || key === 'to' ? 1 : undefined))}
     </details>
-    {object.content === 'image' && <details className="ui-property-group"><summary>背景波动</summary><Field label="启用背景波动"><input type="checkbox" checked={!!object.ripple} onChange={event => onChange({ ...object, ripple: event.target.checked ? { strength: .01, speed: 1 } : undefined })} /></Field>{object.ripple && <><NumberField label="波动强度" value={object.ripple.strength} step={.001} onChange={value => onChange({ ...object, ripple: { ...object.ripple!, strength: Math.max(0, Math.min(1, value)) } })} /><NumberField label="波动速度" value={object.ripple.speed} step={.1} onChange={speed => onChange({ ...object, ripple: { ...object.ripple!, speed } })} /></>}</details>}
-    {object.content === 'particles' && object.particles && !object.glyphParticles && <details open><summary>粒子参数</summary>{([
-      ['count', '粒子数量', 1, Infinity], ['seed', '随机种子', 0, 1000000], ['lifetime', '粒子寿命 秒', .01, Infinity], ['speed', '粒子速度', 0, Infinity], ['direction', '发射方向 度', -Infinity, Infinity], ['spread', '方向散布 度', 0, 360], ['size', '初始大小', .01, Infinity], ['endSize', '结束大小', 0, Infinity],
-    ] as const).map(([key, label, min, max]) => <NumberField key={key} label={label} value={object.particles![key]} step={key === 'count' || key === 'seed' ? 1 : .1} onChange={value => onChange({ ...object, particles: { ...object.particles!, [key]: Math.max(min, Math.min(max, key === 'count' || key === 'seed' ? Math.round(value) : value)) } })} />)}</details>}
-    {object.content === 'particles' && (object.particles || object.glyphParticles) && <ParticleLifeCurves object={object} onChange={onChange} />}
-    <VisualCurvesEditor object={object} onChange={onChange} onSeek={onSeek} start={start} />
-    <details className="ui-property-group"><summary>整帧动画</summary>{object.keyframes.map((frame, index) => { time += frame.duration; const at = time; return <details key={index} className="timeline-keyframe"><summary>对象关键帧 {index + 1} · {at.toFixed(2)} 秒</summary>{onSeek && <button onClick={() => onSeek(at)}>定位对象帧</button>}<KeyframeEditor frame={frame} onChange={next => onChange({ ...object, keyframes: object.keyframes.map((item, i) => i === index ? next : item) })} /><button disabled={object.keyframes.length <= 1} onClick={() => onChange({ ...object, keyframes: object.keyframes.filter((_, i) => i !== index) })}>删除对象帧</button></details>; })}
+    {object.content === 'image' && <details className="ui-property-group"><summary>背景波动</summary><Field label="启用背景波动"><input type="checkbox" checked={!!object.ripple} disabled={lockedCurves.has('rippleSpeed') || lockedCurves.has('rippleStrength')} onChange={event => onChange({ ...object, ripple: event.target.checked ? { strength: .01, speed: 1 } : undefined })} /></Field>{object.ripple && <>{effectNumber('ripple_strength', '波动强度', object.ripple.strength, strength => onChange({ ...object, ripple: { ...object.ripple!, strength } }), .001, 0, 1)}{effectNumber('ripple_speed', '波动速度', object.ripple.speed, speed => onChange({ ...object, ripple: { ...object.ripple!, speed } }), .1)}</>}</details>}
+    <VisualCurvesEditor object={object} locked={lockedCurves} onChange={onChange} onSeek={onSeek} start={start} />
+    <details className="ui-property-group"><summary>整帧动画</summary>{object.keyframes.map((frame, index) => { time += frame.duration; const at = time; return <details key={index} className="timeline-keyframe"><summary>对象关键帧 {index + 1} · {at.toFixed(2)} 秒</summary>{onSeek && <button onClick={() => onSeek(at)}>定位对象帧</button>}<KeyframeEditor frame={frame} locked={lockedPose} onChange={next => onChange({ ...object, keyframes: object.keyframes.map((item, i) => i === index ? next : item) })} /><button disabled={object.keyframes.length <= 1} onClick={() => onChange({ ...object, keyframes: object.keyframes.filter((_, i) => i !== index) })}>删除对象帧</button></details>; })}
     <button disabled={object.keyframes.length >= 32} onClick={() => onChange({ ...object, keyframes: [...object.keyframes, { ...object.keyframes.at(-1)!, duration: 1 }] })}>添加对象关键帧</button></details>
   </section>;
 }

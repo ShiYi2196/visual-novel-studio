@@ -1,0 +1,14 @@
+.timeline-ruler-ticks {
+  position: absolute; inset: 0; overflow: clip; pointer-events: none;
+  color: var(--editor-panel-muted, var(--editor-muted)); font-size: 11px; font-variant-numeric: tabular-nums;
+}
+.timeline-scroll .timeline-ruler-ticks > i {
+  position: absolute; top: 5px; display: flex; align-items: flex-start; gap: 3px; box-sizing: border-box;
+  border: 0; width: var(--ruler-major-spacing); height: 14px; padding: 0 0 0 5px; white-space: nowrap; font: inherit; line-height: 14px;
+}
+.timeline-ruler-ticks > i::before { content: ''; position: absolute; left: 0; top: 1px; width: 1px; height: 11px; background: currentColor; opacity: .8; }
+.timeline-ruler-ticks > i::after {
+  content: ''; flex: 1; height: 5px; margin-top: 2px;
+  background: linear-gradient(to right, currentColor 1px, transparent 1px) right top / var(--ruler-minor-spacing) 100% repeat-x; opacity: .52;
+  clip-path: inset(0 var(--ruler-after-end, 0px) 0 0);
+}

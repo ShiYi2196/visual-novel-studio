@@ -1,17 +1,25 @@
 import { uiLayoutProblem } from './ui-layout';
+import { gamePresetCall, gamePresetProblem } from './game-presets';
 import { uiSpineSpeedProblem } from './ui-spine';
 import { uiControlDefinition, uiControlRangeProblem } from './ui-control-properties';
 import { uiPropertyControlProblems } from './ui-property-control';
 import { uiPropertyControlDesignSnapshot } from './ui-property-control-snapshot';
 import { projectGraphs } from './project-resources';
 import { uiHierarchyProblems } from './ui-hierarchy';
+import { uiPageMediaAssetProblems, uiPageMediaProblems } from './ui-page-media';
+import { uiComponentRouteNodeProblems } from './ui-behavior-graph';
 import { uiAnimationClipProblems } from './ui-animation-clips';
 import { uiComponentSchema } from './model';
-import { assetFiles, characterFeatureActions, effectiveCharacter, effectiveUiComponents, effectiveUiTheme, targets, variableAssetKind, variableValueType, type Asset, type Condition, type Diagnostic, type Project, type StageAction, type UiComponent, type Variable } from './model';
+import { assetFiles, characterFeatureActions, effectiveCharacter, effectiveUiComponents, effectiveUiTheme, targets, variableAssetKind, variableValueType, type Asset, type BlueprintGraph, type BlueprintNode, type Condition, type Diagnostic, type Project, type StageAction, type UiComponent, type Variable } from './model';
 import { textCommandAction } from './text-script';
-import { uiAssetBindingProblem } from './ui-asset-binding';
+import { uiAssetBinding, uiAssetBindingProblem } from './ui-asset-binding';
 import { validateBlueprints } from './blueprint-validation';
 import { gameFlowDiagnostics } from './game-flow';
+import { resolveUiControllerProject } from './ui-controller-project';
+import { uiControllerPageInputs } from './ui-controller-page-ports';
+import { uiBehaviorDispatchKey, uiBehaviorPageDispatch } from './ui-behavior-dispatch';
+import { uiEventInActiveInstance, uiGraphOnPage } from './ui-logic';
+import { componentName } from './ui-names';
 import { blueprintInputTarget, savedBlueprintAction, rawSavedBlueprintAction } from './blueprint-authoring';
 import { applyVisualInputs, visualInputFields } from './visual-object';
 import { visualAssetKind } from './visual-parameters';
@@ -19,12 +27,66 @@ import { materializeVisualCompositions } from './visual-composition';
 import { playerPreferenceKeys, playerPreferences, preferenceInfo, preferenceInRange, preferenceRangeProblem, validPlayerPreference } from './preferences';
 import { parameterSets, parameterTypeName } from './parameter-sets';
 import { characterDisplayPreset } from './character-presets';
+import { resolveActorMotion } from './actor-motion';
 import { textPresentationProblems } from './text-presentation';
 import { textMarksProblems } from './text-spans';
 import { flowTransitionSchema, storyTransitionPorts } from './flow-transitions';
 import { storyPortLabel } from './story-graph';
+import { gameDataEntry, gameDataParameterProblem, gameDataWriteProblem, gameListEntry } from './game-data';
+import { uiRecordActionProblem, uiRecordImageProblem, uiRepeatDataProblem, uiRepeatParts, uiRepeatProblem, uiRepeatSiblings } from './ui-repeat';
+import { collectReferences, flowStyleShape, projectReferences, type ReferencePath } from './project-references';
+import { extensionBindingMatches } from './extension-bindings';
+import { extensionThemeAssetKinds } from './extension-theme';
+import { stageViewportProblems } from './stage-viewport';
+import { confirmationCallProblem, dialogMotionWindowProblem, systemConfirmationProblems, uiTransformInputProblem } from './ui-confirmation-validation';
+import { defaultConfirmationPageId } from './ui-confirmation-schema';
 
-export function validateProject(project: Project): Diagnostic[] {
+/** The named things a reference sits inside, outermost first, and the story or blueprint node holding it. */
+function referencePlace(project: unknown, path: ReferencePath): { names: string; nodeId?: string } {
+  const names: string[] = [];
+  let at: unknown = project, nodeId: string | undefined, previous: string | number | undefined;
+  for (const step of path) {
+    if (!at || typeof at !== 'object') break;
+    at = (at as Record<string | number, unknown>)[step];
+    if (at && typeof at === 'object' && !Array.isArray(at)) {
+      const item = at as { id?: unknown; name?: unknown };
+      if (typeof item.name === 'string' && item.name) names.push(item.name);
+      if (previous === 'nodes' && typeof item.id === 'string') nodeId = item.id;
+    }
+    previous = step;
+  }
+  return { names: names.join(' / '), nodeId };
+}
+
+/** The interface control a reference belongs to, with the controls it is laid out among. */
+function referenceControl(project: Project, path: ReferencePath): { component: UiComponent; components: UiComponent[] } | undefined {
+  if (path[0] !== 'ui') return;
+  const at = (list: readonly UiComponent[] | undefined, index: unknown) => typeof index === 'number' ? list?.[index] : undefined;
+  if (path[1] === 'components') { const component = at(project.ui.components, path[2]); return component && { component, components: effectiveUiComponents({ ...project.ui, activeInstanceId: undefined }) }; }
+  if (path[1] === 'instances' && path[3] === 'components') {
+    const instance = typeof path[2] === 'number' ? project.ui.instances?.[path[2]] : undefined, component = at(instance?.components, path[4]);
+    return instance && component && { component, components: effectiveUiComponents({ ...project.ui, activeInstanceId: instance.id }) };
+  }
+  if (path[1] === 'customPages' && path[3] === 'components') {
+    const page = typeof path[2] === 'number' ? project.ui.customPages?.[path[2]] : undefined, component = at(page?.components, path[4]);
+    return page && component && { component, components: page.components };
+  }
+  if (path[1] === 'prefabs' && path[3] === 'components') {
+    const prefab = typeof path[2] === 'number' ? project.ui.prefabs?.[path[2]] : undefined, component = at(prefab?.components, path[4]);
+    return prefab && component && { component, components: prefab.components };
+  }
+  if (path[1] === 'prefabInstances' && path[3] === 'baseline' && path[4] === 'components') {
+    const prefab = typeof path[2] === 'number' ? project.ui.prefabInstances?.[path[2]]?.baseline : undefined, component = at(prefab?.components, path[5]);
+    return prefab && component && { component, components: prefab.components };
+  }
+}
+
+export function validateProject(input: Project): Diagnostic[] {
+  const resolved = resolveUiControllerProject(input);
+  return [...resolved.diagnostics, ...validatePlaybackProject(resolved.project)];
+}
+
+export function validatePlaybackProject(project: Project): Diagnostic[] {
   const out: Diagnostic[] = [];
   const add = (message: string, nodeId?: string, lineId?: string, severity: Diagnostic['severity'] = 'error') => out.push({ severity, message, nodeId, lineId });
   const ids = new Set<string>();
@@ -100,6 +162,12 @@ export function validateProject(project: Project): Diagnostic[] {
       if (!c) add('演出引用的角色已不存在。', nodeId, lineId);
       else if (a.kind === 'show' && a.expressionId && !effectiveCharacter(project, a.characterId)?.expressions.some(e => e.id === a.expressionId || e.name === a.expressionId)) add(`找不到“${c.name}”的表情。`, nodeId, lineId);
       if (c && a.kind === 'show' && a.presetId && !characterDisplayPreset(project, c.id, a.presetId)) add(`找不到“${c.name}”的站位预设。`, nodeId, lineId);
+      if (c && (a.kind === 'show' || a.kind === 'hide') && (a.actorMotion || a.kind === 'show' && a.actorExitMotion)) {
+        try {
+          if (a.actorMotion) resolveActorMotion(project, c.id, a.kind === 'show' ? 'enter' : 'exit', a.actorMotion);
+          if (a.kind === 'show' && a.actorExitMotion) resolveActorMotion(project, c.id, 'exit', a.actorExitMotion);
+        } catch (error) { add(error instanceof Error ? error.message : String(error), nodeId, lineId); }
+      }
     }
     if (a.kind === 'characterFeature') {
       const character = effectiveCharacter(project, a.characterId);
@@ -167,6 +235,18 @@ export function validateProject(project: Project): Diagnostic[] {
       if (preset.id === 'default' || presetIds.has(preset.id)) add(`角色站位预设标识重复或使用了保留名称：${c.name} / ${preset.name}`);
       presetIds.add(preset.id);
     }
+    const motionIds = new Set<string>();
+    for (const motion of c.actorMotions ?? []) {
+      if (motionIds.has(motion.id)) add(`角色动画标识重复：${c.name} / ${motion.name}`);
+      motionIds.add(motion.id);
+      try { resolveActorMotion(project, c.id, motion.phase, { id: motion.id }); }
+      catch (error) { add(error instanceof Error ? error.message : String(error)); }
+    }
+    for (const phase of ['enter', 'exit'] as const) {
+      if (!c.defaultActorMotions?.[phase]) continue;
+      try { resolveActorMotion(project, c.id, phase, c.defaultActorMotions[phase]); }
+      catch (error) { add(error instanceof Error ? error.message : String(error)); }
+    }
     const base = c.baseCharacterId ? characters.get(c.baseCharacterId) : undefined;
     if (c.baseCharacterId && !base) add(`角色“${c.name}”继承的基础角色不存在。`);
     if (c.blueprintId && !projectGraphs(project)?.some(graph => graph.id === c.blueprintId)) add(`角色“${c.name}”绑定的蓝图不存在。`);
@@ -195,12 +275,63 @@ export function validateProject(project: Project): Diagnostic[] {
     }
   }
   for (const v of project.variables) { unique(v.id, v.name); variableValue(v, v.initial); }
+  for (const record of project.extensions?.installed ?? []) {
+    for (const binding of record.manifest.bindings) {
+      const target = variables.get(record.bindings[binding.id]);
+      if (!target || !extensionBindingMatches(binding, target)) add(`扩展“${record.name}”的“${binding.name}”缺少类型与读写权限相符的作品参数，即使未采用的页面也会受影响。请在「扩展」里移除后重新绑定。`);
+    }
+    if (Object.values(record.gameData?.parameters ?? {}).some(id => !variables.get(id)?.source)) add(`扩展“${record.name}”读取的游戏数据已不在作品里，它的内容无法再采用。请在「扩展」里移除它后重新添加。`);
+    for (const resource of record.resources) {
+      if (resource.kind === 'gamePage' && !project.ui.customPages.some(page => page.id === resource.projectId)) add(`扩展“${record.name}”的游戏页面“${resource.name}”已不在作品中。`);
+      if (resource.kind === 'gamePreset' && !project.gamePresets?.some(preset => preset.id === resource.projectId)) add(`扩展“${record.name}”的玩法预设“${resource.name}”已不在作品中。`);
+      if (resource.kind === 'flowStyle') {
+        if (!project.ui.flowStyles?.some(style => style.id === resource.projectId)) add(`扩展“${record.name}”的节点外观预设“${resource.name}”已不在作品中。请在「扩展」里处理本地修改或解除关联。`);
+        for (const found of collectReferences(resource.baseline, flowStyleShape)) {
+          if (found.kind !== 'asset' || found.role !== 'use') continue;
+          const target = assets.get(found.id), kind = found.path[0] === 'skin' ? 'image' : 'font';
+          if (target?.kind !== kind) add(`扩展“${record.name}”的节点外观预设“${resource.name}”（基准）需要${kind === 'image' ? '图片' : '字体'}素材，但“${target?.name ?? found.id}”${target ? '类型不符' : '已不在作品中'}。`);
+        }
+      }
+      if (resource.kind !== 'theme') continue;
+      for (const [location, setting] of [['基准', resource.baseline], ['本地修改', resource.local], ['采用前备份', resource.previous]] as const) {
+        if (!setting?.assetId) continue;
+        const target = assets.get(setting.assetId), kind = extensionThemeAssetKinds[resource.slot];
+        if (target?.kind !== kind) add(`扩展“${record.name}”的主题“${resource.name}”（${location}）需要${kind === 'audio' ? '音频' : '图片'}素材，但“${target?.name ?? setting.assetId}”${target ? '类型不符' : '已不在作品中'}。`);
+      }
+    }
+  }
+  // Game data comes from the game: it has to match what the game offers, and nothing may write it.
+  const gameDataParameters = new Map(project.variables.filter(variable => variable.source).map(variable => [variable.id, variable]));
+  if (gameDataParameters.size) {
+    for (const variable of gameDataParameters.values()) { const problem = gameDataParameterProblem(variable); if (problem) add(problem); }
+    const reported = new Set<string>();
+    for (const found of projectReferences(project)) {
+      const variable = found.kind === 'variable' && found.role === 'use' ? gameDataParameters.get(found.id) : undefined;
+      // An extension's record keeps copies (what it offers, what a page was before it was adopted): nothing there runs.
+      if (!variable || found.path[0] === 'extensions') continue;
+      const list = gameDataEntry(variable.source!).list;
+      if (!found.writes && !list) continue;
+      const place = referencePlace(project, found.path);
+      const key = variable.id + '\0' + (found.writes ? 'w' : 'r') + (place.nodeId ?? place.names);
+      if (reported.has(key)) continue;
+      const where = place.names ? `请修改「${place.names}」。` : '';
+      if (found.writes) { reported.add(key); add(gameDataWriteProblem(variable) + where, place.nodeId); continue; }
+      // A record's value is read row by row: only a control of a row of that list has one.
+      const reader = referenceControl(project, found.path);
+      // A property of a control laid out now is reported with that property, below.
+      if (reader && found.path.includes('propertyControls') && uiRepeatSiblings(project, reader.component.id).length) continue;
+      const problem = reader ? uiRepeatDataProblem(project, reader.components, reader.component, variable.id)
+        : `「${variable.name}」是${gameListEntry(list!).name}里一条记录的内容，只有按「${gameListEntry(list!).name}」重复的面板里的控件才读得到。`;
+      if (problem) { reported.add(key); add(problem + where, place.nodeId); }
+    }
+  }
   const parameterGroups = parameterSets(project);
   for (const group of project.parameterSets ?? []) unique(group.id, group.name);
   for (const variable of project.variables) if (variable.parameterSetId && !parameterGroups.some(group => group.id === variable.parameterSetId)) add('参数“' + variable.name + '”所属参数集不存在。');
   for (const effect of project.effects) unique(effect.id, effect.name);
   for (const graph of projectGraphs(project) ?? []) {
     unique(graph.id, `蓝图 ${graph.name}`);
+    for (const { nodeId, message } of uiComponentRouteNodeProblems(graph)) add(message, nodeId);
     for (const node of graph.nodes) {
       unique(node.id, `蓝图节点 ${graph.name}/${node.name}`, node.id);
       if (node.type === 'sceneAction') {
@@ -312,6 +443,10 @@ export function validateProject(project: Project): Diagnostic[] {
         }
         break;
       case 'minigame':
+        if (node.template === 'preset') {
+          try { gamePresetCall(project, node); }
+          catch (error) { add(error instanceof Error ? error.message : String(error), node.id); }
+        }
         if (node.template === 'password' && !node.password.length) add('密码锁的密码不能为空。', node.id);
         if (node.template === 'custom' && !node.minigameId) add('自定义小游戏需要绑定一个小游戏定义。', node.id);
         else if (node.template === 'custom' && !project.minigames?.some(game => game.id === node.minigameId)) add('自定义小游戏绑定的定义已不存在。', node.id);
@@ -355,16 +490,70 @@ export function validateProject(project: Project): Diagnostic[] {
     if (style.style?.fontAssetId) asset(style.style.fontAssetId, 'font'); for (const part of style.style?.captionParts ?? []) if (part.fontAssetId) asset(part.fontAssetId, 'font');
   }
   for (const item of [...project.chapters, ...project.scenes, ...project.nodes]) if (item.flowchart?.styleId && !project.ui.flowStyles?.some(s => s.id === item.flowchart?.styleId)) add('流程图样式已不存在：' + item.name, project.nodes.some(n => n.id === item.id) ? item.id : undefined);
-  for (const components of [project.ui.components, ...(project.ui.instances ?? []).map(i => effectiveUiComponents({ ...project.ui, activeInstanceId: i.id })), ...project.ui.customPages.map(p => p.components)]) for (const problem of uiHierarchyProblems(components)) add('界面子对象：' + problem.message);
-  const clickSources = new Set(projectGraphs(project).flatMap(graph => graph.nodes.filter(node => node.type === 'eventClick').map(node => node.properties.componentId)));
-  const uiComponent = (c: UiComponent, owner: Pick<NonNullable<Diagnostic['ui']>, 'instanceId' | 'customPageId'> = {}) => {
+  const schemes = new Map<string | undefined, UiComponent[]>([[undefined, project.ui.components]]);
+  for (const instance of project.ui.instances ?? []) schemes.set(instance.id, effectiveUiComponents({ ...project.ui, activeInstanceId: instance.id }));
+  const interfaces = [...schemes.values(), ...project.ui.customPages.map(p => p.components)];
+  for (const components of interfaces) for (const problem of uiHierarchyProblems(components)) add('界面子对象：' + problem.message);
+  for (const components of interfaces) for (const problem of uiPageMediaProblems(components)) add(problem.message);
+  // A repeated row is drawn by the game once per record; say why one could not be.
+  for (const problem of new Set(interfaces.flatMap(components => components.flatMap(component => uiRepeatProblem(components, component) ?? [])))) add(problem);
+  for (const problem of new Set(interfaces.flatMap(components => components.flatMap(component => uiRecordActionProblem(components, component) ?? [])))) add(problem);
+  for (const problem of new Set(interfaces.flatMap(components => components.flatMap(component => uiRecordImageProblem(components, component) ?? [])))) add(problem);
+  const clickEvents = new Map<string, { graph: BlueprintGraph; node: BlueprintNode }[]>();
+  for (const graph of projectGraphs(project)) for (const node of graph.nodes) if (node.type === 'eventClick' && typeof node.properties.componentId === 'string') {
+    const source = node.properties.componentId, events = clickEvents.get(source);
+    if (events) events.push({ graph, node }); else clickEvents.set(source, [{ graph, node }]);
+  }
+  const unboundClicks = (scoped: Project, components: UiComponent[], customPageId?: string) => {
+    const unbound = new Set<UiComponent>(), mountedPages = new Set<UiComponent['page']>();
+    for (const component of components) {
+      if (component.scriptBehaviors?.some(behavior => behavior.event === 'click')) mountedPages.add(component.page);
+      if (component.kind !== 'button' || component.action || component.events?.beforeClick || component.recordAction && !uiRecordActionProblem(components, component)) continue;
+      if (component.clickMode !== 'replace' && (component.events?.onClick || clickEvents.get(component.id)?.some(({ graph, node }) => uiGraphOnPage(scoped, graph, customPageId ?? 'ui:' + component.page) && uiEventInActiveInstance(scoped, node)))) continue;
+      unbound.add(component);
+    }
+    if (mountedPages.size && unbound.size) {
+      const pages = new Map<UiComponent['page'], UiComponent[]>();
+      for (const candidate of unbound) if (mountedPages.has(candidate.page) && !pages.has(candidate.page)) pages.set(candidate.page, []);
+      for (const component of components) pages.get(component.page)?.push(component);
+      for (const peers of pages.values()) {
+        const { entries } = uiBehaviorPageDispatch(scoped, peers);
+        for (const component of peers) if (unbound.has(component) && entries.has(uiBehaviorDispatchKey('click', component.id))) unbound.delete(component);
+      }
+    }
+    return unbound;
+  };
+  const missingClicks = new Map([...schemes].map(([instanceId, components]) => [instanceId, unboundClicks({ ...project, ui: { ...project.ui, activeInstanceId: instanceId } }, components)]));
+  type UiOwner = Pick<NonNullable<Diagnostic['ui']>, 'instanceId' | 'customPageId'>;
+  const namesByScope = new WeakMap<readonly UiComponent[], Map<string, string>>();
+  const warnUnboundClick = (component: UiComponent, components: readonly UiComponent[], owner: UiOwner) => {
+    let subject = `按钮“${component.name || component.text || component.id}”`;
+    if (component.objectId) {
+      let names = namesByScope.get(components);
+      if (!names) { names = new Map(components.filter(peer => peer.objectRoot).map(peer => [peer.page + ':' + peer.id, componentName(peer)])); namesByScope.set(components, names); }
+      subject = `对象“${names.get(component.page + ':' + component.objectId) ?? component.objectId}”的组件“${component.name || '点击交互'}”`;
+    }
+    out.push({ severity: 'warning', code: 'ui.button.unbound', message: `${subject}尚未绑定点击行为。`, ui: { page: component.page, componentId: component.id, ...owner },
+      help: '点击“定位控件”，在“点击行为”中选择操作或指定“点击事件蓝图”。也可使用“点击控件时”节点，或在同页的脚本或蓝图组件实例中把此处设为“点击”的事件来源。仅需悬停或按下反馈时可以保留现状，这条提示不阻止试玩。' });
+  };
+  const uiComponent = (c: UiComponent, owner: UiOwner, components: UiComponent[], unbound: ReadonlySet<UiComponent>) => {
     const firstIssue = out.length;
     const layoutProblem = uiLayoutProblem(c);
     if (layoutProblem) out.push({ severity: 'error', code: 'ui.layout.version', message: layoutProblem, help: '定位控件后打开“通用布局、容器与滚动”，明确恢复默认布局；旧数据会保留，操作可以撤销。' });
     const complete = uiComponentSchema.safeParse(c);
     if (!complete.success) for (const issue of complete.error.issues) if (issue.code === 'custom') add(issue.message);
-    if (c.kind === 'image') { if (!c.assetId) add('界面图片组件尚未选择素材。'); else asset(c.assetId, 'image'); }
-    if (c.kind === 'video') { if (!c.assetId) add('界面视频组件尚未选择素材。'); else asset(c.assetId, 'video'); }
+    if (c.transformInput) {
+      const problem = uiTransformInputProblem(project, owner.customPageId ?? 'ui:' + c.page, c.transformInput);
+      if (problem) out.push({ severity: 'error', code: 'ui.transform-input.source', message: problem, help: '打开对象的「位置与大小」，更换整卡关联的页面输入，或解除关联。' });
+    }
+    if (c.confirmBeforeClick) {
+      const problem = confirmationCallProblem(project, c.confirmBeforeClick.pageId ?? defaultConfirmationPageId, c.confirmBeforeClick.inputs);
+      if (problem) out.push({ severity: 'error', code: 'ui.confirmation.button', message: `按钮「${componentName(c)}」的二次确认：${problem}`, help: '打开「点击交互 → 执行前二次确认」，重新选择确认框或修改传入值。' });
+    }
+    if (c.kind === 'image') {
+      if (c.assetId) asset(c.assetId, 'image');
+    }
+    if (c.kind === 'video') { if (c.assetId) asset(c.assetId, 'video'); else if (!uiAssetBinding(project, c) && !uiControllerPageInputs(c)?.video) add('界面视频组件尚未选择素材。'); }
     if (c.kind === 'spine') {
       const speedProblem = uiSpineSpeedProblem(c.spine?.speed ?? 1);
       if (speedProblem) add(speedProblem);
@@ -414,10 +603,7 @@ export function validateProject(project: Project): Diagnostic[] {
     if (c.visibleWhen) condition(c.visibleWhen);
     if (c.enabledWhen) condition(c.enabledWhen);
     if (c.selectedWhen) condition(c.selectedWhen);
-    if (c.kind === 'button' && !c.action && !c.events?.beforeClick && !c.events?.onClick && !clickSources.has(c.id)) out.push({
-      severity: 'warning', code: 'ui.button.unbound', message: `按钮“${c.name || c.text || c.id}”尚未绑定点击行为。`,
-      help: '点击“定位控件”会打开所属页面、选中层级中的按钮并显示属性。在“点击行为”中选择操作，或在“点击事件蓝图”中选择蓝图；也可以在蓝图中添加“点击控件时”节点并选择此按钮。装饰用元素可改用图片或文字控件。',
-    });
+    if (unbound.has(c)) warnUnboundClick(c, components, owner);
     if (c.action === 'blueprint' && c.blueprintId && !projectGraphs(project)?.some(graph => graph.id === c.blueprintId)) add('界面按钮调用的蓝图不存在。');
     if (c.events?.onClick && !projectGraphs(project)?.some(graph => graph.id === c.events?.onClick)) add('界面组件的点击事件蓝图不存在。');
     if (c.events?.beforeClick && !projectGraphs(project)?.some(graph => graph.id === c.events?.beforeClick)) add('界面组件接入的页面入口蓝图不存在。');
@@ -431,7 +617,7 @@ export function validateProject(project: Project): Diagnostic[] {
   for (const c of project.ui.components) {
     unique(c.id, '界面组件');
     if (c.page === 'custom') add('自定义页面组件必须保存在具体的自定义页面中。');
-    uiComponent(c);
+    uiComponent(c, {}, project.ui.components, missingClicks.get(undefined)!);
   }
   for (const instance of project.ui.instances ?? []) {
     unique(instance.id, `界面实例 ${instance.name}`);
@@ -446,31 +632,44 @@ export function validateProject(project: Project): Diagnostic[] {
         current = project.ui.instances?.find(item => item.id === current)?.baseUiId ?? '';
       }
     }
-    const inherited = effectiveUiComponents({ ...project.ui, activeInstanceId: instance.baseUiId });
+    const inherited = schemes.get(instance.baseUiId) ?? project.ui.components;
+    const components = schemes.get(instance.id)!, unbound = missingClicks.get(instance.id)!, inheritedUnbound = missingClicks.get(instance.baseUiId) ?? missingClicks.get(undefined)!;
     const members = new Set<string>();
     for (const component of instance.components) {
       if (members.has(component.id)) add(`界面实例“${instance.name}”内的组件标识重复。`);
       members.add(component.id);
       if (!inherited.some(item => item.id === component.id)) unique(component.id, `界面实例 ${instance.name} / 组件`);
-      uiComponent(component, { instanceId: instance.id });
+      uiComponent(component, { instanceId: instance.id }, components, unbound);
       if (component.page === 'custom') add(`界面实例“${instance.name}”不能包含自定义页面组件。`);
     }
+    for (const component of unbound) if (!members.has(component.id) && !inheritedUnbound.has(component)) warnUnboundClick(component, components, { instanceId: instance.id });
   }
   for (const page of project.ui.customPages ?? []) {
     unique(page.id, `自定义页面 ${page.name}`);
+    const motionProblem = dialogMotionWindowProblem(page.dialogMotion, page.components);
+    if (motionProblem) out.push({ severity: 'error', code: 'ui.confirmation.motion-window', message: motionProblem, ui: { page: 'custom', customPageId: page.id } });
     if (page.backgroundId) asset(page.backgroundId, 'image');
     if (page.appearance?.fontAssetId) asset(page.appearance.fontAssetId, 'font');
     if (page.appearance?.hoverSoundId) asset(page.appearance.hoverSoundId, 'audio'); if (page.appearance?.clickSoundId) asset(page.appearance.clickSoundId, 'audio');
     if (page.onShowBlueprintId && !projectGraphs(project)?.some(graph => graph.id === page.onShowBlueprintId)) add(`自定义页面“${page.name}”的显示事件蓝图不存在。`);
+    const unbound = unboundClicks(project, page.components, page.id);
     for (const component of page.components) {
       unique(component.id, `自定义页面 ${page.name} / 组件`);
       if (component.page !== 'custom') add(`自定义页面“${page.name}”包含了错误页面类型的组件。`);
-      uiComponent(component, { customPageId: page.id });
+      uiComponent(component, { customPageId: page.id }, page.components, unbound);
     }
     const eventBlueprintIds = [page.onShowBlueprintId, ...page.components.flatMap(component => [component.blueprintId, component.events?.beforeClick, component.events?.onClick, component.events?.onShow])].filter((id): id is string => !!id);
     const hasBlueprintExit = eventBlueprintIds.some(id => projectGraphs(project)?.find(graph => graph.id === id)?.nodes.some(node => node.type === 'finishMinigame')) || projectGraphs(project).some(graph => graph.nodes.some(node => node.type === 'closeUiPage' && node.properties.pageId === page.id));
     const hasDirectExit = page.components.some(component => ['minigameSuccess', 'minigameFailure', 'minigameCancel'].includes(component.action ?? ''));
     if (!hasDirectExit && !hasBlueprintExit && project.minigames.some(game => game.uiPageId === page.id)) add(`小游戏页面“${page.name}”没有结束按钮或关闭界面节点；可添加关闭操作。`, undefined, undefined, 'warning');
+  }
+  for (const { ui, message } of uiPageMediaAssetProblems(project)) {
+    out.push({ severity: 'error', message, ui, help: '点击“定位控件”打开所属页面，在选中组件的属性中检查提示提到的素材。' });
+  }
+  for (const preset of project.gamePresets ?? []) {
+    unique(preset.id, `玩法预设 ${preset.name}`);
+    const problem = gamePresetProblem(project, preset);
+    if (problem) add(`玩法预设“${preset.name}”：${problem}`);
   }
   for (const game of project.minigames ?? []) {
     unique(game.id, `小游戏 ${game.name}`);
@@ -486,6 +685,13 @@ export function validateProject(project: Project): Diagnostic[] {
     }
   }
   if (project.ui.activeInstanceId && !project.ui.instances?.some(instance => instance.id === project.ui.activeInstanceId)) add('当前界面实例不存在。');
+  for (const instanceId of [undefined, ...(project.ui.instances ?? []).map(instance => instance.id)]) {
+    const scoped = { ...project, ui: { ...project.ui, activeInstanceId: instanceId } };
+    out.push(...stageViewportProblems(scoped));
+    const motionProblem = dialogMotionWindowProblem(effectiveUiTheme(scoped.ui).pages?.messageBox?.dialogMotion, (schemes.get(instanceId) ?? []).filter(component => component.page === 'messageBox'));
+    if (motionProblem) out.push({ severity: 'error', code: 'ui.confirmation.motion-window', message: motionProblem, ui: { page: 'messageBox', instanceId } });
+  }
+  out.push(...systemConfirmationProblems(project));
   const effectiveUi = effectiveUiTheme(project.ui);
   const effectiveComponents = effectiveUiComponents(project.ui);
   if (effectiveUi.fontAssetId) asset(effectiveUi.fontAssetId, 'font');
@@ -493,12 +699,17 @@ export function validateProject(project: Project): Diagnostic[] {
   if (effectiveUi.hoverSoundId) asset(effectiveUi.hoverSoundId, 'audio'); if (effectiveUi.clickSoundId) asset(effectiveUi.clickSoundId, 'audio');
   if (effectiveUi.continueIndicatorId) asset(effectiveUi.continueIndicatorId, 'image');
   const customPageEnabled = (page: UiComponent['page']) => !effectiveUi.disabledPages?.includes(page) && effectiveUi.pages?.[page]?.layout === 'custom';
-  if (customPageEnabled('say') && !effectiveComponents.some(c => c.page === 'say' && c.binding === 'dialogue')) add('自定义对话页需要“当前对白”文字组件。');
-  if (customPageEnabled('choice') && !effectiveComponents.some(c => c.page === 'choice' && c.kind === 'choiceList')) add('自定义选项页需要“选项列表”组件。');
+  if (customPageEnabled('say') && !effectiveComponents.some(c => c.page === 'say' && c.binding === 'dialogue')) add('自定义对话页需要“当前对白”文字组件。请在对话控制器中把“当前对白”槽位接到同页的文字组件。');
+  if (customPageEnabled('choice')) {
+    const choices = effectiveComponents.filter(component => component.page === 'choice');
+    const interactive = choices.some(component => component.kind === 'choiceList') || choices.some(row => row.repeat?.source === 'choices' && !uiRepeatProblem(choices, row)
+      && uiRepeatParts(choices, row).some(component => component.kind === 'button' && component.recordAction === 'activate' && !uiRecordActionProblem(choices, component)));
+    if (!interactive) add('自定义选项页需要“选项列表”组件，或包含“本行操作”按钮的完整“当前选项”重复列表。');
+  }
   if (customPageEnabled('messageBox')) {
     const messages = effectiveComponents.filter(c => c.page === 'messageBox');
-    if (!messages.some(c => c.binding === 'confirmation')) add('自定义确认对话框需要“确认提示”文字组件。');
-    for (const action of ['confirmYes', 'confirmNo'] as const) if (!messages.some(c => c.action === action)) add(`自定义确认对话框需要“${action === 'confirmYes' ? '确认' : '取消'}”按钮。`);
+    if (!messages.some(c => c.binding === 'confirmation' || c.kind === 'text' && uiControllerPageInputs(c)?.text?.parameterId === 'message')) add('自定义确认对话框需要“确认提示”文字组件。请在确认对话框控制器中把“提示文字”页面输入或“确认提示”槽位接到同页的文字组件。');
+    if (!messages.some(c => c.action === 'confirmYes')) add('自定义确认对话框需要“确认”按钮。请为同页按钮设置“确定”动作，或在确认对话框控制器中接线。');
   }
   const reachable = new Set<string>();
   const pending = [project.entryId];

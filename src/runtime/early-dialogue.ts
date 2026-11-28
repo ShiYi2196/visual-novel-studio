@@ -265,7 +265,7 @@ python early:
             renpy.sound.play(sound["path"], channel="vn_typing", relative_volume=sound["volume"])
 
     class VNDialogueText(VnTimedText):
-        def __init__(self, text, vn_line_style=False, **kwargs):
+        def __init__(self, text, vn_line_style=False, vn_component_ctc=None, **kwargs):
             if getattr(store, "vn_line_dialogue", None) and store.vn_line_dialogue.get("started") is not None:
                 kwargs.setdefault("slow", True)
             self.vn_fx_context = None
@@ -285,6 +285,11 @@ python early:
                 if vn_line_style is True and not vn_text_is_retained(text):
                     self.vn_type_sound = (vn_text_look(text) or {}).get("typeSound")
             super(VNDialogueText, self).__init__(text, **kwargs)
+            self.vn_component_ctc = vn_component_ctc
+            if vn_component_ctc is not None and not self.vn_timing_only and not vn_text_is_retained(text):
+                self.set_ctc(["\ufeff", renpy.character.CTCPauseHolder(vn_component_ctc)])
+            elif getattr(kwargs.get("replaces"), "vn_component_ctc", None) is not None:
+                self.set_ctc(None)
 
         def vn_prepare_tokens(self, tokens):
             # Expand {vn_fx} here, not in the string, so Ren'Py still finds its own say text.
@@ -336,7 +341,7 @@ python early:
                 if was_slow and not self.slow and getattr(self, "vn_type_sound", None):
                     vn_stop_type_sound()
 
-    renpy.register_sl_displayable("vn_dialogue_text", VNDialogueText, "text", replaces=True).add_property("vn_line_style").copy_properties("text")
+    renpy.register_sl_displayable("vn_dialogue_text", VNDialogueText, "text", replaces=True).add_property("vn_line_style").add_property("vn_component_ctc").copy_properties("text")
 
 init python:
     renpy.music.register_channel("vn_typing", mixer="sfx", loop=False, stop_on_mute=True)
@@ -506,6 +511,9 @@ init python:
             return
         vn_line_dialogue = dict(data, started=vn_bp_clock())
         store.vn_showing_retained = False
+        if "plain" in data:
+            # Pages that read the current line follow its words, which appear now.
+            store.vn_game_line = [data["speaker"], data["plain"]]
         character = getattr(store, "vn_character_" + data["speaker"], narrator) if data["speaker"] else narrator
         vn_current_voice_log = data.get("voiceLog")
         if data.get("voice"):

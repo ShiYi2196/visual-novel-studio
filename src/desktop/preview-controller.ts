@@ -6,9 +6,10 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { Project } from '../core/model';
 import type { PreviewCommand, PreviewOptions, PreviewPhase, PreviewViewport, RunResult, RuntimeEvent } from '../core/bridge';
-import { buildProject, spawnRenpy } from '../runtime/service';
+import { buildProject, clearRuntimeExtensionBuild, spawnRenpy } from '../runtime/service';
 import { diagnosticsFromLog, runtimePosition, type SourceMap } from '../runtime/diagnostics';
 import { atomicWrite } from './project-store';
+import { prepareRuntimeExtensions } from './runtime-extension-library';
 
 interface Session {
   id: string; abort: AbortController; child?: ChildProcess; options: PreviewOptions;
@@ -135,6 +136,8 @@ export class PreviewController {
       if (session !== this.current) return cancelled;
       if (!result.ok) { this.fail(session, result.diagnostics.find(d => d.severity === 'error')?.message ?? '试玩编译失败', result); return result; }
       session.sourceMap = JSON.parse(await fs.readFile(path.join(session.buildPath, 'source-map.json'), 'utf8'));
+      try { await prepareRuntimeExtensions(project, this.host.projectDirectory(project)); }
+      catch (error) { await clearRuntimeExtensionBuild(path.join(session.buildPath, 'game')); throw error; }
       if (session !== this.current) return cancelled;
       this.state(session, 'starting', '正在启动游戏，等待首帧画面…');
       const handle = this.host.window().getNativeWindowHandle();

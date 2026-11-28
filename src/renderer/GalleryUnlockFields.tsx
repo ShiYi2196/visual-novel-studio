@@ -1,9 +1,10 @@
 import type { Condition, Project } from '../core/model';
+import { parameterSuits } from '../core/game-data';
 import { conditionParameterIds } from '../core/gallery';
 import { ConditionEditor, Field } from './components';
 
 export function GalleryUnlockFields({ project, condition, onChange, label = '解锁条件', inherited = false, inheritedLabel = '沿用分组条件' }: { project: Project; condition?: Condition; onChange: (condition?: Condition, options?: { separate?: boolean }) => void; label?: string; inherited?: boolean; inheritedLabel?: string }) {
-  const first = project.variables.find(variable => variable.persistent) ?? project.variables[0];
+  const first = project.variables.find(variable => variable.persistent) ?? project.variables.find(variable => parameterSuits(variable));
   const local = condition ? conditionParameterIds(condition).map(id => project.variables.find(variable => variable.id === id)).filter(variable => variable && !variable.persistent) : [];
   return <div className="gallery-unlock-fields" aria-label={label}>
     <Field label={label}><select aria-label={label + '方式'} value={condition ? 'parameter' : 'seen'} onChange={event => onChange(event.target.value === 'parameter' && first ? { kind: 'compare', variableId: first.id, operator: first.type === 'number' ? 'gte' : 'eq', value: first.initial } : undefined, { separate: true })}><option value="seen">{inherited ? inheritedLabel : '剧情中显示后解锁'}</option><option value="parameter" disabled={!first}>参数条件</option></select></Field>

@@ -1,0 +1,103 @@
+.game-preset-dialog[open] { width: min(1040px, calc(100vw - 24px)); max-height: 90vh; display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.game-preset-dialog header, .game-preset-dialog footer, .game-preset-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.game-preset-dialog header { justify-content: space-between; flex: none; padding: 9px 14px; border-bottom: 1px solid var(--border); }
+.game-preset-dialog h2, .game-preset-dialog h3 { margin: 0; }
+.game-preset-workspace { display: grid; grid-template-columns: minmax(150px, 24%) minmax(0, 1fr); min-height: 0; }
+.game-preset-workspace aside, .game-preset-detail { min-width: 0; min-height: 0; padding: 12px; overflow: auto; overscroll-behavior: contain; }
+.game-preset-workspace aside { border-right: 1px solid var(--border); }
+.game-preset-workspace nav, .game-preset-detail form, .game-preset-fields, .game-preset-field { display: grid; gap: 7px; }
+.game-preset-workspace nav { gap: 4px; }
+.game-preset-search { display: flex; width: 100%; min-width: 0; margin-top: 8px; }
+.game-preset-search > input { width: 100%; min-width: 0; }
+.game-preset-search > :is(svg, button) { flex: none; }
+.game-preset-count { display: block; margin: 6px 0; color: var(--muted); }
+.game-preset-workspace nav button { display: grid; min-width: 0; padding: 6px 8px; text-align: left; gap: 2px; }
+.game-preset-workspace nav button > :is(span, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.game-preset-workspace nav button small { color: var(--muted); font-size: 11px; }
+.game-preset-workspace nav [aria-current="true"] { background: var(--editor-selection); border-color: var(--editor-accent); color: var(--editor-selection-text); }
+.game-preset-workspace nav [aria-current="true"] small { color: var(--editor-selection-muted, var(--editor-selection-text)); }
+.game-preset-detail .empty { min-height: 140px; gap: 8px; padding: 12px; color: var(--muted); }
+.game-preset-detail :is(h3, p) { overflow-wrap: anywhere; }
+.game-preset-detail dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; }
+.game-preset-detail dd { margin: 0; overflow-wrap: anywhere; }
+.game-preset-detail dt, .game-preset-field small { color: var(--muted); }
+.game-preset-detail form { gap: 9px; }
+.game-preset-basics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr)); gap: 8px 12px; }
+.game-preset-basics > label { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); align-items: center; gap: 7px; min-width: 0; font-size: 12px; }
+.game-preset-basics > .game-preset-description { grid-column: 1 / -1; display: flex; flex-direction: column; align-items: stretch; }
+.game-preset-delete { margin-top: 10px; padding: 8px; border: 1px solid var(--border); border-radius: 5px; }
+.game-preset-delete > p { margin: 0 0 6px; }
+.game-preset-fields { min-width: 0; margin: 8px 0; border: 1px solid var(--border); padding: 8px 10px; }
+.game-preset-field label { display: flex; align-items: center; gap: 6px; }
+.game-preset-field input[type="checkbox"] { width: auto; }
+.game-preset-field textarea, .game-preset-basics > label > :is(input, select, textarea) { width: 100%; min-width: 0; }
+.game-preset-dialog footer { justify-content: flex-end; }
+.game-preset-form-section, .game-preset-designer[open], .game-preset-designer section, .game-preset-designer-field[open], .game-preset-designer label { display: grid; gap: 7px; min-width: 0; }
+.game-preset-form-section h4, .game-preset-form-section p { margin: 4px 0; }
+.game-preset-designer summary { cursor: pointer; }
+.game-preset-designer section { padding: 8px 0; border-top: 1px solid var(--editor-border); }
+.game-preset-designer-field { border-left: 2px solid var(--editor-border); padding: 2px 8px; }
+.game-preset-designer label:has(input[type="checkbox"]) { display: flex; align-items: center; }
+.game-preset-designer :is(input:not([type="checkbox"]), textarea, select), .game-preset-field > input { width: 100%; min-width: 0; }
+.game-preset-form-section { grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 9px 12px; container-type: inline-size; }
+.game-preset-form-section > :is(h4, p, .game-preset-canvas) { grid-column: 1 / -1; }
+.game-preset-field { grid-column: span 12; grid-template-columns: minmax(0, auto) minmax(0, 1fr); align-items: center; min-width: 0; padding-block: 3px; }
+.game-preset-field[data-width="half"] { grid-column: span 6; }
+.game-preset-field[data-width="third"] { grid-column: span 4; }
+.game-preset-field > small { grid-column: 1 / -1; font-size: 11px; overflow-wrap: anywhere; }
+.game-preset-field.is-wide { grid-template-columns: minmax(0, 1fr); }
+.game-preset-field-control, .game-preset-asset { min-width: 0; }
+.game-preset-field-control > :is(input, select, textarea) { width: 100%; min-width: 0; }
+.game-preset-slider { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.game-preset-slider input[type="range"] { width: 0; min-width: 28px; flex: 1; accent-color: var(--accent); }
+.game-preset-slider input[type="number"] { width: 6em; min-width: 4em; flex: 0 1 6em; }
+.game-preset-color { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.game-preset-color input[type="color"] { width: 34px; min-width: 34px; height: 28px; padding: 2px; }
+.game-preset-color input:not([type="color"]) { width: 7em; min-width: 0; flex: 1; }
+.game-preset-asset { display: grid; gap: 5px; }
+.game-preset-asset > img { width: min(100%, 160px); height: 64px; object-fit: contain; border-radius: 4px; background: #101a20; }
+.game-preset-table { display: grid; gap: 9px; }
+.game-preset-table-row { border: 1px solid var(--border); border-radius: 6px; padding: 9px; display: grid; gap: 8px; }
+.game-preset-table-row .game-preset-actions strong { margin-right: auto; font-size: 12px; }
+.game-preset-table-row button { font-size: 11px; }
+.game-preset-table-cells, .game-preset-designer-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap: 8px 12px; }
+.game-preset-table-cell { display: grid; gap: 4px; min-width: 0; align-content: start; }
+.game-preset-table-cell.is-wide { grid-column: 1 / -1; }
+.game-preset-table-cell > :is(input:not([type="checkbox"]), select, textarea) { width: 100%; min-width: 0; }
+.game-preset-table-cell > input[type="checkbox"] { justify-self: start; }
+.game-preset-table-cell > span { color: var(--muted); font-size: 12px; }
+.game-preset-canvas { display: grid; gap: 7px; min-width: 0; margin-block: 6px; }
+.game-preset-canvas-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; }
+.game-preset-canvas-heading span, .game-preset-canvas-readout small { color: var(--muted); font-size: 11px; }
+.game-preset-canvas-surface { position: relative; width: 100%; overflow: hidden; border: 1px solid var(--border); border-radius: 8px; background-color: #14242b; background-image: linear-gradient(#829ca51a 1px, transparent 1px), linear-gradient(90deg, #829ca51a 1px, transparent 1px), radial-gradient(ellipse at 50% 30%, #284751, #152129); background-size: 5% 5%, 5% 5%, 100% 100%; isolation: isolate; }
+.game-preset-canvas-background { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; pointer-events: none; }
+.game-preset-canvas-placeholder { position: absolute; inset: 0; display: grid; place-content: center; padding: 16px; text-align: center; color: #b8d2da; font-size: 12px; pointer-events: none; }
+.game-preset-hotspot { position: absolute; color: var(--hotspot-color); }
+.game-preset-hotspot.is-selected { z-index: 2; }
+.game-preset-hotspot-target { position: absolute; inset: 0; width: 100%; height: 100%; min-width: 0; padding: 3px; display: flex; align-items: flex-start; border: 2px solid var(--hotspot-color); border-radius: 5px; color: #fff; background: color-mix(in srgb, var(--hotspot-color) 22%, transparent); cursor: grab; touch-action: none; user-select: none; }
+.game-preset-hotspot-target:active { cursor: grabbing; }
+.game-preset-hotspot-target span { padding: 2px 5px; border-radius: 3px; background: #10202bd9; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; pointer-events: none; }
+.game-preset-hotspot.is-selected .game-preset-hotspot-target { box-shadow: inset 0 0 0 1px #fff, 0 0 0 1px #fff; }
+.game-preset-hotspot.is-point { width: 20px; height: 20px; transform: translate(-50%, -50%); }
+.game-preset-hotspot.is-point .game-preset-hotspot-target { border-radius: 50%; background: var(--hotspot-color); }
+.game-preset-hotspot.is-point span { position: absolute; left: 18px; top: -4px; max-width: 150px; }
+.game-preset-hotspot-resize { position: absolute; right: -1px; bottom: -1px; width: 16px; height: 16px; min-width: 0; padding: 0; border: 2px solid #fff; border-radius: 3px; background: var(--hotspot-color); cursor: nwse-resize; touch-action: none; }
+.game-preset-canvas-readout { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.game-preset-canvas-readout small { flex-basis: 100%; }
+.game-preset-rich-designer, .game-preset-canvas-designer, .game-preset-options-designer, .game-preset-columns-designer { display: grid; gap: 8px; min-width: 0; }
+.game-preset-canvas-designer { border: 1px solid var(--border); padding: 8px; border-radius: 5px; }
+.game-preset-option-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; align-items: end; gap: 6px; }
+.game-preset-designer input[type="color"] { width: 48px; height: 30px; }
+.game-preset-call { min-width: 0; }
+.editor-plugin-checkbox > label { display: flex; align-items: center; gap: 8px; }
+@container (max-width: 430px) {
+  .game-preset-field[data-width="third"] { grid-column: span 6; }
+  .game-preset-field[data-width="half"], .game-preset-field[data-width="third"] { grid-template-columns: minmax(0, 1fr); }
+}
+@container (max-width: 270px) {
+  .game-preset-field[data-width] { grid-column: span 12; }
+}
+@media (max-width: 650px) {
+  .game-preset-workspace { grid-template-columns: minmax(100px, 25%) minmax(0, 1fr); }
+  .game-preset-workspace aside, .game-preset-detail { padding: 8px; }
+}

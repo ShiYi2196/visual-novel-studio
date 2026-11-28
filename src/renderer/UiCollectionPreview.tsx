@@ -13,26 +13,43 @@ import { galleryLayout } from '../core/gallery-layout';
 import { galleryEntries, galleryPagination, galleryUnlockedAssets } from '../core/gallery';
 import { UiFlowPreview } from './UiFlowPreview';
 import { UiFlowDirectoryPreview } from './UiFlowDirectoryPreview';
-import { collectionPixelRect, saveSlotLayout } from '../core/ui-collection-layout';
+import { collectionComponentAtSize, collectionPixelRect, saveSlotLayout, type CollectionSize } from '../core/ui-collection-layout';
 import { collectionTextStyle, type CollectionTextStyle } from '../core/ui-collection-text';
 import { uiComponentFontSize } from '../core/ui';
 import { collectionPartProps, useCollectionEditing } from './UiCollectionEditing';
+import { uiPauseWidgetButtons } from '../core/ui-page-catalog';
+import { uiActionAvailable } from '../core/ui-availability';
 
 type Rect = { x: number; y: number; width: number; height: number };
 const rectStyle = (r: Rect): CSSProperties => ({ position: 'absolute', left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.width * 100}%`, height: `${r.height * 100}%` });
 const pixelStyle = (r: Rect, scale: number): CSSProperties => ({ position: 'absolute', left: r.x * scale, top: r.y * scale, width: r.width * scale, height: r.height * scale });
 const textStyle = (style: CollectionTextStyle, scale: number): CSSProperties => ({ fontFamily: uiFontFamily(style.fontAssetId), fontSize: style.fontSize * scale, color: style.textColor, textAlign: style.align });
 
-export function UiCollectionPreview({ project, component, geometry, assetUrl, scale, state, filled = false, saveMode = 'load' }: { project: Project; component: UiComponent; geometry?: UiLayoutGeometry; assetUrl: AssetUrl; scale: number; state: UiButtonState; filled?: boolean; saveMode?: 'save' | 'load' }) {
+export function UiCollectionPreview({ project, component, geometry, assetUrl, scale, state, filled = false, saveMode = 'load', onPauseAction }: { project: Project; component: UiComponent; geometry?: UiLayoutGeometry; assetUrl: AssetUrl; scale: number; state: UiButtonState; filled?: boolean; saveMode?: 'save' | 'load'; onPauseAction?: (action: 'return' | 'save' | 'load' | 'preferences' | 'mainMenu') => void }) {
   const editing = useCollectionEditing();
+  component = collectionComponentAtSize(project, component, geometry);
   if (component.kind === 'flowchart') return component.list?.layout === 'flow' ? <UiFlowPreview project={project} component={component} geometry={geometry} assetUrl={assetUrl} scale={scale} state={state} /> : <UiFlowDirectoryPreview project={project} component={component} assetUrl={assetUrl} scale={scale} state={state} />;
   project = { ...project, ui: uiComponentTheme(project, component) };
   const list = component.list;
+  if (component.kind === 'pauseMenu') {
+    const actions = uiPauseWidgetButtons.filter(([action]) => uiActionAvailable(project.ui, action));
+    const height = geometry?.height ?? component.height * project.height, gap = list?.gapY ?? 12;
+    const itemHeight = Math.min(list?.itemHeight ?? 60, Math.max(24, (height - Math.max(0, actions.length - 1) * gap) / Math.max(1, actions.length)));
+    return <div className="ui-collection-preview" style={{ display: 'flex', flexDirection: 'column', gap: gap * scale, overflowY: 'auto', height: '100%', pointerEvents: onPauseAction ? 'auto' : undefined }}>
+      {actions.map(([action, text]) => {
+        if (action !== 'return' && action !== 'save' && action !== 'load' && action !== 'preferences' && action !== 'mainMenu') return null;
+        const Tag = onPauseAction ? 'button' : 'div';
+        return <Tag key={action} type={onPauseAction ? 'button' : undefined} disabled={onPauseAction && state === 'disabled'} onClick={onPauseAction ? () => onPauseAction(action) : undefined} style={{ position: 'relative', flex: 'none', display: 'grid', placeItems: 'center', height: itemHeight * scale, background: component.skin?.idle ? 'transparent' : uiStateColor(component, state, project.ui.accent), fontSize: uiComponentFontSize(component, project.ui, project.width, project.height) * scale }}>
+          <UiSkinImage skin={component.skin} state={state} assetUrl={assetUrl} scale={scale} />{!component.skin?.hideText && <span style={{ position: 'relative' }}>{text}</span>}
+        </Tag>;
+      })}
+    </div>;
+  }
   if(component.kind === 'musicTrackList')return <UiMusicCollectionPreview project={project} component={component} assetUrl={assetUrl} scale={scale} state={state}/>;
   const isSave = component.kind === 'saveSlots';
   if(component.kind === 'voiceCollection')return <UiVoiceCollectionPreview project={project} component={component} assetUrl={assetUrl} scale={scale} state={state}/>;
   const isStory = component.kind === 'chapterList';
-  if (component.kind === 'galleryGrid') return <GalleryPreview project={project} component={component} assetUrl={assetUrl} scale={scale} state={state} />;
+  if (component.kind === 'galleryGrid') return <GalleryPreview project={project} component={component} size={geometry} assetUrl={assetUrl} scale={scale} state={state} />;
   if (component.kind === 'historyList') return <UiHistoryPreview project={project} component={component} geometry={geometry} assetUrl={assetUrl} scale={scale} state={state} />;
   const save = isSave ? saveSlotLayout(project, component) : undefined;
   const columns = save?.columns ?? list?.columns ?? 1;
@@ -69,6 +86,7 @@ export function UiCollectionPreview({ project, component, geometry, assetUrl, sc
   const font = uiComponentFontSize(component, project.ui, project.width, project.height);
   const chapterText = textStyle(collectionTextStyle(project, component, 'chapter'), scale);
   const captionText = textStyle(collectionTextStyle(project, component, 'caption'), scale);
+  const dateText = save && list?.date && textStyle(collectionTextStyle(project, component, 'date'), scale);
   const numberRect = list?.number ? collectionPixelRect(list.number, cellW, bodyH) : undefined;
   const numberText = textStyle(collectionTextStyle(project, component, 'number'), scale);
   const navText = textStyle(collectionTextStyle(project, component, 'navigation'), scale);
@@ -89,13 +107,14 @@ export function UiCollectionPreview({ project, component, geometry, assetUrl, sc
               {filled && sampleImage ? <img {...collectionPartProps(editing, component.id, 'thumbnail')} src={assetUrl(sampleImage.id)} style={{ ...rectStyle(save.thumbnail), objectFit: 'fill' }} alt="" draggable={false} /> : <div {...collectionPartProps(editing, component.id, 'thumbnail')} className="ui-slot-image" style={{ ...rectStyle(save.thumbnail), background: '#182227', fontSize: 18 * scale }}><span>{String(index + 1).padStart(2, '0')}</span></div>}
               {list?.showLabels !== false && list?.chapter && <span {...collectionPartProps(editing, component.id, 'chapter')} style={{ ...saveRectStyle(list.chapter), ...chapterText, overflow: 'hidden' }}>{filled ? sampleHeading : ''}</span>}
               {list?.showLabels !== false && list?.caption && <span {...collectionPartProps(editing, component.id, 'caption')} style={{ ...saveRectStyle(list.caption), ...captionText, overflowY: 'auto', overflowX: 'hidden', whiteSpace: 'pre-wrap' }}>{sampleCaption}</span>}
+              {filled && list?.showLabels !== false && list?.date && <span {...collectionPartProps(editing, component.id, 'date')} style={{ ...saveRectStyle(list.date), ...dateText, display: 'grid', alignContent: 'center', overflow: 'hidden', whiteSpace: 'nowrap' }}>2026/09/10 12:00:00</span>}
             </> : <img className="ui-skin-image" src={assetUrl(list.emptyAssetId)} alt="" draggable={false} />}
             {list?.number && numberRect && <span {...collectionPartProps(editing, component.id, 'number')} className="ui-slot-number" style={{ ...pixelStyle(numberRect, scale), ...numberText, display: 'flex', alignItems: 'center' }}><UiSkinImage skin={list.numberSkin} state="idle" assetUrl={assetUrl} scale={scale} /><span style={{ position: 'relative', width: '100%' }}>{autoSlot ? '自动' : fixedAuto ? `No. ${index}` : String(index + 1).padStart(2, '0')}</span></span>}
             {slotState !== 'idle' && list?.hoverOverlayId && <img className="ui-skin-image" src={assetUrl(list.hoverOverlayId)} alt="" draggable={false} />}
           </> : <span className="ui-collection-preview-track"><span>{state === 'disabled' && (!isStory || list?.lockUnread) ? component.kind === 'chapterList' ? '未解锁章节' : '未解锁' : entry.name + (isStory && list?.showProgress ? state === 'selected' ? ' · 当前' : ' · 已读' : '')}</span></span>}
         </div>
         {isSave && list?.slotAction && (filled || saveMode === 'save' && !autoSlot) && <span {...collectionPartProps(editing, component.id, 'slotAction', true, autoSlot ? 'load' : saveMode)} style={{ ...saveRectStyle(list.slotAction), display: 'grid', placeItems: 'center', color: '#ffffff', background: actionSkin?.idle ? undefined : '#11121b', fontSize: Math.max(1, Math.min(font, collectionPixelRect(list.slotAction, cellW, bodyH).height - 8)) * scale }}><UiSkinImage skin={actionSkin} state={state} assetUrl={assetUrl} scale={scale} />{!actionSkin?.hideText && <span style={{ position: 'relative' }}>{saveMode === 'load' || autoSlot ? '读取存档' : '保存存档'}</span>}</span>}
-        {isSave && capHeight > 0 && <div className="ui-slot-caption" style={{ position: 'absolute', left: 0, bottom: 0, width: '100%', height: capHeight * scale, justifyContent: 'flex-start' }}>{list?.showLabels !== false && !list?.caption && <span {...collectionPartProps(editing, component.id, 'caption')} style={{ ...captionText, width: Math.max(1, cellW - (list?.showDelete !== false ? 60 : 0)) * scale, flexShrink: 0 }}>{filled ? '2026-09-10 12:00' : '空存档'}</span>}{list?.showDelete !== false && !autoSlot && <span style={{ width: Math.min(60, cellW) * scale, flexShrink: 0, fontSize: Math.min(18, font) * scale }}>删除</span>}</div>}
+        {isSave && capHeight > 0 && <div className="ui-slot-caption" style={{ position: 'absolute', left: 0, bottom: 0, width: '100%', height: capHeight * scale, justifyContent: 'flex-start' }}>{list?.showLabels !== false && !list?.caption && <span {...collectionPartProps(editing, component.id, 'caption')} style={{ ...captionText, width: Math.max(1, cellW - (list?.showDelete !== false ? 60 : 0)) * scale, flexShrink: 0 }}>{!filled ? '空存档' : list?.date ? '' : '2026-09-10 12:00'}</span>}{list?.showDelete !== false && !autoSlot && <span style={{ width: Math.min(60, cellW) * scale, flexShrink: 0, fontSize: Math.min(18, font) * scale }}>删除</span>}</div>}
       </div>; })}
     </div>
     {!entries.length && <span className="ui-collection-empty">{isStory ? '暂无条目' : '暂无音乐'}</span>}
@@ -105,17 +124,17 @@ export function UiCollectionPreview({ project, component, geometry, assetUrl, sc
   </div>;
 }
 
-export function GalleryPreview({ project, component, assetUrl, scale, state, interaction }: { project: Project; component: UiComponent; assetUrl: AssetUrl; scale: number; state: UiButtonState; interaction?: { page: number; unlocks?: readonly string[]; values?: Record<string, import('../core/model').VariableValue>; onPage: (page: number) => void; onOpen: (groupId: string) => void } }) {
+export function GalleryPreview({ project, component, size, assetUrl, scale, state, interaction }: { project: Project; component: UiComponent; size?: CollectionSize; assetUrl: AssetUrl; scale: number; state: UiButtonState; interaction?: { page: number; unlocks?: readonly string[]; values?: Record<string, import('../core/model').VariableValue>; onPage: (page: number) => void; onOpen: (groupId: string) => void } }) {
   const editing = useCollectionEditing();
   const [hover, setHover] = useState(''), [pressed, setPressed] = useState('');
-  const geometry = galleryLayout(project, component), list = component.list;
+  const geometry = galleryLayout(project, component, size), list = component.list;
   const entries = galleryEntries(project, component);
   const pages = Math.max(1, Math.ceil(entries.length / geometry.cells.length));
   const pagination = galleryPagination(pages, interaction?.page ?? 0, list?.galleryPageButtonLimit ?? 9);
-  const navWidth = geometry.navigation.width * component.width * project.width;
+  const navWidth = geometry.navigation.width * Math.max(1, size?.width ?? component.width * project.width);
   const pageGap = list?.pageGap ?? 8, pageFontSize = list?.pageFontSize ?? Math.min(component.style?.fontSize ?? 24, 24);
   const buttonWidth = list?.pageButtonWidth ?? Math.min(64, Math.max(20, Math.floor(navWidth / pagination.numbers.length) - pageGap));
-  const buttonHeight = list?.pageButtonHeight ?? Math.min(57, geometry.navigation.height * component.height * project.height);
+  const buttonHeight = list?.pageButtonHeight ?? Math.min(57, geometry.navigation.height * Math.max(1, size?.height ?? component.height * project.height));
   const Card = interaction ? 'button' : 'div', Page = interaction ? 'button' : 'span';
   return <div className={'ui-gallery-layout' + (interaction ? ' ui-gallery-interactive' : '')} style={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden' }}>
     {entries.slice(pagination.page * geometry.cells.length, (pagination.page + 1) * geometry.cells.length).map((entry, index) => {

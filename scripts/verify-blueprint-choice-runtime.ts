@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { defaultPageParts } from './lib/default-page-parts';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { createBlueprintChoiceFixture } from './lib/blueprint-choice-fixture';
@@ -29,7 +30,7 @@ try {
     ...f.cases.flatMap(entry => ['    run Jump(' + q('vn_choice_probe_' + entry.id) + ')', '    pause until ' + q('多路用例 ' + entry.id + ' 完成。'), expectation(entry), '    assert eval (vn_bp_frame is None and vn_bp_task is None)']), '',
     'testcase authored_page_calls:', ...start, '    run Jump(' + q('vn_node_' + f.after.id) + ')', '    pause until eval (' + q(f.page.id) + ' in vn_ui_open_pages)',
     ...f.cases.flatMap(entry => ['    click id ' + q('vn_component_' + entry.buttonId) + ' pos (0.5, 0.5)', expectation(entry)]),
-    '    screenshot "choice-page.png"', '    click id ' + q('vn_component_' + f.page.components[1].id) + ' pos (0.5, 0.5)', '    pause until "多路节点页面已返回。"', '    assert eval (not vn_ui_open_pages and vn_bp_frame is None and vn_bp_task is None)', '',
+    '    screenshot "choice-page.png"', '    click id ' + q('vn_component_' + defaultPageParts(f.page).closeInput.id) + ' pos (0.5, 0.5)', '    pause until "多路节点页面已返回。"', '    assert eval (not vn_ui_open_pages and vn_bp_frame is None and vn_bp_task is None)', '',
     'testcase choice_save_restore_and_rollback:', ...start,
     '    run Jump("vn_choice_probe_text_2")', '    pause until "多路用例 text_2 完成。"', expectation(f.cases.find(entry => entry.id === 'text_2')!),
     '    run FileSave("choice-state", confirm=False, slot=True)', '    $ vn_var_choice_result_text = -42', '    $ vn_var_choice_route_text = "wrong"',

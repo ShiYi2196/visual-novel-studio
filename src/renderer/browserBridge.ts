@@ -7,8 +7,9 @@ import { normalizeChapterCompositions } from '../core/chapter-composition';
 import { migrateLegacyEndings } from '../core/ending-migration';
 import { normalizeGeneratedChapterBlueprints } from '../core/chapter-performances';
 import { projectRecoveryOptionsSchema } from '../core/project-draft-schema';
+import { checkProjectFormatError } from '../core/project-format';
 import {
-  createProject,
+  createAuthoringProject as createProject,
   makeId,
   projectSchema,
   type Project,
@@ -56,7 +57,8 @@ export const browserBridge: StudioBridge = {
           return { ...result, recovered: true, uiDraft: options.uiDraft, recoveredProjectDirty: options.projectDirty ?? true };
         }
         return session(saved);
-      } catch {
+      } catch (error) {
+        checkProjectFormatError(error);
         /* An invalid browser draft must not stop the editor from opening. */
       }
     }
@@ -85,7 +87,9 @@ export const browserBridge: StudioBridge = {
     return saved;
   },
   async autosave(project, options = {}) {
-    localStorage.setItem(key, JSON.stringify(options.clear ? project : { project, ...options }));
+    const base = projectSchema.parse(project), recovery = projectRecoveryOptionsSchema.parse(options);
+    if (recovery.uiDraft && recovery.uiDraft.id !== base.id) throw new Error('界面恢复草稿不属于此工程。');
+    localStorage.setItem(key, JSON.stringify(recovery.clear ? base : { project: base, ...recovery }));
     return { savedAt: options.clear ? 0 : Date.now() };
   },
   async importAssets(project, options) {

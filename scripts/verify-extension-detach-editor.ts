@@ -1,0 +1,93 @@
+import assert from 'node:assert/strict';
+import { openExtensionDisclosure } from './lib/extension-disclosure';
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { expect, type Page } from '@playwright/test';
+import { planExtension } from '../src/core/extensions';
+import { projectGraphs } from '../src/core/project-resources';
+import { uiGraphOnPage } from '../src/core/ui-logic';
+import { parseProject, saveProject } from '../src/desktop/project-store';
+import { cleanDetachScratch, createDetachFixture, createDetachRun, detachCandidate, detachFingerprints, detachIds, detachMetadata } from './lib/extension-detach-fixture';
+import { closeGeneralizationEditorNormally, launchGeneralizationEditor, stopGeneralizationEditor, type GeneralizationEditor } from './lib/package-generalization-fixture';
+
+const root = path.resolve(fileURLToPath(new URL('..', import.meta.url))), run = await createDetachRun(root, 'editor');
+const projectFile = path.join(run.scratch, 'work/project.vns.json'), editors: GeneralizationEditor[] = [];
+const checks: string[] = [], report: Record<string, unknown> = { status: 'running', checks };
+const disk = async () => parseProject(JSON.parse(await fs.readFile(projectFile, 'utf8'))).project;
+let extensions: Page | undefined;
+try {
+  const fixture = createDetachFixture(), initial = (await saveProject(projectFile, fixture.adopted)).project;
+  const fingerprint = await detachFingerprints(root); report.fingerprint = fingerprint;
+  const editor = await launchGeneralizationEditor(run, 'detach', projectFile, editors), page = editor.main;
+  const before = await fs.readFile(projectFile);
+  await page.locator('[data-workspace-tab="variables"]').click();
+  if (await page.locator('.parameter-set-card').count()) await page.locator('[data-parameter-set-id="parameters_story"]').click();
+  await page.locator(`[data-parameter-id="${detachIds.score}"]`).click();
+  await page.getByRole('complementary', { name: '参数设置', exact: true }).getByRole('button', { name: '删除参数', exact: true }).click();
+  const deletion = page.getByRole('dialog', { name: '删除参数', exact: true });
+  await expect(deletion.locator('[data-parameter-extension-readers]')).toContainText(detachMetadata.name);
+  await expect(deletion.getByRole('button', { name: '确认删除参数', exact: true })).toBeDisabled();
+  await expect(deletion.getByLabel('引用如何处理')).toHaveCount(0);
+  await page.screenshot({ path: path.join(run.output, '01-parameter-protection.png') });
+  await deletion.getByRole('button', { name: '取消', exact: true }).click();
+  assert.deepEqual(await fs.readFile(projectFile), before); checks.push('真实删除对话框显示使用中的扩展且禁止确认；取消不改工程。');
+
+  const opened = editor.app.waitForEvent('window', { predicate: candidate => candidate !== page });
+  await page.getByRole('button', { name: '扩展', exact: true }).click(); extensions = await opened;
+  await expect(extensions).toHaveURL(/#extensions$/);
+  await extensions.getByRole('button', { name: '本项目使用', exact: true }).click();
+  await extensions.locator(`[data-extension-id="${detachMetadata.id}"]`).click();
+  await openExtensionDisclosure(extensions.getByRole('dialog', { name: '扩展', exact: true }), '管理已添加的内容');
+  await extensions.getByRole('button', { name: '解除关联', exact: true }).click();
+  const review = extensions.getByRole('region', { name: '影响预览', exact: true });
+  await expect(review).toContainText('原来的上级');
+  await expect(review).toContainText('不带上');
+  await expect(review.getByRole('button', { name: '确认解除关联', exact: true })).toBeEnabled();
+  await extensions.screenshot({ path: path.join(run.output, '02-detach-preview.png') });
+  await review.getByRole('button', { name: '取消', exact: true }).click();
+  assert.deepEqual(await fs.readFile(projectFile), before);
+  await extensions.getByRole('button', { name: '解除关联', exact: true }).click();
+  const expected = detachCandidate(planExtension(initial, { kind: 'detach', packageId: detachMetadata.id }));
+  await review.getByRole('button', { name: '确认解除关联', exact: true }).click();
+  await expect(review).toBeHidden();
+  await expect.poll(async () => (await disk()).extensions?.installed.length ?? 0).toBe(0);
+  const detached = await disk(), kept = detached.ui.instances?.find(item => item.name === '采用前 · 对话页'); assert.ok(kept);
+  assert.equal(kept.baseUiId, detachIds.inherited);
+  assert.deepEqual(detached.ui, expected.ui); assert.deepEqual(detached.variables, initial.variables);
+  assert.deepEqual(detached.nodes, initial.nodes); assert.deepEqual(detached.extensions, expected.extensions);
+  const viewing = { ...detached, ui: { ...detached.ui, activeInstanceId: kept.id } };
+  const running = projectGraphs(viewing).filter(graph => graph.uiPageId === 'ui:say' && uiGraphOnPage(viewing, graph, 'ui:say'));
+  assert.equal(running.length, 1); assert.equal(running[0].id, fixture.ownGraph.id);
+  checks.push('独立扩展窗口预览并解除关联，采用前页面挂回上级，未带上采用方案的扩展事件。');
+  await extensions.screenshot({ path: path.join(run.output, '03-detached.png') });
+  await page.bringToFront();
+  await page.locator('[data-workspace-tab="variables"]').click();
+  if (await page.locator('.parameter-set-card').count()) await page.locator('[data-parameter-set-id="parameters_story"]').click();
+  await page.locator(`[data-parameter-id="${detachIds.score}"]`).click();
+  await page.getByRole('complementary', { name: '参数设置', exact: true }).getByRole('button', { name: '删除参数', exact: true }).click();
+  await expect(deletion.locator('[data-parameter-extension-readers]')).toHaveCount(0);
+  await expect(deletion.getByRole('button', { name: '确认删除参数', exact: true })).toBeEnabled();
+  await page.screenshot({ path: path.join(run.output, '04-parameter-released.png') });
+  await deletion.getByRole('button', { name: '取消', exact: true }).click();
+  checks.push('解除关联后参数回到作品所有，删除保护已解除，实际引用仍列出。');
+  await closeGeneralizationEditorNormally(editor);
+  const reopened = await launchGeneralizationEditor(run, 'reopened', projectFile, editors);
+  assert.deepEqual((await disk()).ui, detached.ui); assert.deepEqual((await disk()).extensions, detached.extensions);
+  await reopened.main.screenshot({ path: path.join(run.output, '05-reopened.png') });
+  await closeGeneralizationEditorNormally(reopened);
+  assert.deepEqual(await detachFingerprints(root), fingerprint);
+  assert.deepEqual(editors.flatMap(item => item.errors), []);
+  checks.push('保存重开保留独立页面和来源，两个主窗口正常关闭，构建指纹不变。');
+  report.status = 'passed';
+} catch (error) {
+  report.status = 'failed'; report.error = error instanceof Error ? error.stack ?? error.message : String(error); process.exitCode = 1;
+  for (const editor of editors) for (const [index, page] of editor.app.windows().entries()) if (!page.isClosed()) await page.screenshot({ path: path.join(run.output, `failure-${editor.role}-${index}.png`) }).catch(() => undefined);
+} finally {
+  for (const editor of editors) await stopGeneralizationEditor(editor).catch(error => { report.closeError = String(error); process.exitCode = 1; });
+  report.processes = editors.map(editor => editor.record); report.errors = editors.flatMap(editor => editor.errors);
+  try { assert.ok(editors.every(editor => editor.record.exited)); await cleanDetachScratch(run); }
+  catch (error) { report.cleanupError = String(error); process.exitCode = 1; }
+  if (process.exitCode) report.status = 'failed';
+  await fs.writeFile(path.join(run.output, 'report.json'), JSON.stringify(report, null, 2)); console.log(path.join(run.output, 'report.json'));
+}

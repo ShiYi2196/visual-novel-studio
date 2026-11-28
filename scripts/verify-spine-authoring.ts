@@ -185,7 +185,7 @@ try {
   await page.getByRole('button', { name: '界面', exact: true }).click();
   for (const key of ['pause', 'resume', 'half', 'toggle', 'reset']) {
     await page.locator('.ui-hierarchy-row').filter({ hasText: ({ pause: '暂停动画', resume: '继续动画', half: '半速播放', toggle: '显示或隐藏', reset: '恢复动画' } as Record<string, string>)[key] }).click();
-    await page.getByLabel('点击行为', { exact: true }).selectOption('blueprint');
+    await page.getByLabel('点击动作', { exact: true }).selectOption('blueprint');
     await page.getByLabel('调用蓝图', { exact: true }).selectOption(ids[`${key}Graph`]);
   }
   const saved = await save();

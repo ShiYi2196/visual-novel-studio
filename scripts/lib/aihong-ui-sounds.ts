@@ -2,6 +2,8 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { Project } from '../../src/core/model';
 import { ensureAssetFolder } from '../../src/core/asset-library';
+import { silentUiSounds } from '../../src/core/ui-button-behavior-state';
+import { uiHasInteractionSounds } from '../../src/core/ui-sound';
 import sourceMap from './aihong-hover-map.json';
 import clickMap from './aihong-click-map.json';
 
@@ -16,7 +18,7 @@ export const aihongClickAssets = [
   { id: 'ai_ui_click_title', name: 'Click_New', file: 'Click_New.ogg' },
 ] as const;
 
-export async function addAihongUiSounds(project: Project, directory: string) {
+export async function addAihongUiSounds(project: Project, directory: string, useOriginalSounds = true) {
   for (const item of [...aihongHoverAssets, ...aihongClickAssets]) {
     let asset = project.assets.find(a => a.id === item.id);
     if (!asset) {
@@ -30,10 +32,15 @@ export async function addAihongUiSounds(project: Project, directory: string) {
     await fs.mkdir(path.dirname(destination), { recursive: true });
     await fs.copyFile(source, destination);
   }
+  const controls = [...project.ui.components, ...(project.ui.instances ?? []).flatMap(i => i.components), ...project.ui.customPages.flatMap(p => p.components)];
+  if (!useOriginalSounds) {
+    for (const control of controls) if (uiHasInteractionSounds(control)) Object.assign(control, silentUiSounds);
+    return;
+  }
   project.ui.hoverSoundId ??= 'ai_ui_hover';
   project.ui.clickSoundId ??= 'ai_ui_click';
   const mapping = sourceMap as Record<string, string | null>, clicks = clickMap as Record<string, string | null>;
-  for (const component of [...project.ui.components, ...(project.ui.instances ?? []).flatMap(i => i.components), ...project.ui.customPages.flatMap(p => p.components)]) {
+  for (const component of controls) {
     if (component.hoverSoundId === undefined && Object.hasOwn(mapping, component.id)) component.hoverSoundId = mapping[component.id];
     if (component.clickSoundId === undefined && Object.hasOwn(clicks, component.id)) component.clickSoundId = clicks[component.id];
   }

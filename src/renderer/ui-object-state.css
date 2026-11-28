@@ -1,0 +1,18 @@
+#root .ui-inspector .ui-object-state-fields {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  margin: 9px 0;
+  padding: 6px 8px;
+  border: 1px solid var(--editor-border);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--editor-raised) 32%, var(--editor-panel));
+}
+
+#root .ui-inspector .ui-object-state-fields > legend { max-width: 100%; padding: 0 4px; font-size: 11px; color: var(--editor-muted); }
+#root .ui-inspector .ui-object-state-fields > .field { margin: 0; min-width: 0; }
+#root .ui-inspector .ui-object-state-fields .field-label { color: var(--editor-text); font-size: 12px; font-weight: 500; }
+#root .ui-inspector .ui-object-state-fields .field-control { min-width: 0; column-gap: 8px; }
+#root .ui-inspector .ui-object-state-fields .ui-property-control-value { max-width: 100%; }
+.ui-object-state-scope, .ui-object-state-source { margin: 2px 0; color: var(--editor-muted); font-size: 10px; line-height: 1.55; overflow-wrap: anywhere; }
+.ui-object-state-source { color: var(--editor-text); }

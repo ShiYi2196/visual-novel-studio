@@ -1,19 +1,23 @@
 import { allUiComponents, declaredUiComponents, type Project } from '../core/model';
 import { uiProperties, type UiProperty } from '../core/ui-properties';
 import { uiPropertyControlKey, uiPropertyControlSourceProblem } from '../core/ui-property-control';
+import { projectUiObjectComponents } from '../core/ui-object-projection';
+import { uiControllerRouteGuards } from '../core/ui-controller-routes';
 import { pythonLiteral } from './literals';
+import { createUiTextFormatRuntime } from './ui-text-format-runtime';
 
 /** Parameter controls share one write boundary with blueprints, input and animations. */
 export function createUiPropertyControlRuntime(project: Project): string {
-  const records = Object.fromEntries(declaredUiComponents(project).filter(component => Object.keys(component.propertyControls ?? {}).length).map(component => {
+  const records = Object.fromEntries(projectUiObjectComponents(declaredUiComponents(project)).filter(component => Object.keys(component.propertyControls ?? {}).length).map(component => {
     const entries = Object.entries(component.propertyControls ?? {}).map(([property, control]) => {
       const key = Object.hasOwn(uiProperties, property) ? uiPropertyControlKey(project, component, property as UiProperty) : property;
-      return [key, { ...control, property: key, problem: uiPropertyControlSourceProblem(project, component, property, control) }];
+      const routed = uiControllerRouteGuards(component).some(({ route }) => route.kind === 'display' && route.property === key);
+      return [key, { ...control, property: key, ...(routed ? { routed: true } : {}), problem: uiPropertyControlSourceProblem(project, component, property, control) }];
     });
     // Conflicting aliases retain an explicit diagnostic on their canonical entry.
     return [component.id, Object.fromEntries(entries)];
   }));
-  return `    vn_ui_property_controls = ${pythonLiteral(records)}
+  return `${createUiTextFormatRuntime()}    vn_ui_property_controls = ${pythonLiteral(records)}
     vn_ui_property_active_components = frozenset(${pythonLiteral(allUiComponents(project).map(component => component.id))})
     vn_ui_parameter_readers = {}
     for vn_pc_component, vn_pc_entries in vn_ui_property_controls.items():
@@ -27,6 +31,7 @@ export function createUiPropertyControlRuntime(project: Project): string {
         info = vn_ui_controls.get(component_id)
         key = info["primary"] if info and property in vn_ui_control_value_properties else property
         control = entries.get(key)
+        if control is not None and control.get("routed") and not vn_ui_route_active(component_id, "display", key): return None
         if control is not None and control.get("problem"):
             raise Exception("控件属性参数关联无效：" + control["problem"])
         return control
@@ -39,6 +44,8 @@ export function createUiPropertyControlRuntime(project: Project): string {
         return left == right and isinstance(left, bool) == isinstance(right, bool)
 
     def vn_ui_property_validate_value(component_id, property, value):
+        if property in vn_ui_controller_page_inputs.get(component_id, {}) and vn_ui_route_active(component_id, "pageInput", property):
+            raise Exception("此属性跟随本次打开的页面输入，不能覆盖。")
         info = vn_ui_property_info.get(property)
         if not info or property not in vn_ui_allowed_properties.get(component_id, ()):
             raise Exception("蓝图引用的组件或属性不存在，或此组件不支持所选属性。")
@@ -57,12 +64,28 @@ export function createUiPropertyControlRuntime(project: Project): string {
             raise Exception(info.get("invalidMessage") or "“" + info["name"] + "”的属性值类型、范围或格式不符合要求。")
         if info.get("resource") and value: vn_bp_asset(value, info["resource"])
 
+    def vn_ui_property_control_source_value(control, parameter_values=None):
+        parameter_id = control.get("parameterId")
+        info = vn_parameter_info.get(parameter_id)
+        if control.get("preference"):
+            value = vn_preference_get(control["preference"], control.get("preferenceCharacterId"))
+            source_type = vn_preference_info[control["preference"]]["type"]
+        else:
+            if info is None:
+                raise Exception("控件属性的来源参数已不存在，请重新选择来源。")
+            value = parameter_values[parameter_id] if parameter_values is not None and parameter_id in parameter_values else vn_parameter_get(parameter_id)
+            source_type = info["type"]
+        if control["property"] == "text" and control["mode"] == "follow" and (control.get("format") or source_type in ("number", "boolean")):
+            value = vn_ui_format_text(value, control.get("format"))
+        if info and info.get("source") and isinstance(value, str):
+            # The game decides how long its own text is; show what fits rather than fail.
+            limit = vn_ui_property_info.get(control["property"], {}).get("max")
+            if limit is not None: value = value[:int(limit)]
+        return value
+
     def vn_ui_property_control_raw(component_id, property, control=None, parameter_values=None, local_values=None):
         control = vn_ui_property_control(component_id, property) if control is None else control
-        parameter_id = control["parameterId"]
-        if parameter_id not in vn_parameter_info:
-            raise Exception("控件属性的来源参数已不存在，请重新选择来源。")
-        value = parameter_values[parameter_id] if parameter_values is not None and parameter_id in parameter_values else vn_parameter_get(parameter_id)
+        value = vn_ui_property_control_source_value(control, parameter_values)
         vn_ui_property_validate_value(component_id, control["property"], value)
         if control["property"] == "spineSkin" and value:
             source = vn_ui_property_candidate(component_id, "spineAsset", parameter_values, local_values)
@@ -89,6 +112,7 @@ export function createUiPropertyControlRuntime(project: Project): string {
 
     def vn_ui_property_page_active(page_id):
         if page_id in vn_ui_open_pages: return True
+        if page_id in vn_custom_pages and vn_ui_confirmation_current(page_id): return True
         if page_id in vn_ui_native_page_screens:
             return vn_ui_native_page_displayable(page_id) is not None
         context = vn_minigame_context or {}
@@ -102,6 +126,10 @@ export function createUiPropertyControlRuntime(project: Project): string {
         for parameter_id in parameter_values:
             for component_id, property in vn_ui_parameter_readers.get(parameter_id, ()):
                 if component_id not in vn_ui_property_active_components: continue
+                if vn_ui_property_control(component_id, property) is None: continue
+                if property == "active":
+                    affected.add((component_id, property))
+                    continue
                 page = vn_ui_component_pages[component_id]
                 if page not in pages: pages[page] = vn_ui_property_page_active(page)
                 if pages[page]: affected.add((component_id, property))
@@ -116,7 +144,7 @@ export function createUiPropertyControlRuntime(project: Project): string {
             control = vn_ui_property_control(component_id, property)
             if control is not None:
                 value = vn_ui_property_control_raw(component_id, property, control, parameter_values, local_values)
-                previous = vn_parameter_get(control["parameterId"])
+                previous = vn_ui_property_control_source_value(control)
             else:
                 value = local_values[component_id, property]
                 previous = vn_ui_get(component_id, property)
@@ -161,8 +189,9 @@ export function createUiPropertyControlRuntime(project: Project): string {
             if property == "image": images.add(component_id)
             if property in ("video", "videoLoop"): videos.add(component_id)
             if property in ("spineAsset", "spineSkin", "spineLoop", "spineSpeed"): spines.add(component_id)
-            layout = layout or property in vn_ui_layout_fields or property in ("x", "y", "width", "height", "visible", "enabled", "readOnly")
-            if property in ("visible", "enabled") and not value or property == "readOnly" and value: cancel.add(component_id)
+            layout = layout or property in vn_ui_layout_fields or property in ("x", "y", "width", "height", "active", "visible", "enabled", "readOnly")
+            if property == "visible" and not value: cancel.update(vn_ui_component_descendants(component_id))
+            if property == "enabled" and not value or property == "readOnly" and value: cancel.add(component_id)
         if prepared_effects is not None: images.update(prepared_effects["images"])
         for component_id in images: vn_ui_image_invalidate(component_id)
         if prepared_effects is None:
@@ -171,6 +200,8 @@ export function createUiPropertyControlRuntime(project: Project): string {
         else:
             for component_id, record in prepared_effects["videos"].items(): vn_ui_video_store(component_id, record)
             for component_id, record in prepared_effects["spines"].items(): vns_spine._store(component_id, record)
+        for component_id, property, previous, value in changes:
+            if property == "active" and previous != value: vn_ui_component_state_change(component_id)
         if cancel: vn_ui_cancel_pointer(cancel)
         if prepared_effects is not None: vn_ui_layout_changed(prepared_effects["layout"])
         elif layout: vn_ui_layout_changed()

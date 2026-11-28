@@ -4,6 +4,7 @@ import { projectGraphs } from '../core/project-resources';
 import { declaredUiComponents, type Project } from '../core/model';
 import { uiControlValueType, uiTextInput } from '../core/ui-control-events';
 import { uiControlDefinition, uiControlPrimaryProperty, uiControlValueProperties } from '../core/ui-control-properties';
+import { uiControllerRouteBase, uiControllerRouteGuards } from '../core/ui-controller-routes';
 import { uiEventInActiveInstance, uiGraphOnPage } from '../core/ui-logic';
 import { pythonLiteral } from './literals';
 
@@ -13,7 +14,9 @@ export function createUiControlRuntime(project:Project,pageScreens:Readonly<Part
   const handlers=projectGraphs(project).flatMap(g=>uiGraphOnPage(project,g,pageId)?g.nodes.filter(n=>n.type==='eventValueChanged'&&n.properties.componentId===c.id&&uiEventInActiveInstance(project,n)).map(n=>[g.id,n.id]):[]);
   const commits=uiTextInput(project,c)?projectGraphs(project).flatMap(g=>uiGraphOnPage(project,g,pageId)?g.nodes.filter(n=>n.type==='eventTextCommitted'&&n.properties.componentId===c.id&&uiEventInActiveInstance(project,n)).map(n=>[g.id,n.id]):[]):[];
   const definition = uiControlDefinition(project, c)!;
-  return [c.id,{...definition,optionsKey:uiControlOptionsKey(definition.options),primary:uiControlPrimaryProperty(definition),pageId,screens:pageScreens[c.page]??[],handlers,commits}];
+  const base = uiControllerRouteBase(c);
+  const route = !base.parameterId && !base.preference ? uiControllerRouteGuards(c).find(({route}) => ['input','preference','pageOutput'].includes(route.kind))?.route.kind : undefined;
+  return [c.id,{...definition,...(route ? {route} : {}),optionsKey:uiControlOptionsKey(definition.options),primary:uiControlPrimaryProperty(definition),pageId,screens:pageScreens[c.page]??[],handlers,commits}];
  }));
  return `    vn_ui_controls = ${pythonLiteral(controls)}
 
@@ -21,14 +24,21 @@ export function createUiControlRuntime(project:Project,pageScreens:Readonly<Part
 
 ${uiControlOptionsRuntime}
 
+    def vn_ui_control_binding_active(component_id, get=None):
+        info = vn_ui_controls.get(component_id)
+        return bool(info and (not info.get("route") or vn_ui_route_active(component_id, info["route"], get=get)))
+
     def vn_ui_control_available(component_id, layout_rows=None, get=None):
         get = get or vn_ui_get
         if component_id is None:
             return True
-        return component_id in vn_ui_controls and vn_ui_component_available(component_id, layout_rows, get) and not get(component_id, "readOnly") and vn_ui_property_user_writable(component_id, vn_ui_controls[component_id]["primary"])
+        return vn_ui_control_binding_active(component_id, get) and vn_ui_component_available(component_id, layout_rows, get) and not get(component_id, "readOnly") and vn_ui_property_user_writable(component_id, vn_ui_controls[component_id]["primary"])
 
     def vn_ui_control_source(component_id):
         info = vn_ui_controls[component_id]
+        if info.get("route") and not vn_ui_control_binding_active(component_id): return info["initial"]
+        if info.get("pageOutput"):
+            return vn_ui_controller_page_read(info["pageOutput"], "outputs")
         return vn_parameter_get(info["parameterId"]) if info.get("parameterId") else vn_preference_get(info["preference"], info.get("characterId"))
 
     vn_ui_control_range_fields = {"minimum": "min", "maximum": "max", "step": "step"}
@@ -98,8 +108,8 @@ ${uiControlOptionsRuntime}
         travel = 0 if span["max"] == span["min"] else span["max"] - start + (min(span["step"], span["max"]) if instant else 0)
         return start, travel, instant
 
-    def vn_ui_control_travel(component_id):
-        return vn_ui_range_travel(vn_ui_control_range(component_id), vn_ui_controls[component_id].get("instantAtEnd", False))
+    def vn_ui_control_travel(component_id, span=None):
+        return vn_ui_range_travel(vn_ui_control_range(component_id) if span is None else span, vn_ui_controls[component_id].get("instantAtEnd", False))
 
     def vn_ui_range_from_ratio(span, ratio, instant_at_end=False):
         start, travel, instant = vn_ui_range_travel(span, instant_at_end)
@@ -121,10 +131,14 @@ ${uiControlOptionsRuntime}
             value = max(start, min(span["max"], value))
         return value
 
+    def vn_ui_slider_sample(component_id):
+        span = vn_ui_control_range(component_id)
+        value = vn_ui_control_get(component_id, span)
+        travel = vn_ui_control_travel(component_id, span)
+        return value, vn_ui_range_ratio(value, *travel)
+
     def vn_ui_control_ratio(component_id):
-        value = vn_ui_control_get(component_id)
-        start, travel, instant = vn_ui_control_travel(component_id)
-        return vn_ui_range_ratio(value, start, travel, instant)
+        return vn_ui_slider_sample(component_id)[1]
 
     def vn_ui_range_ratio(value, start, travel, instant):
         if travel == 0: return 0
@@ -142,7 +156,29 @@ ${uiControlOptionsRuntime}
         available = vn_ui_control_available(component_id) if screen_available is None else screen_available
         return ui.adjustment(adjustable=available and travel > 0, range=1.0, value=1.0 - ratio if reverse else ratio, changed=changed, step=min(1.0, span["step"] / travel) if travel else 1.0)
 
-    def vn_ui_control_bar_changed(component_id, ratio, reverse=False):
+    def vn_ui_control_event_page(component_id):
+        output = vn_ui_controls.get(component_id, {}).get("pageOutput")
+        return output["pageId"] if output else vn_script_input_pages.get(component_id)
+
+    def vn_ui_control_event_key(component_id):
+        if component_id is None: return None
+        page = vn_ui_control_event_page(component_id)
+        page_key = vn_ui_controller_page_key(page) if page else None
+        if page and page_key is None: return None
+        kind = vn_ui_controls.get(component_id, {}).get("route")
+        owner = vn_ui_route_owner(component_id, kind) if kind else None
+        leases = vn_ui_component_bind_task({}, component_id, owner)["componentLeases"]
+        return ("component", page_key, leases)
+
+    def vn_ui_control_output_current(component_id, page_key):
+        page = vn_ui_control_event_page(component_id)
+        if isinstance(page_key, tuple) and len(page_key) == 3 and page_key[0] == "component":
+            if not vn_ui_component_task_alive(dict(componentLeases=page_key[2])): return False
+            page_key = page_key[1]
+        return not page or page_key is not None and page_key == vn_ui_controller_page_key(page)
+
+    def vn_ui_control_bar_changed(component_id, ratio, reverse=False, page_key=None):
+        if not vn_ui_control_output_current(component_id, page_key): return
         if not vn_ui_control_available(component_id): return
         ratio = max(0.0, min(1.0, 1.0 - ratio if reverse else ratio))
         span = vn_ui_control_range(component_id)
@@ -197,14 +233,21 @@ ${uiControlOptionsRuntime}
             return
         override = dict(vn_ui_overrides.get(component_id, {}))
         if write_mode == "source":
-            if info.get("parameterId"): vn_parameter_set(info["parameterId"], value, False)
+            if not vn_ui_control_binding_active(component_id): raise Exception("该输入的控制器已停用，无法写入绑定源。")
+            output = info.get("pageOutput")
+            if output:
+                if vn_ui_controller_page_task(output["pageId"]) is None:
+                    raise Exception("页面结果只能由该页面的有效实例写入。")
+                vn_ui_interface_set_output(output["pageId"], output["parameterId"], value, output["type"])
+            elif info.get("parameterId"): vn_parameter_set(info["parameterId"], value, False)
             else: vn_preference_set(info["preference"], value, info.get("characterId"), False)
             override.pop(info["primary"], None)
         elif write_mode == "override": override[info["primary"]] = value
         else: raise Exception("请选择临时覆盖或修改绑定源。")
         vn_ui_overrides[component_id] = override
 
-    def vn_ui_control_set(component_id, value):
+    def vn_ui_control_set(component_id, value, page_key=None):
+        if not vn_ui_control_output_current(component_id, page_key): return
         if not vn_ui_control_available(component_id): return
         _vn_ui_control_set_checked(component_id, value)
 
@@ -235,7 +278,10 @@ ${uiControlOptionsRuntime}
 
     def vn_ui_control_emit(component_id, handler_key, payload):
         focus = vn_ui_focus_snapshot()
-        task = vn_bp_task_create(vn_ui_controls[component_id]["pageId"])
+        info = vn_ui_controls[component_id]
+        owner = vn_ui_route_owner(component_id, info["route"]) if info.get("route") else None
+        task = vn_ui_component_bind_task(vn_bp_task_create(info["pageId"]), component_id, owner)
+        vn_script_emit(component_id, "valueChanged" if handler_key == "handlers" else "textCommitted", payload, vn_ui_controls[component_id]["pageId"])
         for graph_id, node_id in vn_ui_controls[component_id][handler_key]:
             if not vn_bp_task_alive(task):
                 break

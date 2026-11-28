@@ -1,15 +1,51 @@
 import type { Project, UiComponent, VariableValue } from './model';
 
 export function replacesStandardPreferences(components: readonly UiComponent[]): boolean {
-  const controls = new Set(components.filter(c => c.page === 'preferences' && c.kind === 'preference').map(c => c.preference));
-  const actions = new Set(components.filter(c => c.page === 'preferences' && c.kind === 'button').map(c => c.action));
-  return (['textSpeed', 'autoForwardTime', 'musicVolume', 'soundVolume', 'voiceVolume'] as const).every(key => controls.has(key)) &&
+  // Older authored layouts signalled a completely custom page with this full set.
+  // Assigning one template to a system slot only replaces that individual row.
+  const sliders = new Set<PlayerPreference>(), actions = new Set<UiComponent['action']>();
+  for (const component of components) {
+    if (component.page !== 'preferences' || component.template || component.templatePart || component.kind === 'preference' && component.nativeSlot) continue;
+    if (component.kind === 'preference' && component.preference) sliders.add(component.preference);
+    if (component.kind === 'button') actions.add(component.action);
+  }
+  return (['textSpeed', 'autoForwardTime', 'musicVolume', 'soundVolume', 'voiceVolume'] as const).every(key => sliders.has(key)) &&
     (['window', 'fullscreen', 'skipSeen', 'skipAll', 'transitions', 'mute'] as const).every(action => actions.has(action));
 }
 
 export const playerPreferenceKeys = ['textSpeed', 'autoForwardTime', 'masterVolume', 'musicVolume', 'soundVolume', 'ambientVolume', 'voiceVolume', 'characterVolume', 'dialogueOpacity', 'fullscreen', 'skipAll', 'voiceSustain', 'windowSize'] as const;
 export type PlayerPreference = typeof playerPreferenceKeys[number];
+export const preferenceSliderSlot = (key: PlayerPreference) => 'preferences:' + key;
+/** An explicitly additional row must not enter the legacy channel-to-system-slot inference. */
+export const extraPreferenceSlot = 'extra';
+export const showsSliderPercentage = (component: UiComponent) => component.slider?.showPercentage ?? (component.templatePart === 'slider');
+
+/** Copies cannot inherit a system slot. Managed children already express “additional” through their role. */
+export function nativeSlotForCopy(component: UiComponent): string | undefined {
+  return component.kind === 'preference' && component.templatePart !== 'slider' && component.nativeSlot ? extraPreferenceSlot : undefined;
+}
+
+/** A template may control any channel while occupying a separately selected system slot. */
+export function replacesPreferenceSlider(component: UiComponent, key: PlayerPreference): boolean {
+  if (component.page !== 'preferences' || component.kind !== 'preference') return false;
+  if (component.nativeSlot || component.templatePart === 'slider') return component.nativeSlot === preferenceSliderSlot(key);
+  return component.preference === key;
+}
+
+export function replacesVoiceSlider(component: UiComponent, characterId?: string): boolean {
+  return component.page === 'voiceSettings' && component.kind === 'preference' && !component.nativeSlot && component.templatePart !== 'slider'
+    && component.preference === 'characterVolume' && component.preferenceCharacterId === characterId;
+}
+
+export function replacesPreferenceAction(component: UiComponent, action: NonNullable<UiComponent['action']>): boolean {
+  return component.page === 'preferences' && component.kind === 'button' && !component.template && !component.templatePart && component.action === action;
+}
+
 export type NumberDisplay = 'number' | 'percent';
+/** Fixed share of a volume row's slider reserved for its live percentage. */
+export const volumeReadoutFraction = 0.25;
+/** Project pixels; shrink the gap before it can take width away from a narrow bar. */
+export const volumeReadoutLayout = { gap: 8, minTrack: 32 } as const;
 export interface PlayerPreferenceInfo {
   name: string; type: 'number' | 'boolean' | 'string'; initial: VariableValue;
   /** The default slider range; authors may change it within `limit`. */
@@ -77,7 +113,7 @@ export function preferenceInRange(info: EffectivePreference, value: VariableValu
 }
 
 export function replacesPreferenceOption(component: UiComponent, preference: PlayerPreference, value: VariableValue): boolean {
-  return component.preference === preference && (component.kind === 'preferenceChoice' || component.kind === 'button' && component.action === 'setPlayerPreference' && component.preferenceValue === value);
+  return component.preference === preference && (component.kind === 'preferenceChoice' || replacesPreferenceAction(component, 'setPlayerPreference') && component.preferenceValue === value);
 }
 export function playerPreferenceOptions(key: PlayerPreference, project?: Pick<Project, 'playerDefaults' | 'playerPreferenceSettings'>): { label: string; value: VariableValue }[] {
   const info = preferenceInfo(project, key);

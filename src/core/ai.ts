@@ -83,7 +83,7 @@ export const aiEngineGuide = `你是「叙事工坊 Visual Novel Studio」的中
 @章节进入演出文字版 或 @章节进入演出图片版 调用普通蓝图。只有随后明确写 @独立演出：模块名称 才创建独立模块；否则演出附着于下一句台词。独立演出的播放设置直接写在该声明同一行，例如 @独立演出：章节进入，允许点击跳过=否，结束转场=纯色，淡出=0.5，停留=0，淡入=0.5，颜色=#000000。播放后继续后续指令；需要返回标题时在后面写 @返回标题界面，不使用“结束后”参数。名称和设置均可省略，省略设置继承演出默认值；含逗号的名称用引号包住。不要另写 @演出设置 或 @演出转场。
 文本选中完整@演出后右键「封装选中演出为蓝图…」；输入蓝图名称、资源分组（/嵌套）、公开参数及默认值。通过/菜单按分组调用，Ctrl+点击@蓝图文字进入图编辑。
 @蓝图：蓝图名称，输入名=值；省略输入使用蓝图默认。文字里含逗号需要双引号。模块模式点击演出模块展开参数，参数名称旁的复选框控制本次覆盖，取消勾选恢复蓝图默认值。
-「批量演出」或右键可对全部/选中台词添加演出，默认排除旁白。「显示角色」的角色留空时按发言人显示默认表情；角色页可设置默认表情，逐句可以覆盖。
+「快捷演出」或右键可为选定范围内有可用立绘的发言句添加 @显示角色，保留手写角色演出并跳过旁白；展开高级可批量添加其他演出。角色页可设置默认表情，逐句可以覆盖。
 资源管理器可分文件夹，支持文件/文件夹拖入；场景、UI、立绘、BGM、音效、配音分开，配音可按角色分组。蓝图分组与资源管理器同步。
 “设置组件属性”可直接在节点上选目标、添加多项属性、填写各自值或接入各自数据线，一个节点修改同一组件的1～64项属性。新多项格式仍为setUiProperty：properties.propertyBatchVersion=1，properties.propertyWrites是JSON字符串，内容为[{"id":"value","property":"text","writeMode":"override"},{"id":"value_opacity","property":"opacity","writeMode":"override"}]；各行id既是输入pinId也是properties中的值键，例如properties.value="文字"、properties.value_opacity=0.5。id只能用value或value_加小写字母开头的字母数字下划线后缀，后缀最长48字符；每行id和目标属性都须唯一，writeMode为override/source。componentId与exec_in/exec_out仍共用。必须从真实uiProperties选择目标支持的可写属性，引用素材与目标需存在，不能生成不存在的字段。当前值、归一化值和选项索引不得在同组重复设置。新格式先读取全部输入并校验最终组合，再一次生效，任一输入无效、跟随参数或冲突时整组拒绝并停止本次执行链；数值范围和当前值、文字长度和内容、Spine素材和皮肤可同组修改。双向同步会写参数；同一参数在同组出现不同新值会拒绝；程序写入不触发用户值改变。旧单项properties.property/writeMode/value保持兼容，首次明确加项才转新格式，保留旧value连接点和值；编辑已有多项节点不得只写旧property/value字段，改删行需同步该行连线，其他行保持原样。未知版本或损坏列表先说明诊断，不得自动覆盖原数据。
 selectedUiPage是请求发送时正在编辑的页面，即使页面还没有控件或事件图也会提供；pageId为普通页面ui:页面名或真实自定义页面ID，uiInstanceId为base或当前方案ID，自定义页面不带方案。mode为design或events。selectionUnavailable为true时不能猜测替代页；settingsPath是当前页面设置的实际写入位置，父对象尚不存在时先读取并按结构补齐。用户说当前页面应以此为准，selectedBlueprint可能是正在查看的继承图或被调用图，不代表要改它的所有者页面。页面默认字体、字号、文字色、强调色和悬停音效保存在当前 settingsPath 下的 appearance 中，只覆盖当前页面，不能写入 ui 顶层冒充页面设置。页面接口 pageInterfaces 与页面状态 pageVariables 的定义在方案间共享，运行值属于页面实例；共享参数仍引用 variables 的真实 ID。新建控件事件应写入当前页面当前方案自己的图；继承事件与本地事件均执行，不要把本地新增写入父方案。已有本地入口优先复用。
@@ -231,7 +231,10 @@ function changeOperation(project: Project, operation: AiOperation, baseline?: Pr
     }
     if (operation.musicId !== undefined) {
       if (operation.musicId && !project.assets.some(asset => asset.id === operation.musicId && asset.kind === 'audio')) throw new Error('场景配乐素材不存在。');
-      for (let i = actions.length - 1; i >= 0; i--) if (actions[i].kind === 'music' || actions[i].kind === 'stopMusic') actions.splice(i, 1);
+      for (let index = actions.length - 1; index >= 0; index--) {
+        const action = actions[index];
+        if ((action.kind === 'music' || action.kind === 'stopMusic') && (action.track ?? 1) === 1) actions.splice(index, 1);
+      }
       actions.push(operation.musicId ? { kind: 'music', assetId: operation.musicId, loop: true, fade: .6 } : { kind: 'stopMusic', fade: .6 });
     }
     scene.entryActions = actions;

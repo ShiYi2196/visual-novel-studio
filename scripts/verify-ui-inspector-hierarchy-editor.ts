@@ -11,7 +11,8 @@ import { cleanVerificationDirectories } from './lib/verification-cleanup';
 import { setUiCanvasPreview } from './lib/ui-design-controls';
 import { createUiInspectorGeneralizationFixture } from './lib/ui-inspector-generalization-fixture';
 import { uiFixturePng } from './lib/ui-fixture-image';
-import { openDisclosureAncestors } from './lib/ui-disclosures';
+import { openDisclosureAncestors, revealInspectorStyleOwner } from './lib/ui-disclosures';
+import { readUiPreviewDraft } from './lib/ui-preview-snapshot';
 
 // Prepared independently of product implementation. The coordinator runs this
 // only after the complete change is built; no Vite server or installed editor.
@@ -22,7 +23,7 @@ const relativeOutput = path.relative(root, output);
 assert.ok(relativeOutput && !path.isAbsolute(relativeOutput) && relativeOutput !== '..' && !relativeOutput.startsWith('..' + path.sep),
   'VNS_ARTIFACT_ROOT must keep acceptance output inside this checkout.');
 const profile = path.join(output, 'profile');
-const sourceFile = path.resolve(process.env.VNS_AUTHOR_PROJECT ?? '../我的视觉小说1/project.vns.json');
+const sourceFile = path.resolve(process.env.VNS_AUTHOR_PROJECT ?? 'resources/templates/aihong/project.vns.json');
 const fontSource = path.join(root, 'resources/templates/aihong/assets/ai_ui_3510f58115c3cc3c.ttf');
 const fontId = 'qa_hierarchy_font', fontName = '分层验收项目字体';
 const component = (project: Project, id: string): UiComponent => {
@@ -62,6 +63,8 @@ const view = () => shell().locator('.ui-inspector-view:not([hidden])');
 const region = (name: 'common' | 'function') => view().locator(`[data-ui-inspector-region="${name}"]`);
 const group = (id: string) => view().locator(`[data-ui-inspector-group="${id}"]`);
 const field = (name: string) => view().getByLabel(name, { exact: true });
+const previewPanel = () => shell().getByRole('region', { name: '控件预览', exact: true });
+const previewState = () => previewPanel().getByLabel('外观预览状态', { exact: true });
 const search = () => shell().getByLabel('搜索控件属性', { exact: true });
 const partPicker = () => shell().locator('select:is([aria-label="编辑列表部件"],[aria-label="当前列表部件"]):visible');
 const breadcrumbs = () => shell().locator('[data-ui-inspector-breadcrumb]:visible');
@@ -138,6 +141,7 @@ async function clearSearch() {
   await settle();
 }
 async function openGroup(id: string, open = true) {
+  if (id === 'appearance') await revealInspectorStyleOwner(shell());
   const target = group(id); await expect(target).toHaveCount(1);
   await openDisclosureAncestors(target);
   if (await target.evaluate(element => (element as HTMLDetailsElement).open) !== open) await target.locator(':scope > summary').click();
@@ -264,12 +268,15 @@ async function textContrast() {
   for (const value of values) assert.ok(value.ratio >= 4.5, 'Label contrast: ' + JSON.stringify(value)); return values;
 }
 async function panelWidth(width: number) {
-  const bounds = await page!.locator('[data-dock-panel="inspector"]').boundingBox();
-  const divider = await page!.getByRole('separator', { name: '调整右侧面板宽度', exact: true }).boundingBox(); assert.ok(bounds && divider);
-  const x = divider.x + divider.width / 2, y = divider.y + Math.min(100, divider.height / 2);
-  await page!.mouse.move(x, y); await page!.mouse.down(); await page!.mouse.move(x + bounds.width - width, y, { steps: 4 }); await page!.mouse.up(); await settle();
-  const actual = await page!.locator('[data-dock-panel="inspector"]').boundingBox();
-  assert.ok(actual && Math.abs(actual.width - width) <= 8, `Cannot exercise requested ${width}px panel: ${actual?.width}`);
+  const panel = page!.locator('[data-dock-panel="inspector"]');
+  await expect(async () => {
+    const bounds = await panel.boundingBox(); assert.ok(bounds);
+    if (Math.abs(bounds.width - width) <= 8) return;
+    const divider = await page!.getByRole('separator', { name: '调整右侧面板宽度', exact: true }).boundingBox(); assert.ok(divider);
+    const start = divider.x + divider.width / 2, top = divider.y + Math.min(100, divider.height / 2);
+    await page!.mouse.move(start, top); await page!.mouse.down(); await page!.mouse.move(start + bounds.width - width, top, { steps: 4 }); await page!.mouse.up(); await settle();
+    const actual = await panel.boundingBox(); assert.ok(actual && Math.abs(actual.width - width) <= 8, `Cannot exercise requested ${width}px panel: ${actual?.width}`);
+  }).toPass({ timeout: 5000 });
 }
 async function switchAppearance(name: string) {
   const input = field('允许玩家操作');
@@ -357,8 +364,16 @@ try {
       await expect(region('common').getByLabel('位置尺寸单位', { exact: true })).toBeVisible();
       await expect(region('common').getByLabel('控件不透明度 %', { exact: true })).toBeVisible();
       await expect(region('function').locator('[data-ui-design-field="opacity"]')).toHaveCount(0);
-      if (id === 'qa_flow') for (const flowGroup of ['flow-mode', 'flow-content', 'flow-style', 'flow-layout', 'flow-browsing', 'flow-player', 'flow-sources-entry']) await expect(region('function').locator(`[data-ui-inspector-group="${flowGroup}"]`)).toHaveCount(1);
-      else for (const functionGroup of ['content', 'appearance', 'interaction']) await expect(region('function').locator(`[data-ui-inspector-group="${functionGroup}"]`)).toHaveCount(1);
+      if (id === 'qa_flow') {
+        for (const flowGroup of ['flow-mode', 'flow-content', 'flow-style', 'flow-layout', 'flow-browsing', 'flow-player']) await expect(region('function').locator(`[data-ui-inspector-group="${flowGroup}"]`)).toHaveCount(1);
+        await openGroup('flow-mode'); await group('flow-mode').getByRole('button', { name: /^管理显示的剧情/ }).click();
+        await expect(field('查找剧情来源')).toBeVisible();
+        await shell().getByRole('button', { name: '返回整张图设置', exact: true }).click(); await assertRoot();
+      } else {
+        await revealInspectorStyleOwner(shell());
+        for (const functionGroup of ['content', 'interaction']) await expect(region('function').locator(`[data-ui-inspector-group="${functionGroup}"]`)).toHaveCount(1);
+        await expect((id === 'qa_staff' ? region('common') : region('function')).locator('[data-ui-inspector-group="appearance"]')).toHaveCount(1);
+      }
       inventory.push({ id, title, order: await assertOrdered(), layout: await assertFits() });
     }
     await assertUnchanged(original); evidence.inventory = inventory; await screenshot('01-common-before-function');
@@ -421,14 +436,15 @@ try {
   });
 
   await check('同类切换保留功能任务、预览状态和通用位置单位', async () => {
-    await select('qa_button_a'); await openGroup('layout'); await openGroup('visibility', false); await openGroup('appearance'); await openGroup('appearance-text');
+    await select('qa_button_a'); await openGroup('layout'); await openGroup('visibility', false); await openGroup('appearance'); await openGroup('content');
     await field('位置尺寸单位').selectOption('pixel'); await expect(field('宽度 px')).toHaveValue('409.6');
-    await field('外观预览状态').selectOption('hover');
+    await previewState().selectOption('hover');
     await expect(canvas('qa_button_a')).toHaveAttribute('data-preview-state', 'hover');
     await field('字号').scrollIntoViewIfNeeded(); await settle();
     const before = await measurePanel(), original = await save();
     await select('qa_button_b');
-    await expect(group('appearance')).toHaveJSProperty('open', true); await expect(field('外观预览状态')).toHaveValue('hover');
+    await expect(group('appearance')).toHaveJSProperty('open', true); await expect(group('content')).toHaveJSProperty('open', true);
+    await expect(previewState()).toHaveValue('hover'); await expect(group('content').locator('[data-ui-design-source="hoverTextColor"]')).toContainText('鼠标经过文字');
     await expect(field('位置尺寸单位')).toHaveValue('pixel'); await expect(field('宽度 px')).toHaveValue('409.6');
     const after = await measurePanel();
     assert.ok(Math.abs(after.scrollTop - before.scrollTop) <= 48, JSON.stringify({ before: before.scrollTop, after: after.scrollTop }));
@@ -436,8 +452,8 @@ try {
     await assertUnchanged(original); evidence.continuity = { before, after };
   });
 
-  await check('字体与通用透明度恢复互不影响，功能整组恢复保留通用值', async () => {
-    await select('qa_button_a'); await openGroup('visibility'); await openGroup('appearance'); await openGroup('appearance-text');
+  await check('字体、通用透明度和外观各自恢复，文字样式恢复保留内容与底色', async () => {
+    await select('qa_button_a'); await openGroup('visibility'); await openGroup('appearance'); await openGroup('content');
     const original = component(await save(), 'qa_button_a');
     await field('字体').fill(fontName); await field('字体').press('Enter'); await settle();
     await expect(field('字体')).toHaveValue(fontName);
@@ -458,11 +474,21 @@ try {
     let saved = component(await save(), 'qa_button_a');
     assert.equal(saved.style?.opacity, undefined); assert.equal(saved.style?.fontAssetId, fontId); assert.equal(saved.style?.fontSize, 32);
     assert.equal(saved.style?.background, original.style?.background);
-    await number('控件不透明度 %', '41');
+    await number('控件不透明度 %', '41'); const beforeAppearanceReset = component(await save(), 'qa_button_a');
     await region('function').getByRole('button', { name: '恢复本组外观', exact: true }).click();
-    await expect(opacity()).toHaveValue('41'); await expect(field('字体')).toHaveValue(''); await expect(field('字号')).toHaveValue('28');
+    await expect(opacity()).toHaveValue('41'); await expect(field('字体')).toHaveValue(fontName); await expect(field('字号')).toHaveValue('32');
     await expect(canvas('qa_button_a')).toHaveCSS('opacity', '0.41');
+    saved = component(await readUiPreviewDraft(app!, page!), 'qa_button_a');
+    assert.equal(saved.style?.fontAssetId, fontId); assert.equal(saved.style?.fontSize, 32); assert.equal(saved.text, beforeAppearanceReset.text);
+    assert.equal(saved.style?.background, undefined); assert.equal(saved.style?.borderWidth, undefined);
     await undo(); await expect(field('字体')).toHaveValue(fontName); await expect(opacity()).toHaveValue('41');
+    assert.deepEqual(component(await save(), 'qa_button_a'), beforeAppearanceReset);
+    await group('content').getByRole('button', { name: '恢复文字样式', exact: true }).click();
+    await expect(field('字体')).toHaveValue(''); await expect(field('字号')).toHaveValue('28'); await expect(opacity()).toHaveValue('41');
+    const textReset = component(await readUiPreviewDraft(app!, page!), 'qa_button_a'), expectedTextReset = structuredClone(beforeAppearanceReset);
+    delete expectedTextReset.style!.fontAssetId; delete expectedTextReset.style!.fontSize;
+    assert.deepEqual(textReset, expectedTextReset, '恢复文字样式只移除本项排版，保留文字、底色、边框和透明度。');
+    await undo(); await expect(field('字体')).toHaveValue(fontName); await expect(field('字号')).toHaveValue('32');
     saved = component(await save(), 'qa_button_a');
     assert.equal(saved.style?.opacity, .41); assert.equal(saved.style?.fontAssetId, fontId); assert.equal(saved.style?.background, original.style?.background);
     await select('qa_button_b'); await openGroup('visibility'); await openGroup('appearance');
@@ -480,7 +506,7 @@ try {
 
   await check('搜索定位真实区域，部件字段只引导进入部件且不写设计稿', async () => {
     const cases = [
-      { id: 'qa_button_a', query: '字体', owner: 'function', group: 'appearance', field: '字体' },
+      { id: 'qa_button_a', query: '字体', owner: 'function', group: 'content', field: '字体' },
       { id: 'qa_button_a', query: '控件不透明度', owner: 'common', group: 'visibility', field: '控件不透明度 %' },
       { id: 'qa_button_a', query: 'visibleWhen', owner: 'common', group: 'visibility', nested: 'interaction-condition-visibleWhen' },
       { id: 'qa_save', query: '每页行数', owner: 'function', group: 'collection-layout', field: '每页行数' },
@@ -498,6 +524,7 @@ try {
       await expect(target).toBeVisible(); await expect(target).toHaveJSProperty('open', true); await expect(target).toHaveAttribute('data-search-match', 'true');
       if ('nested' in item) { await expect(group(item.nested)).toBeVisible(); await expect(group(item.nested)).toHaveJSProperty('open', true); }
       if ('field' in item) await expect(region(item.owner).getByLabel(item.field, { exact: true })).toBeVisible();
+      if (item.query === '字体') { await expect(group('appearance')).toBeHidden(); await expect(field('字体')).toHaveCount(1); }
       if (item.query === '控件不透明度' || item.query === 'visibleWhen') await expect(group('appearance')).toBeHidden();
       if (item.query === '每页行数' || item.query === '子对象排列') await expect(group('layout')).toBeHidden();
       await clearSearch();
@@ -812,11 +839,16 @@ try {
   await check('名称和普通属性同行，窄栏与复杂字段保留宽度，帮助与恢复不遮挡', async () => {
     await panelWidth(360); await select('qa_button_a'); await clearSearch();
     await openGroup('layout', false); await openGroup('content'); await openGroup('visibility');
-    await openGroup('appearance'); await openGroup('appearance-text'); await openGroup('appearance-frame');
+    await openGroup('appearance'); await openGroup('appearance-frame');
     const original = await save(), layouts: unknown[] = [];
     const name = shell().getByLabel('控件显示名称', { exact: true });
     layouts.push({ name: '控件名称', width: 360, geometry: await fieldArrangement(name, true) });
-    for (const label of ['文字', '字号', '外观预览状态', '控件不透明度 %']) layouts.push({ name: label, width: 360, geometry: await fieldArrangement(field(label), true) });
+    for (const label of ['文字', '字号', '文字对齐', '控件不透明度 %']) layouts.push({ name: label, width: 360, geometry: await fieldArrangement(field(label), true) });
+    const titleBox = await previewPanel().getByRole('button', { name: '控件预览', exact: true }).boundingBox(), stateBox = await previewState().boundingBox(), pinBox = await previewPanel().getByRole('button', { name: '固定预览', exact: true }).boundingBox();
+    assert.ok(titleBox && stateBox && pinBox);
+    assert.ok(titleBox.x + titleBox.width <= stateBox.x && stateBox.x + stateBox.width <= pinBox.x);
+    assert.ok(Math.max(titleBox.y, stateBox.y, pinBox.y) < Math.min(titleBox.y + titleBox.height, stateBox.y + stateBox.height, pinBox.y + pinBox.height));
+    layouts.push({ name: '控件预览标题栏', width: 360, titleBox, stateBox, pinBox });
     layouts.push({ name: '边框宽度', width: 360, geometry: await fieldArrangement(field('边框宽度'), false) });
     const namedBefore = component(original, 'qa_button_a').name!;
     await name.locator('..').locator('.field-label').click(); await expect(name).toBeFocused();
@@ -907,7 +939,7 @@ try {
         for (const id of ['qa_button_a', 'qa_image', 'qa_slider', 'qa_save', 'qa_history', 'qa_flow']) {
           await select(id); await assertRoot(); await clearSearch(); await openGroup('layout'); await openGroup('visibility');
           if (id === 'qa_flow') await openGroup('flow-style');
-          else { await openGroup('appearance'); if (id === 'qa_button_a') await openGroup('appearance-text'); }
+          else { await openGroup('appearance'); if (id === 'qa_button_a') await openGroup('content'); }
           if (id === 'qa_slider') { await openGroup('content'); await openGroup('control-range'); await openGroup('control-slider-size'); }
           if (id === 'qa_save' || id === 'qa_history') await openGroup('collection-layout');
           layouts.push({ theme, requestedWidth: width, id, scope: 'root', order: await assertOrdered(), layout: await assertFits(), contrast: await textContrast() });
@@ -939,7 +971,7 @@ try {
     const after = await read(); assert.deepEqual(after.ui, before.ui); assert.deepEqual(after.variables, before.variables);
     await select('qa_save'); await assertRoot(); await enterPart('caption'); await openGroup('part-layout'); await openGroup('part-appearance');
     await expect(field('对白摘要字号')).toHaveValue('31'); await expect(field('对白摘要横向 %')).toHaveValue('11'); await returnRoot();
-    await select('qa_button_a'); await openGroup('visibility'); await openGroup('appearance'); await openGroup('appearance-text');
+    await select('qa_button_a'); await openGroup('visibility'); await openGroup('appearance'); await openGroup('content');
     await expect(opacity()).toHaveValue('41'); await expect(field('字体')).toHaveValue(fontName); await expect(field('字号')).toHaveValue('32');
     await select('qa_image'); await openGroup('content'); await expect(field('图片缩放')).toHaveValue('cover');
     await select('qa_staff'); await openGroup('content'); await expect(field('名单文字')).toHaveValue(String(evidence.staffText));

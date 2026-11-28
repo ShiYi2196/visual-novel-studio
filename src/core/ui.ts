@@ -1,11 +1,12 @@
 import type { UiButtonState, UiComponent, UiSkin, UiTheme } from './model';
+import { uiButtonShortcut, uiButtonTooltipDefault } from './ui-button-behavior-state';
 
 export const uiStateNames: Record<UiButtonState, string> = { idle: '普通', hover: '悬停', pressed: '按住', selected: '选中', disabled: '禁用' };
 export const uiFitNames = { stretch: '拉伸铺满', contain: '完整显示', cover: '裁切铺满', nineSlice: '九宫格缩放' } as const;
 
 export function uiTooltip(component: UiComponent): string {
-  const caption = component.tooltip ?? (component.skin?.hideText ? component.text : '');
-  const key = component.shortcut?.replace(/^K_/, '').toUpperCase();
+  const caption = uiButtonTooltipDefault(component);
+  const key = uiButtonShortcut(component)?.replace(/^K_/, '').toUpperCase();
   return caption && key ? `${caption}(${key})` : caption;
 }
 

@@ -62,12 +62,12 @@ export const uiPropertyBatchRuntime = `    def vn_ui_property_batch_put(values, 
             return vn_ui_get(component_id, property, fallback, raw_layout)
         return get
 
-    def vn_ui_property_batch_effects(component_id, parameter_values, candidates, targets):
+    def vn_ui_property_batch_effects(parameter_values, candidates, targets):
         import builtins
         get = vn_ui_property_batch_getter(parameter_values, candidates)
         pages = {page for page in vn_ui_layout_pages if vn_ui_property_page_active(page)}
         # An unopened target must still be able to render when later displayed.
-        pages.add(vn_ui_component_pages.get(component_id))
+        pages.update(vn_ui_component_pages.get(component_id) for component_id, property in targets)
         identities = [identity for page in vn_ui_layout_pages if page in pages for identity in vn_ui_layout_pages[page]]
         try:
             layout_rows = vn_ui_layout_resolve(identities, get)
@@ -93,7 +93,7 @@ export const uiPropertyBatchRuntime = `    def vn_ui_property_batch_put(values, 
             if identity in vn_ui_images and get(identity, "image") != vn_ui_get(identity, "image"):
                 effects["images"].add(identity)
             collection = vn_ui_videos if identity in vn_ui_videos else vn_spine_components if identity in vn_spine_components else None
-            if collection is None: continue
+            if collection is None or not vn_ui_component_active(identity, get): continue
             prefix = "video" if identity in vn_ui_videos else "spine"
             # Compare two effective configurations, never an old request with
             # the candidate: polling may have an unrelated request pending.
@@ -113,42 +113,47 @@ export const uiPropertyBatchRuntime = `    def vn_ui_property_batch_put(values, 
                 effects["spines"][identity] = vns_spine.snapshot(identity, task, layout_rows, strict=True, get=get, assigned=set(candidates) | targets)
         return effects
 
-    def vn_ui_property_batch_prepare(component_id, writes):
+    def vn_ui_property_groups_prepare(groups):
         import builtins
-        if not isinstance(component_id, str) or component_id not in vn_ui_defaults:
-            raise Exception("蓝图引用的界面组件不存在。")
-        # Store.list is RevertableList. The Python bases accept it and native
-        # lists from external callers without consuming arbitrary iterables.
-        if not isinstance(writes, (builtins.list, builtins.tuple)) or not 1 <= len(writes) <= ${maxBlueprintUiPropertyRows}:
-            raise Exception("一次设置需要 1～${maxBlueprintUiPropertyRows} 项属性。")
-        info = vn_ui_controls.get(component_id)
         rows, keys = [], set()
-        for row in writes:
-            if not isinstance(row, (builtins.tuple, builtins.list)) or len(row) != 3 or not isinstance(row[0], str):
-                raise Exception("组件属性批量写入格式无效。")
-            property, value, write_mode = row
-            vn_ui_property_validate_value(component_id, property, value)
-            if write_mode not in ("override", "source"):
-                raise Exception("请选择临时覆盖或修改绑定源。")
-            canonical = info["primary"] if info and property in vn_ui_control_value_properties else property
-            if canonical in keys:
-                raise Exception("同一次设置不能重复写入同一属性；当前值、比例和选项索引属于同一项。")
-            keys.add(canonical)
-            control = vn_ui_property_control(component_id, canonical)
-            if control is not None and control["mode"] == "follow":
-                raise Exception("“" + vn_ui_property_info[canonical]["name"] + "”正单向跟随参数；本次设置不会写入任何一项。")
-            if write_mode == "source" and control is None and not (info and canonical == info["primary"]):
-                raise Exception("此属性没有可写的控件值绑定源。")
-            rows.append((property, canonical, value, write_mode, control))
+        for component_id, writes in groups:
+            if not isinstance(component_id, str) or component_id not in vn_ui_defaults:
+                raise Exception("蓝图引用的界面组件不存在。")
+            if not isinstance(writes, (builtins.list, builtins.tuple)) or not 1 <= len(writes) <= ${maxBlueprintUiPropertyRows}:
+                raise Exception("一次设置需要 1～${maxBlueprintUiPropertyRows} 项属性。")
+            info = vn_ui_controls.get(component_id)
+            for row in writes:
+                if not isinstance(row, (builtins.tuple, builtins.list)) or len(row) != 3 or not isinstance(row[0], str):
+                    raise Exception("组件属性批量写入格式无效。")
+                property, value, write_mode = row
+                vn_ui_property_validate_value(component_id, property, value)
+                if write_mode not in ("override", "source"):
+                    raise Exception("请选择临时覆盖或修改绑定源。")
+                canonical = info["primary"] if info and property in vn_ui_control_value_properties else property
+                key = (component_id, canonical)
+                if key in keys:
+                    raise Exception("同一次设置不能重复写入同一属性；当前值、比例和选项索引属于同一项。")
+                keys.add(key)
+                control = vn_ui_property_control(component_id, canonical)
+                if control is not None and control["mode"] == "follow":
+                    raise Exception("“" + vn_ui_property_info[canonical]["name"] + "”正单向跟随参数；本次设置不会写入任何一项。")
+                if write_mode == "source" and control is None and not (info and canonical == info["primary"]):
+                    raise Exception("此属性没有可写的控件值绑定源。")
+                if write_mode == "source" and info and info.get("route") and not vn_ui_control_binding_active(component_id):
+                    raise Exception("该输入的控制器已停用，无法写入绑定源。")
+                if write_mode == "source" and info and info.get("pageOutput") and canonical == info["primary"]:
+                    raise Exception("请通过设置页面结果节点写入此接口。")
+                rows.append((component_id, property, canonical, value, write_mode, control))
 
         parameter_values, local_values, source_values, preference_values = {}, {}, {}, {}
         clear_overrides = set()
         def prepare_value(row, value):
-            property, canonical, original, write_mode, control = row
+            component_id, property, canonical, original, write_mode, control = row
             vn_ui_property_validate_value(component_id, canonical, value)
             if control is not None:
                 vn_ui_property_batch_put(parameter_values, control["parameterId"], value, "多项属性正同步同一参数，不能在同一次操作中写入不同的值。")
             elif write_mode == "source":
+                info = vn_ui_controls[component_id]
                 if info.get("parameterId"):
                     vn_ui_property_batch_put(parameter_values, info["parameterId"], value, "多项属性正写入同一参数，不能在同一次操作中写入不同的值。")
                 else:
@@ -162,7 +167,7 @@ export const uiPropertyBatchRuntime = `    def vn_ui_property_batch_put(values, 
         # all non-ratio writes first, then resolve ratios against that candidate.
         ratios, ratio_ranges = [], {}
         for row in rows:
-            property, canonical, value, write_mode, control = row
+            component_id, property, canonical, value, write_mode, control = row
             if property == "normalizedValue":
                 ratios.append(row)
                 continue
@@ -172,11 +177,13 @@ export const uiPropertyBatchRuntime = `    def vn_ui_property_batch_put(values, 
                     raise Exception("选项索引必须指向现有选项；-1 只表示当前值没有匹配项。")
                 value = options[int(value)]["value"]
             prepare_value(row, value)
-        for row in ratios:
+        for component_id, property, canonical, value, write_mode, control in ratios:
             span = vn_ui_control_range(component_id, parameter_values=parameter_values, local_values=local_values)
             vn_ui_control_validate_range(component_id, span)
-            ratio_ranges[row[1]] = span
-            prepare_value(row, vn_ui_range_from_ratio(span, row[2], info.get("instantAtEnd", False)))
+            ratio_ranges[component_id, canonical] = span
+        for row in ratios:
+            component_id, property, canonical, value, write_mode, control = row
+            prepare_value(row, vn_ui_range_from_ratio(ratio_ranges[component_id, canonical], value, vn_ui_controls[component_id].get("instantAtEnd", False)))
 
         vn_parameter_validate_values(parameter_values)
         preferences = [vn_preference_validate(key, value, character_id, require_available=True) for (key, character_id), value in preference_values.items()]
@@ -198,22 +205,25 @@ export const uiPropertyBatchRuntime = `    def vn_ui_property_batch_put(values, 
             elif not parameter_id and preference_key in preference_values: candidates[identity, primary] = preference_values[preference_key]
 
         for row in rows:
-            property, canonical, original, write_mode, control = row
+            component_id, property, canonical, original, write_mode, control = row
+            info = vn_ui_controls.get(component_id)
             if info and canonical == info["primary"]:
                 value = vn_ui_property_candidate(component_id, canonical, parameter_values, candidates)
                 if not vn_ui_control_valid_value(component_id, value, parameter_values=parameter_values, local_values=candidates):
                     raise Exception("控件值的类型、范围、选项或输入长度不符合本次设置后的绑定要求。")
                 if property == "normalizedValue":
                     span = vn_ui_control_range(component_id, parameter_values=parameter_values, local_values=candidates)
-                    if span != ratio_ranges[canonical]:
+                    if span != ratio_ranges[component_id, canonical]:
                         raise Exception("当前值的同步参数同时改变了比例范围；请改用实际当前数值设置。")
-        targets = {(component_id, canonical) for property, canonical, value, write_mode, control in rows}
-        changes = vn_ui_property_validate_changes(parameter_values, candidates, targets, strict_controls=True)
-        effects = vn_ui_property_batch_effects(component_id, parameter_values, candidates, targets)
+        changes = vn_ui_property_validate_changes(parameter_values, candidates, keys, strict_controls=True)
+        effects = vn_ui_property_batch_effects(parameter_values, candidates, keys)
         return (parameter_values, local_values, changes), preferences, clear_overrides, effects
 
-    def vn_ui_set_many(component_id, writes):
-        prepared, preferences, clear_overrides, effects = vn_ui_property_batch_prepare(component_id, writes)
+    def vn_ui_property_batch_prepare(component_id, writes):
+        return vn_ui_property_groups_prepare(((component_id, writes),))
+
+    def vn_ui_property_apply_batch(batch):
+        prepared, preferences, clear_overrides, effects = batch
         # Do not sample live animations between RHS evaluation and commit. A
         # successful assignment takes ownership; rejection changes no driver.
         vn_ui_property_commit(prepared, notify=False, clear_overrides=clear_overrides, preferences=preferences)
@@ -221,5 +231,21 @@ export const uiPropertyBatchRuntime = `    def vn_ui_property_batch_put(values, 
         vn_parameter_flush_animations()
         renpy.retain_after_load()
         renpy.restart_interaction()
+
+    def vn_ui_set_many(component_id, writes):
+        vn_ui_property_apply_batch(vn_ui_property_batch_prepare(component_id, writes))
+
+    def vn_ui_set_script_targets(writes, public_targets, require_target):
+        grouped = {}
+        for component_id, property, value in writes:
+            if component_id not in public_targets or property not in ("text", "numberValue"):
+                raise Exception("脚本只能写入本次实例公开的目标组件。")
+            grouped.setdefault(component_id, {})[property] = value
+        if not grouped: return
+        for component_id in grouped: require_target(component_id)
+        groups = [(component_id, [(property, value, "override") for property, value in values.items()]) for component_id, values in grouped.items()]
+        batch = vn_ui_property_groups_prepare(groups)
+        for component_id in grouped: require_target(component_id)
+        vn_ui_property_apply_batch(batch)
 
 `;

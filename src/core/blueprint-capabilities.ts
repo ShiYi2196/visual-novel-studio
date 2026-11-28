@@ -1,10 +1,10 @@
-import type { BlueprintGraph, Project, VariableValue } from './model';
+import type { BlueprintGraph, BlueprintValue, Project } from './model';
 import { blueprintCapabilityNames, blueprintEnvironments, type BlueprintEnvironment } from './blueprint-capability-types';
 import { blueprintNodeCapabilitySummary, callableBlueprintCapabilities, type CapabilityNode } from './blueprint-execution-analysis';
 export { blueprintCapabilityNames, blueprintEnvironments, blueprintNodeCapabilities, type BlueprintCapability, type BlueprintEnvironment } from './blueprint-capability-types';
 
 /** A callable summary starts at the call entry, never at unrelated UI events. */
-export function blueprintCapabilitySummary(project: Project, graph: BlueprintGraph, inputs?: Record<string, VariableValue>) {
+export function blueprintCapabilitySummary(project: Project, graph: BlueprintGraph, inputs?: Record<string, BlueprintValue>) {
   return callableBlueprintCapabilities(project, graph, inputs);
 }
 export function blueprintRequiredCapabilities(project: Project, graph: BlueprintGraph) {

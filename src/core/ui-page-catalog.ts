@@ -8,18 +8,20 @@ interface PageDefinition {
   menu?: string;
   /** Ren'Py still needs these hosts even when author controls are disabled. */
   keepHost?: boolean;
+  /** Shown over the running story; the host draws no backdrop for the page. */
+  overStage?: boolean;
   openProblem?: string;
 }
 
 /** Names, addresses and authoring groups share one registry. Saved IDs stay stable. */
 export const builtinUiPages: Record<BuiltinUiPage, PageDefinition> = {
   main: { name: '标题', group: 'common', hosts: ['main_menu'], openProblem: '标题页面由启动流程或“返回标题”系统操作进入。' },
-  say: { name: '对话', group: 'common', hosts: ['say'], keepHost: true, openProblem: '对话模板需要当前台词，请使用剧情对话或“开始对白”。' },
-  choice: { name: '选项', group: 'common', hosts: ['choice'], keepHost: true, openProblem: '选项模板需要剧情提供的选项数据，请使用剧情选项。' },
+  say: { name: '对话', group: 'common', hosts: ['say'], keepHost: true, overStage: true, openProblem: '对话模板需要当前台词，请使用剧情对话或“开始对白”。' },
+  choice: { name: '选项', group: 'common', hosts: ['choice'], keepHost: true, overStage: true, openProblem: '选项模板需要剧情提供的选项数据，请使用剧情选项。' },
   save: { name: '存读档', group: 'common', hosts: ['save', 'load'], menu: 'load' },
   preferences: { name: '设置', group: 'common', hosts: ['preferences'], menu: 'preferences' },
   history: { name: '对话历史', group: 'common', hosts: ['history'], menu: 'history' },
-  messageBox: { name: '确认对话框', group: 'common', hosts: ['confirm'], keepHost: true, openProblem: '确认对话框需要确定/取消上下文，请使用“确认提示”。' },
+  messageBox: { name: '确认对话框', group: 'common', hosts: ['confirm'], keepHost: true, overStage: true, openProblem: '确认对话框需要确定/取消上下文，请使用“确认提示”。' },
   gallery: { name: '画廊', group: 'common', hosts: ['gallery'], menu: 'gallery' },
   musicRoom: { name: '音乐室', group: 'common', hosts: ['music_room'], menu: 'music_room' },
   voiceCollection: { name: '语音收藏', group: 'common', hosts: ['voice_collection'], menu: 'voice_collection' },
@@ -30,7 +32,7 @@ export const builtinUiPages: Record<BuiltinUiPage, PageDefinition> = {
   staff: { name: '制作人员', group: 'optional', hosts: ['staff_roll'], menu: 'staff_roll' },
   keyboard: { name: '虚拟键盘', group: 'optional', hosts: ['input'], keepHost: true, openProblem: '输入模板需要文字输入上下文。' },
   gameOver: { name: '游戏结束', group: 'optional', hosts: ['vn_game_over'], openProblem: '游戏结束模板由剧情结束流程进入。' },
-  chapterTitle: { name: '章节标题', group: 'legacy', hosts: ['vn_chapter_title'], keepHost: true, openProblem: '这是旧版章节布局。当前章节演出请在对应时间轴中编辑；这里的修改不会同步到已生成的时间轴。' },
+  chapterTitle: { name: '章节标题', group: 'legacy', hosts: ['vn_chapter_title'], keepHost: true, overStage: true, openProblem: '这是旧版章节布局。当前章节演出请在对应时间轴中编辑；这里的修改不会同步到已生成的时间轴。' },
 };
 
 export const uiActionPages: Partial<Record<NonNullable<UiComponent['action']>, BuiltinUiPage>> = {

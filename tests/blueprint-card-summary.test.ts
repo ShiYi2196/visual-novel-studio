@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { AuthoringIndexCache } from '../src/core/authoring-index';
 import { blueprintCardSummary } from '../src/core/blueprint-card-summary';
+import { setBlueprintTransformField } from '../src/core/blueprint-ui-transform';
 import { blueprintCatalog, blueprintNodeDefaults, blueprintPin, createBlueprintGraph, synchronizeBlueprintNodeValuePins } from '../src/core/blueprint';
 import { createProject, type BlueprintNode, type UiComponent, type VariableValue } from '../src/core/model';
 
@@ -39,6 +40,21 @@ test('summaries identify authored operations and never evaluate a linked live in
   assert.ok(!f.summary(delay)?.includes('8000'));
   assert.ok(!f.summary(delay)?.includes('99'), 'the variable initial value is not the runtime value');
   math.properties.operation = 'future_operation'; assert.match(f.summary(math)!, /运算方式无效/);
+});
+
+test('transform summaries show only supplied fields and describe a linked source instead of its fallback', () => {
+  const { add, connect, summary } = fixture(), transform = add('makeUiTransform');
+  assert.equal(summary(transform), '沿用对象设计');
+  for (const field of ['x', 'width', 'opacity'] as const) setBlueprintTransformField(transform, field, true);
+  assert.equal(summary(transform), '沿用对象设计');
+  transform.properties.opacity = 0;
+  assert.equal(summary(transform), '不透明度 0');
+  const source = add('getVariable', { scope: 'project', variableId: 'score' });
+  connect(source, transform, 'x');
+  const linked = '横向位置 来自：作品状态 · 得分 · 不透明度 0';
+  assert.equal(summary(transform), linked);
+  transform.properties.x = 12345;
+  assert.equal(summary(transform), linked);
 });
 
 test('fixed and linked reference values resolve readable names without leaking missing IDs', () => {

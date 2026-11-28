@@ -3,12 +3,14 @@ import path from 'node:path';
 import { projectSchema } from '../src/core/model';
 import { validateProject } from '../src/core/validate';
 import { addAihongMusic, aihongMusicTracks } from './lib/aihong-music';
+import { requireLegacyAihongLayout } from './lib/aihong-legacy-layout';
 
 const source = 'E:/Project/Model/SLY/T/Assets/Resources/starveling/sound/BGM';
 for (const directory of ['resources/templates/aihong', 'artifacts/aihong-template']) {
   const file = path.join(directory, 'project.vns.json');
   const project = projectSchema.parse(JSON.parse(await fs.readFile(file, 'utf8')));
   if (project.id !== 'project_aihong_ui_template') throw new Error(`Unexpected template: ${file}`);
+  requireLegacyAihongLayout(project);
   addAihongMusic(project);
   for (const [, name] of aihongMusicTracks) await fs.access(path.join(source, name + '.ogg'));
   for (const [index, [, name]] of aihongMusicTracks.entries()) {

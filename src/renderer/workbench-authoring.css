@@ -1,0 +1,51 @@
+:root {
+  --author-control-height: 28px;
+  --author-control-radius: 5px;
+  --author-gap: 6px;
+  --author-label-size: 12px;
+}
+
+.app-header .view-tabs .reorderable-tabs { align-items: center; gap: 3px; padding: 3px; }
+.app-header .reorderable-tabs > button {
+  min-height: var(--author-control-height); height: auto; gap: var(--author-gap); padding: 6px 9px;
+  border: 1px solid transparent; border-radius: var(--author-control-radius); background: transparent;
+  color: var(--editor-toolbar-text); line-height: 1.3;
+}
+[data-editor-theme] .app-header .reorderable-tabs > button.active {
+  border-color: var(--editor-border); color: var(--editor-selection-text); background: var(--editor-selection);
+  box-shadow: inset 0 -2px var(--editor-selection-text);
+}
+.app-header .reorderable-tabs > button:focus-visible { outline: 2px solid var(--editor-toolbar-text); outline-offset: 0; }
+.app-header .header-actions > :is(.icon-button, .small-button, .preview-button) { min-height: var(--author-control-height); border-radius: var(--author-control-radius); }
+.app-header .project-title { flex: 1 1 152px; min-width: 68px; justify-content: flex-end; }
+.app-header .project-title > .workbench-save-state {
+  display: inline-flex; flex: none; align-items: center; gap: 4px; white-space: nowrap;
+  border: 0; padding: 2px 0; font-size: 11px; color: var(--editor-toolbar-muted);
+}
+.app-header .project-title > .workbench-save-state[data-unsaved="true"] { color: var(--editor-toolbar-text); font-weight: 600; }
+.workbench-save-state .dirty-dot { width: 6px; height: 6px; background: currentColor; }
+.status-bar .status-message { color: var(--editor-toolbar-text); }
+.status-bar .status-message svg { flex: none; }
+.toolbar-menu-items { max-height: min(320px, 52vh); overflow-y: auto; overscroll-behavior: contain; color: var(--editor-panel-text); }
+.toolbar-menu-items button:focus-visible { outline-offset: -2px; }
+.workbench-form-notice { display: grid; justify-items: start; gap: var(--author-gap); margin-block: 10px; border-inline-start: 3px solid var(--editor-panel-text); padding-inline-start: 10px; font-size: var(--author-label-size); overflow-wrap: anywhere; }
+.workbench-shortcuts { margin-block-start: 12px; }
+.workbench-shortcuts dl { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; font-size: var(--author-label-size); }
+.workbench-shortcuts dd { margin: 0; text-align: end; }
+dialog.author-dialog-host { border: 0; margin: auto; padding: 0; width: fit-content; max-width: calc(100% - 24px); height: fit-content; max-height: calc(100% - 24px); overflow: visible; color: var(--editor-panel-text); background: none; backdrop-filter: none; }
+dialog.author-dialog-host:not([open]) { display: none; }
+dialog.author-dialog-host[open] { display: block; }
+dialog.author-dialog-host::backdrop { background: rgb(0 0 0 / .48); }
+dialog.author-dialog-host > .dialog { width: min(420px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overscroll-behavior: contain; }
+
+@media (max-width: 1160px) {
+  .app-shell > .app-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'title actions' 'tabs tabs'; align-items: center; gap: 2px 8px; height: auto; padding: 3px 8px; }
+  .app-shell > .app-header .project-title { grid-area: title; display: flex; justify-content: flex-start; min-width: 0; max-width: none; }
+  .app-shell > .app-header .header-actions { grid-area: actions; }
+  .app-shell > .app-header .view-tabs { grid-area: tabs; min-height: 32px; height: auto; border-top: 1px solid var(--editor-border); }
+  .app-shell > .app-header .reorderable-tabs { flex: 1; }
+  .app-shell > .app-header .reorderable-tabs > button { font-size: var(--author-label-size); padding-block: 4px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-header .reorderable-tabs > button, .app-shell .field-help > summary { transition: none; }
+}

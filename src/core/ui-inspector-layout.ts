@@ -1,10 +1,65 @@
-import type { UiComponent } from './model';
-import { uiLayoutPropertyFields, uiLayoutValues } from './ui-layout';
+import type { Project, UiComponent } from './model';
+import { applyUiDesignProperty, resetUiDesignProperty } from './ui-design-properties';
+import { uiLayoutProblem, uiLayoutPropertyFields, uiLayoutValues } from './ui-layout';
 
 export type UiInspectorLayoutProperty = keyof typeof uiLayoutPropertyFields;
 export const uiInspectorTransformProperties = ['layoutRotation', 'scaleX', 'scaleY', 'anchorX', 'anchorY', 'pivotX', 'pivotY'] as const;
 export const uiInspectorPaddingProperties = ['paddingLeft', 'paddingRight', 'paddingTop', 'paddingBottom'] as const;
 export const uiInspectorContainerProperties = ['layoutFlow', 'childGap', ...uiInspectorPaddingProperties, 'clipChildren', 'scrollMode', 'scrollX', 'scrollY'] as const;
+export const uiAnchorPresets = [
+  { x: 0, y: 0, label: '左上' }, { x: 0.5, y: 0, label: '上中' }, { x: 1, y: 0, label: '右上' },
+  { x: 0, y: 0.5, label: '左中' }, { x: 0.5, y: 0.5, label: '居中' }, { x: 1, y: 0.5, label: '右中' },
+  { x: 0, y: 1, label: '左下' }, { x: 0.5, y: 1, label: '下中' }, { x: 1, y: 1, label: '右下' },
+] as const;
+
+export interface UiAnchorPresetResult {
+  applied: boolean;
+  skippedAxes: ('x' | 'y')[];
+  reason?: string;
+}
+
+export function applyUiAnchorPreset(project: Project, component: UiComponent, anchorX: number, anchorY: number): UiAnchorPresetResult {
+  const problem = uiLayoutProblem(component);
+  if (problem) return { applied: false, skippedAxes: [], reason: problem };
+  if (component.propertyControls?.anchorX || component.propertyControls?.anchorY) {
+    return { applied: false, skippedAxes: [], reason: '位置参照点已关联参数，请先解除关联后再切换九宫格。' };
+  }
+  const current = uiLayoutValues(component);
+  const deltaX = current.anchorX - anchorX;
+  const deltaY = current.anchorY - anchorY;
+  if (Math.abs(deltaX) < 1e-9 && Math.abs(deltaY) < 1e-9) {
+    return { applied: false, skippedAxes: [] };
+  }
+  if (anchorX === 0) resetUiDesignProperty(component, 'anchorX');
+  else applyUiDesignProperty(project, component, 'anchorX', anchorX);
+  if (anchorY === 0) resetUiDesignProperty(component, 'anchorY');
+  else applyUiDesignProperty(project, component, 'anchorY', anchorY);
+  const skippedAxes: ('x' | 'y')[] = [];
+  if (Math.abs(deltaX) >= 1e-9) {
+    if (component.propertyControls?.x) skippedAxes.push('x');
+    else applyUiDesignProperty(project, component, 'x', Number((component.x + deltaX).toFixed(6)));
+  }
+  if (Math.abs(deltaY) >= 1e-9) {
+    if (component.propertyControls?.y) skippedAxes.push('y');
+    else applyUiDesignProperty(project, component, 'y', Number((component.y + deltaY).toFixed(6)));
+  }
+  return { applied: true, skippedAxes };
+}
+
+export function hasUiArrangeSettings(component: UiComponent): boolean {
+  const layout = uiLayoutValues(component);
+  return layout.flow !== 'absolute'
+    || hasUiInspectorLayoutValue(component, 'childGap')
+    || uiInspectorPaddingProperties.some(property => hasUiInspectorLayoutValue(component, property));
+}
+
+export function hasUiScrollSettings(component: UiComponent): boolean {
+  const layout = uiLayoutValues(component);
+  return layout.clip
+    || layout.scroll !== 'none'
+    || hasUiInspectorLayoutValue(component, 'scrollX')
+    || hasUiInspectorLayoutValue(component, 'scrollY');
+}
 
 export function hasUiInspectorLayoutValue(component: UiComponent, property: UiInspectorLayoutProperty) {
   return component.layout?.[uiLayoutPropertyFields[property]] !== undefined;

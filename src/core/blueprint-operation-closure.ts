@@ -15,6 +15,7 @@ export function visitBlueprintOperationClosure(project: Project, rootGraph: Blue
   const problems: BlueprintClosureProblem[] = [], seen = new Set<string>(), contexts = new Set<string>();
   const enter = (graph: BlueprintGraph, root: BlueprintNode | undefined, inputs: Map<string, StaticBlueprintValue>, stack: string[]) => {
     if (stack.includes(graph.id)) { problems.push({ graphId: graph.id, nodeId: root?.id, kind: 'recursion' }); return; }
+    if (graph.script || graph.native) { options.onGraph?.(graph); return; }
     if (!root) { problems.push({ graphId: graph.id, kind: 'missingEntry' }); return; }
     const key = JSON.stringify([graph.id, root.id, [...inputs].map(([id, value]) => [id, value === unknown ? ['unknown'] : value === undefined ? ['absent'] : value])]);
     if (contexts.has(key)) return;

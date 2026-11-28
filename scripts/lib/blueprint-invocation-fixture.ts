@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { defaultPageParts } from './default-page-parts';
 import { createProject, newNode, type BlueprintGraph, type BlueprintNode, type UiComponent } from '../../src/core/model';
 import { blueprintNodeDefaults, blueprintPin, connectBlueprintPins, createBlueprintGraph, synchronizeBlueprintSignatures } from '../../src/core/blueprint';
 import { createCustomUiPage } from '../../src/core/game-flow';
@@ -32,7 +33,7 @@ export function createBlueprintInvocationFixture() {
     g.exposedOutputs.push(blueprintPin('value', '返回值', 'output', type, type === 'number' ? 0 : '')); return node(g, 'setOutput', { outputId: 'value' });
   };
   const wait = (g: BlueprintGraph, seconds: BlueprintNode) => { const n = node(g, 'delay'); wire(g, seconds, n, 'value', 'seconds'); return n; };
-  const root = createCustomUiPage(project, '调用隔离控制页'); root.components[0].y = .08;
+  const root = createCustomUiPage(project, '调用隔离控制页'); defaultPageParts(root).titleObject.y = .08;
   const childA = createCustomUiPage(project, '调用 A 的返回页'), childB = createCustomUiPage(project, '调用 B 的返回页');
   for (const [page, result] of [[childA, 'A'], [childB, 'B']] as const) {
     const events = project.blueprints.find(g => g.uiPageId === page.id)!;

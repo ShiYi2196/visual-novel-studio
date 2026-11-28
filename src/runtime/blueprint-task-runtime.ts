@@ -1,6 +1,8 @@
 /** Rollback-aware task scopes shared by nested labels, not by unrelated UI callbacks. */
 export const blueprintTaskRuntime = `default vn_bp_task = None
 default vn_bp_wait = None
+default vn_ui_component_epochs = {}
+default vn_ui_component_observed = {}
 
 init python:
     def vn_bp_task_create(page_id=None, create_native=True):
@@ -9,7 +11,8 @@ init python:
         if page_id is None and vn_minigame_finished is None:
             page_id = vn_minigames.get((vn_minigame_context or {}).get("minigameId"), {}).get("uiPageId")
         page = page_id if page_id in vn_custom_pages or page_id in vn_ui_native_page_screens else None
-        native = vn_ui_native_page_scope(page, create_native) if page in vn_ui_native_page_screens else None
+        native = vn_ui_confirmation_current(page) if page else None
+        if not native and page in vn_ui_native_page_screens: native = vn_ui_native_page_scope(page, create_native)
         token = native.get("token") if native else vn_ui_page_token(page) if page else None
         game = None
         # Minigame pages predate page sessions and retain their own lifetime.
@@ -23,6 +26,11 @@ init python:
     def vn_bp_task_alive(task):
         if task is None:
             return True
+        if (task.get("componentLeases") or task.get("componentInstance") or task.get("buttonId")) and not vn_ui_component_task_alive(task):
+            return False
+        if task.get("componentParent") and not vn_bp_task_alive(task["componentParent"]): return False
+        if task.get("componentInstance") and vn_script_instance_graphs.get((task.get("page"),) + tuple(task["componentInstance"])) != task.get("componentGraph"):
+            return False
         if task.get("async") and not vn_bp_async_active(vn_bp_async_tasks.get(task["async"], {})):
             return False
         if (task.get("flow") or {}).get("cancelled", False):
@@ -30,12 +38,27 @@ init python:
         page = task.get("page")
         if not page:
             return True
-        if page in vn_ui_native_page_screens:
+        if task.get("native") or page in vn_ui_native_page_screens:
             return vn_ui_native_page_alive(task.get("native"))
         if task.get("minigame") is not None:
             context = vn_minigame_context or {}
             return vn_minigame_finished is None and task["minigame"] == (context.get("minigameId"), context.get("runKey"), context.get("token"))
         return page in vn_ui_open_pages and task.get("pageToken") is not None and task["pageToken"] == vn_ui_page_token(page)
+
+    def vn_ui_waiting_button_callbacks(task):
+        callbacks, seen = set(), set()
+        while task and task.get("page"):
+            page = task["page"]
+            identity = (page, task.get("pageToken"))
+            if identity in seen:
+                break
+            seen.add(identity)
+            native = task.get("native")
+            session = native or vn_ui_page_sessions.get(page) or {}
+            task = session.get("parentTask")
+            if task and task.get("buttonEvent") and (native or vn_ui_open_pages.get(page) == "waiting"):
+                callbacks.add(task["buttonEvent"])
+        return callbacks
 
     def vn_bp_protect_flow_skip(task):
         flow = (task or {}).get("flow") or {}
@@ -152,12 +175,13 @@ init python:
             renpy.context().vn_bp_active_wait = None
 
     class VnUiActions(Action, DictEquality):
-        def __init__(self, page_id, actions):
+        def __init__(self, page_id, actions, component_id=None):
             self.page_id = page_id
             self.actions = actions
+            self.component_id = component_id
 
         def __call__(self):
-            task = vn_bp_task_create(self.page_id)
+            task = vn_ui_component_bind_task(vn_bp_task_create(self.page_id), getattr(self, "component_id", None))
             result = None
             for action in self.actions:
                 if not vn_bp_task_alive(task):

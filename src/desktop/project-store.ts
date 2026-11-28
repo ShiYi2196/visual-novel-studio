@@ -6,11 +6,13 @@ import { assetFiles, blueprintNodeSchema, projectSchema, type Asset, type AssetC
 import { assetCategoryNames, ensureAssetAssignments, ensureResourceFolders, inferAssetCategory } from '../core/asset-library';
 import type { ProjectRecoveryOptions, ProjectSession } from '../core/bridge';
 import { projectDraftSchema } from '../core/project-draft-schema';
+import { checkProjectFormatError, projectFormatVersion, requireProjectFormat, UnsupportedProjectFormatError, withStoredTextFormat } from '../core/project-format';
+import { copyProjectRuntimeExtensions } from './runtime-extension-library';
 import { applyUiDraft } from '../core/ui-draft';
 import { sameProjectValue } from '../core/project-history';
 import { pngMetadataAsync, withPortraitMetadata } from './image-metadata';
-import { legacyTemplateFlowText, repairTemplateFlow, repairTemplateFlowDraft, repairTemplateVoiceCollection, templateFlowFontId, legacyTemplateVoiceArtwork, templateVoiceArtworkAssetIds, restoreTemplateVoiceArtwork } from '../core/template-repairs';
-import { legacyTemplateHistory, repairTemplateHistory, historyTemplateAssets } from '../core/template-history';
+import { repairTemplateFlow, repairTemplateFlowDraft, repairTemplateVoiceCollection, restoreTemplateVoiceArtwork } from '../core/template-repairs';
+import { repairTemplateHistory } from '../core/template-history';
 import { migrateStandaloneNames, normalizeChapterPerformances } from '../core/standalone-performance';
 import { normalizeChapterCompositions } from '../core/chapter-composition';
 import { migrateLegacyEndings } from '../core/ending-migration';
@@ -25,6 +27,11 @@ import { upgradeChapterPresetSlots } from '../core/chapter-preset-slots';
 import { upgradeChapterPresetTypography } from '../core/chapter-preset-typography';
 import { consolidateChapterPresets } from '../core/chapter-preset-catalog';
 import { normalizeProjectResources } from '../core/project-resources';
+import { migrateLegacyUiPagePins } from '../core/ui-page-pin-migration';
+import { upgradeExtensionState } from '../core/extension-state';
+import { extensionMediaDigest, isExtensionMediaPath } from '../core/extension-package';
+import { repairLegacyTemplateAssets, type LegacyTemplateCompatibilitySources } from './legacy-template-compatibility';
+import { isResolvedSharedMedia } from './shared-extension-media';
 
 const MAX_PROJECT_BYTES = 32 * 1024 * 1024;
 export const PROJECT_FILENAME = 'project.vns.json';
@@ -75,11 +82,7 @@ export async function atomicWrite(file: string, contents: string, createDirector
   }
 }
 
-/** A readable but unsupported document is not a crashed write. Falling back to
- * an older autosave/previous file could silently erase its unknown nodes. */
-export class UnsupportedProjectFormatError extends Error {
-  constructor(message: string) { super(message); this.name = 'UnsupportedProjectFormatError'; }
-}
+export { UnsupportedProjectFormatError };
 const supportedBlueprintNodeTypes = new Set<string>(blueprintNodeSchema.shape.type.options);
 function checkBlueprintFormat(source: Record<string, unknown>) {
   for (const collection of ['blueprints', 'timelinePresets']) {
@@ -110,16 +113,20 @@ async function preserveMigrationSource(file: string) {
 function checkProjectFormat(input: unknown): Record<string, unknown> {
   if (!input || typeof input !== 'object') throw new Error('项目文件不是有效的对象。');
   const source = input as Record<string, unknown>;
-  if (source.schemaVersion !== 0 && source.schemaVersion !== 1) throw new UnsupportedProjectFormatError('项目由不兼容的版本创建，请使用支持该格式的编辑器；原文件保持不变，不会自动使用旧备份。');
+  if (source.schemaVersion !== 0 && !projectFormatVersion.safeParse(source.schemaVersion).success) throw new UnsupportedProjectFormatError('项目由不兼容的版本创建，请使用支持该格式的编辑器；原文件保持不变，不会自动使用旧备份。');
+  if (source.extensions !== undefined && ((source.schemaVersion as number) < 4 || !source.extensions || typeof source.extensions !== 'object' || !('formatVersion' in source.extensions) || ![1, 2].includes(source.extensions.formatVersion as number))) throw new UnsupportedProjectFormatError('不支持此项目扩展记录的版本。请使用支持该格式的编辑器，原文件和备份保持不变。');
   checkBlueprintFormat(source);
   return source;
 }
 export function parseProject(input: unknown): { project: Project; migrated: boolean } {
-  const source = checkProjectFormat(input);
-  const migrated = source.schemaVersion === 0;
-  const candidate = migrated ? { ...source, schemaVersion: 1, name: source.name ?? source.title, version: source.version ?? '1.0.0' } : source;
+  const stored = checkProjectFormat(input), source = upgradeExtensionState(stored);
+  const original = source.schemaVersion === 0;
+  // Rewritten extension records also count as a migration, so the file as it was is kept beside the upgraded one.
+  const migrated = original || source !== stored;
+  const candidate = original ? { ...source, schemaVersion: 1, name: source.name ?? source.title, version: source.version ?? '1.0.0' } : source;
   const result = projectSchema.safeParse(candidate);
   if (!result.success) {
+    checkProjectFormatError(result.error);
     const first = result.error.issues[0];
     throw new Error(`项目数据无效：${first.path.join('.')} ${first.message}`);
   }
@@ -140,7 +147,8 @@ export function parseProject(input: unknown): { project: Project; migrated: bool
   const chapterCatalogConverted = consolidateChapterPresets(result.data);
   const playbackSyntaxConverted = migratePlaybackSyntax(result.data);
   const resourcesSeparated = normalizeProjectResources(result.data);
-  return { project: result.data, migrated: migrated || endingsConverted || chaptersConverted || standaloneNamesConverted || performanceSyntaxConverted || chapterCompositionsConverted || chapterBlueprintsConverted || chapterCallsConverted || chapterEntrypointsConverted || chapterSlotsConverted || chapterTypographyConverted || chapterCatalogConverted || playbackSyntaxConverted || resourcesSeparated };
+  const pagePinsConverted = migrateLegacyUiPagePins(result.data);
+  return { project: result.data, migrated: migrated || endingsConverted || chaptersConverted || standaloneNamesConverted || performanceSyntaxConverted || chapterCompositionsConverted || chapterBlueprintsConverted || chapterCallsConverted || chapterEntrypointsConverted || chapterSlotsConverted || chapterTypographyConverted || chapterCatalogConverted || playbackSyntaxConverted || resourcesSeparated || pagePinsConverted };
 }
 
 async function readJson(file: string, limit = MAX_PROJECT_BYTES): Promise<unknown> {
@@ -149,7 +157,7 @@ async function readJson(file: string, limit = MAX_PROJECT_BYTES): Promise<unknow
   return JSON.parse(await fs.readFile(file, 'utf8'));
 }
 
-export async function loadProject(file: string, templateRoot?: string): Promise<ProjectSession> {
+export async function loadProject(file: string, compatibilitySources: LegacyTemplateCompatibilitySources = [], expectedProjectId?: string): Promise<ProjectSession> {
   let project: Project | undefined;
   let originalError: unknown;
   let migrated = false, migrationSource = file;
@@ -169,61 +177,30 @@ export async function loadProject(file: string, templateRoot?: string): Promise<
       // Validate the complete envelope before accepting either half. Incomplete
       // UI bindings are recoverable, but cannot weaken normal save validation.
       if (auto.uiDraft !== undefined) checkProjectFormat(auto.uiDraft);
-      const draft = auto.uiDraft === undefined ? undefined : projectDraftSchema.parse(auto.uiDraft);
+      const draft = auto.uiDraft === undefined ? undefined : projectDraftSchema.parse(upgradeExtensionState(auto.uiDraft));
       if (draft && draft.id !== candidate.project.id) throw new Error('界面恢复草稿不属于此工程。');
-      const repairedDraft = draft ? repairTemplateFlowDraft(projectDraftSchema.parse(auto.project), draft) : undefined;
+      const repairedDraft = draft ? repairTemplateFlowDraft(projectDraftSchema.parse(upgradeExtensionState(auto.project)), draft) : undefined;
       recoveredProjectDirty = auto.projectDirty !== false || !project || !sameProjectValue(project, candidate.project) || candidate.migrated;
-      recoveredDraft = repairedDraft ? { base: candidate.project, value: repairedDraft } : undefined;
+      recoveredDraft = repairedDraft ? { base: structuredClone(candidate.project), value: repairedDraft } : undefined;
       project = candidate.project; migrated = candidate.migrated; migrationSource = autoFile; recovered = true;
     }
   } catch (error) {
-    if (error instanceof UnsupportedProjectFormatError) throw error;
+    checkProjectFormatError(error);
     // A partial recovery file never replaces valid project data.
   }
   if (!project) {
     try { const candidate = parseProject(await readJson(`${file}.previous`)); project = candidate.project; migrated = candidate.migrated; migrationSource = `${file}.previous`; recovered = true; }
     catch (error) { if (error instanceof UnsupportedProjectFormatError) throw error; throw originalError ?? new Error('无法读取项目及其备份。'); }
   }
+  if (expectedProjectId && project.id !== expectedProjectId) throw new Error('选择的文件属于另一个工程，请选择原工程移动后的文件。');
   if (migrated) await preserveMigrationSource(migrationSource);
-  if (templateRoot && legacyTemplateFlowText(project).length && !project.assets.some(asset => asset.id === templateFlowFontId)) {
-    const template = projectSchema.parse(await readJson(path.join(templateRoot, PROJECT_FILENAME)));
-    const font = template.assets.find(asset => asset.id === templateFlowFontId && asset.kind === 'font');
-    if (font) {
-      const source = containedPath(templateRoot, font.path), destination = containedPath(path.dirname(file), font.path);
-      await fs.mkdir(path.dirname(destination), { recursive: true });
-      try { await fs.copyFile(source, destination, fs.constants.COPYFILE_EXCL); }
-      catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-        if (!(await fs.readFile(source)).equals(await fs.readFile(destination))) throw new Error('模板字体路径已被其他文件使用，请保留该文件后调整资源路径。');
-      }
-      project.assets.push(font);
-      repairTemplateFlow(project);
-    }
-  }
-  if (templateRoot && (legacyTemplateHistory(project).length || legacyTemplateVoiceArtwork(project))) {
-    const template = projectSchema.parse(await readJson(path.join(templateRoot, PROJECT_FILENAME)));
-    const missing = [...(legacyTemplateHistory(project).length ? historyTemplateAssets : []), ...(legacyTemplateVoiceArtwork(project) ? templateVoiceArtworkAssetIds : [])];
-    for (const id of new Set(missing)) {
-      if (project.assets.some(a => a.id === id)) continue;
-      const asset = template.assets.find(a => a.id === id);
-      if (!asset) continue;
-      const source = containedPath(templateRoot, asset.path), destination = containedPath(path.dirname(file), asset.path);
-      await fs.mkdir(path.dirname(destination), { recursive: true });
-      try { await fs.copyFile(source, destination, fs.constants.COPYFILE_EXCL); }
-      catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-        if (!(await fs.readFile(source)).equals(await fs.readFile(destination))) continue;
-      }
-      project.assets.push(asset);
-    }
-    repairTemplateHistory(project);
-    restoreTemplateVoiceArtwork(project);
-  }
   const root = path.dirname(file);
-  project = relocateProjectAssets(project, project.assets.filter(asset => !asset.externalPath && !Object.keys(asset.externalFiles ?? {}).length).map(asset => ({ assetId: asset.id, files: Object.fromEntries(assetFiles(asset).map(relative => [relative, relativeResourcePath(root, resolveResourcePath(root, relative, asset.id))])) })));
+  const compatibilityNotice = await repairLegacyTemplateAssets(project, root, compatibilitySources);
+  project = relocateProjectAssets(project, project.assets.filter(asset => !asset.externalPath && !Object.keys(asset.externalFiles ?? {}).length).map(asset => ({ assetId: asset.id, files: Object.fromEntries(assetFiles(asset).map(relative => [relative, isExtensionMediaPath(relative) ? relative : relativeResourcePath(root, resolveResourcePath(root, relative, asset.id))])) })));
   ensureAssetAssignments(project);
   project = await withPortraitMetadata(project, root);
   return { project, path: file, recovered: recovered || migrated,
+    ...(compatibilityNotice ? { compatibilityNotice } : {}),
     ...(recoveredDraft ? { uiDraft: applyUiDraft(project, recoveredDraft) } : {}),
     ...(recoveredProjectDirty !== undefined ? { recoveredProjectDirty } : {}),
   };
@@ -238,10 +215,11 @@ async function fileDigest(file: string): Promise<string> {
 async function copyProjectFiles(project: Project, sourceDir: string, destinationDir: string): Promise<void> {
   const signing = ['android.keystore', 'bundle.keystore', 'signing-manifest.json']
     .map(name => `.studio/${project.id}/android-signing/${name}`);
-  const plan: { source: string; destination: string; conflict: string }[] = [];
+  const plan: { source: string; destination: string; conflict: string; expected?: string }[] = [];
+  const baselineFiles = project.extensions?.installed.flatMap(extension => extension.resources.flatMap(resource => resource.kind === 'asset' ? assetFiles(resource.baseline) : [])) ?? [];
   // Validate the entire copy before touching destination content. A template or
   // save-as can share a directory with another work's assets and signing keys.
-  for (const relative of new Set([...signing, ...project.assets.flatMap(asset => assetFiles(asset).filter(relative => !asset.externalFiles?.[relative] && !(relative === asset.path && asset.externalPath)))])) {
+  for (const relative of new Set([...signing, ...baselineFiles, ...project.assets.flatMap(asset => assetFiles(asset).filter(relative => !asset.externalFiles?.[relative] && !(relative === asset.path && asset.externalPath)))])) {
     const source = resolveResourcePath(sourceDir, relative), destination = containedPath(destinationDir, relative);
     const optional = signing.includes(relative);
     const stat = await fs.stat(source).catch(error => {
@@ -250,14 +228,16 @@ async function copyProjectFiles(project: Project, sourceDir: string, destination
     });
     if (!stat) continue;
     if (!stat.isFile()) throw new Error(`工程文件“${relative}”不是普通文件。`);
+    const expected = extensionMediaDigest(relative);
+    if (expected && await fileDigest(source) !== expected) throw new Error(`扩展素材已改变或损坏：${relative}。请从原扩展恢复后再另存。`);
     const conflict = optional ? '目标文件夹已存在不同的 Android 签名，请另选工程保存目录。'
       : `目标文件夹中存在内容不同的同名素材“${relative}”，请另选工程保存目录。`;
     const existing = await fs.stat(destination).catch(error => { if (error.code === 'ENOENT') return undefined; throw error; });
     if (existing) {
       if (!existing.isFile() || existing.size !== stat.size || await fileDigest(source) !== await fileDigest(destination)) throw new Error(conflict);
-    } else plan.push({ source, destination, conflict });
+    } else plan.push({ source, destination, conflict, expected });
   }
-  for (const { source, destination, conflict } of plan) {
+  for (const { source, destination, conflict, expected } of plan) {
     await fs.mkdir(path.dirname(destination), { recursive: true });
     try { await fs.copyFile(source, destination, fs.constants.COPYFILE_EXCL); }
     catch (error) {
@@ -265,31 +245,50 @@ async function copyProjectFiles(project: Project, sourceDir: string, destination
       // Another process may create a file after preflight; never overwrite it.
       if (await fileDigest(source) !== await fileDigest(destination)) throw new Error(conflict);
     }
+    if (expected && await fileDigest(destination) !== expected) throw new Error('复制扩展素材时文件已改变，请从原扩展恢复后再另存。');
   }
 }
 
-export async function saveProject(file: string, project: Project, sourceDir?: string): Promise<ProjectSession> {
-  let valid = parseProject(project).project;
+export async function saveProject(file: string, project: Project, sourceDir?: string, beforeCommit?: () => Promise<void>): Promise<ProjectSession> {
+  let valid = withStoredTextFormat(parseProject(project).project);
   const dir = path.dirname(file);
   await fs.mkdir(dir, { recursive: true });
   if (sourceDir && path.resolve(sourceDir) !== path.resolve(dir)) {
-    valid = relocateProjectAssets(valid, valid.assets.filter(asset => !asset.externalPath && !Object.keys(asset.externalFiles ?? {}).length).map(asset => ({ assetId: asset.id, files: Object.fromEntries(assetFiles(asset).map(relative => [relative, relativeResourcePath(sourceDir, resolveResourcePath(sourceDir, relative, asset.id))])) })));
+    valid = relocateProjectAssets(valid, valid.assets.filter(asset => !asset.externalPath && !Object.keys(asset.externalFiles ?? {}).length).map(asset => ({ assetId: asset.id, files: Object.fromEntries(assetFiles(asset).map(relative => [relative, isExtensionMediaPath(relative) ? relative : relativeResourcePath(sourceDir, resolveResourcePath(sourceDir, relative, asset.id))])) })));
     await copyProjectFiles(valid, sourceDir, dir);
+    await copyProjectRuntimeExtensions(valid, sourceDir, dir);
   }
   await ensureResourceDirectories(dir, valid);
   const layout = valid.resourceSettings?.syncFolders === false ? undefined : await prepareResourceLayout(dir, valid);
   if (layout) valid = layout.project;
-  try { await fs.copyFile(file, `${file}.previous`); }
-  catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
-  await atomicWrite(file, JSON.stringify(valid, null, 2) + '\n');
+  if (valid.schemaVersion < 10) {
+    const baselineFiles = valid.extensions?.installed.flatMap(extension => extension.resources.flatMap(resource => resource.kind === 'asset' ? assetFiles(resource.baseline) : [])) ?? [];
+    const files = new Set([...baselineFiles, ...valid.assets.flatMap(asset => assetFiles(asset).filter(relative => !asset.externalFiles?.[relative] && !(relative === asset.path && asset.externalPath)))]);
+    for (const relative of files) {
+      try { if (isResolvedSharedMedia(dir, relative)) { requireProjectFormat(valid, 10); break; } }
+      catch { continue; }
+    }
+  }
+  await beforeCommit?.();
+  const backup = `${file}.previous.${randomUUID()}.tmp`;
+  let stagedBackup = false;
+  try {
+    try { await fs.copyFile(file, backup, fs.constants.COPYFILE_EXCL); stagedBackup = true; }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+    await beforeCommit?.();
+    if (stagedBackup) await fs.rename(backup, `${file}.previous`);
+    await atomicWrite(file, JSON.stringify(valid, null, 2) + '\n');
+  } finally {
+    if (stagedBackup) await fs.rm(backup, { force: true });
+  }
   await fs.rm(`${file}.autosave`, { force: true });
   const retained = await layout?.finish() ?? [];
   return { project: valid, path: file, recovered: false, ...(layout?.relocations.length || layout?.skipped.length ? { assetRelocations: layout.relocations, resourceReport: { moved: layout.relocations.length, skipped: layout.skipped, retained } } : {}) };
 }
 
 export async function autosaveProject(file: string, project: Project, createDirectory = true, options: ProjectRecoveryOptions = {}): Promise<{ savedAt: number }> {
-  const valid = parseProject(project).project;
-  const uiDraft = options.uiDraft === undefined ? undefined : projectDraftSchema.parse(options.uiDraft);
+  const valid = withStoredTextFormat(parseProject(project).project);
+  const uiDraft = options.uiDraft === undefined ? undefined : withStoredTextFormat(projectDraftSchema.parse(options.uiDraft));
   if (uiDraft && uiDraft.id !== valid.id) throw new Error('界面恢复草稿不属于此工程。');
   const savedAt = Date.now();
   await atomicWrite(`${file}.autosave`, JSON.stringify({ savedAt, project: valid, ...(uiDraft ? { uiDraft } : {}), ...(options.projectDirty !== undefined ? { projectDirty: options.projectDirty } : {}) }), createDirectory);

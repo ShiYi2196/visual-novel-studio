@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRightLeft, ExternalLink, Pause, Play, RotateCcw, X } from 'lucide-react';
-import type { PerformancePlayback, Project, StoryNode } from '../core/model';
+import { targets, type PerformancePlayback, type Project, type StoryNode } from '../core/model';
 import { defaultFlowTransition, flowTransitionDuration, flowTransitionSecondsText, flowTransitionSummary, flowTransitionWithDuration, setStoryTransition, storyTransition, storyTransitionPorts, type FlowTransition } from '../core/flow-transitions';
 import { storyPortLabel } from '../core/story-graph';
 import { findFlowStep, flowNodeIds, flowNodeName } from '../core/game-flow-graph';
@@ -10,6 +10,7 @@ import type { Commit } from './editor';
 import type { StudioEdge } from './SelectableEdge';
 import { Field, IconButton } from './components';
 import { NumberInput } from './NumberInput';
+import { StoryConnectionFields } from './StoryConnectionFields';
 import './flow-transition.css';
 
 type TransitionPreset = 'inherit' | 'none' | 'dissolve' | 'black' | 'white' | 'color';
@@ -28,7 +29,7 @@ function fromPerformance(transition: NonNullable<PerformancePlayback['transition
 }
 
 /** This is a local source summary, not a guess at the path's eventual winner. */
-function originalTransition(project: Project, node: StoryNode, port: string): { source: string; transition: FlowTransition } | undefined {
+export function originalStoryTransition(project: Project, node: StoryNode, port: string): { source: string; transition: FlowTransition } | undefined {
   if (node.kind === 'jump' && port === 'target' && node.sceneTransition) {
     const original = node.sceneTransition;
     const transition: FlowTransition = original.mode === 'fade'
@@ -109,8 +110,9 @@ function ReadonlyConnection({ edge, onInspectSource, onLocateStory }: { edge: St
   </div>;
 }
 
-export function FlowTransitionInspector({ project, edge, gameFlowSource, multiple = false, commit, onLocateStory, onLocateGameFlow, onInspectSource, report }: {
+export function FlowTransitionInspector({ project, edge, gameFlowSource, multiple = false, showConnection = true, commit, onLocateStory, onLocateGameFlow, onInspectSource, report }: {
   project: Project; edge?: StudioEdge; gameFlowSource?: string; multiple?: boolean; commit: Commit;
+  showConnection?: boolean;
   onLocateStory: (id: string) => void; onLocateGameFlow: (id: string) => void; onInspectSource: () => void; report: (error: string) => void;
 }) {
   const source = edge?.data?.storySource ? project.nodes.find(node => node.id === edge.data!.storySource) : undefined;
@@ -118,14 +120,16 @@ export function FlowTransitionInspector({ project, edge, gameFlowSource, multipl
   const flowSupport = flowSource ? gameFlowTransitionSupport(project, flowSource, edge?.sourceHandle ?? 'next') : undefined;
   const flowSupported = !!flowSupport?.supported && !edge?.data?.readonly;
   const port = flowSource ? 'next' : edge?.data?.storyPort;
-  const target = edge?.data?.storyTarget ? project.nodes.find(node => node.id === edge.data!.storyTarget) : undefined;
+  const output = source && port ? targets(source).find(item => item.port === port) : undefined;
+  const storyEditable = !!source && !!output && !flowSource && !edge?.data?.readonly && !edge?.data?.pageEvent;
   const storySupported = !!source && !!port && !edge?.data?.readonly && storyTransitionPorts(source, project).some(item => item.port === port);
   const supported = flowSupported || storySupported;
   const disabledTimeout = source?.kind === 'interaction' && port === 'timeout' && source.timeoutSeconds === 0;
   const transition = flowSupported ? gameFlowTransition(project, flowSource!) : storySupported ? storyTransition(source!, port!) : undefined;
-  const original = storySupported ? originalTransition(project, source!, port!) : undefined;
+  const original = storySupported ? originalStoryTransition(project, source!, port!) : undefined;
   const sourceId = flowSource ?? source?.id;
-  const targetId = flowSupport?.supported ? flowSupport.target : edge?.data?.storyTarget;
+  const targetId = flowSupport?.supported ? flowSupport.target : storyEditable ? output?.target : edge?.data?.storyTarget;
+  const target = targetId ? project.nodes.find(node => node.id === targetId && node.kind !== 'start') : undefined;
   const targetExists = flowSupported ? !!targetId && (targetId === flowNodeIds.title || targetId === flowNodeIds.story || !!findFlowStep(project, targetId)) : !!target;
   const locate = flowSupported ? onLocateGameFlow : onLocateStory;
   const update = (value: FlowTransition | undefined, label: string, separate = false) => {
@@ -147,21 +151,21 @@ export function FlowTransitionInspector({ project, edge, gameFlowSource, multipl
   };
   const sample = transition ?? original?.transition;
   return <aside className="inspector flow-transition-inspector" aria-label="连线过渡属性" data-flow-transition-inspector data-flow-transition-kind={flowSource ? 'game' : 'story'} data-flow-transition-source={sourceId} data-flow-transition-port={port} data-flow-transition-target={targetId}>
-    <div className="panel-heading"><ArrowRightLeft size={15} /><h2>连线过渡</h2></div>
+    <div className="panel-heading"><ArrowRightLeft size={15} /><h2>{!showConnection ? '画面过渡' : flowSource ? '连线过渡' : '跳转与过渡'}</h2></div>
     <div className="inspector-scroll">
-      {multiple ? <p className="flow-transition-note">选中一条连线，查看它的来源、去向和过渡设置。</p>
-        : !edge && !flowSource ? <p className="flow-transition-note">选择流程节点之间的连线，可设置这次衔接的画面过渡。</p>
-        : !supported ? edge ? <ReadonlyConnection edge={edge} onInspectSource={onInspectSource} onLocateStory={onLocateStory} /> : <p className="flow-transition-note">{flowSupport && !flowSupport.supported ? flowSupport.reason : '此出口目前不可编辑。'}</p>
+      {multiple ? <p className="flow-transition-note">选中一条连线，查看它的来源、跳转目标和过渡设置。</p>
+        : !edge && !flowSource ? <p className="flow-transition-note">选择剧情节点之间的连线，可修改跳转目标和这次衔接的画面过渡。</p>
+        : !supported && !storyEditable ? edge ? <ReadonlyConnection edge={edge} onInspectSource={onInspectSource} onLocateStory={onLocateStory} /> : <p className="flow-transition-note">{flowSupport && !flowSupport.supported ? flowSupport.reason : '此出口目前不可编辑。'}</p>
         : <>
-          <dl className="flow-transition-route">
+          {showConnection && (storyEditable ? <StoryConnectionFields project={project} source={source!} port={port!} commit={commit} onLocateStory={onLocateStory} onInspectSource={onInspectSource} report={report} /> : <dl className="flow-transition-route">
             <dt>从</dt><dd><button type="button" title={flowSupported ? '定位来源流程节点' : '定位来源剧情节点'} onClick={() => locate(sourceId!)}>{flowSupported ? flowNodeName(project, sourceId!) : source!.name}<ExternalLink size={12} /></button></dd>
             <dt>出口</dt><dd>{flowSupported ? edge?.data?.caption || '继续' : storyPortLabel(source!, port!)}</dd>
             <dt>到</dt><dd>{targetExists ? <button type="button" title={flowSupported ? '定位目标流程节点' : '定位目标剧情节点'} onClick={() => locate(targetId!)}>{flowSupported ? flowNodeName(project, targetId!) : target!.name}<ExternalLink size={12} /></button> : <span className="flow-transition-warning">{targetId ? '目标已不存在' : '尚未连接'}</span>}</dd>
-          </dl>
-          {!flowSupported && !target && <p className="flow-transition-note">目标已不存在，此设置暂不生效。改接到有效目标后会继续使用。</p>}
+          </dl>)}
+          {storySupported && !target && <p className="flow-transition-note">{targetId ? '目标已不存在或不可用' : '尚未连接'}，过渡设置暂不生效。改接到有效目标后会继续使用。</p>}
           {flowSupport?.supported && flowSupport.inactiveReason && <p className="flow-transition-note">{flowSupport.inactiveReason}</p>}
           {disabledTimeout && <p className="flow-transition-note">此互动没有启用超时计时，当前不会经过这条线。启用计时后会使用这里保留的设置。</p>}
-          <Field label="过渡方式"><select aria-label="过渡方式" value={transitionPreset(transition)} onChange={event => choosePreset(event.target.value as TransitionPreset)}>
+          {supported ? <><Field label="过渡方式"><select aria-label="过渡方式" value={transitionPreset(transition)} onChange={event => choosePreset(event.target.value as TransitionPreset)}>
             <option value="inherit">不单独设置</option><option value="none">直接切换</option><option value="dissolve">叠化</option><option value="black">淡黑</option><option value="white">淡白</option><option value="color">经过颜色</option>
           </select></Field>
           {!transition && <p className="flow-transition-note" data-flow-transition-inheritance>此线不额外指定过渡。到达下一画面前，流程中已有且尚未播放的过渡仍会生效；没有时按原页面或演出的规则衔接。要明确取消这次画面过渡，请选“直接切换”。</p>}
@@ -178,7 +182,8 @@ export function FlowTransitionInspector({ project, edge, gameFlowSource, multipl
             {original && !transition && <small>这里只显示此出口原有的过渡；实际路径上最后一个明确设置生效。</small>}
           </div>}
           {sample ? <TransitionPreview key={JSON.stringify(sample)} transition={sample} /> : <div className="flow-transition-preview-empty"><h3>效果示意</h3><p className="flow-transition-note">选择具体过渡后，可用样例画面查看效果。</p></div>}
-          <details className="flow-transition-details flow-transition-rules"><summary>生效规则</summary>{flowSupported ? <><p>沿当前模块的继续出口，衔接下一处实际画面，包括页面、视频、动画演出、标题菜单或故事入口。过渡作用于整个画面；开场动画到游戏菜单就在这条线上设置。</p><p>只有逻辑而没有画面的模块会继续执行，以到达画面前最后一个明确设置为准。页面自动循环的 Spine 和视频在进入画面时开始播放；页面停留计时、初次进入事件和一次性媒体从入场完成后开始。不等待关闭的覆盖层呈现后立即继续。</p><p>标题菜单音乐从进入标题画面时开始；开场音乐由开场自身设置。取消后直接进入标题、读取存档和标题菜单按钮使用各自的行为。</p><p>改接目标会保留源出口的设置。在线上插入模块后，原过渡用于来源到新模块；删除模块时仅移除该模块自己的过渡。</p></> : <><p>过渡在从此出口到达下一处剧情画面或交互时执行。经过条件判断、参数赋值等节点时，以这段路径上最后一个明确设置为准。</p><p>改接目标会保留此出口的设置；改换源出口时，设置仍留在原出口。打组和解组不会改变设置。</p><p>音乐按原规则继续播放。这里的设置控制剧情画面，页面和覆盖层使用自己的打开与关闭行为。</p></>}</details>
+          <details className="flow-transition-details flow-transition-rules"><summary>生效规则</summary>{flowSupported ? <><p>沿当前模块的继续出口，衔接下一处实际画面，包括页面、视频、动画演出、标题菜单或故事入口。过渡作用于整个画面；开场动画到游戏菜单就在这条线上设置。</p><p>只有逻辑而没有画面的模块会继续执行，以到达画面前最后一个明确设置为准。页面自动循环的 Spine 和视频在进入画面时开始播放；页面停留计时、初次进入事件和一次性媒体从入场完成后开始。不等待关闭的覆盖层呈现后立即继续。</p><p>标题菜单音乐从进入标题画面时开始；开场音乐由开场自身设置。取消后直接进入标题、读取存档和标题菜单按钮使用各自的行为。</p><p>改接目标会保留源出口的设置。在线上插入模块后，原过渡用于来源到新模块；删除模块时仅移除该模块自己的过渡。</p></> : <><p>过渡在从此出口到达下一处剧情画面或交互时执行。经过条件判断、参数赋值等节点时，以这段路径上最后一个明确设置为准。</p><p>改接目标会保留此出口的设置；改换源出口时，设置仍留在原出口。打组和解组不会改变设置。</p><p>音乐按原规则继续播放。这里的设置控制剧情画面，页面和覆盖层使用自己的打开与关闭行为。</p></>}</details></>
+            : <p className="flow-transition-note">此出口暂不支持单独设置画面过渡；可在上方修改跳转目标。</p>}
         </>}
     </div>
   </aside>;

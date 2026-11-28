@@ -61,7 +61,7 @@ export function UiCollectionInspector({ project, component, edit, assetUrl, sect
       {['saveSlots', 'galleryGrid'].includes(component.kind) && toggle('showLabels', '显示条目文字', true)}
       {component.kind === 'saveSlots' && <>
         <Field label="存档文字内容"><select value={list?.captionMode ?? 'time'} onChange={event => change('captionMode', event.target.value as List['captionMode'], true)}><option value="time">保存时间</option><option value="story">章节和对白摘要</option></select></Field>
-        {list?.captionMode === 'story' && !list.caption && <div className="ui-collection-guidance"><p className="ui-field-help">进入“对白摘要”部件，在“位置与大小”开启自定义位置后显示剧情摘要；未开启时底栏显示保存时间。</p><button type="button" className="text-button" onClick={() => choose('caption', 'layout')}>编辑对白摘要</button></div>}
+        {list?.captionMode === 'story' && !list.caption && <div className="ui-collection-guidance"><p className="ui-field-help">进入“对白摘要”部件，在“位置与大小”开启自定义位置后显示剧情摘要；未开启时{list.date ? '只显示存档日期' : '底栏显示保存时间'}。</p><button type="button" className="text-button" onClick={() => choose('caption', 'layout')}>编辑对白摘要</button></div>}
         {toggle('fixedAutoSlot', '固定显示自动存档')}
         {list?.fixedAutoSlot && (layout.columns ?? 1) * (layout.rows ?? 1) < 2 && <p className="ui-field-help">至少需要两个存档格，才能把第一个固定为自动存档。</p>}
       </>}
@@ -125,10 +125,11 @@ export function UiCollectionPartInspector({ project, component, edit, assetUrl, 
   const image = (key: 'emptyAssetId' | 'hoverOverlayId' | 'lockedAssetId', label: string) => <Field label={label}><UiAssetSelect project={project} kind="image" value={list?.[key]} onChange={value => change(key, value, true)} assetUrl={assetUrl} label={label} empty="无图片" /></Field>;
   const returnToList = <button type="button" className="text-button ui-collection-link" onClick={() => editing?.clear()}>返回列表设置</button>;
   const editItem = <button type="button" className="text-button ui-collection-link" onClick={() => editing?.select(component.id, 'item', undefined, 'layout')}>编辑整个条目</button>;
-  const textPart = component.kind === 'saveSlots' && (['chapter', 'caption', 'number', 'navigationRect'] as CollectionPart[]).includes(part) ? part === 'navigationRect' ? 'navigation' : part as CollectionTextPart
+  const textPart = component.kind === 'saveSlots' && (['chapter', 'caption', 'date', 'number', 'navigationRect'] as CollectionPart[]).includes(part) ? part === 'navigationRect' ? 'navigation' : part as CollectionTextPart
     : part === 'historyName' || part === 'historyText' ? part : undefined;
-  const labelsHidden = component.kind === 'saveSlots' && (part === 'chapter' || part === 'caption') && list?.showLabels === false;
-  const rectPart = (['thumbnail', 'chapter', 'caption', 'number', 'slotAction', 'lockedRect', 'navigationRect'] as CollectionPart[]).includes(part)
+  const labelsHidden = component.kind === 'saveSlots' && (part === 'chapter' || part === 'caption' || part === 'date') && list?.showLabels === false;
+  const optionalRect = part === 'chapter' || part === 'date' || part === 'number' || part === 'slotAction';
+  const rectPart = optionalRect || (['thumbnail', 'caption', 'lockedRect', 'navigationRect'] as CollectionPart[]).includes(part)
     || component.kind === 'voiceCollection' && part === 'voiceFavoriteRect';
   const rectValue = rectPart ? list?.[part as 'thumbnail'] : undefined;
   const setRect = (value?: CollectionRect) => edit(c => {
@@ -144,8 +145,8 @@ export function UiCollectionPartInspector({ project, component, edit, assetUrl, 
     {disabledNote}
     <fieldset disabled={labelsHidden} className="ui-collection-part-fields">
       {part === 'item' && <CollectionItemLayout project={project} component={component} edit={edit} />}
-      {rectPart && <CollectionRectFields name={name} value={rectValue} seed={() => collectionPartDefaultRect(project, component, part)} onChange={setRect} optional={['chapter', 'number', 'slotAction'].includes(part)} scope={part === 'navigationRect' ? 'list' : component.kind === 'saveSlots' ? 'saveBody' : 'item'} />}
-      {part === 'caption' && component.kind === 'saveSlots' && <p className="ui-field-help">{list?.caption ? '关闭自定义位置后，底栏恢复显示保存时间，并重新预留底栏高度。摘要显示保存时间或剧情内容，由列表“内容”中的设置决定。' : '当前文字位于存档底栏。开启自定义位置后，可以在存档格内部安排剧情摘要。'}</p>}
+      {rectPart && <CollectionRectFields name={name} value={rectValue} seed={() => collectionPartDefaultRect(project, component, part)} onChange={setRect} optional={optionalRect} scope={part === 'navigationRect' ? 'list' : component.kind === 'saveSlots' ? 'saveBody' : 'item'} />}
+      {part === 'caption' && component.kind === 'saveSlots' && <p className="ui-field-help">{list?.date ? '独立存档日期已开启。对白摘要关闭自定义位置时，底栏不重复显示保存时间。' : list?.caption ? '关闭自定义位置后，底栏恢复显示保存时间，并重新预留底栏高度。摘要显示保存时间或剧情内容，由列表“内容”中的设置决定。' : '当前文字位于存档底栏。开启自定义位置后，可以在存档格内部安排剧情摘要。'}</p>}
       {part === 'thumbnailFrame' && (list?.thumbnailFrame ? <CollectionRectFields name="相框" value={list.thumbnailFrame} fixed seed={() => collectionPartDefaultRect(project, component, 'thumbnailFrame')} scope={component.kind === 'saveSlots' ? 'saveBody' : 'item'} onChange={value => { if (value && list.thumbnailFrame) change('thumbnailFrame', { ...value, assetId: list.thumbnailFrame.assetId }); }} /> : <p className="ui-field-help">先在此部件的“外观”选择相框图片，再调整相框位置与大小。</p>)}
       {part === 'lockedRect' && <p className="ui-field-help">开启自定义位置后，未解锁图片作为底图按此区域拉伸；关闭后按默认方式完整显示。</p>}
       {part === 'autoSlot' && <div className="ui-collection-guidance"><p className="ui-field-help">固定自动存档占用列表的第一个格子，沿用普通存档格的尺寸和排列。{!list?.fixedAutoSlot ? '在列表“内容”中开启固定自动存档后生效。' : (list.columns ?? 3) * (list.rows ?? 2) < 2 ? '当前只有一个格子，至少两个格子时才显示固定自动存档。' : ''}</p>{editItem}</div>}
@@ -166,8 +167,8 @@ export function UiCollectionPartInspector({ project, component, edit, assetUrl, 
         {['saveSlots', 'galleryGrid'].includes(component.kind) && image('hoverOverlayId', '悬停装饰图')}
         {component.kind === 'historyList' && <>{toggle('historyBold', '历史文字加粗')}{numeric('historyLetterSpacing', '历史文字字距', 0, -Infinity)}<p className="ui-field-help">加粗与字距同时作用于历史姓名和对白正文。</p></>}
       </>}
-      {(['chapter', 'number', 'slotAction'] as CollectionPart[]).includes(part) && !rectValue && <p className="ui-field-help">先在此部件的“位置与大小”开启“自定义{name}位置”，再设置它的外观。</p>}
-      {textPart && (part !== 'chapter' || list?.chapter) && (part !== 'number' || list?.number) && <CollectionTextFields project={project} component={component} part={textPart} label={name} edit={edit} assetUrl={assetUrl} />}
+      {optionalRect && !rectValue && <p className="ui-field-help">先在此部件的“位置与大小”开启“自定义{name}位置”，再设置它的外观。</p>}
+      {textPart && (!optionalRect || rectValue) && <CollectionTextFields project={project} component={component} part={textPart} label={name} edit={edit} assetUrl={assetUrl} />}
       {part === 'caption' && component.kind !== 'saveSlots' && <div className="ui-collection-guidance"><p className="ui-field-help">{component.kind === 'choiceList' ? '选项文字' : '收藏文字'}使用列表的默认字体、字号和颜色，在列表设置的“条目默认外观”中调整。</p>{returnToList}</div>}
       {part === 'thumbnail' && component.kind === 'saveSlots' && <p className="ui-field-help">缩略图使用玩家保存进度时的画面截屏，随部件区域显示。未保存的格子可在“整个条目”部件中设置空槽图片。</p>}
       {part === 'thumbnail' && component.kind === 'galleryGrid' && <>

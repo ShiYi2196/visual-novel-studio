@@ -19,7 +19,7 @@ const panelMap=<T extends z.ZodType<string>>(panel:T)=>z.object({left:panel,top:
 export const editorLayoutStateSchema=z.object({
  ui:dimensions.extend({panels:panelMap(uiPanel)}).strict(),
  uiLogic:uiEventSizes.extend({sidebarCollapsed:z.boolean(),directoryCollapsed:z.boolean()}).strict(),
- timeline:dimensions.extend({panels:panelMap(timelinePanel)}).strict(),
+ timeline:dimensions.extend({panels:panelMap(timelinePanel),inspectorFullHeight:z.boolean().optional()}).strict(),
  blueprint:z.object({palette:z.number().min(140).max(500),properties:z.number().min(180).max(600),reversed:z.boolean()}).strict(),
 }).strict();
 export type EditorLayoutState=z.infer<typeof editorLayoutStateSchema>;
@@ -41,7 +41,7 @@ export function readDockLayout<W extends DockWorkspace>(storage:LayoutReader,wor
  const raw=storedLayout(storage,editorLayoutKeys[workspace]);
  const stored=raw&&typeof raw==='object'?raw as Record<string,unknown>:{};
  const candidate=editorLayoutStateSchema.shape[workspace].shape.panels.safeParse(stored.panels);
- return {left:dimension(stored.left,defaults.left,12,30),right:dimension(stored.right,defaults.right,15,32),top:dimension(stored.top,defaults.top,35,85),panels:candidate.success?{...candidate.data}:{...defaults.panels}} as EditorLayoutState[W];
+ return {left:dimension(stored.left,defaults.left,12,30),right:dimension(stored.right,defaults.right,15,32),top:dimension(stored.top,defaults.top,35,85),panels:candidate.success?{...candidate.data}:{...defaults.panels},...(workspace==='timeline'&&stored.inspectorFullHeight===true?{inspectorFullHeight:true}:{})} as EditorLayoutState[W];
 }
 /** Read without writing. Mounting the workspace or an explicit layout change persists the migration. */
 export function readUiEventLayout(storage:LayoutReader):EditorLayoutState['uiLogic']{

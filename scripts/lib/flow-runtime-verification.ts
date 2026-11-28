@@ -25,11 +25,27 @@ init python:
 `;
 }
 
+function authoredTestAssertions(source: string) {
+  let count = 0, testIndent: number | undefined, pythonIndent: number | undefined;
+  for (const raw of source.split('\n')) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    const indent = raw.length - raw.trimStart().length;
+    if (testIndent !== undefined && indent <= testIndent) testIndent = undefined;
+    if (pythonIndent !== undefined && indent <= pythonIndent) pythonIndent = undefined;
+    if (pythonIndent !== undefined) continue;
+    if (/^(?:init\b.*?\s+)?python\b[^:]*:/.test(line)) { pythonIndent = indent; continue; }
+    if (/^(?:testsuite|testcase)\b/.test(line)) { testIndent ??= indent; continue; }
+    if (testIndent !== undefined && /^assert\s/.test(line)) count++;
+  }
+  return count;
+}
+
 /** Keep the actual engine counts separate from authored expectations, including failed runs. */
 export function recordFlowNativeResult(report: Record<string, unknown>, tests: string, result: { code: number; log: string }, expectedCases: number) {
   report.code = result.code;
   report.expectedCases = expectedCases;
-  report.expectedAssertions = tests.split('\n').filter(line => line.trim().startsWith('assert ')).length;
+  report.expectedAssertions = authoredTestAssertions(tests);
   const cases = result.log.match(/Test cases\s*:\s*(\d+)\s*\|\s*(\d+) passed/);
   const assertions = result.log.match(/Assertions\s*:\s*(\d+)\s*\|\s*(\d+) passed/);
   report.cases = cases ? Number(cases[1]) : null;

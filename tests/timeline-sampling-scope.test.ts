@@ -111,3 +111,58 @@ test('sampling rebuilds dependency scope after in-place target changes and leave
   assert.deepEqual(expandPreviewActions(project, [{ kind: 'blueprint', blueprintId: active.id }], context), []);
   assert.deepEqual(context.captureBlueprintCall.inputs, {}); assert.equal(context.incomplete, false); assert.equal(call.properties.graphId, second.id);
 });
+
+test('mixed clip sampling matches independent calls and preserves per-call layers and identities', () => {
+  const project = createProject();
+  const label = (text: string) => ({ ...createVisualObject('text'), text });
+  const first = timeline(project, [label('甲上'), label('甲下')], '双层甲'), second = timeline(project, [label('乙上'), label('乙下')], '双层乙');
+  const active = timeline(project, [{ kind: 'blueprint', blueprintId: first.id }, label('本地一'), { kind: 'blueprint', blueprintId: second.id }, label('本地二'), { kind: 'blueprint', blueprintId: first.id }], '混合轨道');
+  const model = performanceTimeline(project, active);
+  assert.equal(model.reason, undefined); assert.equal(model.clips.length, 5);
+  const visuals = model.clips.map(clip => {
+    const node = active.nodes.find(node => node.id === clip.nodeId)!;
+    const actions = model.actionsByNode.get(node.id)!;
+    assert.deepEqual(actions, timelineNodeActions(project, active, node));
+    return actions.filter((action): action is VisualObject => action.kind === 'visual');
+  });
+  assert.deepEqual(visuals.map(group => group.map(action => action.text)), [['甲上', '甲下'], ['本地一'], ['乙上', '乙下'], ['本地二'], ['甲上', '甲下']]);
+  assert.notEqual(visuals[2][0].layer, visuals[2][1].layer);
+  assert.notEqual(visuals[0][0].instanceId, visuals[4][0].instanceId);
+});
+
+test('retargeting a call in place restores full preparation for an indirectly reached timeline', () => {
+  const project = createProject(), label = (text: string) => ({ ...createVisualObject('text'), text });
+  const direct = timeline(project, [label('直达')], '直接资源'), hidden = timeline(project, [label('远景'), label('近景')], '间接双层');
+  project.effects.push({ id: 'indirect', name: '间接效果', commands: [], actions: [{ kind: 'blueprint', blueprintId: hidden.id }] });
+  const indirect = timeline(project, [{ kind: 'effect', effectId: 'indirect' }], '效果入口');
+  const active = blueprintFromPerformance(project, [label('本地'), { kind: 'blueprint', blueprintId: direct.id }], '普通执行链');
+  addProjectGraphs(project, active);
+  const call = active.nodes.find(node => node.type === 'callFunction')!;
+  const visuals = (actions: StageAction[]) => actions.filter((action): action is VisualObject => action.kind === 'visual').map(action => [action.text, action.layer]);
+  const original = performanceTimeline(project, active).actionsByNode.get(call.id)!;
+  assert.deepEqual(visuals(original).map(([text]) => text), ['直达']);
+  call.properties.graphId = indirect.id;
+  assert.equal(timelineSamplingGraphIds(project, active), undefined);
+  const expected = visuals(sample(project, hidden, false).actions);
+  assert.equal(expected.length, 2); assert.notEqual(expected[0][1], expected[1][1]);
+  assert.deepEqual(visuals(performanceTimeline(project, active).actionsByNode.get(call.id)!), expected);
+});
+
+test('32 ordinary clips read a saved-action probe no more often than one, including full-preparation fallback', () => {
+  const probeReads = (clipCount: number, fallback: boolean) => {
+    const project = createProject(), clips: StageAction[] = Array.from({ length: clipCount }, () => createVisualObject('text'));
+    if (fallback) clips.push({ kind: 'show', characterId: '', expressionId: '', x: .5, y: 1, scale: 1, layer: 0, transition: 'none' });
+    const graph = timeline(project, clips, '扫描探针'), probe = graph.nodes.find(node => node.type === 'savedAction')!;
+    assert.equal(timelineSamplingGraphIds(project, graph) === undefined, fallback);
+    const authored = probe.properties.action;
+    let reads = 0;
+    Object.defineProperty(probe.properties, 'action', { get() { reads++; return authored; } });
+    const model = performanceTimeline(project, graph);
+    assert.equal(model.reason, undefined); assert.equal(model.clips.length, clips.length);
+    return reads;
+  };
+  for (const fallback of [false, true]) {
+    const single = probeReads(1, fallback);
+    assert.ok(single > 0); assert.ok(probeReads(32, fallback) <= single);
+  }
+});

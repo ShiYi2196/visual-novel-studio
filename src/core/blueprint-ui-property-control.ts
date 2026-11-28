@@ -3,7 +3,7 @@ import { blueprintUiPropertyDefinition } from './blueprint-ui-property-batch';
 import { effectiveUiComponents, type BlueprintGraph, type BlueprintNode, type Project, type UiComponent, type UiPropertyControl } from './model';
 import { uiClipComponents } from './ui-animation-clips';
 import { uiProperties, type UiProperty } from './ui-properties';
-import { uiPropertyControlFor, uiPropertyControlSourceProblem } from './ui-property-control';
+import { uiPropertyControlFor, uiPropertyControlSourceName, uiPropertyControlSourceProblem } from './ui-property-control';
 
 export interface BlueprintUiPropertyControl {
   component: UiComponent;
@@ -54,11 +54,13 @@ export function createBlueprintUiPropertyControlAnalysis(project: Project) {
     if (!components.length || !Object.hasOwn(uiProperties, property)) return;
     const resolved = components.map(component => {
       const result = uiPropertyControlFor(project, component, property as UiProperty);
-      return result && { ...result, component, parameterName: project.variables.find(parameter => parameter.id === result.control.parameterId)?.name ?? result.control.parameterId,
+      return result && { ...result, component, parameterName: result.control.parameterId
+        ? project.variables.find(variable => variable.id === result.control.parameterId)?.name ?? result.control.parameterId
+        : uiPropertyControlSourceName(project, result.control),
         problem: uiPropertyControlSourceProblem(project, component, property, result.control) };
     });
     const first = resolved[0];
-    if (first && resolved.every(current => current && current.property === first.property && current.control.mode === first.control.mode && current.control.parameterId === first.control.parameterId && current.problem === first.problem)) return first;
+    if (first && resolved.every(current => current && current.property === first.property && JSON.stringify(current.control) === JSON.stringify(first.control) && current.problem === first.problem)) return first;
   };
   const property = (graph: BlueprintGraph, node: BlueprintNode, name = String(node.properties.property ?? '')) => fromComponents(candidates(graph, node), name);
   const writes = (graph: BlueprintGraph, node: BlueprintNode): BlueprintUiPropertyControl[] => {

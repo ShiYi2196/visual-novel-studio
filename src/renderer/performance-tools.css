@@ -9,6 +9,19 @@
 .performance-parameter { display: grid; grid-template-columns: 94px minmax(110px, 1fr) minmax(180px, 1.5fr); gap: 12px; align-items: center; padding: 10px; border-radius: 6px; background: #ffffff04; }
 .performance-parameter > label, .performance-narration { display: flex; align-items: center; gap: 6px; font-size: 12px; }
 .performance-error { color: #ffaaa0 !important; }
+.quick-performance-dialog { color: inherit; padding: 0; }
+.quick-performance-dialog:not([open]) { display: none; }
+.quick-performance-dialog::backdrop { background: #0008; }
+.quick-performance-body { display: grid; gap: 12px; align-content: start; }
+.quick-performance-recipe, .quick-performance-preview, .quick-performance-advanced { min-width: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; }
+.quick-performance-body p { margin: 4px 0 0; }
+.quick-performance-advanced > summary { cursor: pointer; font-size: 13px; }
+.quick-performance-advanced[open] > summary { margin-bottom: 12px; }
+.quick-performance-command { display: block; overflow-wrap: anywhere; margin-top: 8px; }
+.quick-performance-preview ul { display: grid; gap: 5px; list-style: none; margin: 8px 0 0; padding: 0; }
+.quick-performance-preview li { display: flex; gap: 8px; min-width: 0; align-items: baseline; }
+.quick-performance-preview li > small, .quick-performance-preview li > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.quick-performance-preview li > small { max-width: 36%; flex-shrink: 0; color: var(--muted); }
 .blueprint-call-inputs fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .blueprint-call-inputs fieldset:disabled { opacity: .55; }
 .blueprint-call-parameter { display: grid; grid-template-columns: minmax(88px, .75fr) minmax(0, 1.4fr); gap: 10px; align-items: center; padding: 5px 0; min-width: 0; }

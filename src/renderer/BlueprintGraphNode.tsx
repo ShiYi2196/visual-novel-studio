@@ -1,6 +1,6 @@
 import { memo } from 'react';
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
-import { Calculator, ChevronDown, ChevronRight, GitBranch, Package, Settings2, Workflow, Zap } from 'lucide-react';
+import { Cable, Calculator, ChevronDown, ChevronRight, GitBranch, Package, Settings2, Workflow, Zap } from 'lucide-react';
 import { blueprintCatalog, blueprintOutputLabel, blueprintTypeNames, type BlueprintDataType } from '../core/blueprint';
 import { blueprintGetterNode, blueprintNodePresentation } from '../core/blueprint-presentation';
 import { isBlueprintNumericType } from '../core/blueprint-numeric';
@@ -17,18 +17,18 @@ export const blueprintPinColors: Record<BlueprintDataType, string> = {
   number: 'var(--blueprint-number, #85d4be)', string: 'var(--blueprint-string, #d3a4ed)',
   asset: 'var(--blueprint-asset, #e8be7b)', scene: 'var(--blueprint-scene, #83bcea)',
   character: 'var(--blueprint-character, #e89ec1)', ui: 'var(--blueprint-ui, #91c9e9)',
-  component: 'var(--blueprint-component, #9cdec8)', any: 'var(--blueprint-any, #bac7db)',
+  component: 'var(--blueprint-component, #9cdec8)', uiTransform: 'var(--blueprint-transform, #efad91)', any: 'var(--blueprint-any, #bac7db)',
 };
 // These short controls define the operation itself. Rich settings and help live
 // in the inspector; input editors still use the same semantic adapter as it does.
-const inlineSettings = new Set(['math', 'compare', 'round', 'literal']);
+const inlineSettings = new Set(['math', 'compare', 'round', 'literal', 'confirmMessage', 'makeUiTransform']);
 const valueAlreadyVisible = new Set(['delay', 'showCharacter', 'playMusic', 'confirmMessage', 'uiAction', 'random', 'formatText', 'select', 'not', 'and', 'or', 'xor', 'branch', 'forLoop', 'shake', 'showChapter']);
 
 const GraphNodeContents = memo(function GraphNodeContents({ data }: { data: BlueprintNodeView }) {
   const { node, layout } = data;
   const propertySetter = node.type === 'setUiProperty', propertyRows = propertySetter ? blueprintUiPropertyDefinition(node).rows : undefined;
   const presentation = blueprintNodePresentation(node);
-  const KindIcon = presentation.family === 'event' ? Zap : presentation.family === 'value' ? Calculator : presentation.family === 'module' ? Workflow : GitBranch;
+  const KindIcon = node.type === 'uiComponentRoute' ? Cable : presentation.family === 'event' ? Zap : presentation.family === 'value' ? Calculator : presentation.family === 'module' ? Workflow : GitBranch;
   const handle = (item: BlueprintPin) => <Handle type={item.direction === 'input' ? 'target' : 'source'} position={item.direction === 'input' ? Position.Left : Position.Right} id={item.id}
     aria-label={`${node.name} · ${item.name} · ${item.direction === 'input' ? '输入' : '输出'}`} className={item.dataType === 'exec' ? 'exec-pin' : ''} style={{ background: blueprintPinColors[item.dataType] }} />;
   const pin = (item: BlueprintPin) => <div key={item.id} className={`blueprint-pin-slot ${item.direction}`} data-pin-id={item.id} data-pin-direction={item.direction} data-pin-type={item.dataType}

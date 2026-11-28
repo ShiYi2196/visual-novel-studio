@@ -1,7 +1,7 @@
 import { uiPageNames } from './ui-names';
 import { effectiveUiComponents, makeId, uiAnimationClipSchema, type Project, type UiAnimationClip, type UiAnimationTrack, type UiComponent } from './model';
 import { uiAnimationValue, validUiAnimation, type UiAnimationProperty } from './ui-animation';
-import { uiPropertyApplies } from './ui';
+import { applyUiPropertySnapshot, uiProperties, uiPropertyApplies } from './ui-properties';
 
 export const uiAnimationPlayModes = { forward: '正放', reverse: '倒放', pingpong: '往返' };
 export type UiAnimationPlayMode = keyof typeof uiAnimationPlayModes;
@@ -34,7 +34,9 @@ export function uiPageAnimations(project: Project, pageId: string): UiAnimationC
   return (project.ui.animations ?? []).filter(a => a.pageId === pageId && (!pageId.startsWith('ui:') || (a.uiInstanceId ?? 'base') === (project.ui.activeInstanceId ?? 'base')));
 }
 export function uiAnimationInitial(component: UiComponent, property: UiAnimationProperty): number {
-  return property === 'opacity' ? component.style?.opacity ?? 1 : component[property] ?? 0;
+  const definition = uiProperties[property];
+  const value = definition.path.reduce<unknown>((object, field) => object && typeof object === 'object' ? (object as Record<string, unknown>)[field] : undefined, component);
+  return typeof value === 'number' ? value : Number(definition.initial);
 }
 /** The key's easing describes arrival at that key; after the last key, hold. */
 export function sampleUiAnimationTrack(track: UiAnimationTrack, time: number, initial: number): number {
@@ -44,6 +46,9 @@ export function sampleUiAnimationTrack(track: UiAnimationTrack, time: number, in
     previous = key;
   }
   return previous.value;
+}
+export function applyUiAnimationTrackSnapshot(component: UiComponent, track: UiAnimationTrack, time: number, authored = component): void {
+  applyUiPropertySnapshot(component, track.property, sampleUiAnimationTrack(track, time, uiAnimationInitial(authored, track.property)));
 }
 export function uiAnimationClipProblems(project: Project, clip: UiAnimationClip): string[] {
   const parsed = uiAnimationClipSchema.safeParse(clip);

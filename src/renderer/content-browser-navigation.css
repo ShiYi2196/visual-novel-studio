@@ -1,0 +1,26 @@
+.content-compact-panes { display: none; }
+.content-page-controls, .content-empty-actions { display: flex; align-items: center; justify-content: center; gap: 6px; }
+.content-empty-actions { flex-wrap: wrap; }
+.content-page-controls { flex: none; font-size: 11px; font-variant-numeric: tabular-nums; }
+.content-page-controls button, .content-compact-panes button { padding: 3px 7px; border: 1px solid var(--editor-border); border-radius: 4px; color: var(--editor-panel-text); background: var(--editor-panel); }
+.content-page-controls button:disabled { opacity: .5; }
+.content-compact-panes button[aria-pressed=true] { color: var(--editor-selection-text); background: var(--editor-selection); border-color: var(--editor-accent); }
+.content-window-loading, .extension-window-loading > section { gap: 8px; }
+.content-window-loading [role=alert], .extension-window-loading [role=alert] { overflow-wrap: anywhere; }
+@container (max-width: 800px) {
+  .content-browser .content-toolbar { height: auto; min-height: 36px; flex-wrap: wrap; gap: 4px; }
+  .content-browser .content-items.list .content-item, .content-browser .content-list-heading { grid-template-columns: 26px minmax(0, 1fr) minmax(34px, 64px); column-gap: 6px; }
+  .content-browser .content-list-detail, .content-browser .content-list-heading > :last-child { display: none; }
+  .content-browser .content-status { gap: 8px; padding-inline: 8px; }
+  .content-browser .content-status-help { display: none; }
+}
+@container (max-width: 600px) {
+  .content-browser .content-compact-panes { display: flex; flex: none; gap: 4px; padding: 4px 8px; border-bottom: 1px solid var(--editor-border); }
+  .content-compact-panes button { font-size: 11px; }
+  .content-browser .content-body[data-content-pane] { display: flex; }
+  .content-browser .content-body[data-content-pane] > * { flex: 1; min-width: 0; }
+  .content-body[data-content-pane=tree] > :not(.content-tree), .content-body[data-content-pane=items] > :not(.content-main), .content-body[data-content-pane=details] > :not(.content-details) { display: none; }
+  .content-browser .content-tile-size input { width: 54px; }
+  .content-browser .content-type-filters { position: fixed; top: auto; bottom: auto; left: 8px; right: 8px; width: auto; margin-top: 3px; }
+  .content-browser.content-dock .content-type-filters { bottom: calc(100% - 4px); }
+}

@@ -1,14 +1,14 @@
-import type { ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { Film, GitBranch, MousePointer2, Plus, Search } from 'lucide-react';
-import type { BlueprintGraph, Project, UiComponent, VariableValue } from '../core/model';
+import type { BlueprintGraph, BlueprintValue, Project, UiComponent } from '../core/model';
 import type { BlueprintNodeType } from '../core/blueprint';
 import { completionScore } from '../core/text-completion';
-import { uiButtonEvents, type UiButtonEvent } from '../core/ui-button-events';
+import { uiButtonEvents, uiClickEventDescription, type UiButtonEvent } from '../core/ui-button-events';
 import { uiImageEvents, type UiImageEvent } from '../core/ui-image';
 import { uiVideoEvents, type UiVideoEvent } from '../core/ui-video';
 import { uiSpineEvents, type UiSpineEvent } from '../core/ui-spine';
-import { uiControlValueType, uiTextInput } from '../core/ui-control-events';
-import { uiControlDefinition, uiControlPrimaryProperty } from '../core/ui-control-properties';
+import { projectUiInputEventComponents, uiControlValueType, uiTextInput } from '../core/ui-control-events';
+import { uiControlDefinition } from '../core/ui-control-properties';
 import { uiControlValue } from '../core/ui-control-value';
 import { findUiControlEvent, ownsUiEventGraph, uiClickHandlers } from '../core/ui-logic';
 import { uiPageAnimations } from '../core/ui-animation-clips';
@@ -18,7 +18,9 @@ import { UiEventDetail, useUiEventSidebar } from './UiEventSidebar';
 import { UiGraphVariables } from './UiGraphVariables';
 import { UiPageInterfaceEditor } from './UiPageInterfaceEditor';
 import { UiParameterBindings } from './UiParameterBindings';
-import { actionName, componentName, componentNames } from './UiNames';
+import { uiComponentTargetLabels } from '../core/ui-component-targets';
+import { actionName, componentName } from './UiNames';
+import { buildUiObjectInventory, uiInstalledComponentType } from '../core/ui-object-inventory';
 import type { Commit } from './editor';
 
 export type UiDirectoryEventTrigger = UiButtonEvent | UiImageEvent | UiVideoEvent | UiSpineEvent;
@@ -26,7 +28,7 @@ interface Props {
   project: Project; components: UiComponent[]; component?: UiComponent;
   pageId: string; graph?: BlueprintGraph; commit: Commit; saving: boolean;
   pageActions?: ReactNode; modules?: ReactNode;
-  add(type: BlueprintNodeType, properties?: Record<string, VariableValue>): void;
+  add(type: BlueprintNodeType, properties?: Record<string, BlueprintValue>): void;
   selectComponent(id?: string): void;
   locateComponent?(id: string): void;
   locate(graphId: string, nodeId?: string): void;
@@ -43,11 +45,14 @@ export function UiEventDirectory(props: Props) {
   const sidebar = useUiEventSidebar()!;
   const section = useUiLibrarySections();
   const matches = (name: string, extra: string[] = []) => completionScore(name, sidebar.search, extra) > 0;
+  const projected = useMemo(() => new Map(projectUiInputEventComponents(project, components).map(control => [control.id, control])), [project, components]);
+  const controls = useMemo(() => uiComponentTargetLabels(components, { showKind: false }).reverse(), [components]);
+  const inventory = useMemo(() => buildUiObjectInventory(project, pageId, components), [project, pageId, components]);
+  const memberTypes = useMemo(() => new Map([...inventory.values()].flatMap(owner => owner.entries.filter(entry => entry.kind === 'component').map(entry => [entry.id, entry.type] as const))), [inventory]);
+  const activeControlName = controls.find(item => item.component.id === component?.id)?.label;
   const controlKind = (control: UiComponent) => {
-    if (uiTextInput(project, control)) return '文字输入';
-    const type = uiControlValueType(project, control);
-    if (control.kind === 'preferenceChoice' && type) return '选项';
-    return type ? { number: '滑块', boolean: '开关', string: '选项' }[type] : componentNames[control.kind];
+    const owner = inventory.get(control.id);
+    return owner?.summary ?? memberTypes.get(control.id) ?? uiInstalledComponentType(control);
   };
   const selectControl = (id: string) => { selectComponent(id); sidebar.select('component:' + id); };
   const events = graph?.nodes.filter(node => ['event', 'eventClick', 'eventButton', 'eventValueChanged', 'eventTextCommitted', 'eventImage', 'eventVideo', 'eventSpine', 'eventKey', 'eventTimer', 'eventPage'].includes(node.type)) ?? [];
@@ -55,16 +60,16 @@ export function UiEventDirectory(props: Props) {
   const graphKey = 'graph:' + (graph?.id ?? 'none');
   const collapse = (id: string) => sidebar.search.trim() ? { ...section(id), collapsed: false } : section(id);
   return <aside className="ui-event-library ui-event-directory-content" aria-label="我的界面">
-    <div className="search ui-event-directory-search"><Search size={13}/><input aria-label="搜索我的界面" placeholder="搜索控件、事件、变量…" value={sidebar.search} onChange={event => sidebar.setSearch(event.target.value)}/>{sidebar.search && <button type="button" className="text-button" aria-label="清除目录搜索" onClick={() => sidebar.setSearch('')}>×</button>}</div>
+    <div className="search ui-event-directory-search"><Search size={13}/><input aria-label="搜索我的界面" placeholder="搜索对象、组件、事件…" value={sidebar.search} onChange={event => sidebar.setSearch(event.target.value)}/>{sidebar.search && <button type="button" className="text-button" aria-label="清除目录搜索" onClick={() => sidebar.setSearch('')}>×</button>}</div>
     <nav className="ui-event-directory-links" aria-label="事件图设置">
       <button type="button" className="small-button" aria-pressed={sidebar.active === graphKey} onClick={() => sidebar.select(graphKey)}>本图设置</button>
       <button type="button" className="small-button" aria-pressed={sidebar.active === 'bindings'} onClick={() => sidebar.select('bindings')}>属性关联</button>
       {pageActions && <button type="button" className="small-button" aria-pressed={sidebar.active === 'page-settings'} onClick={() => sidebar.select('page-settings')}>页面设置</button>}
     </nav>
     <section data-collapsed={collapse('components').collapsed || undefined}>
-      <UiLibraryHeading title="控件" icon={<MousePointer2 size={14}/>} count={components.length} collapse={collapse('components')}/>
-      <div className="ui-event-components" aria-label="当前页面控件">{[...components].reverse().filter(control => matches(componentName(control), [controlKind(control)])).map(control => <button key={control.id} type="button" data-ui-component-id={control.id} draggable aria-pressed={sidebar.active === 'component:' + control.id} className={sidebar.active === 'component:' + control.id ? 'active' : ''} onClick={() => selectControl(control.id)} onDragStart={event => { event.dataTransfer.setData('application/vns-ui-component', control.id); event.dataTransfer.effectAllowed = 'copy'; selectControl(control.id); }}><span>{componentName(control)}</span><small>{controlKind(control)}</small></button>)}</div>
-      {!components.length && <p>在设计中添加控件，再连接它们的行为。</p>}
+      <UiLibraryHeading title="对象与组件" icon={<MousePointer2 size={14}/>} count={components.length} collapse={collapse('components')}/>
+      <div className="ui-event-components" aria-label="当前页面控件">{controls.filter(({ component: control, label }) => matches(label, [componentName(control), controlKind(control)])).map(({ component: control, label }) => <button key={control.id} type="button" data-ui-component-id={control.id} draggable aria-pressed={sidebar.active === 'component:' + control.id} className={sidebar.active === 'component:' + control.id ? 'active' : ''} onClick={() => selectControl(control.id)} onDragStart={event => { event.dataTransfer.setData('application/vns-ui-component', control.id); event.dataTransfer.effectAllowed = 'copy'; selectControl(control.id); }}><span title={label}>{label}</span><small>{controlKind(control)}</small></button>)}</div>
+      {!components.length && <p>先在设计中创建对象、安装组件，再连接它们的事件。</p>}
     </section>
     <section data-collapsed={collapse('events').collapsed || undefined}>
       <UiLibraryHeading title="事件" icon={<GitBranch size={14}/>} count={events.length} collapse={collapse('events')}><button type="button" className="text-button" aria-label="新增页面事件" disabled={!graph} onClick={() => sidebar.select('new-event')}><Plus size={13}/></button></UiLibraryHeading>
@@ -78,7 +83,7 @@ export function UiEventDirectory(props: Props) {
     <UiPageInterfaceEditor key={pageId} project={project} graph={graph} pageId={pageId} commit={commit} add={add} collapse={collapse('interface')}/>
     <UiGraphVariables key={(graph?.id ?? 'none') + '/' + pageId} project={project} graph={graph} pageId={pageId} commit={commit} canAddNode={!!graph} add={add} onNotice={notice} collapse={collapse('state')}/>
     {modules}
-    {component && <UiEventDetail id={'component:' + component.id} title={componentName(component)} kind={controlKind(component)}><ControlDetails {...props} component={component}/></UiEventDetail>}
+    {component && <UiEventDetail id={'component:' + component.id} title={activeControlName ?? componentName(component)} kind={controlKind(component)}><ControlDetails {...props} component={component} input={projected.get(component.id) ?? component}/></UiEventDetail>}
     <UiEventDetail id="new-event" title="新增页面事件" kind="事件"><p>选择触发时机，再在画布连接要执行的动作。</p><div className="ui-event-detail-actions"><button type="button" className="small-button" disabled={!graph} onClick={() => add('eventKey')}>按键事件</button><button type="button" className="small-button" disabled={!graph} onClick={() => add('eventTimer')}>定时事件</button><button type="button" className="small-button" disabled={!graph} onClick={() => add('eventPage', { pageId, phase: 'closeRequested' })}>生命周期事件</button>{graph && !graph.nodes.some(node => node.type === 'event') && <button type="button" className="small-button" onClick={() => add('event')}>页面显示事件</button>}</div></UiEventDetail>
     {animations.map(animation => <UiEventDetail key={animation.id} id={'animation:' + animation.id} title={animation.name} kind="控件动画"><p>{animation.duration} 秒 · {animation.tracks.length} 条属性轨道</p><p className="ui-field-help">双击目录中的动画，或进入关键帧编辑。</p><div className="ui-event-detail-actions"><button type="button" className="small-button" onClick={() => openAnimation(animation.id)}>编辑关键帧</button><button type="button" className="small-button" disabled={!graph} onClick={() => add('playUiAnimation', { animationId: animation.id })}>添加播放节点</button><button type="button" className="small-button" disabled={!graph} onClick={() => add('stopUiAnimationPlayback', { animationId: animation.id })}>添加停止节点</button></div></UiEventDetail>)}
     <UiEventDetail id="bindings" title="属性关联" kind="控件与参数"><UiParameterBindings embedded disabled={saving} project={project} components={components} pageId={pageId} commit={commit} selectedComponentId={component?.id} onComponentSelect={selectComponent} onGraphChange={id => locate(id)}/></UiEventDetail>
@@ -86,15 +91,15 @@ export function UiEventDirectory(props: Props) {
   </aside>;
 }
 
-function ControlDetails({ project, component, pageId, graph, add, locate, locateComponent, design, controlEvent, clickEvent, newClickEvent }: Props & { component: UiComponent }) {
+function ControlDetails({ project, component, input, pageId, graph, add, locate, locateComponent, design, controlEvent, clickEvent, newClickEvent }: Props & { component: UiComponent; input: UiComponent }) {
   const sidebar = useUiEventSidebar()!;
   const handlers = uiClickHandlers(project, pageId, component.id);
   const info = uiControlDefinition(project, component), value = uiControlValue(project, component);
   const scope = pageId.startsWith('ui:') ? '当前方案' : '当前页面';
-  const events: { name: string; type: BlueprintNodeType; trigger?: UiDirectoryEventTrigger }[] = [];
-  if (uiTextInput(project, component)) events.push({ name: '文字提交时', type: 'eventTextCommitted' });
-  if (uiControlValueType(project, component)) events.push({ name: '值改变时', type: 'eventValueChanged' });
-  if (component.kind === 'button') for (const [trigger, event] of Object.entries(uiButtonEvents)) events.push({ name: event.name, type: 'eventButton', trigger: trigger as UiButtonEvent });
+  const events: { name: string; type: BlueprintNodeType; trigger?: UiDirectoryEventTrigger; description?: string }[] = [];
+  if (uiTextInput(project, input)) events.push({ name: '文字提交时', type: 'eventTextCommitted' });
+  if (uiControlValueType(project, input)) events.push({ name: '值改变时', type: 'eventValueChanged' });
+  if (component.kind === 'button') for (const [trigger, event] of Object.entries(uiButtonEvents)) events.push({ name: event.name, description: event.description, type: 'eventButton', trigger: trigger as UiButtonEvent });
   const media = component.kind === 'image' ? uiImageEvents : component.kind === 'video' ? uiVideoEvents : component.kind === 'spine' ? uiSpineEvents : undefined;
   if (media) for (const [trigger, name] of Object.entries(media)) events.push({ name, type: component.kind === 'image' ? 'eventImage' : component.kind === 'video' ? 'eventVideo' : 'eventSpine', trigger: trigger as UiDirectoryEventTrigger });
   const withExisting = events.map(event => ({ ...event, existing: findUiControlEvent(project, pageId, component.id, event.type, event.trigger) }));
@@ -102,14 +107,22 @@ function ControlDetails({ project, component, pageId, graph, add, locate, locate
   return <div className="ui-event-control-details">
     <div className="ui-event-detail-actions">{locateComponent && <button type="button" className="small-button" onClick={() => locateComponent(component.id)}>在设计中定位</button>}<button type="button" className="small-button" onClick={() => sidebar.select('bindings')}>属性关联</button></div>
     <h4>控件事件</h4>
-    {component.kind === 'button' && <div className="ui-event-event-row"><span>点击时</span><button type="button" className="small-button" aria-label="点击时" onClick={clickEvent}>{handlers.length ? '定位 →' : '＋ 添加'}</button></div>}
-    {withExisting.map(event => <div key={event.type + ':' + (event.trigger ?? '')} className="ui-event-event-row"><span>{event.name}</span><button type="button" className="small-button" aria-label={event.name} onClick={() => controlEvent(event.type, event.trigger)}>{event.existing ? '定位 →' : '＋ 添加'}</button></div>)}
+    {component.kind === 'button' && <div className="ui-event-event-row"><span>点击时</span><button type="button" className="small-button" aria-label="点击时" onClick={clickEvent}>{handlers.length ? '定位 →' : '＋ 添加'}</button><small>{uiClickEventDescription}</small></div>}
+    {withExisting.map(event => <div key={event.type + ':' + (event.trigger ?? '')} className="ui-event-event-row"><span>{event.name}</span><button type="button" className="small-button" aria-label={event.name} onClick={() => controlEvent(event.type, event.trigger)}>{event.existing ? '定位 →' : '＋ 添加'}</button>{event.description && <small>{event.description}</small>}</div>)}
     {!withExisting.length && component.kind !== 'button' && <p className="ui-field-help">此控件没有独立事件，可通过下方属性节点控制。</p>}
     {component.kind === 'button' && (handlers.length > 0 || component.action) && <details className="ui-event-detail-help"><summary>点击后的执行顺序</summary><ol>{handlers.map((handler, index) => { const owner = projectGraphs(project).find(item => item.id === handler.graphId), node = owner?.nodes.find(item => item.id === handler.nodeId); return <li key={index}><button type="button" className="text-button" disabled={!owner} onClick={() => owner && locate(owner.id, node?.id ?? owner.nodes.find(item => item.type === 'event')?.id)}>{owner ? (handler.source === 'event' ? '事件：' : handler.source === 'callback' ? '绑定事件：' : '调用：') + (node?.name ?? owner.name) : '缺失蓝图：' + handler.graphId}</button></li>; })}{component.action && component.action !== 'blueprint' && <li>预设动作：{actionName(component.action)}</li>}</ol>{design && <button type="button" className="text-button" onClick={design}>编辑按钮行为</button>}{handlers.length > 0 && <button type="button" className="text-button" onClick={newClickEvent}>＋ 添加独立点击事件</button>}</details>}
     {inherited.length > 0 && <details className="ui-event-detail-help"><summary>继承或共用的事件</summary><p>新增独立事件只作用于{scope}，原有事件仍会执行。</p>{inherited.map(event => <button type="button" key={event.type + ':' + event.trigger} className="text-button" onClick={() => controlEvent(event.type, event.trigger, true)}>另加{event.name}事件</button>)}</details>}
     <h4>添加控制节点</h4>
     <div className="ui-event-detail-actions"><button type="button" className="small-button" disabled={!graph} onClick={() => add('getUiProperty', { componentId: component.id })}>读取属性</button><button type="button" className="small-button" disabled={!graph} onClick={() => add('setUiProperty', { componentId: component.id })}>设置属性</button><button type="button" className="small-button" disabled={!graph} onClick={() => add('animateUiProperty', { componentId: component.id })}>属性动画</button><button type="button" className="small-button" disabled={!graph} onClick={() => add('stopUiAnimation', { componentId: component.id })}>停止动画</button></div>
-    {value && <details className="ui-event-detail-help" open={!!value.error}><summary>控件值与绑定源</summary>{value.error ? <><p role="alert">{value.error}</p>{design && <button type="button" className="text-button" onClick={design}>编辑控件绑定</button>}</> : <><p>值来自：{value.label}</p><div className="ui-event-detail-actions"><button type="button" className="small-button" disabled={!graph} onClick={() => add(value.read!.type, value.read!.properties)}>读取绑定源</button><button type="button" className="small-button" disabled={!graph} onClick={() => add(value.write!.type, value.write!.properties)}>设置绑定源</button>{info && <><button type="button" className="small-button" disabled={!graph} onClick={() => add('getUiProperty', { componentId: component.id, property: uiControlPrimaryProperty(info) })}>读取有效控件值</button><button type="button" className="small-button" disabled={!graph} onClick={() => add('setUiProperty', { componentId: component.id, property: uiControlPrimaryProperty(info), value: info.initial, writeMode: 'override' })}>临时覆盖控件值</button></>}</div><p>有效值包含本控件覆盖。要同步修改来源并解除覆盖，在“设置组件属性”选择“修改绑定源”。</p></>}</details>}
+    {value && <details className="ui-event-detail-help" aria-label="控件值绑定" open={!!value.error}>
+      <summary>控件值与绑定源</summary>
+      {value.shortcuts ? <>
+        <p>当前来源：{value.label}</p>
+        <div className="ui-event-detail-actions">{value.shortcuts.map(({ id, name, hint, node }) =>
+          <button key={id} type="button" className="small-button" title={hint} disabled={!graph} onClick={() => add(node.type, node.properties)}>{name}</button>)}</div>
+        <p>{value.guidance}</p>
+      </> : <><p role="alert">{value.error}</p>{design && <button type="button" className="text-button" onClick={design}>编辑控件绑定</button>}</>}
+    </details>}
     {(info?.textInput || info?.choice || info?.range || component.kind === 'spine') && <details className="ui-event-detail-help"><summary>更多控制</summary><div className="ui-event-detail-actions">
       {info?.textInput && <><button type="button" className="small-button" disabled={!graph} onClick={() => add('focusUiComponent', { componentId: component.id, focused: true })}>请求输入焦点</button><button type="button" className="small-button" disabled={!graph} onClick={() => add('focusUiComponent', { componentId: component.id, focused: false })}>释放输入焦点</button></>}
       {info?.choice && <><button type="button" className="small-button" disabled={!graph} onClick={() => add('getUiControlOption', { componentId: component.id, valueType: info.type, index: 0 })}>读取控件选项</button><button type="button" className="small-button" disabled={!graph} onClick={() => add('editUiControlOptions', { componentId: component.id, valueType: info.type, index: info.options.length, label: '选项', value: info.initial })}>编辑控件选项</button></>}

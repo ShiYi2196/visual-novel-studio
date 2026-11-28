@@ -20,6 +20,7 @@ import { linePlaybackPlan, sampleLinePlayback } from './line-preview';
 import { linePreviewSnapshot, type PreviewActor, type PreviewSelection } from './line-preview';
 import { applyTextScript, linePerformanceText, playbackText, standaloneText, projectToText, textPresentationText, textReference, type TextSourceLocation, type TextNodeLocation } from './text-script';
 import { dialogueMarkupRows, dialogueMarkupDeclarationRows } from './text-spans';
+import { firstMusicTrack } from './music-tracks';
 
 export type StageCommit = (label: string, edit: (project: Project) => void) => { source: string; sourceMap: TextSourceLocation[] } | undefined;
 const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
@@ -206,8 +207,10 @@ export function moveStageVisual(project: Project, selection: PreviewSelection, r
 export function setStageAction(project: Project, selection: PreviewSelection, action: StageAction) {
   const line = lineFor(project, selection);
   if (!line) return;
-  const index = lastIndex(line.actions, item => item.kind === action.kind && (!actorAction(action) || actorKeyOf(item) === actorKeyOf(action)));
-  const overwritten = index < 0 || line.actions.slice(index + 1).some(item => opaque(item) || actorAction(action) && affectsActor(item, actorKeyOf(action)!));
+  const musicTrack = (value: StageAction) => value.kind === 'music' || value.kind === 'stopMusic' ? value.track ?? firstMusicTrack : undefined;
+  const track = musicTrack(action);
+  const index = lastIndex(line.actions, item => item.kind === action.kind && musicTrack(item) === track && (!actorAction(action) || actorKeyOf(item) === actorKeyOf(action)));
+  const overwritten = index < 0 || line.actions.slice(index + 1).some(item => opaque(item) || track !== undefined && musicTrack(item) === track || actorAction(action) && affectsActor(item, actorKeyOf(action)!));
   if (overwritten) line.actions.push(action);
   else line.actions[index] = action;
 }

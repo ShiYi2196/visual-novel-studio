@@ -2,6 +2,8 @@ import { projectGraphs, addProjectGraphs, isTimelineResource } from './project-r
 import { makeId, type BlueprintGraph, type BlueprintNode, type Project } from './model';
 import { blueprintNodeDefaults, callablePins, connectBlueprintPins, createBlueprintGraph, synchronizeBlueprintSignatures } from './blueprint';
 import { availableBlueprintName } from './blueprint-names';
+import { rawSavedBlueprintAction } from './blueprint-authoring';
+import { retireVisualPoseField, updateVisualNodeObject, visualInputFields, visualInputPoseKey } from './visual-object';
 
 export const isTimelineComponent = isTimelineResource;
 
@@ -48,7 +50,15 @@ export function useTimelineDefault(graph: BlueprintGraph, nodeId: string, pinId:
   const pin = graph.exposedInputs.find(item => item.id === input?.properties.inputId);
   const node = graph.nodes.find(item => item.id === nodeId);
   if (!link || !input || !pin || !node) return;
-  if (pin.defaultValue !== undefined) node.properties[pinId] = pin.defaultValue;
+  const root = pinId.startsWith('object_') && rawSavedBlueprintAction(node);
+  const field = root && root.kind === 'visual' ? visualInputFields(root).find(field => 'object_' + field.key === pinId) : undefined;
+  const pose = field && visualInputPoseKey(field.path);
+  if (root && root.kind === 'visual' && field && pose && typeof pin.defaultValue === 'number') {
+    let owner = root;
+    for (let index = 0; field.path[index] === 'children'; index += 2) owner = owner.children![Number(field.path[index + 1])];
+    retireVisualPoseField(owner, pose, pin.defaultValue);
+    updateVisualNodeObject(node, root);
+  } else if (pin.defaultValue !== undefined) node.properties[pinId] = pin.defaultValue;
   graph.links = graph.links.filter(item => item.id !== link.id);
   if (!graph.links.some(item => item.fromNodeId === input.id)) graph.nodes = graph.nodes.filter(item => item.id !== input.id);
   if (!graph.nodes.some(item => item.type === 'getInput' && item.properties.inputId === pin.id)) graph.exposedInputs = graph.exposedInputs.filter(item => item.id !== pin.id);

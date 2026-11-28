@@ -242,7 +242,7 @@ test('a design getter property change refreshes downstream card prose even when 
   const second = read(changed), newTarget = second.find(item => item.node.id === target.id)!.data;
   assert.equal(newTarget.inputSources.get('condition'), oldTarget.inputSources.get('condition'), 'the legacy pin source label does not include the design property');
   assert.notEqual(newTarget, oldTarget); assert.notEqual(newTarget.cardSummary, oldTarget.cardSummary);
-  assert.match(newTarget.cardSummary!, /来自：继续按钮 · 启用 · 设计默认值/); assert.ok(!newTarget.cardSummary!.includes(' · 显示 · '));
+  assert.match(newTarget.cardSummary!, /来自：继续按钮 · 允许玩家操作 · 设计默认值/); assert.ok(!newTarget.cardSummary!.includes(' · 显示 · '));
   assert.equal(newTarget.node.properties.condition, false); assert.deepEqual(changed.blueprints[0].links, graph.links);
   assert.equal(source.properties.property, 'visible'); assert.equal(oldTarget.project, project); assert.equal(newTarget.project, changed);
   assert.equal(second[0].data, first[0].data); assert.equal(second[1].data, first[1].data); assert.equal(second[2].data, first[2].data);

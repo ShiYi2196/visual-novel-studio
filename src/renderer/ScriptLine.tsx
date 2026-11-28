@@ -103,7 +103,6 @@ const ScriptLineBody = memo(function ScriptLineBody(props: Omit<ScriptLineProps,
         onFocus={() => focus(nodeId, line.id)}
         onSelect={event => { const input = event.currentTarget; selectText(line.id, Array.from(input.value.slice(0, input.selectionStart)).length, Array.from(input.value.slice(0, input.selectionEnd)).length); }}
         onChange={event => edit(`对白 ${line.id}`, target => setLineText(target, event.target.value))} />}
-      {!line.silent && !expanded && !!summary.count && <span className="line-summary muted" title={summary.text}>{summary.text}</span>}
       {!line.silent && expanded && <LineEffects project={project} nodeId={nodeId} line={line} number={number} commit={commit} assetUrl={assetUrl} select={() => activate(nodeId, line.id)} mode="text"
         topSlot={textSelection ? <TextSelectionToolbar project={project} line={line} start={textSelection.start} end={textSelection.end} edit={edit} assetUrl={assetUrl} /> : undefined} />}
     </div>

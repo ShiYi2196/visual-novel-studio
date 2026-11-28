@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { defaultPageParts } from '../scripts/lib/default-page-parts';
 import assert from 'node:assert/strict';
 import { createBlueprintInvocationFixture } from '../scripts/lib/blueprint-invocation-fixture';
 import { previewUiLogic, type UiPreviewEvent } from '../src/core/ui-logic-preview';
@@ -31,7 +32,7 @@ for (const kind of ['snapshot', 'cache', 'loop']) {
 
 test('preview keeps each module page result until that invocation resumes', () => {
   const f = fixture();
-  const state = f.sample([click('invoke_page_a'), click(f.childA.components[1].id), advance(.1), click('invoke_page_b'), click(f.childB.components[1].id), advance(1)]);
+  const state = f.sample([click('invoke_page_a'), click(defaultPageParts(f.childA).closeInput.id), advance(.1), click('invoke_page_b'), click(defaultPageParts(f.childB).closeInput.id), advance(1)]);
   assert.equal(state.variables.page_a, 'A'); assert.equal(state.variables.page_b, 'B');
   assert.equal(state.variables.done_a, 1); assert.equal(state.variables.done_b, 1);
   assert.equal(state.incomplete, false);

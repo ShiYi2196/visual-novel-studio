@@ -1,26 +1,69 @@
-import { useId, useRef, useState } from 'react';
-import { Plus } from 'lucide-react';
+import { useId, useMemo, useRef, useState } from 'react';
+import { Boxes, Plus, SquareDashed } from 'lucide-react';
 import type { Project, UiComponent } from '../core/model';
 import { preferenceInfo, sliderPreferences } from '../core/preferences';
-import { componentNames, bindingNames } from './UiNames';
+import { uiComponentCatalog, uiPaletteKinds } from '../core/ui-component-catalog';
+import { uiPartParameterCandidates } from '../core/ui-component-parts';
+import { uiObjectRecipeKinds, uiObjectRecipeProblem, uiObjectRecipes, type UiObjectRecipeKind } from '../core/ui-object-recipes';
 
-export function UiAddMenu({project,page,pageId,canAdd,add,specialKind,confirmation}:{project:Project;page:UiComponent['page'];pageId?:string;canAdd:boolean;add:(kind:UiComponent['kind'],patch?:Partial<UiComponent>)=>void;specialKind?:UiComponent['kind'];confirmation?:()=>void}) {
- const id=useId(),menu=useRef<HTMLDivElement>(null),[query,setQuery]=useState('');
- const items:{name:string;disabled?:boolean;run:()=>void}[]=[];
- const kind=(value:UiComponent['kind'])=>items.push({name:componentNames[value],disabled:['image','spine','video'].includes(value)&&!project.assets.some(a=>a.kind===value),run:()=>add(value)});
- for(const value of ['text','button','image','panel','progress','spine','video'] as const)kind(value);
- const binding=(value:NonNullable<UiComponent['binding']>)=>items.push({name:bindingNames[value],run:()=>add('text',{binding:value,text:''})});
- binding('tooltip');if(page==='main')binding('title');if(page==='say'){binding('speaker');binding('dialogue');}
- const legacyPage = page === 'custom' && (project.minigames.some(game => game.uiPageId === pageId) || project.ui.customPages.find(page => page.id === pageId)?.components.some(component => ['minigameTitle', 'minigamePrompt', 'minigameStatus'].includes(component.binding ?? '')));
- if(legacyPage){binding('minigameTitle');binding('minigamePrompt');binding('minigameStatus');}
- if(page==='choice')kind('choiceList');if(page==='save')kind('saveSlots');
- if(page==='preferences'||page==='voiceSettings'){for(const preference of sliderPreferences)items.push({name:preferenceInfo(project,preference).name,run:()=>add('preference',{preference,text:''})});kind('preferenceChoice');}
- if(page==='messageBox'){binding('confirmation');if(confirmation)items.push({name:'创建确认框布局',run:confirmation});}
- if(specialKind)kind(specialKind);
- const filtered=items.filter(item=>item.name.includes(query.trim()));
- return <><button type="button" className="icon-button ui-add-component" aria-label="添加组件" title="添加组件" disabled={!canAdd} popoverTarget={id} onClick={event=>{const bounds=event.currentTarget.getBoundingClientRect();setQuery('');if(menu.current){menu.current.style.left=Math.min(bounds.left,window.innerWidth-260)+'px';menu.current.style.top=Math.min(bounds.bottom+4,window.innerHeight-330)+'px';}}}><Plus size={16}/></button>
- <div id={id} ref={menu} popover="auto" className="ui-add-menu" aria-label="添加组件菜单" onDragStart={event=>event.stopPropagation()}>
- <input autoFocus aria-label="搜索添加组件" placeholder="搜索组件…" value={query} onChange={event=>setQuery(event.target.value)}/>
- <div>{filtered.map(item=><button type="button" key={item.name} disabled={item.disabled} title={item.disabled?'请先导入对应素材':undefined} onClick={()=>{menu.current?.hidePopover();item.run();}}>{item.name}</button>)}{!filtered.length&&<p>没有匹配的组件</p>}</div>
- </div></>;
+interface Props {
+  project: Project; page: UiComponent['page']; pageId?: string; canAdd: boolean;
+  add: (kind?: UiComponent['kind'], patch?: Partial<UiComponent>) => void;
+  addPreset: (kind: UiObjectRecipeKind) => void;
+  confirmation?: () => void;
+}
+
+export function UiAddMenu({ project, page, pageId, canAdd, add, addPreset, confirmation }: Props) {
+  const id = useId(), menu = useRef<HTMLDivElement>(null);
+  const [query, setQuery] = useState(''), [parameterId, setParameterId] = useState(''), [open, setOpen] = useState(false);
+  const presets = useMemo(() => open && pageId ? uiObjectRecipeKinds.map(key => ({ key, ...uiObjectRecipes[key], problem: uiObjectRecipeProblem(project, pageId, key) })) : [], [open, project, pageId]);
+  const parameters = useMemo(() => open ? uiPartParameterCandidates(project) : [], [open, project]);
+  const search = query.trim().normalize('NFKC').toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  const matches = (...labels: string[]) => search.every(term => labels.join(' ').normalize('NFKC').toLocaleLowerCase().includes(term));
+  const create = (run: () => void) => { menu.current?.hidePopover(); run(); };
+  const showEmpty = matches('空对象', '布局区域 容器 自定义');
+  const visiblePresets = presets.filter(preset => matches(preset.name, preset.summary, '对象预设'));
+  const items: { kind: UiComponent['kind']; name: string; problem?: string; patch?: Partial<UiComponent> }[] = [];
+  const item = (kind: UiComponent['kind'], name = uiComponentCatalog[kind].name, patch?: Partial<UiComponent>) => {
+    const definition = uiComponentCatalog[kind];
+    if (matches(name, definition.name, '单组件对象', kind === 'image' ? '图片 底图 底板 地板 色块 背景 边框 圆角' : '')) items.push({ kind, name, patch, problem: definition.asset && definition.asset !== 'image' && !project.assets.some(asset => asset.kind === definition.asset) ? `请先导入${definition.name}素材` : undefined });
+  };
+  for (const kind of uiPaletteKinds(page)) if (!Object.hasOwn(uiObjectRecipes, kind)) item(kind);
+  if (page === 'preferences' || page === 'voiceSettings') {
+    for (const preference of sliderPreferences) item('preference', preferenceInfo(project, preference).name, { preference, text: '' });
+    item('preferenceChoice');
+  }
+  const showConfirmation = !!confirmation && matches('创建确认框布局', '页面布局预设 面板 文字 确定 取消 点击交互');
+  const showParameter = matches('变量输入 参数 开关 滑条 文字输入 选项组', ...parameters.map(parameter => parameter.name));
+  return <>
+    <button type="button" className="icon-button ui-add-component" aria-label="创建对象" title="在本页创建对象；给已有对象添加组件请用右侧属性" disabled={!canAdd} popoverTarget={id} onClick={event => {
+      const bounds = event.currentTarget.getBoundingClientRect();
+      setQuery('');
+      if (menu.current) {
+        const width = Math.min(310, window.innerWidth - 16), height = Math.min(440, window.innerHeight - 16);
+        Object.assign(menu.current.style, { width: `${width}px`, maxHeight: `${height}px`, left: `${Math.max(8, Math.min(bounds.left, window.innerWidth - width - 8))}px`, top: `${Math.max(8, Math.min(bounds.bottom + 4, window.innerHeight - height - 8))}px` });
+      }
+    }}><Plus size={16} /></button>
+    <div id={id} ref={menu} popover="auto" className="ui-add-menu" aria-label="创建对象菜单" onDragStart={event => event.stopPropagation()} onToggle={event => { setOpen(event.currentTarget.matches(':popover-open')); setParameterId(''); }}>
+      <input autoFocus aria-label="搜索可创建的对象" placeholder="搜索对象预设或组件名…" value={query} onChange={event => setQuery(event.target.value)} />
+      {showEmpty && <button type="button" className="ui-add-template" data-ui-create-empty="true" aria-label="空对象" onClick={() => create(() => add(undefined, { name: '空对象', x: .32, y: .42, width: .36, height: .12 }))}>
+        <SquareDashed size={16} /><span>空对象<small>只创建布局区域，之后按需添加组件</small></span>
+      </button>}
+      {!!visiblePresets.length && <div role="group" aria-label="对象预设"><strong className="ui-add-group-title">对象预设 · 组件可分别装卸</strong>
+        {visiblePresets.map(preset => <button key={preset.key} type="button" className="ui-add-template" data-ui-create-preset={preset.key} data-ui-create-kind={preset.key === 'button' ? 'button' : undefined} aria-label={preset.name} title={preset.problem ?? preset.summary} disabled={!!preset.problem} onClick={() => create(() => addPreset(preset.key))}>
+          <Boxes size={16} /><span>{preset.name}<small>{preset.problem ?? preset.summary}</small></span>
+        </button>)}
+      </div>}
+      {!!items.length && <div role="group" aria-label="带单个组件的对象"><strong className="ui-add-group-title">创建对象并装上一个组件</strong>
+        {items.map(({ kind, name, patch, problem }) => <button key={`${kind}/${name}`} type="button" data-ui-create-kind={kind} disabled={!!problem} title={problem ?? `创建带${uiComponentCatalog[kind].name}组件的对象`} onClick={() => create(() => add(kind, patch))}>{name}</button>)}
+      </div>}
+      {showParameter && <div role="group" aria-label="变量输入控件"><strong className="ui-add-group-title">带变量输入组件的对象</strong>
+        <select aria-label="新控件关联变量" value={parameterId} onChange={event => setParameterId(event.target.value)}><option value="">请选择要控制的变量…</option>{parameters.map(parameter => <option key={parameter.id} value={parameter.id}>{parameter.name} · {parameter.type === 'number' ? '数值' : parameter.type === 'boolean' ? '开关' : '文字'}</option>)}</select>
+        <button type="button" disabled={!parameterId} onClick={() => { const parameter = parameters.find(option => option.id === parameterId); if (parameter) create(() => add('preference', { name: parameter.name, text: '', preference: undefined, parameterId: parameter.id })); }}>创建变量输入对象</button>
+        {!parameters.length && <small>先在变量栏创建数值、开关或文字变量。</small>}
+      </div>}
+      {showConfirmation && confirmation && <div role="group" aria-label="页面布局预设"><strong className="ui-add-group-title">页面布局预设</strong><button type="button" onClick={() => create(confirmation)}>创建确认框布局</button></div>}
+      {!showEmpty && !visiblePresets.length && !items.length && !showParameter && !showConfirmation && <p>没有匹配的对象预设或组件。</p>}
+    </div>
+  </>;
 }

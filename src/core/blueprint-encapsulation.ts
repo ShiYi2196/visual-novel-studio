@@ -2,7 +2,7 @@ import { blueprintNumericCatalog, isBlueprintNumericType } from './blueprint-num
 import { isBlueprintFlowControl } from './blueprint-flow-control';
 import { blueprintStateScope } from './blueprint-state';
 import { cloneData } from './project-mutation';
-import { blueprintGraphSchema, makeId, maxBlueprintInputs, maxBlueprintOutputs, type BlueprintGraph, type BlueprintLink, type BlueprintNode, type BlueprintPin, type Project, type VariableValue } from './model';
+import { blueprintGraphSchema, makeId, maxBlueprintInputs, maxBlueprintOutputs, type BlueprintGraph, type BlueprintLink, type BlueprintNode, type BlueprintPin, type Project, type BlueprintValue } from './model';
 import { blueprintInputValue, blueprintNodeDefaults, blueprintOutputLabel, blueprintPinsCompatible, callablePins, createBlueprintGraph, defaultBlueprintValue, synchronizeBlueprintNodeValuePins } from './blueprint';
 import { blueprintNameError } from './blueprint-names';
 import { assignBlueprintGroup, blueprintGroup } from './blueprint-authoring';
@@ -15,7 +15,7 @@ export interface EncapsulationPort {
   key: string;
   name: string;
   dataType: BlueprintPin['dataType'];
-  defaultValue?: VariableValue;
+  defaultValue?: BlueprintValue;
   links: BlueprintLink[];
 }
 export type BlueprintEncapsulation = { ok: false; message: string; nodeId?: string } | {
@@ -28,7 +28,7 @@ export type BlueprintEncapsulation = { ok: false; message: string; nodeId?: stri
   inputs: EncapsulationPort[];
   outputs: EncapsulationPort[];
 };
-const pure = new Set([...Object.keys(blueprintNumericCatalog), 'math', 'compare', 'select', 'selectByKey', 'not', 'and', 'or', 'xor', 'formatText']);
+const pure = new Set([...Object.keys(blueprintNumericCatalog), 'makeUiTransform', 'math', 'compare', 'select', 'selectByKey', 'not', 'and', 'or', 'xor', 'formatText']);
 const intersection = (a: Set<string>, b: Set<string>) => new Set([...a].filter(id => b.has(id)));
 interface Outcome { fall?: Set<string>; exit?: Set<string> }
 function merge(a: Outcome, b: Outcome): Outcome {
@@ -138,7 +138,7 @@ export function inspectBlueprintEncapsulation(project: Project, graphId: string,
     return all;
   };
   let staticReads = 0;
-  const staticContext: StaticValueContext = { project, graph, inputs: new Map<string, VariableValue | undefined>(), results: new Map<string, VariableValue | undefined>(), onRead: () => { if (++staticReads > 4096) throw new Error('静态求值超过分析上限。'); }, uiValue: () => unknownBlueprintValue };
+  const staticContext: StaticValueContext = { project, graph, inputs: new Map(), results: new Map(), onRead: () => { if (++staticReads > 4096) throw new Error('静态求值超过分析上限。'); }, uiValue: () => unknownBlueprintValue };
   const inputType = (node: BlueprintNode, pin: string): string => {
     const link = incomingData.get(node.id + ':' + pin);
     if (!link) return typeof blueprintInputValue(node, pin);
@@ -154,7 +154,7 @@ export function inspectBlueprintEncapsulation(project: Project, graphId: string,
     const active = new Set(seen).add(node.id);
     // Untyped inputs may legitimately contain text, numbers, or switches. Moving a guarded
     // numeric/boolean operation to the call boundary must not make it fail on a skipped path.
-    if (isBlueprintNumericType(node.type) || node.type === 'selectByKey') {
+    if (isBlueprintNumericType(node.type) || node.type === 'selectByKey' || node.type === 'makeUiTransform') {
       try { if (blueprintStaticOutput(staticContext, node, pinId) === unknownBlueprintValue) return false; }
       catch { return false; }
     }

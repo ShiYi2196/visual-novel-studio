@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { RotateCcw, Trash2 } from 'lucide-react';
-import { effectiveUiComponents, makeId, type Project, type TextPresentation, type TextPresentationStyle } from '../core/model';
+import { makeId, type Project, type TextPresentation, type TextPresentationStyle } from '../core/model';
+import { dialoguePreviewBody } from '../core/dialogue-ui-preview';
 import { uiPageTheme } from '../core/ui-page-settings';
 import { defaultLoopSpeed, defaultLoopStrength, defaultScreenPlacement, defaultTypeSoundEvery, editTextTypeSound, isBuiltinTextPreset, mergeTextStyles, resolveTextStyle, textAlignNames, textLoopNames, textPlacementNames, textPreset, textPresets, textRevealPlan, textSpeedNames, textTypeSoundMode, type TextTypeSoundMode } from '../core/text-presentation';
 import type { TextMarks } from '../core/text-spans';
@@ -40,7 +41,7 @@ export function TextPresentationFields({ project, look, target, commit, inherite
   /** Replaces the plain clear, for hosts that remove more than the look. */ onDelete?: () => void; deletable?: boolean;
 }) {
   const theme = uiPageTheme(project, 'ui:say');
-  const dialogue = effectiveUiComponents(project.ui).find(component => component.page === 'say' && component.binding === 'dialogue');
+  const dialogue = useMemo(() => dialoguePreviewBody(project), [project]);
   const [tab, setTab] = useState<string>(leadingTabs[0]?.id ?? 'style');
   const hosted = [...leadingTabs, ...trailingTabs].find(item => item.id === tab);
   const own = look ?? {};

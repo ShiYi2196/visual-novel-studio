@@ -55,7 +55,13 @@ export function textReferenceSpans(line: string): TextReferenceSpan[] {
     const end = snapshot?.index === undefined ? line.length : start + snapshot.index;
     field(start, end, true);
     if (snapshot && spans[0]) spans.push({ ...spans[0], from: end, to: end + snapshot[0].trimEnd().length });
-  } else if (name === '蓝图' || name === '通用蓝图' || direct) {
+  } else if (name === '玩法预设') {
+    const preset = bindArguments(value, [{ name: '预设' }], true).bindings.find(({ index }) => index === 0);
+    for (const token of argumentTokens(value, true)) {
+      if (token.name !== undefined) field(start + token.start, start + token.start + token.name.length);
+      if (preset?.token.start === token.start) field(start + token.valueStart, start + token.end);
+    }
+  } else if (name === '蓝图' || name === '通用蓝图' || name === '玩法结果' || direct) {
     for (const token of argumentTokens(value, true)) {
       if (token.name !== undefined) field(start + token.start, start + token.start + token.name.length);
       field(start + token.valueStart, start + token.end);

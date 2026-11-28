@@ -10,12 +10,12 @@ import { launchDesktopFixture } from './lib/desktop-fixture';
 import { openDisclosureAncestors } from './lib/ui-disclosures';
 import { cleanVerificationDirectories } from './lib/verification-cleanup';
 
-// Correctness acceptance for review items 3 and 8. Run after all changes have
-// been implemented and the source editor has been built in the unified pass.
+// Acceptance for live multi-selection edits, numeric cancellation and draft
+// source navigation. Run after implementation and the unified source build.
 // Every edit/save is isolated; this script never opens the author's project.
 if (process.env.VNS_INSTALLED_EXE) throw new Error('Use the isolated compiled source editor for this acceptance.');
 const root = path.resolve('.');
-const output = path.resolve('artifacts/authoring-fixes-2026-11-11', 'ui-cancellation-' + new Date().toISOString().replaceAll(':', '-') + '-' + randomUUID().slice(0, 8));
+const output = path.resolve('artifacts/ui-multi-live-edit-2026-11-20', 'ui-cancellation-' + new Date().toISOString().replaceAll(':', '-') + '-' + randomUUID().slice(0, 8));
 const projectFile = path.join(output, 'fixture/project.vns.json'), profile = path.join(output, 'profile');
 const hash = (value: Buffer) => createHash('sha256').update(value).digest('hex');
 const fixture = createProject('数值取消与草稿参数导航验收');
@@ -38,6 +38,7 @@ const shell = () => page!.getByLabel('共同属性编辑', { exact: true });
 const field = (property: string) => shell().locator(`[data-ui-multi-field="${property}"]`);
 const opacity = () => shell().getByRole('spinbutton', { name: '共同不透明度 %', exact: true });
 const size = () => shell().getByRole('spinbutton', { name: '共同字号', exact: true });
+const object = (id: string) => page!.locator(`.ui-canvas [data-component-id="${id}"]`);
 const control = () => page!.getByRole('dialog', { name: '属性控制设置', exact: true });
 const leave = () => page!.getByRole('dialog', { name: '保存界面修改', exact: true });
 const settle = () => page!.evaluate(async () => { await document.fonts.ready; await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))); });
@@ -91,15 +92,27 @@ async function check(name: string, work: () => Promise<void>) {
   phase = name; const start = Date.now(); await work(); checks.push({ name, durationMs: Date.now() - start });
   await fs.writeFile(path.join(output, 'report.json'), JSON.stringify(report, null, 2)); console.log('通过：' + name);
 }
-async function assertNoPending(value: string) {
-  await expect(opacity()).toHaveValue(value); await expect(field('opacity')).not.toHaveAttribute('data-pending', 'true');
-  await expect(shell().getByRole('button', { name: '应用到 2 个控件', exact: true })).toBeDisabled();
-  await expect(button('保存界面')).toBeDisabled();
+async function savedState(dirty: boolean) {
+  await expect(page!.locator('.ui-save-status')).toHaveText(dirty ? '未保存' : '已保存');
+  if (dirty) await expect(button('保存界面')).toBeEnabled();
+  else await expect(button('保存界面')).toBeDisabled();
+}
+async function assertOpacity(value: string, actual: Record<string, number>, dirty = false) {
+  await expect(opacity()).toHaveValue(value);
+  for (const [id, expected] of Object.entries(actual)) await rendered(id, expected);
+  await savedState(dirty);
+}
+async function equalOpacity(value: string, dirty = false) {
+  await assertOpacity(value, { equal_a: Number(value) / 100, equal_b: Number(value) / 100 }, dirty);
 }
 async function fillNumber(input: Locator, value: string) { await input.fill(value); await input.press('Tab'); }
-async function apply() { await shell().getByRole('button', { name: '应用到 2 个控件', exact: true }).click(); await expect(shell().locator('[data-pending="true"]')).toHaveCount(0); await settle(); }
 async function undo() { await button('撤销').click(); await settle(); }
-async function rendered(id: string, value: number) { await expect(page!.locator(`.ui-canvas [data-component-id="${id}"]`)).toHaveCSS('opacity', String(value)); }
+async function rendered(id: string, value: number) {
+  await expect.poll(() => object(id).evaluate(element => Number(getComputedStyle(element).opacity))).toBeCloseTo(value, 6);
+}
+async function renderedFontSize(ids: string[], pixels: number) {
+  for (const id of ids) await expect(object(id)).toHaveCSS('font-size', pixels + 'px');
+}
 async function saveUi() {
   await button('保存界面').click(); await expect(page!.locator('.ui-save-status')).toHaveText('已保存', { timeout: 30000 });
   await expect(button('保存界面')).toBeDisabled(); return read();
@@ -127,8 +140,9 @@ async function cancelDrag(property: Locator, reason: 'Escape' | 'pointercancel' 
   await page!.mouse.up(); await settle();
 }
 async function openControl() {
+  await page!.getByRole('button', { name: '配置文字组件', exact: true }).click();
   await revealSingleGroup('content');
-  const property = page!.locator('.ui-inspector-view:not([hidden]) .field[data-ui-property="text"]');
+  const property = page!.locator('.ui-inspector-view:not([hidden]) [data-ui-inspector-group="content"] .field[data-ui-property="text"]');
   await openDisclosureAncestors(property); await property.locator('.field-label').click({ button: 'right' });
   await page!.getByRole('menu', { name: '属性控制菜单', exact: true }).getByRole('menuitem', { name: '关联参数…', exact: true }).click();
   await expect(control()).toBeVisible();
@@ -146,58 +160,76 @@ try {
   await fs.mkdir(path.dirname(projectFile), { recursive: true }); report.buildBefore = await builtFiles();
   await saveProject(projectFile, projectSchema.parse(fixture)); const baseline = await read(); await launch();
 
-  await check('混合字段不从零拖起；直接输入Esc恢复空值且没有待改', async () => {
-    await select(['mixed_a', 'mixed_b']); await assertNoPending(''); await expect(opacity()).toHaveAttribute('placeholder', '多个值');
-    await beginDrag(field('opacity')); await cancelDrag(field('opacity'), 'Escape'); await assertNoPending('');
-    await opacity().fill('35'); await expect(field('opacity')).toHaveAttribute('data-pending', 'true'); await opacity().press('Escape');
-    await assertNoPending(''); await opacity().press('Tab'); await assertNoPending('');
+  await check('混合字段标签不从零拖起；直接输入即时预览且Esc完整恢复混合值', async () => {
+    await select(['mixed_a', 'mixed_b']); await assertOpacity('', { mixed_a: .2, mixed_b: .8 }); await expect(opacity()).toHaveAttribute('placeholder', '多个值');
+    await beginDrag(field('opacity')); await assertOpacity('', { mixed_a: .2, mixed_b: .8 });
+    await cancelDrag(field('opacity'), 'Escape'); await assertOpacity('', { mixed_a: .2, mixed_b: .8 });
+    await opacity().fill('35'); await assertOpacity('35', { mixed_a: .35, mixed_b: .35 }, true); await opacity().press('Escape');
+    await assertOpacity('', { mixed_a: .2, mixed_b: .8 }); await opacity().press('Tab'); await assertOpacity('', { mixed_a: .2, mixed_b: .8 });
+    await expect(button('撤销')).toBeDisabled();
     assert.deepEqual(await read(), baseline); await screenshot('01-mixed-cancelled');
   });
-  await check('取消一字段保留另一个待改；实际应用与一次撤销不带入取消数值', async () => {
-    await openDisclosureAncestors(size()); await fillNumber(size(), '66'); await opacity().fill('42'); await opacity().press('Escape');
-    await expect(opacity()).toHaveValue(''); await expect(field('opacity')).not.toHaveAttribute('data-pending', 'true'); await expect(field('fontSize')).toHaveAttribute('data-pending', 'true');
-    await expect(shell().locator('[data-pending="true"]')).toHaveCount(1); await apply();
-    await rendered('mixed_a', .2); await rendered('mixed_b', .8); await expect(size()).toHaveValue('66'); await undo();
-    await expect(size()).toHaveValue('24'); await expect(button('保存界面')).toBeDisabled(); assert.deepEqual(await read(), baseline);
+  await check('取消当前字段保留前一字段已确认修改；一次撤销只撤销已确认字号', async () => {
+    await openDisclosureAncestors(size()); await fillNumber(size(), '48'); await expect(size()).toHaveValue('48');
+    await renderedFontSize(['mixed_a', 'mixed_b'], 24); await savedState(true);
+    await opacity().fill('42'); await assertOpacity('42', { mixed_a: .42, mixed_b: .42 }, true); await opacity().press('Escape');
+    await assertOpacity('', { mixed_a: .2, mixed_b: .8 }, true); await expect(size()).toHaveValue('48');
+    await renderedFontSize(['mixed_a', 'mixed_b'], 24); await opacity().press('Tab'); await undo();
+    await expect(size()).toHaveValue('24'); await renderedFontSize(['mixed_a', 'mixed_b'], 12);
+    await assertOpacity('', { mixed_a: .2, mixed_b: .8 }); assert.deepEqual(await read(), baseline);
+    evidence.fieldCancellation = { confirmedFontSize: 48, cancelledOpacity: .42, restoredOpacity: [.2, .8], undoSteps: 1 };
   });
-  await check('同值无待改的标签拖动Esc完整回到无待改', async () => {
-    await select(['equal_a', 'equal_b']); await assertNoPending('50'); await beginDrag(field('opacity'));
-    await expect(field('opacity')).toHaveAttribute('data-pending', 'true'); await cancelDrag(field('opacity'), 'Escape'); await assertNoPending('50');
-    await rendered('equal_a', .5); await rendered('equal_b', .5);
+  await check('同值标签拖动即时预览；Esc回到原数值与已保存状态', async () => {
+    await select(['equal_a', 'equal_b']); await equalOpacity('50'); await beginDrag(field('opacity'));
+    const preview = await opacity().inputValue(); assert.ok(Number(preview) > 50, 'Dragging must preview a change from the common starting value.');
+    await equalOpacity(preview, true); await cancelDrag(field('opacity'), 'Escape'); await equalOpacity('50');
+    await expect(button('撤销')).toBeDisabled(); assert.deepEqual(await read(), baseline);
   });
-  await check('已有set待改：键入及拖动取消恢复原待改值，应用后一次撤销', async () => {
-    await fillNumber(opacity(), '60'); await opacity().fill('80'); await opacity().press('Escape'); await expect(opacity()).toHaveValue('60');
-    await opacity().press('Tab'); await beginDrag(field('opacity')); await cancelDrag(field('opacity'), 'Escape');
-    await expect(opacity()).toHaveValue('60'); await expect(field('opacity')).toHaveAttribute('data-pending', 'true'); await apply();
-    await rendered('equal_a', .6); await rendered('equal_b', .6); await undo(); await assertNoPending('50');
+  await check('一次聚焦的多次输入合并一步；下一次输入和拖动Esc恢复已确认值', async () => {
+    for (const value of ['55', '58', '60']) { await opacity().fill(value); await equalOpacity(value, true); }
+    await opacity().press('Tab'); await opacity().fill('80'); await equalOpacity('80', true); await opacity().press('Escape'); await equalOpacity('60', true);
+    await opacity().press('Tab'); await beginDrag(field('opacity'));
+    const preview = await opacity().inputValue(); assert.ok(Number(preview) > 60); await equalOpacity(preview, true);
+    await cancelDrag(field('opacity'), 'Escape'); await equalOpacity('60', true); await undo(); await equalOpacity('50');
+    assert.deepEqual(await read(), baseline);
   });
-  await check('已有reset待改：键入Esc恢复reset空值，应用恢复默认且可撤销', async () => {
-    await button('恢复共同不透明度 %设计默认值').click(); await expect(opacity()).toHaveValue('');
-    await opacity().fill('40'); await opacity().press('Escape'); await expect(opacity()).toHaveValue('');
-    await expect(opacity()).toHaveAttribute('placeholder', '待恢复默认'); await expect(field('opacity')).toContainText('待应用：恢复各自设计默认值');
-    await expect(button('恢复共同不透明度 %设计默认值')).toBeDisabled(); await opacity().press('Tab'); await apply();
-    await rendered('equal_a', 1); await rendered('equal_b', 1); await expect(opacity()).toHaveValue('100'); await undo(); await assertNoPending('50');
+  await check('恢复默认立即预览100%；后续输入Esc保留恢复操作，独立一次撤销回50%', async () => {
+    await button('恢复共同不透明度 %设计默认值').click(); await equalOpacity('100', true);
+    await expect(button('恢复共同不透明度 %设计默认值')).toBeDisabled();
+    await opacity().fill('40'); await equalOpacity('40', true); await opacity().press('Escape'); await equalOpacity('100', true);
+    await expect(button('恢复共同不透明度 %设计默认值')).toBeDisabled(); await opacity().press('Tab'); await undo(); await equalOpacity('50');
+    assert.deepEqual(await read(), baseline); evidence.resetCancellation = { immediateDefault: 1, escapeRestoredDefault: true, undoRestored: .5, undoSteps: 1 };
     await screenshot('02-reset-cancellation');
   });
-  await check('Enter确认前段、下一段Esc回到已确认值；同焦点取消后可继续编辑', async () => {
-    await opacity().fill('67'); await opacity().press('Enter'); await opacity().fill('73'); await opacity().press('Escape'); await expect(opacity()).toHaveValue('67');
-    await opacity().fill('74'); await opacity().press('Escape'); await expect(opacity()).toHaveValue('67'); await opacity().press('Tab');
-    await apply(); await rendered('equal_a', .67); await rendered('equal_b', .67); await undo(); await assertNoPending('50');
+  await check('Enter划分撤销步骤；同焦点Esc保留确认值并可继续编辑', async () => {
+    await opacity().fill('67'); await equalOpacity('67', true); await opacity().press('Enter');
+    await opacity().fill('73'); await equalOpacity('73', true); await opacity().press('Escape'); await equalOpacity('67', true);
+    await opacity().fill('74'); await equalOpacity('74', true); await opacity().press('Escape'); await equalOpacity('67', true);
+    await opacity().fill('69'); await equalOpacity('69', true); await opacity().press('Enter'); await opacity().press('Tab');
+    await undo(); await equalOpacity('67', true); await undo(); await equalOpacity('50'); assert.deepEqual(await read(), baseline);
   });
-  await check('失焦保留待改；pointercancel和真正丢失捕获完整取消手势', async () => {
-    await fillNumber(opacity(), '42'); await expect(opacity()).toHaveValue('42'); await expect(field('opacity')).toHaveAttribute('data-pending', 'true');
-    await apply(); await rendered('equal_a', .42); await undo(); await assertNoPending('50');
+  await check('失焦和标签松手确认各一步；pointercancel与真正丢失捕获取消当前手势', async () => {
+    await fillNumber(opacity(), '42'); await equalOpacity('42', true); await undo(); await equalOpacity('50');
+    await beginDrag(field('opacity')); const preview = await opacity().inputValue(); assert.ok(Number(preview) > 50); await equalOpacity(preview, true);
+    await page!.mouse.up(); await settle(); await equalOpacity(await opacity().inputValue(), true); await undo(); await equalOpacity('50');
     for (const reason of ['pointercancel', 'lostpointercapture'] as const) {
-      await beginDrag(field('opacity')); await expect(field('opacity')).toHaveAttribute('data-pending', 'true'); await cancelDrag(field('opacity'), reason); await assertNoPending('50');
+      await beginDrag(field('opacity')); const value = await opacity().inputValue(); assert.ok(Number(value) > 50); await equalOpacity(value, true);
+      await cancelDrag(field('opacity'), reason); await equalOpacity('50'); await expect(button('撤销')).toBeDisabled();
     }
+    assert.deepEqual(await read(), baseline);
   });
-  await check('真实批次应用、一次撤销、重做、保存重开保留两控件数值', async () => {
-    await select(['mixed_a', 'mixed_b']); await fillNumber(opacity(), '65'); await apply(); await rendered('mixed_a', .65); await rendered('mixed_b', .65);
-    await undo(); await rendered('mixed_a', .2); await rendered('mixed_b', .8); await button('重做').click(); await settle();
+  await check('一次连续输入即时预览、一次撤销重做、保存重开保留两控件数值', async () => {
+    await select(['mixed_a', 'mixed_b']); await opacity().fill('61'); await assertOpacity('61', { mixed_a: .61, mixed_b: .61 }, true);
+    // A pause longer than the ordinary 700 ms merge window still belongs to this focus gesture.
+    await page!.waitForTimeout(850); await opacity().fill('64'); await assertOpacity('64', { mixed_a: .64, mixed_b: .64 }, true);
+    await opacity().fill('65'); await assertOpacity('65', { mixed_a: .65, mixed_b: .65 }, true); await opacity().press('Tab');
+    await undo(); await assertOpacity('', { mixed_a: .2, mixed_b: .8 }); await expect(button('撤销')).toBeDisabled();
+    await button('重做').click(); await settle(); await assertOpacity('65', { mixed_a: .65, mixed_b: .65 }, true);
     const saved = await saveUi(); assert.equal(component(saved, 'mixed_a').style!.opacity, .65); assert.equal(component(saved, 'mixed_b').style!.opacity, .65);
+    for (const id of ['equal_a', 'equal_b', 'saved_link']) assert.deepEqual(component(saved, id), component(baseline, id));
     assert.deepEqual(saved.variables, baseline.variables); await screenshot('03-saved-batch'); await close(); await launch();
-    await select(['mixed_a', 'mixed_b']); await assertNoPending('65'); await rendered('mixed_a', .65); await rendered('mixed_b', .65);
-    evidence.savedBatch = { objects: 2, value: .65, undoSteps: 1, reopened: true };
+    await select(['mixed_a', 'mixed_b']); await assertOpacity('65', { mixed_a: .65, mixed_b: .65 });
+    evidence.savedBatch = { objects: 2, value: .65, inputValues: [61, 64, 65], focusPauseMs: 850, undoSteps: 1, reopened: true };
   });
   await check('单选数值键入与拖动Esc回滚、Enter分段及失焦确认保持有效', async () => {
     await select(['mixed_a']); await revealSingleGroup('visibility');

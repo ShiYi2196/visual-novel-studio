@@ -1,0 +1,3 @@
+.timeline-video-thumbnail { overflow: hidden; }
+.timeline-video-thumbnail > .timeline-film-frame { position: absolute; top: 0; height: 100%; object-fit: cover; pointer-events: none; visibility: hidden; }
+.timeline-video-thumbnail > .timeline-film-frame[data-source-time] { visibility: visible; }

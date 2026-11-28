@@ -8,11 +8,11 @@ import { ProjectBrowser } from './ProjectBrowser';
 export function EditorStartup() {
   const [info, setInfo] = useState<ProjectHubInfo>();
   const [session, setSession] = useState<ProjectSession>();
-  const [error, setError] = useState('');
+  const [error, setError] = useState(''), [retry, setRetry] = useState(0);
   const [closing,setClosing]=useState(false),[closeError,setCloseError]=useState('');
   const browserBusy=useRef(false),closingRef=useRef(false);
   const bridge = window.studio;
-  useEffect(() => { if (!bridge?.getProjectHub) return; let active = true; void bridge.getProjectHub().then(value => { if (active) { setInfo(value); if (value.direct) setSession(value.direct); } }).catch(error => { if (active) setError(errorMessage(error)); }); return () => { active = false; }; }, [bridge]);
+  useEffect(() => { if (!bridge?.getProjectHub) return; let active = true; void bridge.getProjectHub().then(value => { if (active) { setInfo(value); if (value.direct) setSession(value.direct); } }).catch(error => { if (active) setError(errorMessage(error)); }); return () => { active = false; }; }, [bridge, retry]);
   useEffect(() => {
     if (session || !bridge?.getProjectHub) return;
     let active=true,closingSession:ProjectSession|undefined;
@@ -37,7 +37,10 @@ export function EditorStartup() {
   }, [bridge, session]);
   if (!bridge?.getProjectHub) return <App />;
   if (session) return <App initialSession={session} />;
-  if (error) return <div className="project-startup-error"><h1>未能打开项目窗口</h1><p role="alert">{error}</p><button className="small-button" onClick={() => location.reload()}>重试</button></div>;
-  if (!info) return <div className="project-startup-error" role="status">正在读取项目列表…</div>;
+  if (!info) return <main className="project-startup-error" aria-label="项目窗口">
+    <h1>{error ? '未能读取项目列表' : '正在打开叙事工坊'}</h1>
+    {error ? <><p role="alert">{error}</p><p>确认项目目录可访问，再重新读取。不会更改工程文件。</p><button type="button" className="small-button" autoFocus disabled={closing} onClick={() => { setError(''); setRetry(value => value + 1); }}>重新读取项目列表</button></> : <p role="status">正在读取项目列表…</p>}
+    {closeError && <p role="alert">{closeError}</p>}
+  </main>;
   return <ProjectBrowser bridge={bridge} initial={info} onOpen={setSession} onBusyChange={busy=>{browserBusy.current=busy;}} closing={closing} closeError={closeError} />;
 }

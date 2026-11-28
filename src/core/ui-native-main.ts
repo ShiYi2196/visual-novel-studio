@@ -1,4 +1,6 @@
-import { effectiveUiComponents, localUiComponents, makeId, uiComponentLimit, type Project, type UiComponent } from './model';
+import { effectiveUiComponents, inheritanceReaches, localUiComponents, type Project, type UiComponent } from './model';
+import { resolveUiControllerPage } from './ui-controller-routes';
+import { insertUiAuthoringObject } from './ui-object-recipes';
 import { uiMainButtons } from './ui-page-catalog';
 import { uiActionAvailable } from './ui-availability';
 import { uiPageTheme } from './ui-page-settings';
@@ -6,7 +8,7 @@ import { dialogueLayout } from './ui';
 
 export const mainButtonSlot = (action: string) => 'main:' + action;
 export function replacesMainButton(component: UiComponent, action: string) {
-  return component.page === 'main' && component.kind === 'button' && (component.nativeSlot ? component.nativeSlot === mainButtonSlot(action) : component.action === action);
+  return component.page === 'main' && component.kind === 'button' && (component.nativeSlot ? component.nativeSlot === mainButtonSlot(action) : !component.template && !component.templatePart && component.action === action);
 }
 
 /** The default menu and its editable replacements use the same identities and geometry. */
@@ -28,14 +30,23 @@ export function nativeMainButtons(project: Project, authored = effectiveUiCompon
   }]; });
 }
 
-export function materializeMainButton(project: Project, slot: string): UiComponent {
+export function materializeMainButton(project: Project, slot: string, authored?: UiComponent[], placement?: Pick<UiComponent, 'x' | 'y' | 'width' | 'height'>): UiComponent {
   const existing = effectiveUiComponents(project.ui).find(c => c.nativeSlot === slot && c.page === 'main');
   if (existing) throw new Error('这个系统按钮已经转为可编辑控件，请重新选择。');
-  const source = nativeMainButtons(project).find(c => c.nativeSlot === slot);
+  const source = nativeMainButtons(project, authored).find(c => c.nativeSlot === slot);
   if (!source) throw new Error('这个系统按钮已不存在或被自制控件替代。');
-  const local = localUiComponents(project.ui);
-  if (local.length >= uiComponentLimit) throw new Error('当前界面方案的控件数量已达上限。');
-  const component = { ...source, id: makeId('ui'), style: { ...source.style } };
-  local.push(component);
-  return component;
+  const active = project.ui.activeInstanceId, instances = project.ui.instances ?? [];
+  for (const instance of instances) {
+    if (instance.id === active || active && !inheritanceReaches(instances, instance.id, active, item => item.baseUiId)) continue;
+    const scoped = { ...project, ui: { ...project.ui, activeInstanceId: instance.id } };
+    const buttons = effectiveUiComponents(scoped.ui).filter(component => component.page === 'main');
+    if (resolveUiControllerPage(scoped, buttons, 'ui:main').components.some(component => replacesMainButton(component, source.action!))) {
+      throw new Error(`方案“${instance.name}”已单独配置这个系统按钮。请在对应方案中修改，避免向它继承第二个入口。`);
+    }
+  }
+  const owner = insertUiAuthoringObject(project, 'ui:main', 'button', {
+    name: source.name, text: source.text, nativeSlot: slot, action: source.action, style: source.style,
+    x: source.x, y: source.y, width: source.width, height: source.height, ...placement,
+  });
+  return localUiComponents(project.ui).find(component => component.objectId === owner.id && component.kind === 'button')!;
 }

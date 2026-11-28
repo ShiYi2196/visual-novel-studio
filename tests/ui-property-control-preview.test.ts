@@ -171,10 +171,21 @@ test('range assignments validate and write the complete batch, including blocked
   assert.deepEqual(row(shared, 'pc_slider').component.controlRange, { min: 25, max: 25, step: 1 });
 });
 
+test('numeric text follow displays current values without converting or rewriting the source', () => {
+  const fixture = createUiPropertyControlFixture();
+  control(fixture, 'pc_text_follow').propertyControls!.text.parameterId = 'pc_number';
+  const initial = sample(fixture);
+  assert.equal(initial.incomplete, false); assert.equal(row(initial, 'pc_text_follow').component.text, '30');
+  const changed = sample(fixture, [{ kind: 'parameter', id: 'pc_number', value: 47.25 }]);
+  assert.equal(changed.incomplete, false); assert.equal(row(changed, 'pc_text_follow').component.text, '47.25');
+  assert.equal(changed.variables.pc_number, 47.25); assert.equal(initial.variables.pc_number, 30);
+  assert.equal(fixture.project.variables.find(variable => variable.id === 'pc_number')!.initial, 30);
+});
+
 test('invalid metadata and current values diagnose their property and invalid parameter writes leave prior values intact', () => {
   for (const corrupt of [
     (fixture: Fixture) => { control(fixture, 'pc_text_follow').propertyControls!.text.parameterId = 'missing'; },
-    (fixture: Fixture) => { control(fixture, 'pc_text_follow').propertyControls!.text.parameterId = 'pc_number'; },
+    (fixture: Fixture) => { control(fixture, 'pc_text_sync').propertyControls!.text.parameterId = 'pc_number'; },
     (fixture: Fixture) => { control(fixture, 'pc_slider').propertyControls!.normalizedValue = { mode: 'sync', parameterId: 'pc_number' }; },
     (fixture: Fixture) => { control(fixture, 'pc_alpha_a').propertyControls!.unknownProperty = { mode: 'sync', parameterId: 'pc_alpha' }; },
   ]) {

@@ -3,7 +3,7 @@ import { projectGraphs } from './project-resources';
 import { rawSavedBlueprintAction } from './blueprint-authoring';
 
 const fixedCalls = new Set(['callFunction', 'callMacro', 'startTask', 'debounce', 'waitTask']);
-const localActions = new Set(['event', 'delay', 'return', 'setVariable', 'setOutput', 'startDialogue', 'showBackground', 'hideCharacter', 'showChapter', 'camera', 'shake', 'playMusic', 'playSound', 'stopMusic']);
+const localActions = new Set(['event', 'delay', 'return', 'setVariable', 'setOutput', 'startDialogue', 'showBackground', 'hideCharacter', 'showChapter', 'camera', 'shake', 'playMusic', 'playSound', 'stopMusic', 'setMusicVolume']);
 
 /** Limit only duration sampling's playback preparation, keeping the full catalog
  * available to composition expansion, defaults, source mapping and diagnostics.

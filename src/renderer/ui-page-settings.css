@@ -4,10 +4,25 @@
 .ui-page-help, .ui-page-settings .blueprint-note { margin: 0 0 10px; color: var(--editor-muted); font-size: 11px; line-height: 1.65; overflow-wrap: anywhere; }
 .ui-page-override { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .ui-page-override > :first-child { flex: 1; min-width: 0; }
+.ui-page-override > .asset-browse-only > .ui-asset-thumbnail { flex: 1; min-width: 0; max-width: 100%; justify-content: flex-start; }
+.ui-page-override > .asset-browse-only > .ui-asset-thumbnail > svg { flex: none; }
+.ui-page-override > .asset-browse-only > .ui-asset-thumbnail > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ui-page-override > .ui-page-inherit { flex: 0 0 28px; width: 28px; height: 28px; min-width: 28px; color: var(--editor-muted); }
 .ui-page-override > .ui-page-inherit:disabled { opacity: .3; }
 .ui-page-check { display: flex; align-items: center; gap: 7px; margin-bottom: 9px; font-size: 12px; }
 .ui-page-check input { flex: 0 0 auto; }
+.ui-page-settings.compact-parameters .ui-page-appearance-parameters { --compact-parameter-min: 9rem; margin-block-end: 10px; }
+.ui-page-settings.compact-parameters .ui-page-appearance-parameters .field-label { flex: 0 1 auto; }
+.ui-page-settings.compact-parameters .field-simple > .field-control > .ui-page-override { flex: 1 1 7em; min-inline-size: min(7em, 100%); max-inline-size: 100%; }
+.ui-page-settings.compact-parameters .ui-page-appearance-parameters .ui-page-override > input[type=color] { flex: 0 1 46px; width: 46px; min-width: 0; max-width: 100%; }
+.ui-page-settings.compact-parameters .compact-parameter-grid > :is(.ui-page-opening, .ui-page-help) { grid-column: 1 / -1; }
+.ui-page-settings.compact-parameters .compact-parameter-grid > .ui-page-check { margin-block: 0; min-width: 0; overflow-wrap: anywhere; }
+.ui-stage-viewport-actions { display: flex; flex-wrap: wrap; gap: 5px; }
+.ui-stage-viewport-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr)); gap: 6px 10px; margin-block: 8px; }
+.ui-page-settings.compact-parameters .ui-stage-viewport-fields > .field { margin-block: 0; }
+.ui-page-settings.compact-parameters .ui-stage-viewport-fields .field-label { flex: 0 1 auto; }
+.ui-page-settings.compact-parameters .ui-stage-viewport-fields input { flex: 1 1 5.2em; min-inline-size: min(5.2em, 100%); }
+.ui-stage-viewport-fields input { min-width: 0; width: 100%; }
 .ui-page-settings :is(.ui-page-interface, .blueprint-state-panel) { margin: 0; padding: 0; border: 0; min-width: 0; }
 .ui-page-settings :is(.ui-page-interface, .blueprint-state-panel) h3 { margin-top: 0; }
 .ui-page-settings :is(.ui-page-interface, .blueprint-state-panel) :is(input:not([type="checkbox"]), select, textarea) { min-width: 0; width: 100%; max-width: 100%; }

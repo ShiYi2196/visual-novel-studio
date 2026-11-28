@@ -1,14 +1,25 @@
 import type { Project, UiComponent } from './model';
-import { uiComponentTheme, uiPageTheme } from './ui-page-settings';
+import { uiComponentPageId } from './ui-page-settings';
+import { pageSoundSetting } from './ui-page-media';
+import { uiButtonPropertyRemoved } from './ui-button-behavior-state';
+import { uiComponentCatalog } from './ui-component-catalog';
 
-/** undefined inherits the theme; null explicitly silences this control. */
-export function uiHoverSound(project: Project, component?: UiComponent, pageId?: string): string | undefined {
-  const id = component?.hoverSoundId === undefined ? (component ? uiComponentTheme(project, component).hoverSoundId : pageId ? uiPageTheme(project, pageId).hoverSoundId : project.ui.hoverSoundId) : component.hoverSoundId;
+export function uiHasInteractionSounds(component: Pick<UiComponent, 'kind'>) {
+  return uiComponentCatalog[component.kind].interactionSounds;
+}
+
+function uiInteractionSound(project: Project, field: 'hoverSoundId' | 'clickSoundId', component?: UiComponent, pageId?: string): string | undefined {
+  if (component && uiButtonPropertyRemoved(component, field === 'hoverSoundId' ? 'hoverSound' : 'clickSound')) return;
+  const page = pageId ?? (component && uiComponentPageId(project, component));
+  const own = component?.[field];
+  const id = own === undefined ? (page ? pageSoundSetting(project, page)[field] : project.ui[field]) : own;
   return project.assets.find(asset => asset.id === id && asset.kind === 'audio')?.id;
 }
 
-/** The same inheritance for an accepted click. */
+export function uiHoverSound(project: Project, component?: UiComponent, pageId?: string): string | undefined {
+  return uiInteractionSound(project, 'hoverSoundId', component, pageId);
+}
+
 export function uiClickSound(project: Project, component?: UiComponent, pageId?: string): string | undefined {
-  const id = component?.clickSoundId === undefined ? (component ? uiComponentTheme(project, component).clickSoundId : pageId ? uiPageTheme(project, pageId).clickSoundId : project.ui.clickSoundId) : component.clickSoundId;
-  return project.assets.find(asset => asset.id === id && asset.kind === 'audio')?.id;
+  return uiInteractionSound(project, 'clickSoundId', component, pageId);
 }

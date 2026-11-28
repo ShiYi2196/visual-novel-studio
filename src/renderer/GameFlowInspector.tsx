@@ -23,16 +23,18 @@ export type FlowStepInput = Partial<GameFlowStep> & { kind: GameFlowStep['kind']
 export const flowStepKindNames = { page: '页面', blueprint: '蓝图演出', video: '视频' } as const;
 
 /** Only the selected-node inspector; every node lives on the shared story canvas. */
-export function GameFlowInspector({ project, nodeId, commit, openPage, openBlueprint, openStory, preview, busy, connect, add, remove, editTransition }: {
+export function GameFlowInspector({ project, nodeId, commit, openPage, openBlueprint, openStory, preview, busy, connect, add, remove, editTransition, locate }: {
   project: Project; nodeId: string; commit: Commit; openPage: (id: string, saveMode?: 'save' | 'load') => void; openBlueprint: (id: string) => void; openStory: () => void;
   preview: (start: 'launch' | 'title') => void; busy?: boolean; connect: (source: string, target?: string) => void;
-  add: (kind: GameFlowStep['kind'], after: string) => void; remove: (id: string) => void; editTransition: (source: string) => void;
+  add: (kind: GameFlowStep['kind'], after: string) => void; remove: (id: string) => void; editTransition: (source: string) => void; locate?: (id: string) => void;
 }) {
   const flow = gameFlow(project), found = findFlowStep(project, nodeId), step = found?.step;
   const phase = flowSourcePhase(project, nodeId);
   const attachment = useMemo(() => gameFlowAttachments(project).get(nodeId), [project, nodeId]);
-  const destinations = useMemo(() => [...flowPhases.flatMap(p => gameFlowSteps(project, p).map(s => flowStepNodeId(s.id))), flowExit.beforeTitle, flowExit.beforeNewGame]
-    .filter(id => id !== nodeId).map(id => ({ id, problem: gameFlowConnectionProblem(project, nodeId, id) })), [project, nodeId]);
+  const destinations = useMemo(() => phase ? [...flowPhases.flatMap(p => gameFlowSteps(project, p).map(s => flowStepNodeId(s.id))), flowExit.beforeTitle, flowExit.beforeNewGame]
+    .filter(id => id !== nodeId).map(id => ({ id, problem: gameFlowConnectionProblem(project, nodeId, id) })) : [], [project, nodeId, phase]);
+  const nextId = phase ? gameFlowConnections(project)[nodeId] : undefined;
+  const nextName = nextId && destinations.some(item => item.id === nextId) ? flowNodeName(project, nextId) : undefined;
   const graphs = useMemo(() => projectGraphs(project).filter(g => !g.uiPageId), [project.blueprints, project.timelinePresets]);
   const diagnostics = useMemo(() => gameFlowDiagnostics(project), [project]);
   const graph = step?.kind === 'blueprint' ? graphs.find(g => g.id === step.graphId) : undefined;
@@ -80,11 +82,12 @@ export function GameFlowInspector({ project, nodeId, commit, openPage, openBluep
         {step.kind === 'blueprint' && <p className="muted">关闭时，点击空白和快进不会缩短演出等待；演出里的按钮、确认和页面操作仍可使用。</p>}
       </>}
       {phase && <>
-        <Field label="完成后"><select aria-label="流程后续节点" value={gameFlowConnections(project)[nodeId] ?? ''} onChange={e => connect(nodeId, e.target.value || undefined)}>
+        <Field label="完成后"><select aria-label="流程后续节点" value={nextId ?? ''} onChange={e => connect(nodeId, e.target.value || undefined)}>
           <option value="">未连接</option>
           {destinations.map(({ id, problem }) => <option key={id} value={id} disabled={!!problem} title={problem}>{flowNodeName(project, id)}</option>)}
         </select></Field>
-        <p className="muted">与画布连线同步。拖动出口可改接；断线只取消连接，保留节点。</p>
+        {locate && nextId && nextName && <button type="button" className="text-button game-flow-locate-next" aria-label={`定位后续节点：${nextName}`} onClick={() => locate(nextId)}><ExternalLink size={14} /><span>定位后续：{nextName}</span></button>}
+        <p className="muted">{nextId ? '拖动出口可改接；断线只取消连接，保留节点。' : '此出口未连接。选择「完成后」的目标，或在下面插入一个模块。'}</p>
         <button type="button" className="game-flow-transition-summary" aria-label="编辑后续过渡" onClick={() => editTransition(nodeId)}><span>后续过渡<strong>{flowTransitionSummary(gameFlowTransition(project, nodeId))}</strong></span><ExternalLink size={14} /></button>
         <div className="game-flow-add" aria-label="在此出口插入模块">{(['page', 'blueprint', 'video'] as const).map(kind => <button key={kind} className="small-button" title="在此出口插入，自动衔接原来的后续模块" disabled={gameFlowSteps(project, phase).length >= 64} onClick={() => add(kind, nodeId)}><Plus size={14} />插入{flowStepKindNames[kind]}</button>)}</div>
       </>}

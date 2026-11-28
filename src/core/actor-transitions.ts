@@ -10,11 +10,11 @@ export function parseActorTransitions(value: unknown): ActorTransitions | undefi
 export function actorTransitionDefaults(mode: ActorTransitionRule['mode'] = 'dissolve', duration = mode === 'fade' ? 1 : .5): Required<ActorTransitions> {
   return { enter: { mode, duration }, expression: { mode, duration }, exit: { mode: 'dissolve', duration: .5 } };
 }
-export function resolveActorTransitions(project: Project, characterId: string, action: { actorTransitions?: ActorTransitions; transition?: ActorTransitionRule['mode']; duration?: number; lifetime?: 'line' | 'persistent' }, override?: ActorTransitions): Required<ActorTransitions> | undefined {
+export function resolveActorTransitions(project: Project, characterId: string, action: { actorTransitions?: ActorTransitions; transition?: ActorTransitionRule['mode']; duration?: number; lifetime?: 'line' | 'persistent' }, override?: ActorTransitions, hasMotion = false): Required<ActorTransitions> | undefined {
   const defaults = effectiveCharacter(project, characterId)?.actorTransitions;
   // Automatic departures need phase rules even without authored overrides.
   // Existing scene/persistent animations keep their original entrance behavior.
-  if (!defaults && !action.actorTransitions && !override && action.lifetime !== 'line') return undefined;
+  if (!defaults && !action.actorTransitions && !override && action.lifetime !== 'line' && !hasMotion) return undefined;
   return { ...actorTransitionDefaults(action.transition, action.duration), ...defaults, ...action.actorTransitions, ...override };
 }
 export const actorTransitionSeconds = (rule: ActorTransitionRule) => rule.mode === 'none' ? 0 : rule.duration;

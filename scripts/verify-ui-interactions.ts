@@ -60,7 +60,7 @@ try {
   await row('lower').click();
   checks.push('重叠区域拖动保留选中对象，Alt+点击可切换到另一控件');
   phase = 'commands';
-  await row('lower').click({ button: 'right' }); const menu = page.getByRole('menu', { name: '控件右键菜单' }); await expect(menu).toBeVisible();
+  await row('lower').click({ button: 'right' }); const menu = page.getByRole('menu', { name: '对象右键菜单', exact: true }); await expect(menu).toBeVisible();
   await menu.getByRole('menuitem', { name: '创建副本' }).click(); await expect(page.locator('.ui-hierarchy-row')).toHaveCount(5);
   const copyId = await page.locator('.ui-hierarchy-row[aria-selected=true]').getAttribute('data-hierarchy-id'); assert.ok(copyId);
   await expect(page.locator('.ui-scroll')).toBeFocused();
@@ -71,11 +71,11 @@ try {
   await row('lower').press('Control+d'); await expect(page.locator('.ui-hierarchy-row')).toHaveCount(7); await undo();
   await row('lower').click(); const nudgeBefore = await bounds('lower'); await object('lower').locator('..').evaluate(() => document.querySelector<HTMLElement>('.ui-scroll')!.focus());
   await page.keyboard.press('Shift+ArrowRight'); const scale = (await canvas.boundingBox())!.width / project.width; near((await bounds('lower')).x, nudgeBefore.x + 10 * scale, .5); await undo();
-  await row('lower').click({ button: 'right' }); await menu.getByRole('menuitem', { name: '锁定控件', exact: true }).click(); await expect(object('lower')).toHaveClass(/locked/);
+  await row('lower').click({ button: 'right' }); await menu.getByRole('menuitem', { name: '锁定对象', exact: true }).click(); await expect(object('lower')).toHaveClass(/locked/);
   await row('lower').press('Delete'); await expect(row('lower')).toBeVisible();
-  await row('lower').click({ button: 'right' }); await menu.getByRole('menuitem', { name: '解锁控件', exact: true }).click();
+  await row('lower').click({ button: 'right' }); await menu.getByRole('menuitem', { name: '解锁对象', exact: true }).click();
   await row('lower').click({ button: 'right' }); await menu.getByRole('menuitem', { name: '置顶', exact: true }).click(); await save(); assert.ok((await saved()).find(c => c.id === 'lower')!.layer! > 20);
-  const count = await page.locator('.ui-hierarchy-row').count(); const search = page.getByLabel('搜索控件', { exact: true }); await search.fill(''); await search.press('Control+d'); await search.press('Delete'); await expect(page.locator('.ui-hierarchy-row')).toHaveCount(count);
+  const count = await page.locator('.ui-hierarchy-row').count(); const search = page.getByLabel('搜索对象或组件', { exact: true }); await search.fill(''); await search.press('Control+d'); await search.press('Delete'); await expect(page.locator('.ui-hierarchy-row')).toHaveCount(count);
   await row('child').click({ button: 'right' }); const childBefore = await bounds('child'); await menu.getByRole('menuitem', { name: '移到页面根级', exact: true }).click(); await expect(row('child')).not.toHaveAttribute('data-parent-id'); near((await bounds('child')).x, childBefore.x); await undo();
   await page.screenshot({ path: path.join(output, '01-canvas.png') });
   checks.push('右键复制完整子树、删除与撤销，Ctrl+C/V/D、像素微调、锁定、置顶和解除父级均通过；输入框保留原生快捷键');

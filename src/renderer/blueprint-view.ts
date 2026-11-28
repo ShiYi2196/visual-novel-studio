@@ -120,7 +120,8 @@ export class BlueprintViewCache {
     const context = (node: BlueprintNode): string => {
       const known = nodeContexts.get(node.id); if (known !== undefined) return known;
       const keys = new Set<string>(['@metadata']);
-      if (simpleNodes.has(node.type) || isBlueprintNumericType(node.type)) { /* No project-wide controls. */ }
+      if (node.type === 'confirmMessage') keys.add('ui');
+      else if (node.type === 'makeUiTransform' || simpleNodes.has(node.type) || isBlueprintNumericType(node.type)) { /* No project-wide controls. */ }
       else if (uiNodes.has(node.type)) { keys.add('ui'); keys.add('variables'); keys.add('playerPreferenceSettings'); keys.add('playerDefaults'); }
       else if (node.type === 'getVariable' || node.type === 'setVariable') { keys.add('variables'); keys.add('ui'); }
       else if (node.type === 'getPlayerPreference' || node.type === 'setPlayerPreference') { keys.add('characters'); keys.add('playerPreferenceSettings'); keys.add('playerDefaults'); }

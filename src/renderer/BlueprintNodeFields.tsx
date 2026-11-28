@@ -14,6 +14,7 @@ import { isBlueprintChoiceType } from '../core/blueprint-choice';
 import { blueprintRoundModes } from '../core/blueprint-numeric';
 import { Crosshair } from 'lucide-react';
 import { IconButton } from './components';
+import { MusicTrackInput } from './MusicTrackField';
 import { blueprintComparisonOperations, blueprintMathOperations, blueprintNumericPresentation } from '../core/blueprint-presentation';
 import { BlueprintFlowControlFields } from './BlueprintFlowControlFields';
 import { isBlueprintFlowControl } from '../core/blueprint-flow-control';
@@ -22,12 +23,16 @@ import { blueprintStateScope, blueprintStateVariables } from '../core/blueprint-
 import { uiPages, uiPage } from '../core/ui-pages';
 import { projectGraphs } from '../core/project-resources';
 import { uiAnimationPlayModes } from '../core/ui-animation-clips';
-import { uiControlValueType, uiTextInput } from '../core/ui-control-events';
+import { uiControlValueType, uiInputEventComponents, uiTextInput } from '../core/ui-control-events';
 import { uiButtonEvents } from '../core/ui-button-events';
 import { standardUiEventPages } from '../core/ui-logic';
 import { uiPageNames } from './UiNames';
 import { isTimelineComponent } from '../core/timeline-component';
-import type { ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
+import { parseUiComponentRouteProperty, serializeUiComponentRoute, uiComponentRouteSummary } from '../core/ui-behavior-graph';
+import { uiControllerRouteKey } from '../core/ui-controller-routes';
+import { uiBehaviorRouteChoices } from './ui-behavior-authoring';
+import { UiControllerSourceSelect } from './UiControllerSourceSelect';
 import { type BlueprintGraph, type BlueprintNode, type BlueprintPin, type Project, type VariableValue } from '../core/model';
 import { blueprintInputValue, blueprintKeyNames, blueprintTypeNames, defaultBlueprintValue, type BlueprintDataType } from '../core/blueprint';
 import { uiProperties, uiPropertyApplies, type UiProperty } from '../core/ui';
@@ -35,8 +40,12 @@ import { uiPropertySources } from '../core/ui-properties';
 import { playerPreferences } from '../core/preferences';
 import { BlueprintValueInput } from './BlueprintValueInput';
 import { ActorTransitionFields, BlueprintActorTransitionFields } from './ActorTransitionFields';
+import { BlueprintActorMotionFields } from './CharacterMotions';
+import { characterActorMotions } from '../core/actor-motion';
 import { parseActorTransitions, graphShowsActors } from '../core/actor-transitions';
 import { BlueprintParameterValue } from './BlueprintCallFields';
+import { audioBusNames } from '../core/audio-clip';
+import { VisualVariableNumberInput } from './VisualVariableNumberInput';
 import { uiAnimationEasings, uiAnimationPropertyNames } from '../core/ui-animation';
 import { NumberInput } from './NumberInput';
 import { SpineSpeedValueInput } from './SpineSpeedInput';
@@ -51,10 +60,28 @@ import { blueprintUiPropertyControlTargets, type BlueprintUiPropertyControl } fr
 import { blueprintActorExpressionChoices, createBlueprintActorInputAnalysis } from '../core/blueprint-actor-inputs';
 import { blueprintUiPropertyRowForPin } from '../core/blueprint-ui-property-batch';
 import { blueprintUiPropertyAnalysis, BlueprintUiPropertyFields, BlueprintUiPropertyValue } from './BlueprintUiPropertyFields';
+import { blueprintTransformFields, setBlueprintTransformField } from '../core/blueprint-ui-transform';
+import { isUiTransform, uiTransformFields, uiTransformFieldNames, type BlueprintValue } from '../core/ui-transform-value';
+import { UiTransformInput } from './UiTransformInput';
 
 export interface BlueprintFieldProps { project: Project; graph: BlueprintGraph; node: BlueprintNode; edit: (edit: (node: BlueprintNode) => void) => void }
 const transitionOptions = { none: '无', dissolve: '溶解', fade: '淡入淡出', move: '移动' };
 function InlineField({ label, children }: { label: string; children: ReactNode }) { return <label className="blueprint-inline-field"><span>{label}</span>{children}</label>; }
+function UiComponentRouteFields({ project, graph, node, edit }: BlueprintFieldProps) {
+  const [chosenPage, setChosenPage] = useState('');
+  const route = parseUiComponentRouteProperty(node);
+  const mounted = project.ui.components.find(component => component.scriptBehaviors?.some(instance => instance.definition && instance.graphId === graph.id));
+  const custom = !mounted && project.ui.customPages.find(page => page.components.some(component => component.scriptBehaviors?.some(instance => instance.definition && instance.graphId === graph.id)));
+  const pageId = chosenPage || (route && 'pageId' in route ? route.pageId : mounted ? 'ui:' + mounted.page : custom ? custom.id : 'ui:say');
+  const choices = useMemo(() => uiBehaviorRouteChoices(project, pageId), [project, pageId]);
+  return <><InlineField label="浏览页面功能"><select aria-label="接线节点的功能页面" value={pageId} onChange={event => setChosenPage(event.currentTarget.value)}>
+    {uiPages(project).map(page => <option key={page.id} value={page.id}>{page.name}</option>)}
+  </select></InlineField><InlineField label="页面功能"><UiControllerSourceSelect label="接线节点的页面功能" value={route ? uiControllerRouteKey(route) : ''} choices={choices}
+    empty="请选择页面功能" unavailable={route && uiComponentRouteSummary(route, project)} onChange={key => {
+      const choice = choices.find(item => item.key === key);
+      edit(target => { if (choice) target.properties.route = serializeUiComponentRoute(choice.route); else delete target.properties.route; });
+    }} /></InlineField></>;
+}
 const actorInputAnalyses = new WeakMap<Project, ReturnType<typeof createBlueprintActorInputAnalysis>>();
 export function blueprintActorInputSnapshot(project: Project, graph: BlueprintGraph, node: BlueprintNode) {
   let analysis = actorInputAnalyses.get(project);
@@ -65,11 +92,24 @@ export function BlueprintActorInputMessages({ project, graph, node }: Pick<Bluep
   const actor = blueprintActorInputSnapshot(project, graph, node);
   return <>{actor.problems.map(problem => <small key={problem.code} role="status">{problem.message}</small>)}</>;
 }
-export function BlueprintInlineValue({ project, graph, node, pin, edit, label: labelOverride, inputOptions, onLocateComponent, surface = 'inspector' }: BlueprintFieldProps & { pin: BlueprintPin; label?: string; surface?: 'card' | 'inspector'; onLocateComponent?: (id: string) => void; inputOptions?: { type?: BlueprintDataType; fallback?: VariableValue; assetKind?: 'image' | 'audio'; componentKind?: 'spine' | 'video'; min?: number; max?: number; step?: number | 'any' } }) {
+export function blueprintActorMotionFields({ project, graph, node, edit }: BlueprintFieldProps) {
+  if (node.type !== 'showCharacter' && node.type !== 'hideCharacter') return [];
+  const { characterId } = blueprintActorInputSnapshot(project, graph, node);
+  const phases = node.type === 'showCharacter' ? [['enter', 'actorMotion'], ['exit', 'actorExitMotion']] as const : [['exit', 'actorMotion']] as const;
+  return phases.flatMap(([phase, key]) => {
+    const raw = node.properties[key];
+    return (raw !== undefined && raw !== '' || characterId && characterActorMotions(project, characterId, phase).length)
+      ? [<BlueprintActorMotionFields key={key} project={project} characterId={characterId} phase={phase} raw={raw} onChange={value => edit(target => { target.properties[key] = value; })} />]
+      : [];
+  });
+}
+export function BlueprintInlineValue({ project, graph, node, pin, edit, label: labelOverride, inputOptions, onLocateComponent, surface = 'inspector' }: BlueprintFieldProps & { pin: BlueprintPin; label?: string; surface?: 'card' | 'inspector'; onLocateComponent?: (id: string) => void; inputOptions?: { type?: BlueprintDataType; fallback?: BlueprintValue; assetKind?: 'image' | 'audio'; componentKind?: 'spine' | 'video'; min?: number; max?: number; step?: number | 'any' } }) {
+  if (node.type === 'uiComponentRoute' && pin.id === 'target') return <small>连接“读取输入”的组件输出</small>;
   const uiIndex = () => immutableAuthoringIndex.ui(project);
   const key = pin.id === 'first_index' ? 'firstIndex' : pin.id === 'last_index' ? 'lastIndex' : pin.id;
   const value = blueprintInputValue(node, pin.id) ?? inputOptions?.fallback, label = labelOverride ?? `${node.name} · ${pin.name}`;
-  const change = (value: VariableValue | undefined) => edit(target => { if (value === undefined) delete target.properties[key]; else target.properties[key] = value; if (key === 'componentId' && target.type === 'setUiControlRange') { const component = authoringItem(uiIndex().byId, value), range = component && uiControlDefinition(project,component)?.range; if (range) Object.assign(target.properties, {minimum:range.min,maximum:range.max,step:range.step}); } if (key === 'characterId') target.properties.expressionId = ''; if (key === 'pageId' && ['getVariable', 'setVariable'].includes(target.type) && blueprintStateScope(project, target) === 'page') { const variable = blueprintStateVariables(project, graph, 'page', String(value ?? ''))[0]; target.properties.variableId = variable?.id ?? ''; if (target.type === 'setVariable') target.properties.value = variable?.initial ?? 0; } });
+  const change = (value: BlueprintValue | undefined) => edit(target => { if (value === undefined) delete target.properties[key]; else target.properties[key] = value; if (key === 'componentId' && target.type === 'setUiControlRange') { const component = authoringItem(uiIndex().byId, value), range = component && uiControlDefinition(project,component)?.range; if (range) Object.assign(target.properties, {minimum:range.min,maximum:range.max,step:range.step}); } if (key === 'characterId') target.properties.expressionId = ''; if (key === 'pageId' && ['getVariable', 'setVariable'].includes(target.type) && blueprintStateScope(project, target) === 'page') { const variable = blueprintStateVariables(project, graph, 'page', String(value ?? ''))[0]; target.properties.variableId = variable?.id ?? ''; if (target.type === 'setVariable') target.properties.value = variable?.initial ?? 0; } });
+  if (pin.dataType === 'uiTransform') return <UiTransformInput label={label} summaryLabel={surface === 'card' ? '变换' : undefined} value={isUiTransform(node.properties[key]) ? node.properties[key] : undefined} fallback={isUiTransform(pin.defaultValue) ? pin.defaultValue : undefined} onChange={change} />;
   if (node.type === 'setUiProperty' && blueprintUiPropertyRowForPin(node, pin.id)) return <BlueprintUiPropertyValue project={project} graph={graph} node={node} pin={pin} edit={edit} label={label} surface={surface} />;
   if (node.type === 'setSpineSpeed' && pin.id === 'speed') {
     return <SpineSpeedValueInput value={value ?? 1} onChange={change} label={label} />;
@@ -85,8 +125,10 @@ export function BlueprintInlineValue({ project, graph, node, pin, edit, label: l
   const called = ['callFunction', 'callMacro', 'startTask', 'debounce'].includes(node.type) ? projectGraphs(project).find(graph => graph.id === node.properties.graphId) : undefined;
   const argument = called?.exposedInputs.find(input => `arg_${input.id}` === pin.id);
   if (called && argument && isTimelineComponent(called) && pin.dataType === 'asset') return <div className="timeline-default-asset"><BlueprintParameterValue compact={surface === 'card'} project={project} graph={called} pin={argument} label={label} value={value ?? argument.defaultValue ?? ''} onChange={change} /><button type="button" className="text-button" title="未传入时沿用时间轴内的默认素材" aria-label={label + ' · 使用默认素材'} disabled={!Object.hasOwn(node.properties, key)} onClick={() => change(undefined)}>默认</button></div>;
-  if (called && argument) return <BlueprintParameterValue compact={surface === 'card'} project={project} graph={called} pin={argument} label={label} value={value ?? defaultBlueprintValue(pin.dataType)} onChange={change} />;
-  const options = pin.id === 'direction' && node.type === 'shake' ? { horizontal: '横向', vertical: '纵向' }
+  const componentField = (control: ReactNode) => pin.dataType !== 'component' || !onLocateComponent ? control : <div className="blueprint-reference-value">{control}<IconButton title={label + ' · 在设计中定位'} disabled={!value || !authoringItem(uiIndex().byId, value)} onClick={() => onLocateComponent(String(value))}><Crosshair size={13} /></IconButton></div>;
+  if (called && argument) return componentField(<BlueprintParameterValue compact={surface === 'card'} project={project} graph={called} pin={argument} label={label} value={value ?? defaultBlueprintValue(pin.dataType)} onChange={change} componentIds={argument.dataType === 'component' && graph.uiPageId ? (uiIndex().byPage.get(graph.uiPageId) ?? noUiComponents).map(item => item.id) : undefined} />);
+  if (surface === 'inspector' && node.type === 'savedAction' && pin.id === 'clip_volume' && typeof value === 'number') return <VisualVariableNumberInput settings={{ min: 0, max: 1, factor: 100, unit: '%', step: 1 }} value={value} onValue={change} aria-label={label} />;
+  const options = pin.id === 'clip_bus' && node.type === 'savedAction' ? audioBusNames : pin.id === 'direction' && node.type === 'shake' ? { horizontal: '横向', vertical: '纵向' }
     : pin.id === 'modalMode' && node.type === 'showUiPage' ? { page: '沿用页面设置', modal: '拦截底层输入', modeless: '仅本层控件', passthrough: '完全穿透，仅显示' }
     : pin.id === 'saveMode' && node.type === 'showUiPage' ? { save: '保存游戏', load: '读取存档' }
     : pin.id === 'reason' && node.type === 'closeUiPage' ? { completed: '完成', cancelled: '取消' }
@@ -113,12 +155,19 @@ export function BlueprintInlineValue({ project, graph, node, pin, edit, label: l
   const componentIds = pin.dataType !== 'component' ? undefined : isUiControlOptionNode(node.type) ? candidates.filter(component => uiControlDefinition(project, component)?.choice).map(component => component.id) : graph.uiPageId ? candidates.map(component => component.id) : undefined;
   const control = <BlueprintValueInput compact={surface === 'card'} componentIds={componentIds} project={project} label={label} type={pin.dataType} value={value} onChange={change} assetKind={filter?.kind} assetCategory={filter?.category} componentKind={['playSpine', 'pauseSpine', 'setSpineSpeed'].includes(node.type) ? 'spine' : ['playUiVideo', 'pauseUiVideo', 'stopUiVideo'].includes(node.type) ? 'video' : undefined} {...numeric} {...inputOptions} />;
   if (actor) return actorField(control);
-  if (pin.dataType !== 'component' || !onLocateComponent) return control;
-  return <div className="blueprint-reference-value">{control}<IconButton title={label + ' · 在设计中定位'} disabled={!value || !authoringItem(uiIndex().byId, value)} onClick={() => onLocateComponent(String(value))}><Crosshair size={13} /></IconButton></div>;
+  return componentField(control);
 }
 
 /** Property-only settings sit beside the data pins, so ordinary edits need no inspector. */
 export function BlueprintNodeFields({ project, graph, node, edit, surface = 'card' }: BlueprintFieldProps & { surface?: 'card' | 'inspector' }) {
+  if (node.type === 'uiComponentRoute') return <UiComponentRouteFields key={node.id} project={project} graph={graph} node={node} edit={edit} />;
+  if (node.type === 'makeUiTransform') {
+    const fields = blueprintTransformFields(node);
+    return <details className="blueprint-transform-fields" open={surface === 'inspector' || undefined}><summary>选择覆盖项（{fields.length}）</summary>{uiTransformFields.map(field => {
+      const linked = graph.links.some(link => link.toNodeId === node.id && link.toPinId === field);
+      return <label className="blueprint-inline-field" key={field} title={linked ? '请先断开此项连线后再移除。' : undefined}><input type="checkbox" aria-label={`提供${uiTransformFieldNames[field]}引脚`} checked={fields.includes(field)} disabled={linked} onChange={event => edit(target => setBlueprintTransformField(target, field, event.target.checked))} /><span>{uiTransformFieldNames[field]}</span></label>;
+    })}</details>;
+  }
   const uiIndex = () => immutableAuthoringIndex.ui(project);
   if (node.type === 'setUiProperty') return <BlueprintUiPropertyFields project={project} graph={graph} node={node} edit={edit} surface={surface} />;
   const assetReference = blueprintAssetNodePresentation(project, node);
@@ -130,7 +179,7 @@ export function BlueprintNodeFields({ project, graph, node, edit, surface = 'car
     return surface === 'card' ? control : <><InlineField label="素材">{control}</InlineField>{assetReference.missing && <small role="status">{assetReference.name}；原引用已保留，请重新选择。</small>}</>;
   }
   const propertyControls = blueprintUiPropertyAnalysis(project);
-  const set = (key: string, value: VariableValue) => edit(target => {
+  const set = (key: string, value: BlueprintValue) => edit(target => {
     target.properties[key] = value;
     if (key === 'variableId' && target.type === 'setVariable') target.properties.value = project.variables.find(variable => variable.id === value)?.initial ?? 0;
     if (key === 'preference' && target.type === 'setPlayerPreference') target.properties.value = playerPreferences[value as keyof typeof playerPreferences]?.initial ?? 1;
@@ -161,13 +210,14 @@ export function BlueprintNodeFields({ project, graph, node, edit, surface = 'car
   if (['callFunction', 'callMacro'].includes(node.type) && graphShowsActors(project, String(node.properties.graphId))) advancedFields.push(<ActorTransitionFields key="actorTransitions" label="本次角色过渡" sources={{ label: '蓝图内角色与节点设置', unresolved: true }} value={parseActorTransitions(node.properties.actorTransitions)} onChange={value => set('actorTransitions', value ? JSON.stringify(value) : '')} />);
   if (['showCharacter'].includes(node.type)) advancedFields.push(<BlueprintActorTransitionFields key="actorTransitions" project={project} graph={graph} node={node} onChange={value => set('actorTransitions', value ? JSON.stringify(value) : '')} />);
   else if (['showBackground', 'hideCharacter', 'switchScene'].includes(node.type)) fields.push(select(node.type === 'switchScene' ? 'mode' : 'transition', '过渡', node.type === 'hideCharacter' ? transitionOptions : { none: '无', dissolve: '溶解', fade: '淡入淡出' }, 'none'));
+  advancedFields.push(...blueprintActorMotionFields({ project, graph, node, edit }));
   if (node.type === 'camera') fields.push(select('easing', '缓动', { linear: '匀速', ease: '缓入缓出', easein: '缓入', easeout: '缓出' }, 'ease'));
   if (node.type === 'round') fields.push(select('mode', '取整方式', blueprintRoundModes, 'nearest'));
   if (node.type === 'math') fields.push(select('operation', '运算', blueprintMathOperations, 'add'));
   if (node.type === 'compare' || node.type === 'literal' || node.type === 'getMinigameValue') {
     const pin = node.pins.find(pin => pin.dataType !== 'exec'), actual = pin?.dataType ?? 'string';
-    fields.push(<InlineField key="type" label={fieldLabel('type', '类型')}><select aria-label={accessibleLabel('type', '类型')} value={actual} onChange={event => edit(target => { const type = event.target.value as BlueprintDataType; for (const pin of target.pins) if (target.type !== 'compare' || ['a', 'b'].includes(pin.id)) { pin.dataType = type; pin.defaultValue = defaultBlueprintValue(type); delete target.properties[pin.id]; } if (target.type === 'compare') target.properties.operator = 'eq'; if (target.type === 'literal') target.properties.value = defaultBlueprintValue(type); if (target.type === 'getMinigameValue') target.properties.defaultValue = defaultBlueprintValue(type); })}>{(node.type === 'literal' ? ['number', 'string', 'boolean', 'asset', 'scene', 'character', 'ui', 'component'] : ['number', 'string', 'boolean']).map(type => <option key={type} value={type}>{blueprintTypeNames[type as BlueprintDataType]}</option>)}</select></InlineField>);
-    if (node.type !== 'compare') fields.push(<InlineField key="value" label={fieldLabel('value', node.type === 'literal' ? '值' : '默认值')}><BlueprintValueInput compact={surface === 'card'} project={project} type={actual} label={accessibleLabel('value', '值')} value={node.properties[node.type === 'literal' ? 'value' : 'defaultValue']} onChange={value => set(node.type === 'literal' ? 'value' : 'defaultValue', value ?? '')} /></InlineField>);
+    fields.push(<InlineField key="type" label={fieldLabel('type', '类型')}><select aria-label={accessibleLabel('type', '类型')} value={actual} onChange={event => edit(target => { const type = event.target.value as BlueprintDataType; for (const pin of target.pins) if (target.type !== 'compare' || ['a', 'b'].includes(pin.id)) { pin.dataType = type; pin.defaultValue = defaultBlueprintValue(type); delete target.properties[pin.id]; } if (target.type === 'compare') target.properties.operator = 'eq'; if (target.type === 'literal') target.properties.value = defaultBlueprintValue(type); if (target.type === 'getMinigameValue') target.properties.defaultValue = defaultBlueprintValue(type); })}>{(node.type === 'literal' ? ['number', 'string', 'boolean', 'asset', 'scene', 'character', 'ui', 'component', 'uiTransform'] : ['number', 'string', 'boolean']).map(type => <option key={type} value={type}>{blueprintTypeNames[type as BlueprintDataType]}</option>)}</select></InlineField>);
+    if (node.type !== 'compare') fields.push(<InlineField key="value" label={fieldLabel('value', node.type === 'literal' ? '值' : '默认值')}><BlueprintValueInput compact={surface === 'card'} project={project} type={actual} label={accessibleLabel('value', '值')} value={node.properties[node.type === 'literal' ? 'value' : 'defaultValue']} onChange={value => set(node.type === 'literal' ? 'value' : 'defaultValue', value ?? defaultBlueprintValue(actual))} /></InlineField>);
   }
   if (node.type === 'compare') fields.push(select('operator', '比较', blueprintComparisonOperations(node.pins.find(pin => pin.id === 'a')?.dataType ?? 'number'), 'eq'));
   if (isBlueprintFlowControl(node.type)) fields.push(<BlueprintFlowControlFields key="flowControl" project={project} graph={graph} node={node} edit={edit} />);
@@ -227,9 +277,16 @@ export function BlueprintNodeFields({ project, graph, node, edit, surface = 'car
   }
   if (['getPlayerPreference', 'setPlayerPreference'].includes(node.type)) fields.push(select('preference', '玩家选项', Object.fromEntries(Object.entries(playerPreferences).map(([key, value]) => [key, value.name])), 'musicVolume'));
   if (['playSound', 'stopMusic'].includes(node.type)) fields.push(select('channel', '通道', { ...(node.type === 'stopMusic' ? { music: '背景音乐' } : {}), sound: '音效', ambient: '环境音' }, node.type === 'stopMusic' ? 'music' : 'sound'));
+  if (node.type === 'playMusic' || node.type === 'setMusicVolume' || node.type === 'stopMusic' && (node.properties.channel ?? 'music') === 'music') {
+    fields.push(<InlineField key="music-track" label="背景音乐轨道"><MusicTrackInput value={typeof node.properties.track === 'number' ? node.properties.track : undefined} label={accessibleLabel('track', '背景音乐轨道')} onChange={track => edit(target => { if (track === 1) delete target.properties.track; else target.properties.track = track; })} /></InlineField>);
+  }
   if (['eventClick','eventButton'].includes(node.type)) fields.push(select('componentId', '按钮', list((graph.uiPageId?(uiIndex().byPage.get(graph.uiPageId) ?? noUiComponents):uiIndex().all).filter(component => component.kind === 'button').map(component => ({ id: component.id, name: component.name || component.text || component.id })))));
-  if(node.type==='eventTextCommitted')fields.push(select('componentId','输入控件',list((graph.uiPageId?(uiIndex().byPage.get(graph.uiPageId) ?? noUiComponents):uiIndex().all).filter(c=>uiTextInput(project,c)).map(c=>({id:c.id,name:c.name||c.text||c.id})))));
-  if(node.type==='eventValueChanged')fields.push(select('componentId','控件',list((graph.uiPageId?(uiIndex().byPage.get(graph.uiPageId) ?? noUiComponents):uiIndex().all).filter(c=>uiControlValueType(project,c)).map(c=>({id:c.id,name:c.name||c.text||c.id})))));
+  if (node.type === 'eventTextCommitted' || node.type === 'eventValueChanged') {
+    const textCommit = node.type === 'eventTextCommitted', supportsEvent = textCommit ? uiTextInput : uiControlValueType;
+    const choices = uiInputEventComponents(project, graph.uiPageId, node.properties.uiInstanceId || graph.uiInstanceId)
+      .filter(component => supportsEvent(project, component)).map(component => ({ id: component.id, name: component.name || component.text || component.id }));
+    fields.push(select('componentId', textCommit ? '输入控件' : '控件', list(choices)));
+  }
   if (node.type === 'eventImage') fields.push(select('componentId', '图片', list((graph.uiPageId ? (uiIndex().byPage.get(graph.uiPageId) ?? noUiComponents) : uiIndex().all).filter(c => c.kind === 'image').map(c => ({ id: c.id, name: c.name || c.text || c.id })))), select('trigger', '触发时机', uiImageEvents, 'loaded'));
   if (node.type === 'eventSpine') fields.push(select('componentId', '骨骼', list((graph.uiPageId ? (uiIndex().byPage.get(graph.uiPageId) ?? noUiComponents) : uiIndex().all).filter(c => c.kind === 'spine').map(c => ({ id: c.id, name: c.name || c.text || c.id })))), select('trigger', '触发时机', uiSpineEvents, 'completed'));
   if (node.type === 'eventVideo') fields.push(select('componentId', '视频', list((graph.uiPageId ? (uiIndex().byPage.get(graph.uiPageId) ?? noUiComponents) : uiIndex().all).filter(c => c.kind === 'video').map(c => ({ id: c.id, name: c.name || c.text || c.id })))), select('trigger', '触发时机', uiVideoEvents, 'ended'));

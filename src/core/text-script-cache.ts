@@ -18,6 +18,7 @@ export function createTextScriptReader(parse: TextScriptReader = applyTextScript
   const read: TextScriptReader = (project, source, sourceName = project.scriptText?.sourceName) => {
     const keys = Object.keys(project).filter(key => key !== 'scriptText') as (keyof Project)[];
     const index = entries.findIndex(entry => entry.source === source && entry.sourceName === sourceName
+      && entry.project.scriptText?.playbackSyntax === project.scriptText?.playbackSyntax
       && Object.keys(entry.project).filter(key => key !== 'scriptText').length === keys.length
       && keys.every(key => entry.project[key] === project[key]));
     if (index >= 0) {

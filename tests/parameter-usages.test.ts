@@ -127,6 +127,18 @@ test('asset bindings and gallery conditions follow replacements without copying 
   assert.throws(() => removeParameter(p, 'replacement', 'other_picture'));
 });
 
+test('a text behavior parameter input is navigable and only typed parameter inputs follow replacements', () => {
+  const { p, graph } = fixture();
+  const control = p.ui.instances![0].components[0];
+  control.scriptBehaviors = [{ id: 'behavior', graphId: graph.id, event: 'show', inputs: { amount: { source: 'parameter', parameterId: 'score' }, caption: { source: 'constant', value: 'score' } } }];
+  const use = parameterUsages(p, 'score').find(use => use.key.endsWith(':script:behavior:amount'));
+  assert.match(use?.label ?? '', /文本行为：状态测试/);
+  assert.deepEqual(use?.location, { kind: 'ui', target: { page: 'preferences', instanceId: 'owner', componentId: control.id } });
+  const next = mutateProject(p, draft => removeParameter(draft, 'score', 'replacement'));
+  assert.deepEqual(next.ui.instances![0].components[0].scriptBehaviors![0].inputs, { amount: { source: 'parameter', parameterId: 'replacement' }, caption: { source: 'constant', value: 'score' } });
+  assert.deepEqual(control.scriptBehaviors[0].inputs.amount, { source: 'parameter', parameterId: 'score' });
+});
+
 test('storage follows the same parameter ID across all global readers, while kind change retains repairable references', () => {
   const { p, graph, readers } = fixture();
   changeParameterStorage(p, 'score', true); synchronizeBlueprintSignatures(p);

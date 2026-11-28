@@ -1,10 +1,16 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { chapterRippleShader } from '../core/chapter-ripple';
+import { rippleNeedsConservativeSize, rippleOutputSize, type RippleDisplaySize } from './chapter-ripple-size';
+
+function linearTransform(element: Element) {
+  const style = (element as HTMLElement | SVGElement).style;
+  return [element.getAttribute('transform'), style.transform, style.rotate, style.scale, style.perspective, style.zoom].join('|').replace(/translate(?:[xyz]|3d)?\([^)]*\)/gi, '');
+}
 
 /** One shared shader keeps the authoring preview and exported game in sync. */
-export function ChapterRipple({ source, seconds, strength, speed, fit = 'cover', fitBeforeRipple = false, alignY = .5 }: { source: string; seconds: number; strength: number; speed: number; fit?: 'cover' | 'contain' | 'stretch'; fitBeforeRipple?: boolean; alignY?: number }) {
+export function ChapterRipple({ source, seconds, strength, speed, fit = 'cover', fitBeforeRipple = false, alignY = .5, playing = false }: { source: string; seconds: number; strength: number; speed: number; fit?: 'cover' | 'contain' | 'stretch'; fitBeforeRipple?: boolean; alignY?: number; playing?: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null), draw = useRef<(() => void) | undefined>(undefined);
-  const values = useRef({ seconds, strength, speed }); values.current = { seconds, strength, speed };
+  const values = useRef({ seconds, strength, speed, playing }); values.current = { seconds, strength, speed, playing };
   const [ready, setReady] = useState(false);
   const [revision, setRevision] = useState(0);
   useEffect(() => {
@@ -33,12 +39,34 @@ export function ChapterRipple({ source, seconds, strength, speed, fit = 'cover',
     let active = true, loaded = false;
     const image = new Image(); image.crossOrigin = 'anonymous';
     let textureWidth = 0, textureHeight = 0;
-    let width = Math.max(1, Math.round(surface.clientWidth * devicePixelRatio));
-    let height = Math.max(1, Math.round(surface.clientHeight * devicePixelRatio));
+    let localWidth = surface.clientWidth, localHeight = surface.clientHeight, lastPlaying = false, moving = false;
+    let dpr = window.devicePixelRatio, displayDpr = dpr * (window.visualViewport?.scale ?? 1);
+    let display: RippleDisplaySize | undefined, settle: ReturnType<typeof setTimeout> | undefined;
+    const maximum = gl.getParameter(gl.MAX_VIEWPORT_DIMS) as Int32Array, renderbuffer = gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) as number;
+    const limit = { width: Math.min(maximum[0], renderbuffer), height: Math.min(maximum[1], renderbuffer) };
+    const ancestors: Element[] = [];
+    for (let ancestor = surface.parentElement; ancestor; ancestor = ancestor.parentElement) ancestors.push(ancestor);
+    const foreign = surface.closest<SVGForeignObjectElement>('foreignObject');
+    const shown = (rect: DOMRectReadOnly): RippleDisplaySize => {
+      const rotated = foreign ? rippleNeedsConservativeSize(foreign.getScreenCTM()) : ancestors.some(ancestor => {
+        const style = getComputedStyle(ancestor);
+        if (style.rotate !== 'none' || style.perspective !== 'none') return true;
+        if (style.transform === 'none') return false;
+        return rippleNeedsConservativeSize(new DOMMatrixReadOnly(style.transform));
+      });
+      return { width: rect.width, height: rect.height, rotated };
+    };
     const render = () => {
       if (!active || !loaded || gl.isContextLost()) return;
-      if (surface.width !== width || surface.height !== height) { surface.width = width; surface.height = height; }
-      gl.viewport(0, 0, width, height);
+      const play = values.current.playing;
+      if (play && !lastPlaying) display = shown(surface.getBoundingClientRect());
+      lastPlaying = play;
+      // The fitted source texture and UVs keep their original logical pixel grid.
+      const width = Math.max(1, Math.round(localWidth * dpr)), height = Math.max(1, Math.round(localHeight * dpr));
+      const output = rippleOutputSize({ width, height }, play ? display : undefined, displayDpr, limit, moving);
+      if (surface.width !== output.width) surface.width = output.width;
+      if (surface.height !== output.height) surface.height = output.height;
+      gl.viewport(0, 0, output.width, output.height);
       if (fitBeforeRipple && (textureWidth !== width || textureHeight !== height)) {
         const fitted = document.createElement('canvas'); fitted.width = width; fitted.height = height;
         const ctx = fitted.getContext('2d')!;
@@ -60,21 +88,61 @@ export function ChapterRipple({ source, seconds, strength, speed, fit = 'cover',
     };
     image.onerror = () => { if (active) setReady(false); };
     image.src = source; draw.current = render;
-    const resize = (w: number, h: number) => {
-      width = Math.max(1, Math.round(w * devicePixelRatio)); height = Math.max(1, Math.round(h * devicePixelRatio));
+    const observer = new ResizeObserver(entries => {
+      const size = entries.find(entry => entry.target === surface)?.contentRect;
+      if (size) { localWidth = size.width; localHeight = size.height; }
+      if (values.current.playing) display = shown(surface.getBoundingClientRect());
       render();
+    });
+    observer.observe(surface);
+    for (const ancestor of ancestors) if (ancestor.matches('svg, .preview-stage-viewport, .text-stage, .ui-canvas')) observer.observe(ancestor);
+    // Transforms don't trigger ResizeObserver. Request a fresh post-layout screen rect only when a transform changes.
+    let pending = false;
+    const probe = new IntersectionObserver(([entry]) => {
+      pending = false; probe.unobserve(surface);
+      if (active && entry && values.current.playing) { display = shown(entry.boundingClientRect); render(); }
+    });
+    const requestSize = () => {
+      if (!pending && values.current.playing) { pending = true; probe.observe(surface); }
     };
-    // Reading clientWidth during each animated draw forced layout after React's
-    // SVG updates. ResizeObserver supplies the same dimensions without that cost.
-    const observer = new ResizeObserver(entries => { const size = entries[0]?.contentRect; if (size) resize(size.width, size.height); }); observer.observe(surface);
-    const windowResize = () => resize(surface.clientWidth, surface.clientHeight);
-    window.addEventListener('resize', windowResize);
+    const transforms = new Map(ancestors.map(ancestor => [ancestor, linearTransform(ancestor)]));
+    const mutations = new MutationObserver(records => {
+      let transformed = false, layout = false;
+      for (const record of records) {
+        if (record.attributeName === 'style' || record.attributeName === 'transform') {
+          const ancestor = record.target as Element, next = linearTransform(ancestor);
+          if (transforms.get(ancestor) !== next) { transforms.set(ancestor, next); transformed = true; }
+        } else layout = true;
+      }
+      if (!values.current.playing || !active) return;
+      if (transformed) {
+        moving = true; clearTimeout(settle);
+        settle = setTimeout(() => { moving = false; requestSize(); }, 140);
+      }
+      if (transformed || layout) requestSize();
+    });
+    for (const ancestor of ancestors) mutations.observe(ancestor, { attributes: true, attributeFilter: ['transform', 'style', 'class', 'viewBox', 'preserveAspectRatio'] });
+    const windowResize = () => {
+      dpr = window.devicePixelRatio; displayDpr = dpr * (window.visualViewport?.scale ?? 1);
+      if (values.current.playing) requestSize(); else render();
+    };
+    let resolution = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+    const dprChanged = () => {
+      resolution.removeEventListener('change', dprChanged); resolution = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`); resolution.addEventListener('change', dprChanged);
+      windowResize();
+    };
+    resolution.addEventListener('change', dprChanged); window.addEventListener('resize', windowResize);
+    window.visualViewport?.addEventListener('resize', windowResize); document.addEventListener('fullscreenchange', windowResize);
     const lost = (event: Event) => { event.preventDefault(); setReady(false); };
     const restored = () => setRevision(value => value + 1);
     surface.addEventListener('webglcontextlost', lost); surface.addEventListener('webglcontextrestored', restored);
-    return () => { active = false; observer.disconnect(); window.removeEventListener('resize', windowResize); surface.removeEventListener('webglcontextlost', lost); surface.removeEventListener('webglcontextrestored', restored); draw.current = undefined; gl.deleteTexture(texture); gl.deleteBuffer(buffer); gl.deleteProgram(program); gl.deleteShader(vertex); gl.deleteShader(fragment); };
+    return () => {
+      active = false; observer.disconnect(); mutations.disconnect(); probe.disconnect(); clearTimeout(settle);
+      resolution.removeEventListener('change', dprChanged); window.removeEventListener('resize', windowResize); window.visualViewport?.removeEventListener('resize', windowResize); document.removeEventListener('fullscreenchange', windowResize);
+      surface.removeEventListener('webglcontextlost', lost); surface.removeEventListener('webglcontextrestored', restored); draw.current = undefined; gl.deleteTexture(texture); gl.deleteBuffer(buffer); gl.deleteProgram(program); gl.deleteShader(vertex); gl.deleteShader(fragment);
+    };
   }, [source, revision, fit, fitBeforeRipple, alignY]);
-  useEffect(() => { draw.current?.(); }, [seconds, strength, speed]);
+  useLayoutEffect(() => { draw.current?.(); }, [seconds, strength, speed, playing]);
   return <div className="chapter-ripple-scene" data-ripple-ready={ready}>
     <img src={source} alt="章节背景" style={{ visibility: ready ? 'hidden' : 'visible', objectFit: fit === 'stretch' ? 'fill' : fit, objectPosition: `50% ${alignY * 100}%` }} />
     <canvas ref={canvas} aria-label="章节背景波动" style={{ visibility: ready ? 'visible' : 'hidden' }} />

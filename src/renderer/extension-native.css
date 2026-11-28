@@ -1,0 +1,49 @@
+.extension-native > p { margin: 7px 0; line-height: 1.65; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.extension-native > h4 { align-items: center; }
+.extension-native > .extension-native-status { display: flex; align-items: center; gap: 6px; color: var(--editor-panel-text); }
+.extension-native > .extension-error { color: var(--danger); }
+.extension-native-entries { margin: 12px 0; font-size: 12px; }
+.extension-native-entries > strong { font-weight: 550; }
+.extension-native-entries ul, .extension-native-files ul { display: grid; gap: 6px; list-style: none; padding: 0; margin: 7px 0; }
+.extension-native-entries li { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; padding: 7px 10px; border: 1px solid var(--editor-border); border-radius: 5px; }
+.extension-native-entries li > span { font-weight: 550; }
+.extension-native-entries li > small { flex: 1; min-width: min(140px, 100%); }
+.extension-native-entries li > code { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+.extension-native-files { margin: 12px 0; font-size: 12px; }
+.extension-native-files > summary { cursor: pointer; color: var(--editor-accent); }
+.extension-native-files p { color: var(--muted); line-height: 1.6; }
+.extension-native-files dl { display: grid; gap: 7px; margin: 8px 0; }
+.extension-native-files dl > div { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.extension-native-files dt { color: var(--muted); }
+.extension-native-files dd { margin: 0; min-width: 0; }
+.extension-native-files li { display: grid; gap: 3px; padding: 7px 10px; border-left: 2px solid var(--editor-border); }
+.extension-native-files code { overflow-wrap: anywhere; font-size: 11px; }
+.extension-native-files li > code { color: var(--muted); }
+.extension-native-review { margin: 12px 0; padding: 12px 14px; border: 1px solid var(--editor-border); border-radius: 6px; background: var(--editor-raised); }
+.extension-native-review h5 { margin: 0; font-size: 13px; font-weight: 600; }
+.extension-native-review h5:focus { outline: 0; }
+.extension-native-review p { font-size: 12px; line-height: 1.65; }
+.extension-native-acknowledge { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; line-height: 1.65; }
+.extension-native-acknowledge input { flex: none; margin: 4px 0 0; }
+.extension-native-review .extension-actions { justify-content: flex-end; margin-top: 14px; }
+.runtime-extension-browser { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
+.runtime-extension-toolbar { padding: 12px 24px; border-bottom: 1px solid var(--editor-border); }
+.runtime-extension-toolbar > p { margin: 0 0 10px; color: var(--muted); font-size: 12px; }
+.runtime-extension-content { flex: 1; min-height: 0; min-width: 0; overflow: auto; padding: 22px 24px; }
+.runtime-extension-content > header h3 { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: baseline; margin: 0; font-size: 17px; }
+.runtime-extension-content > header small { color: var(--muted); font-size: 12px; font-weight: 400; }
+.runtime-extension-content > header p { color: var(--muted); font-size: 12px; line-height: 1.65; }
+.runtime-extension-grid { margin-top: 18px; }
+.runtime-extension-content > .extension-empty { min-height: 180px; }
+.native-blueprint-details { flex: 1; min-height: 0; overflow: auto; padding: 24px; font-size: 13px; line-height: 1.7; }
+.native-blueprint-details > header { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 20px; }
+.native-blueprint-details h2 { margin: 0; font-size: 19px; }
+.native-blueprint-details h3 { margin: 18px 0 8px; font-size: 14px; }
+.native-blueprint-details header p { margin: 3px 0 0; color: var(--muted); }
+.native-blueprint-details > p { max-width: 800px; color: var(--muted); }
+.native-blueprint-details > .extension-error { color: var(--danger); }
+.native-blueprint-details dl { display: grid; gap: 6px; max-width: 800px; }
+.native-blueprint-details dl > div { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 16px; padding: 5px 0; border-bottom: 1px solid var(--editor-border); }
+.native-blueprint-details dt { min-width: 100px; }
+.native-blueprint-details dd { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
+@media (max-width: 640px) { .runtime-extension-toolbar, .runtime-extension-content { padding: 14px; } }

@@ -1,13 +1,16 @@
 import { cloneData } from "../core/project-mutation";
 import { GraphResourceOptions } from './GraphResourceOptions';
 import { projectGraphs, withProjectGraphs } from '../core/project-resources';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import type { BlueprintGraph, BlueprintPin, Project, StageAction } from '../core/model';
 import { availablePerformanceBlueprints, blueprintFromPerformance, blueprintGroup, exposePerformanceInputs, performanceInputs } from '../core/blueprint-authoring';
+import { planQuickPerformance, quickPerformanceCommand, type QuickPerformancePlan, type QuickPerformanceScope } from '../core/quick-performance';
+import type { TextSourceLocation } from '../core/text-script';
 import { BlueprintCallFields, BlueprintParameterValue } from './BlueprintCallFields';
-import { ActionEditor, newAction } from './Inspector';
+import { ActionEditor } from './Inspector';
+import { stageActionCatalog } from '../core/stage-action-catalog';
 import { authorableActions } from './editor';
 import { Field } from './components';
 import type { AssetUrl } from './StageEditor';
@@ -41,12 +44,71 @@ export function EncapsulatePerformance({ project, actions, assetUrl, onClose, on
   })}</div>{!parameters.length && <p>这组演出保留完整设置；可进入蓝图继续修改或添加输入。</p>}{error && <p role="alert" className="performance-error">{error}</p>}</div><footer><button onClick={onClose}>取消</button><button className="primary" onClick={create}>封装并替换选中演出</button></footer></section></div>, document.body);
 }
 
-export function BatchPerformance({ project, selectedIds, assetUrl, onClose, onApply }: { project: Project; selectedIds?: Set<string>; assetUrl: AssetUrl; onClose: () => void; onApply: (action: StageAction, includeNarration: boolean, graph?: BlueprintGraph) => void }) {
+export interface PerformanceScopeChoice { key: string; label: string; scope: QuickPerformanceScope }
+
+export function QuickPerformance({ project, source, sourceMap, scopes, initialScope, blocked, assetUrl, onClose, onApply }: {
+  project: Project;
+  source: string;
+  sourceMap: readonly TextSourceLocation[];
+  scopes: readonly PerformanceScopeChoice[];
+  initialScope: string;
+  blocked?: boolean;
+  assetUrl: AssetUrl;
+  onClose: () => void;
+  onApply: (plan: QuickPerformancePlan, graph?: BlueprintGraph) => false | void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const element = dialog.current;
+    element?.showModal();
+    return () => element?.close();
+  }, []);
   const graphs = useMemo(() => availablePerformanceBlueprints(project), [project]);
-  const choices = useMemo(() => (withProjectGraphs({ ...project }, graphs)), [project, graphs]);
+  const callableGraphs = useMemo(() => graphs.filter(graph => graph.kind !== 'ui'), [graphs]);
+  const choices = useMemo(() => withProjectGraphs({ ...project }, callableGraphs), [project, callableGraphs]);
+  const actionCatalog = useMemo(() => stageActionCatalog(choices), [choices]);
+  const actionChoices = useMemo(() => authorableActions.filter(([kind]) => actionCatalog.has(kind)), [actionCatalog]);
+  const [scopeKey, setScopeKey] = useState(initialScope);
+  const [advanced, setAdvanced] = useState(false);
   const [includeNarration, setIncludeNarration] = useState(false);
-  const [action, setAction] = useState<StageAction>(() => newAction('show', project)!);
-  const lines = project.nodes.flatMap(node => node.kind === 'passage' ? node.lines : []).filter(line => !line.silent && (!selectedIds || selectedIds.has(line.id)) && (includeNarration || line.speakerId));
-  const affected = lines.filter(line => !line.actions.some(existing => action.kind === 'blueprint' && existing.kind === 'blueprint' ? existing.blueprintId === action.blueprintId : JSON.stringify(existing) === JSON.stringify(action))).length;
-  return createPortal(<div className="modal-backdrop" onKeyDown={event => { event.stopPropagation(); if (event.key === 'Escape') onClose(); }}><section className="performance-dialog compact" role="dialog" aria-modal="true" aria-label="批量添加演出"><header><strong>{selectedIds ? '为选中台词添加演出' : '为全部台词添加演出'}</strong><button className="icon-button" aria-label="关闭批量演出" onClick={onClose}><X size={17} /></button></header><div className="performance-dialog-body"><Field label="演出类型"><select aria-label="批量演出类型" value={action.kind} onChange={event => { const next = newAction(event.target.value as StageAction['kind'], choices); if (next) setAction(next); }}>{authorableActions.filter(([kind]) => newAction(kind, choices)).map(([kind, name]) => <option key={kind} value={kind}>{name}</option>)}</select></Field>{action.kind === 'blueprint' ? <><Field label="蓝图 / 时间轴预设"><select aria-label="批量演出蓝图" value={action.blueprintId} onChange={event => setAction({ kind: 'blueprint', blueprintId: event.target.value })}><GraphResourceOptions project={project} graphs={graphs} paths /></select></Field><BlueprintCallFields project={choices} graph={graphs.find(graph => graph.id === action.blueprintId)} inputs={action.inputs} onChange={inputs => setAction({ ...action, inputs })} assetUrl={assetUrl} /></> : <ActionEditor project={choices} action={action} onChange={setAction} assetUrl={assetUrl} />}<label className="performance-narration"><input type="checkbox" checked={includeNarration} onChange={event => setIncludeNarration(event.target.checked)} />包含旁白</label><p>将为 {affected} 句台词添加演出。已有相同演出的台词会跳过，保留逐句设置。</p></div><footer><button onClick={onClose}>取消</button><button className="primary" disabled={!affected} onClick={() => onApply(action, includeNarration, action.kind === 'blueprint' ? graphs.find(graph => graph.id === action.blueprintId) : undefined)}>添加到 {affected} 句台词</button></footer></section></div>, document.body);
+  const [action, setAction] = useState<StageAction>(() => actionCatalog.get('show')!());
+  const [error, setError] = useState('');
+  const scope = scopes.find(item => item.key === scopeKey) ?? scopes[0];
+  const plan = useMemo(() => blocked ? undefined : planQuickPerformance(project, source, sourceMap, scope.scope, advanced ? { kind: 'custom', action, includeNarration } : { kind: 'speakerPortrait' }), [project, source, sourceMap, scope, advanced, action, includeNarration, blocked]);
+  const affected = plan?.targets.length ?? 0;
+  const graph = advanced && action.kind === 'blueprint' ? callableGraphs.find(graph => graph.id === action.blueprintId) : undefined;
+  const apply = () => {
+    if (!plan || !affected) return;
+    try { setError(''); onApply(plan, graph); }
+    catch (error) { setError(error instanceof Error ? error.message : String(error)); }
+  };
+  return createPortal(<dialog ref={dialog} className="performance-dialog compact quick-performance-dialog" aria-label="快捷演出" onCancel={event => { event.preventDefault(); onClose(); }} onKeyDown={event => {
+    event.stopPropagation();
+    if (['F5', 'F6'].includes(event.key) || (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') event.preventDefault();
+  }}>
+      <header><strong>快捷演出</strong><button type="button" className="icon-button" aria-label="关闭快捷演出" onClick={onClose}><X size={17} /></button></header>
+      <div className="performance-dialog-body quick-performance-body">
+        <Field label="添加范围"><select autoFocus aria-label="添加范围" value={scope.key} onChange={event => { setError(''); setScopeKey(event.target.value); }}>{scopes.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}</select></Field>
+        {!advanced && <div className="quick-performance-recipe"><strong>显示发言人的立绘</strong><p>为有可用默认立绘的发言句添加 <code>@显示角色</code>，跟随发言人、默认表情和站位。跳过旁白和已有角色演出的台词。</p></div>}
+        <details className="quick-performance-advanced" onToggle={event => { setError(''); setAdvanced(event.currentTarget.open); }}>
+          <summary>高级：批量添加其他演出</summary>
+          {advanced && <>
+          <Field label="演出类型"><select aria-label="批量演出类型" value={action.kind} onChange={event => { const next = actionCatalog.get(event.target.value as StageAction['kind'])?.(); if (next) setAction(next); }}>{actionChoices.map(([kind, name]) => <option key={kind} value={kind}>{name}</option>)}</select></Field>
+          {action.kind === 'blueprint' ? <>
+            <Field label="蓝图 / 时间轴预设"><select aria-label="批量演出蓝图" value={action.blueprintId} onChange={event => setAction({ kind: 'blueprint', blueprintId: event.target.value })}><GraphResourceOptions project={project} graphs={callableGraphs} paths /></select></Field>
+            <BlueprintCallFields project={choices} graph={graph} inputs={action.inputs} onChange={inputs => setAction({ ...action, inputs })} assetUrl={assetUrl} />
+          </> : <ActionEditor project={choices} action={action} onChange={setAction} assetUrl={assetUrl} />}
+          <label className="performance-narration"><input type="checkbox" disabled={action.kind === 'show' && !action.characterId} checked={includeNarration && !(action.kind === 'show' && !action.characterId)} onChange={event => setIncludeNarration(event.target.checked)} />包含旁白</label>
+          </>}
+        </details>
+        {blocked && <p role="alert" className="performance-error">剧本有未完成或无效的指令，请修正后再添加演出。</p>}
+        {plan && <section className="quick-performance-preview" aria-label="添加预览">
+          <strong role="status">{affected ? `将为 ${affected} 句台词添加演出` : '没有需要添加演出的台词'}</strong>
+          {Object.values(plan.skipped).some(Boolean) && <p>跳过：{[plan.skipped.narration ? `${plan.skipped.narration} 句旁白` : '', plan.skipped.noPortrait ? `${plan.skipped.noPortrait} 句无可用立绘` : '', plan.skipped.existing ? `${plan.skipped.existing} 句已有演出` : '', plan.skipped.unmapped ? `${plan.skipped.unmapped} 句无法定位` : ''].filter(Boolean).join('、')}。</p>}
+          {!!affected && <><code className="quick-performance-command">{quickPerformanceCommand(project, plan)}</code><ul>{plan.targets.slice(0, 8).map(target => <li key={`${target.nodeId}/${target.line.id}`} title={`${target.nodeName} · ${target.speaker}：${target.line.text}`}><small>{target.nodeName}</small><span>{target.speaker}：{target.line.text || '（空白台词）'}</span></li>)}</ul>{affected > 8 && <p>另有 {affected - 8} 句未列出。</p>}</>}
+        </section>}
+        {error && <p role="alert" className="performance-error">{error}</p>}
+      </div>
+      <footer><button type="button" onClick={onClose}>取消</button><button type="button" className="primary" disabled={!affected || advanced && action.kind === 'blueprint' && !graph} onClick={apply}>添加到 {affected} 句台词</button></footer>
+  </dialog>, document.body);
 }

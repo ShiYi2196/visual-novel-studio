@@ -1,0 +1,18 @@
+.ui-prefab-library { width: min(900px, 92vw); max-height: 88vh; padding: 0; }
+.ui-prefab-library > header { display: flex; align-items: center; gap: 10px; padding: 16px 20px; border-bottom: 1px solid var(--border); }
+.ui-prefab-library h2 { margin: 0; flex: 1; font-size: 17px; }
+.ui-prefab-library-body { display: grid; grid-template-columns: 230px minmax(0, 1fr); min-height: 280px; max-height: 55vh; }
+.ui-prefab-library-body > nav { overflow: auto; padding: 10px; border-right: 1px solid var(--border); }
+.ui-prefab-library-body > nav > button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 12px; text-align: left; border: 1px solid transparent; background: transparent; }
+.ui-prefab-library-body > nav > button[aria-pressed="true"] { background: var(--surface-raised, #30323b); border-color: var(--accent); }
+.ui-prefab-library small, .ui-prefab-override small { display: block; margin-top: 4px; color: var(--muted); }
+.ui-prefab-library-body > section { overflow: auto; padding: 16px 24px; }
+.ui-prefab-library footer { display: flex; flex-wrap: wrap; align-items: end; gap: 14px; padding: 16px 20px; border-top: 1px solid var(--border); }
+.ui-prefab-library footer .field { flex: 1; }
+.ui-prefab-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.ui-prefab-bindings > p, .ui-prefab-library p { color: var(--muted); line-height: 1.6; }
+.ui-prefab-update-preview { padding: 10px; background: var(--surface-raised, #30323b); border: 1px solid var(--border); border-radius: 6px; white-space: pre-wrap; }
+.ui-prefab-override { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.ui-prefab-override > span { min-width: 0; overflow-wrap: anywhere; }
+.ui-prefab-override button { flex-shrink: 0; }
+.ui-prefab-message { padding: 0 20px 12px; white-space: pre-wrap; }

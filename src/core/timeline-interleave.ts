@@ -1,7 +1,7 @@
 import { cloneData } from "./project-mutation";
 import { projectGraphs, withProjectGraphs } from './project-resources';
-import type { ActorTransitions, BlueprintGraph, BlueprintNode, Project, VariableValue, Diagnostic } from './model';
-import { blueprintInputValue, blueprintNodeDefaults, createBlueprintGraph, callablePins } from './blueprint';
+import type { ActorTransitions, BlueprintGraph, BlueprintNode, Project, Diagnostic } from './model';
+import { blueprintInputValue, blueprintNodeDefaults, createBlueprintGraph, callablePins, defaultBlueprintValue } from './blueprint';
 import { savedBlueprintAction } from './blueprint-authoring';
 import { canLaunchTimeline } from './timeline-launch';
 import { isolateTimelineLaunchInstances, scopeTimelineSavedAction, timelineLaunchInstanceDiagnostics, timelinePlaybackId } from './timeline-launch-instances';
@@ -63,17 +63,21 @@ export function interleaveTimeline(project:Project,root:BlueprintGraph,helpers:B
       const value=source(input.fromNodeId,input.fromPinId);
       childArgs.set(pin.id,value);
      }else{
-      const literal=blueprintNodeDefaults('literal');literal.id=stable(path+'/'+node!.id+'/'+pin.id+'/value');const value:VariableValue|undefined=node!.properties['arg_'+pin.id]??node!.properties['arg_'+index]??pin.defaultValue;literal.properties.value=value??'';retainTimelineSource(literal,graph,node!);add(literal);childArgs.set(pin.id,{node:literal.id,pin:'value'});
+      const literal=blueprintNodeDefaults('literal');literal.id=stable(path+'/'+node!.id+'/'+pin.id+'/value');
+      const value=node!.properties['arg_'+pin.id]??node!.properties['arg_'+index]??pin.defaultValue??defaultBlueprintValue(pin.dataType);
+      literal.pins[0].dataType=pin.dataType;literal.properties.value=typeof value==='object'?{...value}:value;
+      retainTimelineSource(literal,graph,node!);add(literal);childArgs.set(pin.id,{node:literal.id,pin:'value'});
      }
     });
     if(childArgs.size){
      const helper=createBlueprintGraph('function','时间轴参数快照');helper.id=stable(path+'/'+node.id+'/capture_graph');helper.nodes[0].id=stable(helper.id+'/event');
      retainTimelineSource(helper.nodes[0],graph,node);
-     helper.exposedInputs=cloneData(child.exposedInputs);helper.exposedOutputs=helper.exposedInputs.map(pin=>({...pin,direction:'output' as const}));
+     helper.exposedInputs=cloneData(child.exposedInputs);helper.exposedOutputs=cloneData(child.exposedInputs).map(pin=>({...pin,direction:'output' as const}));
      let previous=helper.nodes[0];
      for(const pin of helper.exposedInputs){
-      const read=blueprintNodeDefaults('getInput');read.id=stable(helper.id+'/'+pin.id+'/read');read.properties.inputId=pin.id;
-      const write=blueprintNodeDefaults('setOutput');write.id=stable(helper.id+'/'+pin.id+'/write');write.properties.outputId=pin.id;retainTimelineSource(read,graph,node);retainTimelineSource(write,graph,node);helper.nodes.push(read,write);
+      const read=blueprintNodeDefaults('getInput');read.id=stable(helper.id+'/'+pin.id+'/read');read.properties.inputId=pin.id;read.pins[0].dataType=pin.dataType;
+      const write=blueprintNodeDefaults('setOutput');write.id=stable(helper.id+'/'+pin.id+'/write');write.properties.outputId=pin.id;write.pins.find(item=>item.id==='value')!.dataType=pin.dataType;
+      retainTimelineSource(read,graph,node);retainTimelineSource(write,graph,node);helper.nodes.push(read,write);
       helper.links.push({id:stable(write.id+'/exec'),fromNodeId:previous.id,fromPinId:previous.type==='event'?'exec':'exec_out',toNodeId:write.id,toPinId:'exec_in'},{id:stable(write.id+'/data'),fromNodeId:read.id,fromPinId:'value',toNodeId:write.id,toPinId:'value'});previous=write;
      }
      const capture=blueprintNodeDefaults('callFunction');capture.id=stable(path+'/'+node.id+'/capture');capture.properties.graphId=helper.id;capture.pins=callablePins(helper);retainTimelineSource(capture,graph,node);add(capture);clips.push({node:capture,at,order:clips.length});
@@ -83,7 +87,7 @@ export function interleaveTimeline(project:Project,root:BlueprintGraph,helpers:B
     walk(child,path+'/'+node.id,at,childArgs,active,layerBase+Number(node.properties.__timelineLayerOffset??0),callOverrides ? { ...actorOverrides, ...callOverrides } : actorOverrides);
    }else if(node.type!=='event'){
     const saved=node.type==='savedAction'?savedBlueprintAction(node):undefined;
-    if(node.type==='savedAction'? !saved||!['audioClip','visual','show','animate','camera'].includes(saved.kind)||!('wait' in saved)||saved.wait!==false : !['startDialogue','showBackground','showCharacter','hideCharacter','showChapter','camera','shake','playMusic','playSound','stopMusic'].includes(node.type)||!['startDialogue','playMusic','playSound','stopMusic'].includes(node.type)&&node.properties.wait!==false)throw Error('unsupported action');
+    if(node.type==='savedAction'? !saved||!['audioClip','visual','show','animate','camera'].includes(saved.kind)||!('wait' in saved)||saved.wait!==false : !['startDialogue','showBackground','showCharacter','hideCharacter','showChapter','camera','shake','playMusic','playSound','stopMusic','setMusicVolume'].includes(node.type)||!['startDialogue','playMusic','playSound','stopMusic','setMusicVolume'].includes(node.type)&&node.properties.wait!==false)throw Error('unsupported action');
     if(graph.links.some(l=>l.toNodeId===node!.id&&l.toPinId==='wait'))throw Error('dynamic wait');
     const copy=cloneData(node);copy.id=mapped.get(node.id)!.node;retainTimelineSource(copy,graph,node);
     if (actorOverrides && (node.type === 'showCharacter' || saved?.kind === 'show')) {

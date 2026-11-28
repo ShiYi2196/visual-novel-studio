@@ -1,0 +1,12 @@
+.content-window-body, .content-window-body #root { height: 100%; min-width: 0; min-height: 0; overflow: hidden; }
+.content-window { height: 100%; display: flex; flex-direction: column; min-width: 0; }
+.content-window-panel { flex: 1; min-height: 0; min-width: 0; }
+.content-window-panel > .content-browser { height: 100%; min-height: 0; border-top: 0; box-shadow: none; }
+.content-window .content-create-menu { top: calc(100% + 7px); bottom: auto; }
+.content-window .content-toolbar { height: auto; min-height: 38px; flex-wrap: wrap; flex-shrink: 0; }
+.content-window .content-search { min-width: 120px; }
+.content-window .content-body { grid-template-columns: clamp(132px, 20vw, 210px) minmax(0, 1fr) clamp(145px, 25vw, 280px); }
+.content-window .content-status { flex-shrink: 0; }
+.content-window .content-window-feedback, .content-window-loading { display: flex; align-items: center; gap: 8px; padding: 8px 12px; }
+.content-window-feedback { justify-content: space-between; border-bottom: 1px solid currentColor; }
+@media (max-width: 710px) { .content-window .content-status-help { display: none; } }

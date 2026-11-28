@@ -5,6 +5,7 @@ import { projectSchema, type UiSkin } from '../src/core/model';
 import { validateProject } from '../src/core/validate';
 import { UnityUi, type UnityObject } from './lib/unity-ui';
 import { addAihongSpatialMenus } from './lib/aihong-spatial-menus';
+import { requireLegacyAihongLayout } from './lib/aihong-legacy-layout';
 
 const root = path.resolve('.');
 const ui = await UnityUi.load(path.join(root, 'artifacts/aihong-ui-inspection/2026-09-10-layout'));
@@ -13,6 +14,7 @@ for (const relative of ['resources/templates/aihong', 'artifacts/aihong-template
   const file = path.join(root, relative, 'project.vns.json');
   const project = projectSchema.parse(JSON.parse(await fs.readFile(file, 'utf8')));
   assert.equal(project.id, 'project_aihong_ui_template');
+  requireLegacyAihongLayout(project);
   const preview = structuredClone(project), additions = new Map();
   const asset = (record: UnityObject | undefined) => {
     const found = record && manifest.assets.find((item: { source: UnityObject }) => ui.key(item.source) === ui.key(record));

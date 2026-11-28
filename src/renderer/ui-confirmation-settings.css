@@ -1,0 +1,18 @@
+.ui-confirmation-settings, .ui-confirmation-route-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  min-width: 0;
+}
+.ui-confirmation-settings > *, .ui-confirmation-route-fields > * { min-width: 0; }
+.ui-confirmation-settings :is(.field, .ui-page-check, .ui-page-help, .blueprint-member-error) { margin-block: 0; }
+.ui-confirmation-settings .ui-confirmation-route > summary span { min-width: 0; overflow-wrap: anywhere; }
+.ui-confirmation-settings .ui-confirmation-route > summary small { flex: 1; min-width: 0; overflow: hidden; color: var(--editor-muted); font-size: 10px; text-align: end; text-overflow: ellipsis; white-space: nowrap; }
+.ui-confirmation-settings .ui-confirmation-route-fields { padding: 0 2px 6px; }
+.ui-confirmation-settings :is(select, textarea) { box-sizing: border-box; min-width: 0; max-width: 100%; width: 100%; }
+.ui-confirmation-settings textarea { resize: vertical; }
+.ui-confirmation-cancel { display: grid; gap: 7px; padding: 7px 2px 0; border: 0; border-top: 1px solid var(--editor-border); margin: 0; }
+.ui-confirmation-cancel legend { color: var(--editor-muted); font-size: 11px; padding: 0 4px 0 0; }
+.ui-confirmation-locked { color: var(--editor-muted); display: flex; align-items: center; gap: 5px; min-width: 0; font-size: 11px; overflow-wrap: anywhere; }
+.ui-confirmation-locked svg { flex: none; }
+.ui-page-interface .ui-transform-input { max-inline-size: 100%; }

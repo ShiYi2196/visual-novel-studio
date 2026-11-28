@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { defaultPageParts } from './default-page-parts';
 import { createProject, newNode, type BlueprintGraph, type BlueprintNode, type UiComponent, type UiPageParameter, type VariableValue } from '../../src/core/model';
 import { blueprintNodeDefaults, connectBlueprintPins, createBlueprintGraph, synchronizeBlueprintSignatures } from '../../src/core/blueprint';
 import { createCustomUiPage } from '../../src/core/game-flow';
@@ -20,11 +21,11 @@ export function createUiPageInterfaceFixture({ allMenus = false }: { allMenus?: 
   const order = (g: BlueprintGraph, value: string) => { const read = node(g, 'getVariable', { variableId: 'order' }), text = node(g, 'formatText', { format: '{value}' + value }), set = node(g, 'setVariable', { variableId: 'order' }); wire(g, read, text, 'value', 'value'); wire(g, text, set, 'text', 'value'); return set; };
   const parent = createCustomUiPage(project, '调用者页面'), child = createCustomUiPage(project, '有类型接口的页面');
   const parentGraph = project.blueprints.find(g => g.uiPageId === parent.id)!, childGraph = project.blueprints.find(g => g.uiPageId === child.id)!;
-  for (const page of [parent, child]) { page.components[0].y = .02; page.components[1].y = .88; }
+  for (const page of [parent, child]) { const parts = defaultPageParts(page); parts.titleObject.y = .02; parts.closeObject.y = .88; }
   project.assets.push({ id: 'page_only_asset', name: '页面接口独占引用', kind: 'image', path: 'assets/interface.png', width: 1, height: 1 });
   project.characters.push({ id: 'page_character', name: '引用角色', color: '#ffffff', expressions: [] });
-  const supplied: Record<string, VariableValue> = { number: 0, boolean: false, string: '', asset: 'page_only_asset', scene: project.scenes[0].id, character: 'page_character', ui: parent.id, component: parent.components[1].id };
-  const inputs: UiPageParameter[] = Object.entries(uiPageParameterTypes).map(([type, name]) => ({ id: type, name: name + '输入', dataType: type as UiPageParameter['dataType'], direction: 'input', required: false, defaultValue: type === 'number' ? 17 : type === 'boolean' ? true : type === 'string' ? '输入默认' : supplied[type] }));
+  const supplied: Record<string, VariableValue> = { number: 0, boolean: false, string: '', asset: 'page_only_asset', scene: project.scenes[0].id, character: 'page_character', ui: parent.id, component: defaultPageParts(parent).closeInput.id };
+  const inputs: UiPageParameter[] = Object.entries(uiPageParameterTypes).filter(([type]) => type !== 'uiTransform').map(([type, name]) => ({ id: type, name: name + '输入', dataType: type as UiPageParameter['dataType'], direction: 'input', required: false, defaultValue: type === 'number' ? 17 : type === 'boolean' ? true : type === 'string' ? '输入默认' : supplied[type] }));
   const outputs: UiPageParameter[] = inputs.map(pin => ({ ...pin, id: pin.id + '_result', name: pin.name.replace('输入', '结果'), direction: 'output', defaultValue: pin.dataType === 'number' ? -7 : pin.dataType === 'boolean' ? true : pin.dataType === 'string' ? '输出默认' : '' }));
   project.ui.pageInterfaces = {};
   const attach = (pageId: string, g: BlueprintGraph, components: UiComponent[], prefix: string) => {

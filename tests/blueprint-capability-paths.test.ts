@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { defaultPageParts } from '../scripts/lib/default-page-parts';
 import assert from 'node:assert/strict';
 import { createProject, type BlueprintGraph, type BlueprintNode, type Project } from '../src/core/model';
 import { blueprintNodeDefaults, blueprintPin, connectBlueprintPins, createBlueprintGraph, synchronizeBlueprintSignatures } from '../src/core/blueprint';
@@ -49,7 +50,7 @@ test('actual UI dependencies report the consumed nested node and preserve its de
 });
 
 test('replaced click events and callbacks after source-page close do not acquire capabilities', () => {
-  const p = createProject(), page = createCustomUiPage(p, '替换按钮'), g = pageGraph(p, page.id), button = page.components[1];
+  const p = createProject(), page = createCustomUiPage(p, '替换按钮'), g = pageGraph(p, page.id), button = defaultPageParts(page).closeInput;
   const click = g.nodes.find(n => n.type === 'eventClick')!, bad = node(g, 'startDialogue'); g.links = []; wire(p, g, click, bad);
   const closer = graph(p, '先关闭页面'), close = node(closer, 'closeUiPage', { pageId: page.id }); wire(p, closer, closer.nodes[0], close);
   const badCallback = graph(p, '不应执行的回调'), callbackBad = node(badCallback, 'startDialogue'); wire(p, badCallback, badCallback.nodes[0], callbackBad);
@@ -200,14 +201,16 @@ test('inactive nested dialogue actions still generate structurally valid indente
     const result = compileProject(p); assert.deepEqual(result.diagnostics.filter(d => d.severity === 'error'), []);
     const lines = result.files['game/story.rpy'].split('\n');
     const index = lines.findIndex((line, i) => line.trim() === '$ vn_start_dialogue()' && result.sourceMap['game/story.rpy:' + (i + 1)]?.nodeId === bad.id);
-    assert.ok(index >= 6, type);
-    assert.deepEqual(lines.slice(index - 6, index + 1), [
+    assert.ok(index >= 8, type);
+    assert.deepEqual(lines.slice(index - 8, index + 1), [
       '            $ vn_actor_flush()',
       '            if vn_game_flow_transition_holding():',
       '                $ renpy.checkpoint(hard=False)',
       '            $ vn_flow_transition_flush()',
       '            $ vn_performance_reveal()',
       '            $ vn_apply_scene_transition()',
+      '            if vn_actor_waiting:',
+      '                $ vn_actor_flush()',
       '            $ vn_start_dialogue()',
     ], type);
   }

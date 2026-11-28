@@ -19,8 +19,9 @@ await fs.mkdir(output, { recursive: true });
 await fs.cp(path.join(root, 'resources/templates/aihong'), fixture, { recursive: true });
 const project = projectSchema.parse(JSON.parse(await fs.readFile(file, 'utf8')));
 project.name = '流程图布局验收';
-await fs.writeFile(file, JSON.stringify(project));
 const original = project.ui.components.find(component => component.id === 'ai_flowchart_items')!;
+original.clickSoundId = 'ai_ui_click_title'; original.hoverSoundId = 'ai_ui_hover_highlight';
+await fs.writeFile(file, JSON.stringify(project));
 const app = await launchDesktopFixture({ root, projectFile: file, profile: path.join(output, 'profile') }), page = await app.firstWindow(), errors: string[] = [];
 const evidence: Record<string, unknown> = {};
 const inspector = () => page.locator('.ui-inspector[data-ui-flow-view]');
@@ -55,8 +56,8 @@ try {
   // The map's nodes answer with the map's own sounds, and its caption shadow can be widened.
   await openGroup('interaction');
   await openGroup('interaction-sounds');
-  await expect(field('按钮点击音效')).toHaveValue('ai_ui_click_title');
-  await expect(field('按钮悬停音效')).toHaveValue('ai_ui_hover_highlight');
+  await expect(group('interaction-sounds').locator('[data-ui-sound-field="点击时"]')).toHaveAttribute('data-ui-sound-asset', 'ai_ui_click_title');
+  await expect(group('interaction-sounds').locator('[data-ui-sound-field="鼠标移入时"]')).toHaveAttribute('data-ui-sound-asset', 'ai_ui_hover_highlight');
   await base();
   await expect(field('基础文字黑底方式')).toHaveValue('soft');
   await expect(field('黑底厚度')).toHaveValue('4');

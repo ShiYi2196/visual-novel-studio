@@ -33,7 +33,7 @@ function insertAfter(f: Fixture, event: typeof f.childHooks.created, type: Param
 
 test('all scalar/reference page inputs preserve explicit values and stable ids through save/reopen', () => {
   const f = createUiPageInterfaceFixture();
-  assert.deepEqual(Object.keys(f.supplied).sort(), Object.keys(uiPageParameterTypes).sort());
+  assert.deepEqual(Object.keys(f.supplied).sort(), Object.keys(uiPageParameterTypes).filter(type => type !== 'uiTransform').sort());
   assert.deepEqual(uiPageInputValues(f.project, f.child.id, f.supplied), f.supplied);
   const restored = projectSchema.parse(JSON.parse(JSON.stringify(f.project)));
   assert.deepEqual(restored.ui.pageInterfaces, f.project.ui.pageInterfaces);
@@ -217,7 +217,7 @@ test('all templates share the interface model and active scheme routes without c
   const f = createUiPageInterfaceFixture({ allMenus: true });
   for (const page of uiPages(f.project)) {
     f.project.ui.pageInterfaces![page.id] ??= { version: 1, inputs: structuredClone(f.inputs), outputs: structuredClone(f.outputs) };
-    assert.deepEqual(uiPageInputValues(f.project, page.id, f.supplied), f.supplied);
+    assert.deepEqual(uiPageInputValues(f.project, page.id, f.supplied), page.id === 'ui:messageBox' ? { message: '', ...f.supplied } : f.supplied);
   }
   f.project.ui.instances = [uiInstanceSchema.parse({ id: 'derived', name: '派生界面' })]; f.project.ui.activeInstanceId = 'derived';
   assert.deepEqual(uiPageLifecycleHandlers(f.project, 'ui:preferences', 'created'), []);

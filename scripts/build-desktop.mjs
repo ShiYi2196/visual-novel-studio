@@ -3,7 +3,7 @@ import { builtinModules } from 'node:module';
 
 const common = { outdir: 'dist-desktop', outExtension: { '.js': '.cjs' }, bundle: true, platform: 'node', format: 'cjs', external: ['electron'], target: 'node22', sourcemap: true, metafile: true };
 const results = await Promise.all([
-  build({ ...common, entryPoints: ['src/desktop/main.ts', 'src/desktop/image-metadata-worker.ts'],
+  build({ ...common, entryPoints: ['src/desktop/main.ts', 'src/desktop/image-metadata-worker.ts', 'src/desktop/editor-plugin-worker.ts'],
     define: { 'import.meta.url': '__vnsModuleUrl' },
     banner: { js: 'const __vnsModuleUrl = require("node:url").pathToFileURL(__filename).href;' },
   }),

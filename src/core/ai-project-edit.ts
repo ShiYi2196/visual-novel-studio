@@ -1,6 +1,7 @@
 import { cloneData } from "./project-mutation";
 import { z } from 'zod';
 import { projectSchema, type Project, type Variable } from './model';
+import { canStoreUiTemplates, iconScaleFormat, latestProjectFormat, pageAndBindingFormat, requireProjectFormat } from './project-format';
 import { projectToText } from './text-script';
 import { parameterResetsWithSettings, parameterSetDefaults, parameterSetFor, parameterSets, storyParametersId } from './parameter-sets';
 
@@ -69,6 +70,10 @@ export function applyProjectEdit(project: Project, operation: AiProjectEdit, bas
   } else if (operation.action === 'remove') {
     if (Array.isArray(parent)) parent.splice(Number(key), 1); else delete parent[key];
   } else parent[key] = cloneData(operation.value);
+  project.schemaVersion = baseline?.schemaVersion ?? project.schemaVersion;
+  requireProjectFormat(project, iconScaleFormat(project.exportSettings));
+  requireProjectFormat(project, pageAndBindingFormat(project));
+  if (!canStoreUiTemplates(project)) requireProjectFormat(project, 2);
   if (resets && Array.isArray(project.variables)) for (const variable of project.variables) {
     if (!variable || typeof variable !== 'object') continue;
     const previous = resets.get(variable.id);
@@ -88,7 +93,11 @@ export function finalizeProjectEdits(project: Project, baseline?: Project) {
     const existingIds = new Set(baseline.variables.map(variable => variable.id));
     for (const variable of candidate.variables) if (variable && !existingIds.has(variable.id)) initializeParameterBehavior(candidate, variable);
   }
-  const parsed = projectSchema.parse(candidate);
+  const parsed = projectSchema.parse({ ...candidate, schemaVersion: latestProjectFormat });
+  parsed.schemaVersion = candidate.schemaVersion;
+  requireProjectFormat(parsed, iconScaleFormat(parsed.exportSettings));
+  requireProjectFormat(parsed, pageAndBindingFormat(parsed));
+  if (!canStoreUiTemplates(parsed)) requireProjectFormat(parsed, 2);
   const check = (raw: any, valid: any) => {
     if (!raw || typeof raw !== 'object') return;
     for (const [key, value] of Object.entries(raw)) {

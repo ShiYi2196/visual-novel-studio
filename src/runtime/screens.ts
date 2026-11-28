@@ -1,14 +1,29 @@
 import { createUiPageStyles } from './ui-page-styles';
-import { uiPageTheme } from '../core/ui-page-settings';
+import { createStageViewportRuntime } from './stage-viewport-runtime';
+import { uiStageDisplayTargets } from './ui-stage-display-runtime';
+import { isUiStageDisplayActive } from '../core/ui-stage-display';
+import { uiPageInteractionTheme, uiPageTheme } from '../core/ui-page-settings';
+import { dialogueIndicatorDefinition, isUiPageMedia, uiPageMediaComponents, uiTitleBackgroundSlot } from '../core/ui-page-media';
+import { uiHasInteractionSounds } from '../core/ui-sound';
 import { uiPropertyApplies } from '../core/ui-properties';
-import { isUiLayoutObservation } from '../core/ui-layout';
+import { uiButtonShortcut } from '../core/ui-button-behavior-state';
+import { uiBehaviorDispatchKey, uiBehaviorPageDispatch } from '../core/ui-behavior-dispatch';
+import { isUiLayoutObservation, resolveUiLayout } from '../core/ui-layout';
 import { projectGraphs } from '../core/project-resources';
 import { flowNodeAppearance } from '../core/flow-style';
 import { uiAncestors } from '../core/ui-hierarchy';
+import { projectUiObjectComponents, uiObjectStateSources } from '../core/ui-object-projection';
+import { projectUiControllersForPlayback } from '../core/ui-controller-project';
+import { uiControllerRouteBase, uiControllerRouteGuards } from '../core/ui-controller-routes';
+import { uiControllerPageOutput } from '../core/ui-controller-page-ports';
 import { isStandaloneNode } from '../core/standalone-performance';
-import { omitDisabledUiScreens, uiActionAvailable } from '../core/ui-availability';
+import { omitDisabledUiScreens, uiActionAvailable, uiActionHostProblem } from '../core/ui-availability';
 import { uiMainButtons, uiMenuButtons, uiQuickButtons, uiPauseButtons } from '../core/ui-page-catalog';
 import { replacesMainButton } from '../core/ui-native-main';
+import { nativeConfirmationSlots } from '../core/ui-native-confirmation';
+import { defaultConfirmationPageId, isConfirmationPage } from '../core/ui-confirmation';
+import { confirmationBackdropRoots, confirmationMessageComponent, createUiConfirmationRuntime } from './ui-confirmation-runtime';
+import { uiButtonAccessibleName } from '../core/ui-names';
 import { musicRoomEntries } from '../core/music-preview';
 import { uiEventInActiveInstance, uiGraphOnPage, uiClickHandlers, uiPageShowGraphIds, uiPageLifecycleHandlers } from '../core/ui-logic';
 import { uiTextOutlines } from '../core/ui-text-effects';
@@ -19,9 +34,11 @@ import { pythonBlockLiteral, pythonLiteral, renpyText } from './literals';
 import { conditionExpression } from './expressions';
 import { dialogueLayout, uiComponentBounds, uiComponentFontSize, uiTooltip } from '../core/ui';
 import { componentSkinData, uiSkinData } from './ui-runtime';
-import { playerPreferenceOptions, playerPreferences, preferenceInfo, replacesPreferenceOption, replacesStandardPreferences, standardPreferenceChoices, type PlayerPreference } from '../core/preferences';
+import { uiRepeatSpec } from './ui-repeat-runtime';
+import { uiHasSystemRepeat, uiRepeatRow } from '../core/ui-repeat';
+import { playerPreferenceOptions, playerPreferences, preferenceInfo, replacesPreferenceAction, replacesPreferenceOption, replacesPreferenceSlider, replacesStandardPreferences, replacesVoiceSlider, showsSliderPercentage, standardPreferenceChoices, type PlayerPreference } from '../core/preferences';
 import { createUiWidgets } from './ui-widgets';
-import { componentActions } from './ui-actions';
+import { advanceDialogueRuntime, componentActions } from './ui-actions';
 import { storyMenuEntries, storyVoiceEntries } from '../core/story-menu';
 import { playerFlowAllEntries, playerFlowGroups, playerFlowMode, playerFlowViews } from '../core/player-flow-content';
 import { storyFlowConnections } from '../core/story-flow-connections';
@@ -34,6 +51,18 @@ function withoutUndefined<T>(value: T): T {
   if (Array.isArray(value)) return value.map(field => withoutUndefined(field)) as T;
   if (value === null || typeof value !== 'object') return value;
   return Object.fromEntries(Object.entries(value).filter(([, field]) => field !== undefined).map(([key, field]) => [key, withoutUndefined(field)])) as T;
+}
+
+function standardConfirmation(project: Project, slots: ReturnType<typeof nativeConfirmationSlots>, contentWidth: number, fontSize: number, authoredBackdrop: boolean): string {
+  const lines = authoredBackdrop ? [] : ['    add Solid("#000000aa")'];
+  if (!slots.message && !slots.yes && !slots.no) return lines.join('\n');
+  lines.push('    frame:', '        xalign 0.5', '        yalign 0.5', `        xsize ${Math.min(720, contentWidth)}`,
+    '        id "vn_standard_confirm_window"', '        at vn_ui_confirmation_fallback_motion(_vn_confirm)', '        padding (24, 24)', `        background Solid(${pythonLiteral(project.ui.background)})`, '        vbox:', '            spacing 24');
+  if (slots.message) lines.push(`            text _(message) size ${Math.min(24, fontSize)} xmaximum ${Math.min(672, contentWidth - 48)}`);
+  if (slots.yes || slots.no) lines.push('            hbox:', '                spacing 20');
+  if (slots.yes) lines.push('                if yes_action is not None:', '                    textbutton "确认" action yes_action id "vn_confirm_yes"');
+  if (slots.no) lines.push('                if no_action is not None:', '                    textbutton "取消" action no_action id "vn_confirm_no"');
+  return lines.join('\n');
 }
 
 /** A player map owns its content; global story menus remain only the legacy fallback. */
@@ -79,58 +108,98 @@ export function playerFlowRuntimeData(project: Project, component: UiComponent) 
     ...(hasCalls ? { flowViews: views, flowComponentId: component.id } : {}),
   });
 }
-const pageActions = (actions: string[], pageId: string) => {
+const pageActions = (actions: string[], pageId: string, componentId?: string) => {
   if (!actions.length) return 'NullAction()';
-  if (actions.length === 1) return actions[0];
+  if (actions.length === 1 && !componentId) return actions[0];
   const list = `[${actions.join(', ')}]`;
-  return pageScopeArgument(pageId) ? `VnUiActions(${pythonLiteral(pageId)}, ${list})` : list;
+  return pageScopeArgument(pageId) ? `VnUiActions(${pythonLiteral(pageId)}, ${list}${componentId ? ', component_id=' + pythonLiteral(componentId) : ''})` : list;
 };
-function componentAction(project: Project, component: UiComponent, custom = false): string {
-  if (component.action && !uiActionAvailable(project.ui, component.action)) return 'NullAction()';
-  const actions: string[] = [`Function(vn_ui_play_click, ${pythonLiteral(component.id)})`];
-  const pageId = component.page === 'custom' ? project.ui.customPages.find(p => p.components.some(c => c.id === component.id))?.id ?? '' : 'ui:' + component.page;
-  for (const handler of uiClickHandlers(project, pageId, component.id).filter(h => h.source !== 'action')) actions.push(`Function(vn_run_blueprint, ${pythonLiteral(handler.graphId)}, ${pythonLiteral(handler.nodeId)}${pageScopeArgument(pageId)})`);
+function componentPrimaryAction(project: Project, component: UiComponent, pageId: string, custom: boolean): string | undefined {
+  if (component.action && (!uiActionAvailable(project.ui, component.action) || uiActionHostProblem(component.action, component.page, custom && isConfirmationPage(project, pageId)))) return 'NullAction()';
+  const buttonScope = `${pageScopeArgument(pageId)}, button_id=${pythonLiteral(component.id)}`;
   let primary: string | undefined;
-  if (component.action === 'setPlayerPreference') primary = `VnSetPreference(${pythonLiteral(component.preference)}, ${pythonLiteral(component.preferenceValue)}, ${pythonLiteral(component.preferenceCharacterId)})`;
+  if (custom && (component.action === 'confirmYes' || component.action === 'confirmNo')) primary = `VnUiPanelAnswer(${pythonLiteral(pageId)}, ${pythonLiteral(component.action === 'confirmYes')})`;
+  else if (component.action === 'setPlayerPreference') primary = `VnSetPreference(${pythonLiteral(component.preference)}, ${pythonLiteral(component.preferenceValue)}, ${pythonLiteral(component.preferenceCharacterId)})`;
   else if (component.page === 'voiceSettings' && component.action === 'return' && uiActionAvailable(project.ui, 'preferences')) primary = 'VnUiMenu("preferences")';
-  else if (component.action === 'blueprint' && component.blueprintId && projectGraphs(project)?.some(graph => graph.id === component.blueprintId)) primary = `Function(vn_run_blueprint, ${pythonLiteral(component.blueprintId)}${pageScopeArgument(pageId)})`;
-  else if (custom && component.action === 'minigameSuccess') { actions.push('Function(vn_finish_minigame, "success")'); primary = 'Return("success")'; }
-  else if (custom && component.action === 'minigameFailure') { actions.push('Function(vn_finish_minigame, "failure")'); primary = 'Return("failure")'; }
-  else if (custom && component.action === 'minigameCancel') { actions.push('Function(vn_finish_minigame, "cancel")'); primary = 'Return("cancel")'; }
+  else if (component.action === 'blueprint' && component.blueprintId && projectGraphs(project)?.some(graph => graph.id === component.blueprintId)) primary = `Function(vn_run_blueprint, ${pythonLiteral(component.blueprintId)}${buttonScope})`;
+  else if (custom && component.action?.startsWith('minigame')) {
+    const result = component.action === 'minigameSuccess' ? '"success"' : component.action === 'minigameFailure' ? '"failure"' : '"cancel"';
+    primary = `[Function(vn_finish_minigame, ${result}), Return(${result})]`;
+  }
   else if (custom && component.action === 'return') {
     const pageId=project.ui.customPages.find(page=>page.components.some(c=>c.id===component.id))?.id;
     primary=pageId?`If(${pythonLiteral(pageId)} in vn_ui_open_pages, Function(vn_ui_close_page, ${pythonLiteral(pageId)}, ""), Return())`:'Return()';
   }
   else primary = component.action ? componentActions[component.action] : undefined;
-  if (primary) actions.push(primary);
-  return pageActions(actions, pageId);
+  return primary;
+}
+
+function componentAction(project: Project, component: UiComponent, pageId: string, clickBehavior: boolean, custom: boolean): string {
+  if (component.action && (!uiActionAvailable(project.ui, component.action) || uiActionHostProblem(component.action, component.page, custom && isConfirmationPage(project, pageId)))) return 'NullAction()';
+  const actions: string[] = [`Function(vn_ui_play_click, ${pythonLiteral(component.id)})`];
+  const buttonScope = `${pageScopeArgument(pageId)}, button_id=${pythonLiteral(component.id)}`;
+  if (clickBehavior) actions.push(`Function(vn_script_emit, ${pythonLiteral(component.id)}, "click", page_id=${pythonLiteral(pageId)})`);
+  for (const handler of uiClickHandlers(project, pageId, component.id).filter(h => h.source !== 'action')) actions.push(`Function(vn_run_blueprint, ${pythonLiteral(handler.graphId)}, ${pythonLiteral(handler.nodeId)}${handler.nodeId ? pageScopeArgument(pageId) : buttonScope})`);
+  const primary = componentPrimaryAction(project, component, pageId, custom);
+  const route = uiControllerRouteGuards(component).find(item => item.route.kind === 'action');
+  if (primary && route) {
+    const fallback = componentPrimaryAction(project, uiControllerRouteBase(component), pageId, custom) ?? 'NullAction()';
+    actions.push(`VnUiRoutedAction(${pythonLiteral(route.ownerId)}, ${primary}, ${fallback})`);
+  } else if (primary) actions.push(primary);
+  return pageActions(actions, pageId, component.id);
+}
+
+function guardedAction(component: UiComponent, pageId: string, action: string, repeated = false) {
+  const confirmation = component.confirmBeforeClick;
+  const owner = uiControllerRouteGuards(component).find(item => item.route.kind === 'action')?.ownerId;
+  return confirmation && action !== 'None' ? `VnUiGuardedAction(${pythonLiteral(component.id)}, ${pythonLiteral(pageId)}, ${pythonLiteral(confirmation.pageId ?? defaultConfirmationPageId)}, ${pythonLiteral(confirmation.inputs ?? {})}, ${action}${repeated ? ', repeated=True' : ''}${owner ? ', route_owner=' + pythonLiteral(owner) : ''})` : action;
 }
 
 /** The default settings menu's sliders; their names come from the project's settings. */
 const preferenceControls = { textSpeed: true, autoForwardTime: true, musicVolume: true, soundVolume: true, voiceVolume: true, masterVolume: true, ambientVolume: true, dialogueOpacity: true } as const;
 
-function componentScreen(project: Project, page: UiComponent['page'], options: { name?: string; components?: UiComponent[]; custom?: boolean; pageId?: string; onShowBlueprintId?: string } = {}): string {
-  project = { ...project, ui: uiPageTheme(project, options.pageId ?? 'ui:' + page) };
-  const components = options.components ? sortUiComponents(options.components) : orderedUiComponents(project.ui).filter(item => item.page === page);
+function componentScreen(project: Project, page: UiComponent['page'], options: { name?: string; components?: UiComponent[]; custom?: boolean; pageId?: string; onShowBlueprintId?: string; titleBackgroundId?: string } = {}): string {
+  const pageId = options.pageId ?? 'ui:' + page;
+  const authored = options.components ? sortUiComponents(options.components) : orderedUiComponents(project.ui).filter(item => item.page === page);
+  project = { ...project, ui: uiPageInteractionTheme(project, pageId, authored) };
+  const audioPaths = new Map(project.assets.filter(asset => asset.kind === 'audio').map(asset => [asset.id, asset.path.replaceAll('\\', '/')]));
+  const pageAudio = authored.some(component => component.pageAudio);
+  const pageSound = authored.some(component => component.pageSound);
+  const components = projectUiObjectComponents(authored.filter(component => !isUiPageMedia(component)));
+  const byId = new Map(components.map(component => [component.id, component]));
+  const stateSources = uiObjectStateSources(components);
+  const designLayout = components.some(component => component.kind === 'galleryGrid') ? resolveUiLayout(components, project) : undefined;
+  const stateOwners = new Map([...stateSources.values()].map(source => [source.objectId!, source]));
   const custom = options.custom ?? false;
+  const confirmationPage = isConfirmationPage(project, pageId);
+  const backdropIds = new Set(confirmationPage ? confirmationBackdropRoots(authored).map(component => component.id) : []);
+  const answerObjects = new Map(confirmationPage ? components.filter(component => component.kind === 'button' && !backdropIds.has(component.objectId ?? component.id) && (component.action === 'confirmYes' || component.action === 'confirmNo'))
+    .map(component => [component.objectId && byId.get(component.objectId)?.objectRoot ? component.objectId : component.id, component] as const) : []);
   const parameters = custom ? 'minigame_title="", minigame_prompt="", _vn_session=None' : page === 'say' ? 'who, what' : page === 'choice' ? 'items' : page === 'messageBox' ? 'message, yes_action, no_action' : page === 'chapterTitle' ? 'title, subtitle, effect="none", duration=2.5, title_image=None' : '';
   const screenName = options.name ?? `vn_components_${page}`;
   const forwarded = custom ? 'minigame_title=minigame_title, minigame_prompt=minigame_prompt, _vn_session=_vn_session' : page === 'say' ? 'who, what' : page === 'choice' ? 'items' : page === 'messageBox' ? 'message, yes_action, no_action' : page === 'chapterTitle' ? 'title, subtitle, effect=effect, duration=duration, title_image=title_image' : '';
-  const childForwarded = [forwarded, '_vn_layout=_vn_layout'].filter(Boolean).join(', ');
-  const componentParameters = [parameters, '_vn_layout=None'].filter(Boolean).join(', ');
+  // A page with a repeated row draws that row's controls once per record; the
+  // row tells them apart. Other pages compile exactly as they always have.
+  const repeating = components.some(component => component.repeat);
+  const childForwarded = [forwarded, '_vn_layout=_vn_layout', repeating ? '_vn_row=_vn_row, _vn_record=_vn_record' : ''].filter(Boolean).join(', ');
+  const componentParameters = [parameters, '_vn_layout=None', repeating ? '_vn_row="", _vn_record=None' : '', stateSources.size ? '_vn_object_state=None' : ''].filter(Boolean).join(', ');
   const componentScreens: string[] = [];
   const lines: string[] = [`screen ${screenName}(${parameters}):`];
   lines.push('    $ _vn_layout = vn_ui_layout_resolve(' + pythonLiteral(components.map(c => c.id)) + ')');
+  if (repeating) lines.push('    $ _vn_row = ""', '    $ _vn_record = None');
   const bindings: string[] = [];
   if (projectGraphs(project).some(g => g.nodes.some(n => ['animateUiProperty','playUiAnimation'].includes(n.type)))) lines.push('    use vn_ui_animation_clock');
-  const pageId=options.pageId??'ui:'+page;
+  const behaviors = uiBehaviorPageDispatch(project, components).entries;
+  const indicatorOwner = page === 'say' && !project.ui.disabledPages?.includes('say') ? authored.find(item => item.dialogueIndicator) : undefined;
+  const actionFor = (component: UiComponent) => componentAction(project, component, pageId, behaviors.has(uiBehaviorDispatchKey('click', component.id)), custom);
   const showBlueprints = uiPageShowGraphIds(project, pageId);
   if (custom) {
     // Page lifecycle timers live outside the input-gated control transform.
     lines.push('    if _vn_session is not None:', '        pass');
-    if (showBlueprints.length || ['created', 'closed', 'focusGained', 'focusLost', 'closeRequested'].some(phase => uiPageLifecycleHandlers(project, pageId, phase).length)) {
+    if (pageAudio || showBlueprints.length || behaviors.has(uiBehaviorDispatchKey('show')) || ['created', 'closed', 'focusGained', 'focusLost', 'closeRequested'].some(phase => uiPageLifecycleHandlers(project, pageId, phase).length)) {
       lines.push(`    elif vn_minigame_owns_page(${pythonLiteral(pageId)}):`, '        if not vn_minigame_context.get("didShow", True):', `            timer 0.001 action Function(vn_minigame_page_shown, ${pythonLiteral(pageId)}, vn_minigame_context.get("token"), ${pythonLiteral(showBlueprints)})`);
       const actions = showBlueprints.map(id => `Function(vn_run_ui_show, ${pythonLiteral(id)}${pageScopeArgument(pageId)})`);
+      actions.unshift(`Function(vn_script_page_show, ${pythonLiteral(pageId)})`);
       lines.push('    else:', `        on "show" action ${pageActions(actions, pageId)}`);
     }
   } else {
@@ -183,7 +252,7 @@ function componentScreen(project: Project, page: UiComponent['page'], options: {
         const fontPath = project.assets.find(asset => asset.id === fontAssetId && asset.kind === 'font')?.path.replaceAll('\\', '/');
         return [[part, Object.fromEntries(Object.entries({ ...style, fontPath }).filter(([, field]) => field !== undefined))]];
       })) } : {}),
-      galleryGeometry: component.kind === 'galleryGrid' ? galleryLayout(project, component) : undefined,
+      galleryGeometry: component.kind === 'galleryGrid' ? galleryLayout(project, component, designLayout?.get(component.id)) : undefined,
       galleryEntries: component.kind === 'galleryGrid' ? galleryRuntimeEntries(project, component) : undefined,
       pageFontPath: project.assets.find(asset => asset.id === component.list?.pageFontAssetId)?.path.replaceAll('\\', '/'),
       ...(component.kind === 'flowchart' ? playerFlowRuntimeData(project, component) : {}),
@@ -200,9 +269,11 @@ function componentScreen(project: Project, page: UiComponent['page'], options: {
       flowScrollbar: component.list?.flowScrollbar ? { ...component.list.flowScrollbar,
         trackPath: project.assets.find(item => item.id === component.list?.flowScrollbar?.trackId)?.path.replaceAll('\\', '/'),
         thumb: uiSkinData(project, component.list.flowScrollbar.thumb) } : undefined,
-      // Items of a collection answer with its own sounds; absent keys leave them on the defaults.
-      ...(component.hoverSoundId === undefined ? {} : { hoverSoundPath: project.assets.find(item => item.id === component.hoverSoundId)?.path.replaceAll('\\', '/') ?? null }),
-      ...(component.clickSoundId === undefined ? {} : { clickSoundPath: project.assets.find(item => item.id === component.clickSoundId)?.path.replaceAll('\\', '/') ?? null }),
+      // A generated item has no authored button ID, so pass its owning collection's resolved page sounds.
+      ...(component.kind !== 'button' && uiHasInteractionSounds(component) ? {
+        hoverSoundPath: audioPaths.get((component.hoverSoundId === undefined ? project.ui.hoverSoundId : component.hoverSoundId) ?? '') ?? null,
+        clickSoundPath: audioPaths.get((component.clickSoundId === undefined ? project.ui.clickSoundId : component.clickSoundId) ?? '') ?? null,
+      } : {}),
       flowLinePath: project.assets.find(item => item.id === component.list?.flowLineAssetId)?.path.replaceAll('\\', '/'),
       flowVerticalLinePath: project.assets.find(item => item.id === component.list?.flowVerticalLineAssetId)?.path.replaceAll('\\', '/'),
       voiceReplaySkin: uiSkinData(project, component.list?.voiceReplaySkin),
@@ -217,37 +288,56 @@ function componentScreen(project: Project, page: UiComponent['page'], options: {
       assetPaths: component.list?.assetIds?.map(id => project.assets.find(item => item.id === id)?.path.replaceAll('\\', '/')).filter(Boolean),
     });
     const compiledCollection = component.kind === 'galleryGrid' || component.kind === 'flowchart';
-    const options = compiledCollection ? (component.kind === 'flowchart' ? 'vn_flow_options_' : 'vn_gallery_options_') + component.id : pythonLiteral(optionData);
-    if (compiledCollection) bindings.push('init python:\n    ' + options + ' = ' + pythonBlockLiteral(optionData, 1));
+    const storedOptions = compiledCollection ? (component.kind === 'flowchart' ? 'vn_flow_options_' : 'vn_gallery_options_') + component.id : pythonLiteral(optionData);
+    if (compiledCollection) bindings.push('init python:\n    ' + storedOptions + ' = ' + pythonBlockLiteral(optionData, 1));
+    const options = pageSound && component.kind !== 'button' && uiHasInteractionSounds(component) ? pageSoundOptions(storedOptions, pageId, component.id) : storedOptions;
     const stateFrame = component.parentId && component.kind !== 'button';
-    block.push(stateFrame ? '    vn_state_frame:' : '    frame:', ...(stateFrame ? [`        vn_inherit_state ${pythonLiteral(component.inheritState ?? false)}`] : []), '        xpos 0', '        ypos 0', `        xysize (${runtimeWidth}, ${runtimeHeight})`,
-      '        padding (0, 0)', `        at ${component.kind === 'chapterTitle' ? '[' : ''}vn_ui_layout_transform(${pythonLiteral(component.id)}, _vn_layout, alpha=${property('opacity')}${component.style?.playerOpacity ? ' * vn_preference_get("dialogueOpacity")' : ''})${component.kind === 'chapterTitle' ? ', vn_chapter_letters(effect, duration)]' : ''}`,
-      `        background ${(component.style?.background || uiPropertyApplies(component, 'background')) && !['button', 'choiceList', 'saveSlots', 'progress'].includes(component.kind) ? `vn_ui_box({}, "idle", ${runtimeWidth}, ${runtimeHeight}, ${surface}, ${appearance}${foregroundBorder ? ', with_border=False' : ''})` : 'None'}`);
+    const frameOwnsBackground = !component.objectRoot && !component.stageDisplay && !['panel', 'button', 'choiceList', 'saveSlots', 'progress'].includes(component.kind);
+    const transform = confirmationPage && (!component.parentId || component.objectRoot) ? 'vn_ui_confirmation_transform' : 'vn_ui_layout_transform';
+    block.push(stateFrame ? '    vn_state_frame:' : '    frame:', ...(stateFrame ? [`        vn_inherit_state ${pythonLiteral(component.inheritState ?? false)}`] : []),
+      ...(stateSources.has(component.id) ? ['        vn_object_state _vn_object_state'] : []), '        xpos 0', '        ypos 0', `        xysize (${runtimeWidth}, ${runtimeHeight})`,
+      '        padding (0, 0)', `        at ${component.kind === 'chapterTitle' ? '[' : ''}${transform}(${pythonLiteral(component.id)}, _vn_layout, alpha=${property('opacity')}${component.style?.playerOpacity ? ' * vn_preference_get("dialogueOpacity")' : ''}${transform === 'vn_ui_confirmation_transform' ? `, session=vn_ui_confirmation_current(${pythonLiteral(pageId)})` : ''})${component.kind === 'chapterTitle' ? ', vn_chapter_letters(effect, duration)]' : ''}`,
+      `        background ${frameOwnsBackground && (component.style?.background || uiPropertyApplies(component, 'background')) ? `vn_ui_box({}, "idle", ${runtimeWidth}, ${runtimeHeight}, ${surface}, ${appearance}${foregroundBorder ? ', with_border=False' : ''})` : 'None'}`);
     if (foregroundBorder) block.push(`        foreground vn_ui_border(${runtimeWidth}, ${runtimeHeight}, ${appearance})`);
-    if (stateFrame) for (const [prefix, key] of [['hover', 'hoverBackground'], ['activate', 'pressedBackground'], ['selected', 'selectedBackground'], ['selected_hover', 'selectedBackground'], ['selected_activate', 'pressedBackground'], ['insensitive', 'disabledBackground'], ['selected_insensitive', 'disabledBackground']] as const) {
+    if (stateFrame && frameOwnsBackground) for (const [prefix, key] of [['hover', 'hoverBackground'], ['activate', 'pressedBackground'], ['selected', 'selectedBackground'], ['selected_hover', 'selectedBackground'], ['selected_activate', 'pressedBackground'], ['insensitive', 'disabledBackground'], ['selected_insensitive', 'disabledBackground']] as const) {
       const color = component.style?.[key] ?? component.style?.background;
-      if (component.kind === 'progress') continue;
       if (uiPropertyApplies(component, key)) block.push(`        ${prefix}_background vn_ui_box({}, "idle", ${runtimeWidth}, ${runtimeHeight}, ${property(key)}, ${appearance}${foregroundBorder ? ', with_border=False' : ''})`);
       else if (color) block.push(`        ${prefix}_background vn_ui_box({}, "idle", ${runtimeWidth}, ${runtimeHeight}, ${pythonLiteral(color)}, ${appearance}${foregroundBorder ? ', with_border=False' : ''})`);
     }
     if (component.kind !== 'button') block.push(`        id ${pythonLiteral(componentId)}`);
     const contentAt = block.length;
-    if (component.kind === 'spine') {
+    if (component.stageDisplay) {
+      if (isUiStageDisplayActive(component) && !project.ui.disabledPages?.includes(component.page)) block.push(`        if vn_stage_display_receiving(${pythonLiteral(component.id)}):`, `            add vn_stage_display_surface(${pythonLiteral(component.id)}, ${runtimeWidth}, ${runtimeHeight}, ${pythonLiteral(component.stageDisplay.fit)}) id ${pythonLiteral('vn_stage_display_' + component.id)}`);
+      else block.push('        null');
+    } else if (component.kind === 'spine') {
       block.push(`        add vn_ui_round(vns_spine.player(${pythonLiteral(component.id)}, ${runtimeWidth}, ${runtimeHeight}), ${runtimeWidth}, ${runtimeHeight}, ${appearance}) id ${pythonLiteral(`vn_spine_${component.id}`)}`);
     } else if (component.kind === 'video') {
       block.push(`        add vn_ui_round(VnUiVideoSurface(${pythonLiteral(component.id)}, ${runtimeWidth}, ${runtimeHeight}), ${runtimeWidth}, ${runtimeHeight}, ${appearance}) id ${pythonLiteral(`vn_video_${component.id}`)} xysize (${runtimeWidth}, ${runtimeHeight})`);
     } else if (component.kind === 'image') {
       const imageSkin = `vn_ui_skin(${pythonLiteral(component.id)}, ${pythonLiteral(componentSkinData(project, component))}, True)`;
-      block.push(`        add vn_ui_round(VnUiImageSurface(${pythonLiteral(component.id)}, ${imageSkin}, ${runtimeWidth}, ${runtimeHeight}, ${pythonLiteral(!!component.parentId && (component.inheritState ?? false))}), ${runtimeWidth}, ${runtimeHeight}, ${appearance}) id ${pythonLiteral(`vn_image_${component.id}`)} xysize (${runtimeWidth}, ${runtimeHeight})`);
+      const surface = `${uiRepeatRow(components, component) ? 'VnUiRecordImageSurface' : 'VnUiImageSurface'}(${pythonLiteral(component.id)}, ${imageSkin}, ${runtimeWidth}, ${runtimeHeight}, ${pythonLiteral(!!component.parentId && (component.inheritState ?? false))})`;
+      const image = component.recordImage && repeating ? `vn_ui_record_thumbnail(_vn_record, ${surface}, ${runtimeWidth}, ${runtimeHeight})` : surface;
+      block.push(`        add vn_ui_round(${image}, ${runtimeWidth}, ${runtimeHeight}, ${appearance}) id ${pythonLiteral(`vn_image_${component.id}`)} xysize (${runtimeWidth}, ${runtimeHeight})`);
     } else if (component.kind === 'button') {
-      const action = componentAction(project, component, custom);
+      const row = uiRepeatRow(components, component), recordButton = !!row;
+      const recordAction = row?.repeat?.source === 'saveSlots' && project.ui.confirmation?.routes?.loadSave ? 'VnUiFileRecordAction' : 'VnUiRecordAction';
+      const action = guardedAction(component, pageId, recordButton ? component.recordAction === 'activate' ? `${recordAction}(${pythonLiteral(component.id)}, _vn_record, _vn_layout)` : 'None' : actionFor(component), recordButton);
+      const attachedTitle = children.find(c => (c.templatePart === 'title' || c.objectId === component.objectId && !!c.objectId) && c.kind === 'text')
+        ?? (component.objectId ? components.find(item => item.objectId === component.objectId && item.kind === 'text') : undefined)
+        ?? (component.templatePart === 'button' && component.parentId
+          ? components.find(c => c.parentId === component.parentId && c.templatePart === 'title' && c.kind === 'text') ?? components.find(c => c.id === component.parentId && c.kind === 'text') : undefined);
+      const ownerName = component.objectId ? byId.get(component.objectId)?.name : undefined;
+      const accessibleName = recordButton && !component.skin?.hideText ? `vn_ui_literal(${property('text')})` : recordButton && attachedTitle ? `vn_ui_literal(vn_ui_get(${pythonLiteral(attachedTitle.id)}, "text"))`
+        : component.skin?.hideText && attachedTitle?.objectId && attachedTitle.objectId === component.objectId ? `vn_ui_literal(vn_ui_get(${pythonLiteral(attachedTitle.id)}, "text") or ${pythonLiteral(uiButtonAccessibleName(component, undefined, ownerName))})`
+        : renpyText(uiButtonAccessibleName(component, attachedTitle?.text, ownerName));
       const interactionEvents=Object.fromEntries(['hover','unhover','press','release'].map(trigger=>[trigger,projectGraphs(project).flatMap(graph=>uiGraphOnPage(project,graph,pageId)?graph.nodes.filter(node=>node.type==='eventButton'&&node.properties.componentId===component.id&&node.properties.trigger===trigger&&uiEventInActiveInstance(project,node)).map(node=>`Function(vn_run_blueprint, ${pythonLiteral(graph.id)}, ${pythonLiteral(node.id)}${pageScopeArgument(pageId)})`):[])]));
       block.push('        vn_skin_button:', `            id ${pythonLiteral(componentId)}`,
-        `            vn_component_id ${pythonLiteral(component.id)}`,
+        ...(component.objectId && stateOwners.get(component.objectId)?.id === component.id ? ['            vn_object_state _vn_object_state'] : []),
+        `            vn_component_id ${recordButton ? 'None' : pythonLiteral(component.id)}`,
         `            vn_events {${Object.entries(interactionEvents).filter(([,actions])=>actions.length).map(([trigger,actions])=>`${pythonLiteral(trigger)}: ${pageActions(actions, pageId)}`).join(', ')}}`,
         `            xysize (${runtimeWidth}, ${runtimeHeight})`, `            padding ${component.skin?.hideText || children.length ? '(0, 0)' : '(8, 4)'}`,
-        `            alt ${renpyText(component.text)}`, '            activate_sound None',
-        `            tooltip ${property('tooltip', pythonLiteral(uiTooltip(component) || ''))}`,
+        `            alt ${accessibleName}`, '            activate_sound None',
+        `            tooltip ${uiPropertyApplies(component, 'tooltip') ? property('tooltip', pythonLiteral(uiTooltip(component))) : 'None'}`,
         `            background vn_ui_box(${skin}, "idle", ${runtimeWidth}, ${runtimeHeight}, ${surface}, ${appearance})`,
         `            hover_background vn_ui_box(${skin}, "hover", ${runtimeWidth}, ${runtimeHeight}, ${property('hoverBackground')}, ${appearance})`,
         `            activate_background vn_ui_box(${skin}, "pressed", ${runtimeWidth}, ${runtimeHeight}, ${property('pressedBackground')}, ${appearance})`,
@@ -257,7 +347,8 @@ function componentScreen(project: Project, page: UiComponent['page'], options: {
         `            selected_activate_background vn_ui_box(${skin}, "pressed", ${runtimeWidth}, ${runtimeHeight}, ${property('pressedBackground')}, ${appearance})`,
         `            selected_insensitive_background vn_ui_box(${skin}, "disabled", ${runtimeWidth}, ${runtimeHeight}, ${property('disabledBackground')}, ${appearance})`,
         `            action ${action}`);
-      block.push(`            sensitive (${component.action && !uiActionAvailable(project.ui, component.action) ? 'False and ' : ''}${component.parentId ? `vn_ui_ancestor_enabled(${pythonLiteral(component.id)}) and ` : ''}${property('enabled')} and renpy.display.behavior.is_sensitive(${action}))`);
+      if (recordButton) block.push(`            vn_hover_sound ${uiPropertyApplies(component, 'hoverSound') ? `vn_bp_optional_asset(${property('hoverSound')}, "audio")` : 'None'}`);
+      block.push(`            sensitive (${recordButton && !component.recordAction ? 'False and ' : ''}${component.action && !uiActionAvailable(project.ui, component.action) ? 'False and ' : ''}${component.parentId ? `vn_ui_ancestor_enabled(${pythonLiteral(component.id)}) and ` : ''}${property('enabled')} and renpy.display.behavior.is_sensitive(${action}))`);
       block.push(`            selected (${property('selected')} if "selected" in vn_ui_overrides.get(${pythonLiteral(component.id)}, {}) or vn_ui_property_control(${pythonLiteral(component.id)}, "selected") is not None${component.selectedWhen ? ' or True' : ''} else None)`);
       block.push(component.skin?.hideText ? '            null' : `            text vn_ui_literal(${property('text')}) substitute False font ${runtimeFont} size ${runtimeFontSize} color ${textColor} hover_color ${dynamicText ? property('hoverTextColor') : pythonLiteral(component.style?.hoverTextColor ?? component.style?.textColor ?? project.ui.textColor)} selected_color ${dynamicText ? property('selectedTextColor') : pythonLiteral(component.style?.selectedTextColor ?? component.style?.textColor ?? project.ui.textColor)} insensitive_color ${dynamicText ? property('disabledTextColor') : pythonLiteral(component.style?.disabledTextColor ?? component.style?.textColor ?? project.ui.textColor)} text_align ${align} xalign ${align} yalign 0.5 xmaximum max(1, ${runtimeWidth} - 16)${outline}`);
     } else if (component.kind === 'panel') {
@@ -268,10 +359,12 @@ function componentScreen(project: Project, page: UiComponent['page'], options: {
       block.push(`        use vn_choice_items(items, ${runtimeWidth}, ${runtimeHeight}, ${runtimeFontSize}, ${textColor}, ${surface}, ${align}, ${pythonLiteral(componentId)}, ${skin}, ${runtimeFont}, ${options})`);
     } else if (component.kind === 'saveSlots') {
       block.push(`        use vn_skin_slots(${runtimeWidth}, ${runtimeHeight}, ${runtimeFontSize}, ${textColor}, ${surface}, ${skin}, ${options}, ${runtimeFont})`);
+    } else if (uiControllerPageOutput(component)) {
+      block.push(`        use vn_parameter_control(None, width=${runtimeWidth}, height=${runtimeHeight}, font_size=${runtimeFontSize}, color=${textColor}, font=${runtimeFont}, caption=${renpyText(component.text)}, component_id=${pythonLiteral(component.id)}, layout_rows=_vn_layout)`);
     } else if (component.parameterId && ['preference', 'preferenceChoice'].includes(component.kind) && parameter?.type !== 'number') {
       block.push(`        use vn_parameter_control(${pythonLiteral(component.parameterId)}, width=${runtimeWidth}, height=${runtimeHeight}, font_size=${runtimeFontSize}, color=${textColor}, font=${runtimeFont}, caption=${renpyText(component.text)}, component_id=${pythonLiteral(component.id)}, layout_rows=_vn_layout)`);
     } else if (component.kind === 'preference' || component.kind === 'preferenceChoice' && parameter?.type === 'number') {
-      const slider = withoutUndefined({ ...component.slider, thumb: uiSkinData(project, component.slider?.thumb),
+      const slider = withoutUndefined({ ...component.slider, showPercentage: showsSliderPercentage(component) || undefined, thumb: uiSkinData(project, component.slider?.thumb),
         trackPath: project.assets.find(a => a.id === component.slider?.trackId)?.path.replaceAll('\\', '/'),
         fillPath: project.assets.find(a => a.id === component.slider?.fillId)?.path.replaceAll('\\', '/') });
       block.push(`        use vn_preference_slider(${pythonLiteral(component.preference)}, ${pythonLiteral(component.preferenceCharacterId)}, ${renpyText(component.text || parameter?.name || (component.preference ? preferenceInfo(project, component.preference).name : ''))}, ${runtimeWidth}, ${runtimeHeight}, ${runtimeFontSize}, ${textColor}, ${runtimeFont}, ${pythonLiteral(slider)}, ${pythonLiteral(componentId)}${parameter ? ', parameter_id=' + pythonLiteral(parameter.id) : ''}, component_id=${pythonLiteral(component.id)}, layout_rows=_vn_layout)`);
@@ -285,8 +378,9 @@ function componentScreen(project: Project, page: UiComponent['page'], options: {
     } else if (['keyboard', 'chapterTitle', 'messageBox', 'gameOver'].includes(component.kind)) {
       const contextArgs = component.kind === 'chapterTitle' ? `, title, subtitle, font=${runtimeFont}, title_image=title_image, align=${align}, text_outlines=${outline ? outline.trim().slice('outlines '.length) : '[]'}` : component.kind === 'keyboard' && page === 'keyboard' ? ', native_input=True' : '';
       block.push(`        use vn_context_component(${pythonLiteral(component.kind)}, ${runtimeWidth}, ${runtimeHeight}, ${runtimeFontSize}, ${textColor}, ${renpyText(component.text)}${contextArgs})`);
-    } else if (component.binding === 'confirmation') {
-      block.push(`        use vn_confirmation_text(vn_ui_bound_display(${pythonLiteral(component.id)}, _(message)), ${runtimeWidth}, ${runtimeHeight}, ${runtimeFontSize}, ${textColor}, ${runtimeFont}, ${align}, ${pythonLiteral(componentId)}, text_outlines=${outline ? outline.trim().slice('outlines '.length) : '[]'})`);
+    } else if (confirmationMessageComponent(component, pageId)) {
+      const message = component.binding === 'confirmation' ? `vn_ui_bound_display(${pythonLiteral(component.id)}, _(message))` : `vn_ui_confirmation_component_message(${pythonLiteral(pageId)}, ${property('text')})`;
+      block.push(`        use vn_confirmation_text(${message}, ${runtimeWidth}, ${runtimeHeight}, ${runtimeFontSize}, ${textColor}, ${runtimeFont}, ${align}, ${pythonLiteral(componentId)}, text_outlines=${outline ? outline.trim().slice('outlines '.length) : '[]'})`);
     } else if (component.binding === 'tooltip') {
       block.push(`        add vn_ui_round(vn_ui_surface(${skin}, "idle", ${runtimeWidth}, ${runtimeHeight}, "#00000000"), ${runtimeWidth}, ${runtimeHeight}, ${appearance})`,
         `        text vn_ui_literal(${property('text')}) substitute False font ${runtimeFont} size ${runtimeFontSize} color ${textColor} xalign ${align} yalign 0.5 text_align ${align} xmaximum ${runtimeWidth}${outline}`);
@@ -297,29 +391,67 @@ function componentScreen(project: Project, page: UiComponent['page'], options: {
       if (component.binding === 'speaker') block.push('        if who is not None:');
       const indent = component.binding === 'speaker' ? '            ' : '        ';
       const stateColors = stateFrame ? ` hover_color ${dynamicText ? property('hoverTextColor') : pythonLiteral(component.style?.hoverTextColor ?? component.style?.textColor ?? project.ui.textColor)} activate_color ${dynamicText ? property('hoverTextColor') : pythonLiteral(component.style?.hoverTextColor ?? component.style?.textColor ?? project.ui.textColor)} selected_color ${dynamicText ? property('selectedTextColor') : pythonLiteral(component.style?.selectedTextColor ?? component.style?.textColor ?? project.ui.textColor)} insensitive_color ${dynamicText ? property('disabledTextColor') : pythonLiteral(component.style?.disabledTextColor ?? component.style?.textColor ?? project.ui.textColor)}` : '';
-      block.push(`${indent}${stateFrame ? 'vn_state_viewport' : 'viewport'}:`, `${indent}    xysize (${runtimeWidth}, ${runtimeHeight})`, `${indent}    mousewheel "change"`, `${indent}    draggable False`,
-        `${indent}    ${component.binding === 'dialogue' ? 'vn_dialogue_text' : 'text'} ${component.binding ? text : `vn_ui_literal(${text}) substitute False`}${bindingId}${component.binding === 'dialogue' ? ' vn_line_style True' : ''} font ${runtimeFont} xsize ${runtimeWidth} min_width ${runtimeWidth} size ${runtimeFontSize} color ${textColor}${stateColors} text_align ${align}${outline}`);
+      if (component.kind === 'text' && !component.binding && component.style?.textBox === 'caption') {
+        block.push('        fixed:', '            pos (8, 4)', `            xysize (max(1, ${runtimeWidth} - 16), max(1, ${runtimeHeight} - 8))`,
+          `            text vn_ui_literal(${text}) substitute False font ${runtimeFont} size ${runtimeFontSize} color ${textColor}${stateColors} text_align ${align} xalign ${align} yalign 0.5 xmaximum max(1, ${runtimeWidth} - 16)${outline}`);
+      } else {
+        block.push(`${indent}${stateFrame ? 'vn_state_viewport' : 'viewport'}:`, `${indent}    xysize (${runtimeWidth}, ${runtimeHeight})`, `${indent}    mousewheel "change"`, `${indent}    draggable False`);
+        const centerTitle = component.kind === 'text' && component.templatePart === 'title';
+        const indicator = component.binding === 'dialogue' && indicatorOwner ? dialogueIndicatorDefinition(project, component.id) : undefined;
+        const indicatorImage = indicator && project.assets.find(asset => asset.id === indicator.assetId && asset.kind === 'image');
+        const indicatorWidth = Math.round(indicator?.width ?? indicatorImage?.width ?? 32);
+        const indicatorHeight = Math.max(1, Math.round(indicatorWidth * (indicatorImage?.height ?? 32) / (indicatorImage?.width ?? 32)));
+        const indicatorProperty = indicatorImage && indicatorOwner ? ` vn_component_ctc (Transform(${pythonLiteral(indicatorImage.path.replaceAll('\\', '/'))}, xysize=(${indicatorWidth}, ${indicatorHeight}), fit="contain") if vn_ui_component_visual(${pythonLiteral(indicatorOwner.id)}) and vn_ui_route_text(${pythonLiteral(component.id)}) == "dialogue" else None)` : '';
+        if (centerTitle) block.push(`${indent}    vbox:`, `${indent}        yminimum ${runtimeHeight}`, `${indent}        box_align 0.5`);
+        block.push(`${indent}${centerTitle ? '        ' : '    '}${component.binding === 'dialogue' ? 'vn_dialogue_text' : 'text'} ${component.binding ? text : `vn_ui_literal(${text}) substitute False`}${bindingId}${component.binding === 'dialogue' ? ' vn_line_style True' : ''}${indicatorProperty} font ${runtimeFont} xsize ${runtimeWidth} min_width ${runtimeWidth} size ${runtimeFontSize} color ${textColor}${stateColors} text_align ${align}${outline}`);
+      }
+    }
+    const routeGuards = uiControllerRouteGuards(component), original = uiControllerRouteBase(component);
+    const contentGuard = routeGuards.find(({ route }) => route.kind === 'view' && original.kind !== component.kind || ['input', 'preference', 'pageOutput', 'stageDisplay'].includes(route.kind));
+    if (contentGuard) {
+      const content = block.splice(contentAt);
+      block.push(`        if vn_ui_route_active(${pythonLiteral(component.id)}, ${pythonLiteral(contentGuard.route.kind)}):`, ...content.map(line => '    ' + line), '        else:', '            null');
+    }
+    const textGuard = routeGuards.find(({ route }) => route.kind === 'text');
+    if (component.kind === 'text' && textGuard?.route.kind === 'text' && original.binding !== component.binding) {
+      const content = block.splice(contentAt), binding = textGuard.route.binding;
+      const condition = `vn_ui_route_text(${pythonLiteral(component.id)}) == ${pythonLiteral(binding)}`;
+      const design = `text vn_ui_literal(${property('text')}) substitute False font ${runtimeFont} size ${runtimeFontSize} color ${textColor} text_align ${align} xsize ${runtimeWidth}${outline}`;
+      if (!textGuard.displaced) block.push(`        if ${condition}:`, ...content.map(line => '    ' + line), '        else:', `            ${design}`);
+      else {
+        const style = `font ${runtimeFont} size ${runtimeFontSize} color ${textColor} text_align ${align} xsize ${runtimeWidth}${outline}`;
+        const restored = binding === 'dialogue' ? [`            vn_dialogue_text what id "what" vn_line_style True ${style}`]
+          : binding === 'speaker' ? ['            if who is not None:', `                text who id "who" ${style}`]
+          : binding === 'confirmation' ? [`            use vn_confirmation_text(_(message), ${runtimeWidth}, ${runtimeHeight}, ${runtimeFontSize}, ${textColor}, ${runtimeFont}, ${align}, ${pythonLiteral(componentId)})`]
+          : [`            text ${renpyText(project.name)} ${style}`];
+        block.push(`        if ${condition}:`, ...restored, '        else:', ...content.map(line => '    ' + line));
+      }
     }
     const guards = [property('visible'), `vn_ui_layout_paintable(${pythonLiteral(component.id)}, _vn_layout)`, component.binding === 'tooltip' ? 'GetTooltip()' : '', component.page === 'save' && component.saveMode ? `renpy.get_screen(${pythonLiteral(component.saveMode)}) is not None` : ''].filter(Boolean);
+    const answer = answerObjects.get(component.id);
+    if (answer) guards.push(`vn_ui_confirmation_button_visible(${pythonLiteral(pageId)}, ${pythonLiteral(answer.action === 'confirmYes')}, ${pythonLiteral(answer.id)})`);
     blocks.set(component.id, { block, contentAt, guards, runtimeWidth, runtimeHeight });
   }
-  const renderSiblings = (siblings: UiComponent[], seen = new Set<string>()): string[] => {
+  const renderSiblings = (siblings: UiComponent[], seen = new Set<string>(), shareState = false): string[] => {
     if (!siblings.length) return [];
     for (const sibling of siblings) renderTree(sibling, seen);
-    return [`    for _vn_component index _vn_component in vn_ui_layer_order(${pythonLiteral(siblings.map(c => c.id))}):`,
-      `        use expression (${pythonLiteral(screenName + '_component_')} + _vn_component) pass (${childForwarded}) id _vn_component`];
+    const identities = pythonLiteral(siblings.map(component => component.id));
+    return [`    for _vn_component index _vn_component in ${siblings.every(component => component.objectId) ? identities : `vn_ui_layer_order(${identities})`}:`,
+      `        use expression (${pythonLiteral(screenName + '_component_')} + _vn_component) pass (${childForwarded}${shareState ? ', _vn_object_state=_vn_active_object_state' : ''}) id ${repeating ? '(_vn_component + _vn_row)' : '_vn_component'}`];
   };
   const renderTree = (component: UiComponent, seen = new Set<string>()): string[] => {
     if (seen.has(component.id)) return [];
     const entry = blocks.get(component.id)!;
+    const stateSource = stateOwners.get(component.id);
     const block = [...entry.block], children = components.filter(c => c.parentId === component.id);
     if (children.length) {
-      const branch = (background: boolean, indent: number) => {
-        const nested = renderSiblings(children.filter(c => (c.childLayer === 'background') === background), new Set(seen).add(component.id));
+      const branch = (background: boolean, indent: number, objectContent = false) => {
+        const nested = renderSiblings(children.filter(c => (c.childLayer === 'background') === background && !!c.objectId === objectContent), new Set(seen).add(component.id), !!stateSource);
         if (!nested.length) return [];
         const prefix = ' '.repeat(indent + 8);
         return [' '.repeat(indent + 4) + 'vn_layout_children:', prefix + 'vn_component_id ' + pythonLiteral(component.id), prefix + 'vn_rows _vn_layout',
           prefix + 'vn_background ' + pythonLiteral(background), prefix + 'xysize (' + entry.runtimeWidth + ', ' + entry.runtimeHeight + ')',
+          ...(objectContent ? [prefix + 'vn_object_content True'] : []),
           ...nested.map(line => ' '.repeat(indent + 4) + line)];
       };
       if (component.kind === 'button') {
@@ -334,26 +466,77 @@ function componentScreen(project: Project, page: UiComponent['page'], options: {
           }
           content = [`                add VnUiStateSurface(vn_ui_skin(${pythonLiteral(component.id)}, ${pythonLiteral(componentSkinData(project, component))}), ${entry.runtimeWidth}, ${entry.runtimeHeight}, True, colors=vn_ui_state_colors(${pythonLiteral(component.id)}), look=vn_ui_appearance(${pythonLiteral(component.id)})) xysize (${entry.runtimeWidth}, ${entry.runtimeHeight})`, '    ' + label];
         }
-        block.splice(labelAt, 1, '            fixed:', '                xysize (' + entry.runtimeWidth + ', ' + entry.runtimeHeight + ')', ...branch(true, 12), ...content, ...branch(false, 12));
+        block.splice(labelAt, 1, '            fixed:', '                xysize (' + entry.runtimeWidth + ', ' + entry.runtimeHeight + ')', ...branch(true, 12), ...branch(true, 12, true), ...content, ...branch(false, 12, true), ...branch(false, 12));
       } else {
         const content = block.splice(entry.contentAt);
-        block.push('        fixed:', '            xysize (' + entry.runtimeWidth + ', ' + entry.runtimeHeight + ')', ...branch(true, 8), ...content.map(line => '    ' + line), ...branch(false, 8));
+        block.push('        fixed:', '            xysize (' + entry.runtimeWidth + ', ' + entry.runtimeHeight + ')', ...branch(true, 8), ...branch(true, 8, true), ...content.map(line => '    ' + line), ...branch(false, 8, true), ...branch(false, 8));
       }
     }
-    const body = ['    if _vn_layout is None:', '        $ _vn_layout = vn_ui_layout_resolve(' + pythonLiteral(components.map(c => c.id)) + ')', ...(entry.guards.length ? ['    if ' + entry.guards.join(' and ') + ':', ...block.map(line => '    ' + line)] : block)];
+    const resolved = ['    if _vn_layout is None:', '        $ _vn_layout = vn_ui_layout_resolve(' + pythonLiteral(components.map(c => c.id)) + ')'];
+    const stateScope = stateSource ? ['    default _vn_local_object_state = VnUiObjectState()',
+      `    $ _vn_active_object_state = _vn_local_object_state if ${blocks.get(stateSource.id)!.guards.join(' and ')} else None`] : [];
+    const body = [...resolved, ...stateScope, ...(entry.guards.length ? ['    if ' + entry.guards.join(' and ') + ':', ...block.map(line => '    ' + line)] : block)];
+    if (component.repeat) {
+      // The control's own screen draws the list; each row is the control drawn
+      // by the ordinary screen below, laid out for the record of that row.
+      const spec = uiRepeatSpec(project, components, component), viewport = pythonLiteral('vn_repeat_' + component.id);
+      const rowArguments = [forwarded, '_vn_layout=_vn_repeat_rows', '_vn_row="#" + str(_vn_repeat_key)', '_vn_record=_vn_repeat_record', stateSources.has(component.id) ? '_vn_object_state=_vn_object_state' : ''].filter(Boolean).join(', ');
+      const specName = spec.pageSize ? `vn_repeat_spec_${component.id}` : pythonLiteral(spec);
+      if (spec.pageSize) bindings.push('init python:\n    ' + specName + ' = ' + pythonBlockLiteral(spec, 1));
+      componentScreens.push(`screen ${screenName}_row_${component.id}(${componentParameters}):\n${body.join('\n')}`);
+      const list = [
+        // Kept by this use of the screen for as long as the list stays shown.
+        '    default _vn_repeat_scroll = vn_ui_repeat_scroll()',
+        ...resolved,
+        `    $ _vn_repeat = vn_ui_repeat_begin(${specName}, _vn_layout, _vn_repeat_scroll${page === 'choice' ? ', items=items' : ''})`,
+        ...(spec.pageSize ? ['    hbox:', '        pos (_vn_repeat["left"], _vn_repeat["top"] - _vn_repeat["navigation"])', '        spacing 3', '        for _vn_repeat_label, _vn_repeat_page index _vn_repeat_label in _vn_repeat_scroll.navigation():', '            textbutton _vn_repeat_label:', '                action Function(_vn_repeat_scroll.set_page, _vn_repeat_page, _vn_repeat_scroll.generation)', '                sensitive _vn_repeat_page != _vn_repeat_scroll.page', '                text_size max(8, min(18, _vn_repeat["navigation"] - 8))', '                xmaximum max(1, _vn_repeat["width"] // len(_vn_repeat_scroll.navigation()) - 3)'] : []),
+        '    vn_ui_repeat_viewport:', `        id ${viewport}`, '        pos (_vn_repeat["left"], _vn_repeat["top"])', '        xysize (_vn_repeat["width"], _vn_repeat["height"])',
+        '        child_size (_vn_repeat["width"], _vn_repeat["total"])', '        yadjustment _vn_repeat["scroll"]',
+        '        mousewheel True', '        draggable True', '        pagekeys True',
+        // As long as the whole list; the rows built this time sit where they belong in it.
+        '        fixed:', '            xysize (_vn_repeat["width"], _vn_repeat["total"])',
+        '            for _vn_repeat_key, _vn_repeat_record, _vn_repeat_top, _vn_repeat_rows index _vn_repeat_key in _vn_repeat["drawn"]:',
+        '                $ vn_game_row(_vn_repeat_record)',
+        '                fixed:', '                    pos (0, _vn_repeat_top)',
+        `                    xysize (_vn_repeat["width"], vn_ui_layout_size(${pythonLiteral(component.id)}, "height", _vn_repeat_rows))`,
+        `                    use ${screenName}_row_${component.id}(${rowArguments})`,
+        '            $ vn_game_row(None)',
+        ...(spec.gallery ? ['            if not _vn_repeat["count"]:', '                text "暂无图片"'] : []),
+        ...(component.repeat.scrollbar ? [`    vbar value YScrollValue(${viewport}) style "vscrollbar" unscrollable "hide" xpos (_vn_repeat["left"] + _vn_repeat["width"]) xsize _vn_repeat["gutter"] ypos _vn_repeat["top"] ysize _vn_repeat["height"]`] : [])];
+      const scopedList = page === 'save' && component.saveMode ? [list[0], `    if renpy.get_screen(${pythonLiteral(component.saveMode)}) is not None:`, ...list.slice(1).map(line => '    ' + line)] : list;
+      componentScreens.push(`screen ${screenName}_component_${component.id}(${componentParameters}):\n${scopedList.join('\n')}`);
+      return list;
+    }
     componentScreens.push(`screen ${screenName}_component_${component.id}(${componentParameters}):\n${body.join('\n')}`);
     return body;
   };
-  lines.push(...renderSiblings(components.filter(c => !c.parentId)));
+  const roots = components.filter(component => !component.parentId);
+  const titleBackground = roots.find(component => component.id === options.titleBackgroundId);
+  if (titleBackground) componentScreens.push([
+    'screen vn_components_main_background():', lines[1],
+    ...(repeating ? ['    $ _vn_row = ""', '    $ _vn_record = None'] : []),
+    ...renderSiblings([titleBackground]),
+  ].join('\n'));
+  lines.push(...renderSiblings(roots.filter(component => component !== titleBackground)));
   // Keys belong to the screen: an enclosing button can consume keyboard events
   // before nested displayables receive them. Keep the whole ancestor guard.
-  for (const component of components.filter(c => c.kind === 'button' && c.shortcut)) {
+  for (const component of components) {
+    const shortcut = uiButtonShortcut(component);
+    if (!shortcut) continue;
     const guards = [component, ...uiAncestors(components, component.id)].flatMap(c => blocks.get(c.id)!.guards);
-    const action = componentAction(project, component, custom);
-    lines.push('    if ' + [...new Set(guards)].join(' and ') + ':', `        key ${pythonLiteral(component.shortcut)} action If(vn_ui_ancestor_enabled(${pythonLiteral(component.id)}) and vn_ui_get(${pythonLiteral(component.id)}, "enabled") and renpy.display.behavior.is_sensitive(${action}), ${action}, NullAction())`);
+    const action = guardedAction(component, pageId, actionFor(component));
+    lines.push('    if ' + [...new Set(guards)].join(' and ') + ':', `        key ${pythonLiteral(shortcut)} action If(vn_ui_ancestor_enabled(${pythonLiteral(component.id)}) and vn_ui_get(${pythonLiteral(component.id)}, "enabled") and renpy.display.behavior.is_sensitive(${action}), ${action}, NullAction())`);
   }
   if (lines.length === 1) lines.push('    pass');
   return [...bindings, lines.join('\n'), ...componentScreens].join('\n\n');
+}
+
+function pageSoundOptions(options: string, pageId: string, componentId?: string) {
+  return `vn_ui_page_sound_options(${options}, ${pythonLiteral(pageId)}${componentId ? ', ' + pythonLiteral(componentId) : ''})`;
+}
+
+function nativeCollectionOptions(project: Project, pageId: string, options: string) {
+  return uiPageMediaComponents(project, pageId).some(component => component.pageSound) ? pageSoundOptions(options, pageId) : options;
 }
 
 function customPageScreens(project: Project): string {
@@ -361,6 +544,8 @@ function customPageScreens(project: Project): string {
   const screens = pages.map((page: CustomUiPage) => {
     const background = page.background ?? project.ui.background;
     const backgroundPath = project.assets.find(asset => asset.id === page.backgroundId && asset.kind === 'image')?.path.replaceAll('\\', '/');
+    const buttonSounds = page.components.some(component => component.pageSound)
+      ? ` hover_sound vn_ui_page_sound_path(${pythonLiteral(page.id)}, "hoverSound") activate_sound vn_ui_page_sound_path(${pythonLiteral(page.id)}, "clickSound")` : '';
     const events = projectGraphs(project).flatMap(graph => graph.nodes.filter(node => ['eventKey', 'eventTimer'].includes(node.type) && node.properties.pageId === page.id && uiGraphOnPage(project,graph,page.id) && uiEventInActiveInstance(project,node)).map(node => ({ graph, node })));
     const keyActions = new Map<string, string[]>(), timers: string[] = [];
     for (const { graph, node } of events) {
@@ -388,18 +573,21 @@ screen vn_custom_page_body_${page.id}(minigame_title="", minigame_prompt="", _vn
     if (_vn_session or {}).get("opening", {}).get("presentation", ${pythonLiteral(page.opening?.presentation ?? 'page')}) != "overlay":
         add Solid(${pythonLiteral(background)})
 ${backgroundPath ? `        add Transform(${pythonLiteral(backgroundPath)}, xysize=(${project.width}, ${project.height}), fit="cover")` : ''}
-    if _vn_session is not None and not _vn_session.get("didShow", True) and vn_ui_page_show_ready(${pythonLiteral(page.id)}):
+    if (_vn_session or {}).get("confirmation"):
+        if not _vn_session["didShow"]:
+            timer 0.001 action Function(vn_ui_native_page_shown, ${pythonLiteral(page.id)}, ${pythonLiteral(uiPageShowGraphIds(project, page.id))})
+    elif _vn_session is not None and not _vn_session.get("didShow", True) and vn_ui_page_show_ready(${pythonLiteral(page.id)}):
         timer 0.001 action Function(vn_ui_page_shown, ${pythonLiteral(page.id)}, _vn_session["token"], ${pythonLiteral(uiPageShowGraphIds(project, page.id))})
     vn_ui_input_gate vn_interactive _vn_interactive:
         use vn_components_custom_${page.id}(minigame_title=minigame_title, minigame_prompt=minigame_prompt, _vn_session=_vn_session)
 ${triggers}
     if _vn_interactive:
         if _vn_session and _vn_session.get("confirm"):
-            textbutton "继续" action Function(vn_ui_close_page, ${pythonLiteral(page.id)}, "完成", "completed", _vn_session["token"]) xalign 0.95 yalign 0.95
+            textbutton "继续" action Function(vn_ui_close_page, ${pythonLiteral(page.id)}, "完成", "completed", _vn_session["token"]) xalign 0.95 yalign 0.95${buttonSounds}
             key "K_RETURN" action Function(vn_ui_close_page, ${pythonLiteral(page.id)}, "完成", "completed", _vn_session["token"])
         if _vn_session and _vn_session.get("allowSkip"):
-            textbutton "跳过" action Function(vn_ui_close_page, ${pythonLiteral(page.id)}, "取消", "cancelled", _vn_session["token"]) xalign 0.95 yalign 0.05
-        if vn_ui_page_cancel_target() == ${pythonLiteral(page.id)} and ${keyActions.has('game_menu') || keyActions.has('K_ESCAPE') ? 'False' : 'True'}:
+            textbutton "跳过" action Function(vn_ui_close_page, ${pythonLiteral(page.id)}, "取消", "cancelled", _vn_session["token"]) xalign 0.95 yalign 0.05${buttonSounds}
+        if not (_vn_session or {}).get("confirmation") and vn_ui_page_cancel_target() == ${pythonLiteral(page.id)} and ${keyActions.has('game_menu') || keyActions.has('K_ESCAPE') ? 'False' : 'True'}:
             key "game_menu" action Function(vn_ui_cancel_page, ${pythonLiteral(page.id)})
 
 ${componentScreen(project, 'custom', { name: `vn_components_custom_${page.id}`, components: page.components, custom: true, pageId: page.id, onShowBlueprintId: page.onShowBlueprintId })}`;
@@ -423,7 +611,10 @@ ${choices || '    if True:\n        text "小游戏界面不存在" xalign 0.5 y
 `;
 }
 
-export function createScreens(project: Project): string {
+export function createScreens(project: Project, stageViewport?: boolean, stageDisplays?: boolean): string {
+  project = projectUiControllersForPlayback(project);
+  stageViewport ??= !!createStageViewportRuntime(project);
+  stageDisplays ??= !!uiStageDisplayTargets(project).size;
   project = { ...project, ui: effectiveUiTheme(project.ui) };
   const { width: w, height: h, ui } = project;
   const components = effectiveUiComponents(ui).filter(component => !ui.disabledPages?.includes(component.page));
@@ -434,6 +625,19 @@ export function createScreens(project: Project): string {
   const fs = ui.fontSize;
   const menuFs = Math.min(24, fs);
   const smallFs = Math.min(18, fs);
+  const stageGroup = (block: string, condition?: string) => !stageViewport ? block : [
+    '    fixed:', `        at ${condition ? `(vn_stage_viewport_master if ${condition} else None)` : 'vn_stage_viewport_master'}`,
+    ...block.split('\n').map(line => '    ' + line),
+  ].join('\n');
+  const interactionStage = (fallback: string) => !stageDisplays ? fallback : [
+    '    $ _vn_stage_target = vn_stage_display_target()', '    if _vn_stage_target is None:', ...fallback.split('\n').map(line => '    ' + line),
+    '    else:', '        for hotspot, _vn_x, _vn_y, _vn_w, _vn_h, _vn_polygon in vn_stage_display_hotspots(_vn_stage_target, hotspots):',
+    '            button:', '                id ("vn_hotspot_" + hotspot["id"])', '                pos (_vn_x, _vn_y)', '                xysize (_vn_w, _vn_h)',
+    '                padding (0, 0)', '                focus_mask VnStageDisplayMask(_vn_w, _vn_h, _vn_polygon, "#ffffff")',
+    '                background (VnStageDisplayMask(_vn_w, _vn_h, _vn_polygon, "#ffffff22") if show_hints else None)',
+    '                hover_background VnStageDisplayMask(_vn_w, _vn_h, _vn_polygon, "#ffffff44")', '                action Return(hotspot["id"])',
+    '                if show_hints:', `                    add AlphaMask(Fixed(Text(hotspot["name"], substitute=False, size=${smallFs}, text_align=0.5, xalign=0.5, yalign=0.5), xysize=(_vn_w, _vn_h), clipping=True), VnStageDisplayMask(_vn_w, _vn_h, _vn_polygon, "#ffffff"))`,
+  ].join('\n');
   const mainButtonHeight = Math.max(24, Math.min(50, Math.floor((h * 0.7 - 40) / 6)));
   const mainButtonFont = Math.min(Math.min(24, pageTheme('main').fontSize), Math.max(14, mainButtonHeight - 16));
   const { margin, contentWidth, quickHeight, dialogueHeight } = dialogueLayout(w, h, ui);
@@ -447,7 +651,20 @@ export function createScreens(project: Project): string {
   const chapterBackground = project.assets.find(asset => asset.id === ui.pages?.chapterTitle?.backgroundId && asset.kind === 'image');
   const fontPath = project.assets.find(asset => asset.id === ui.fontAssetId && asset.kind === 'font')?.path.replaceAll('\\', '/') ?? 'fonts/SourceHanSansLite.ttf';
   const customMain = customPage('main');
+  const titleBackgroundId = !customMain ? components.find(component => component.page === 'main' && component.kind === 'image' && component.nativeSlot === uiTitleBackgroundSlot
+    && components.some(owner => owner.id === component.objectId && owner.objectRoot && !owner.parentId))?.objectId : undefined;
   const customSay = customPage('say');
+  const hasAdvanceDialogue = components.some(component => component.page === 'say' && component.kind === 'button' && component.action === 'advanceDialogue');
+  const confirm = nativeConfirmationSlots(components);
+  const confirmComponents = components.filter(component => component.page === 'messageBox');
+  const legacyConfirmBackground = ['background', 'backgroundId', 'backgroundOpacity'].some(key => Object.hasOwn(ui.pages?.messageBox ?? {}, key));
+  const confirmFallback = customPage('messageBox') && confirmComponents.length
+    ? legacyConfirmBackground ? '    use vn_page_background("messageBox")' : ''
+    : standardConfirmation(project, confirm, contentWidth, pageTheme('messageBox').fontSize, confirmationBackdropRoots(confirmComponents).some(root => root.objectRoot || root.kind === 'image'));
+  const confirmDefaults = [confirmFallback, '    use vn_components_messageBox(message, yes_action, no_action)'].filter(Boolean).join('\n');
+  const confirmationPages = project.ui.customPages.filter(page => isConfirmationPage(project, page.id));
+  const confirmFileAction = project.ui.confirmation?.routes?.loadSave ? 'vn_ui_file_action' : 'FileAction';
+  const hasChapterTitle = components.some(component => component.page === 'chapterTitle' && component.kind === 'chapterTitle');
   const imageEntries = project.assets.filter(asset => asset.kind === 'image');
   const musicEntries = musicRoomEntries(project, components);
   const galleryData = imageEntries.map(asset => `        (${pythonLiteral(asset.id)}, ${renpyText(asset.name)}, ${pythonLiteral(asset.path.replaceAll('\\', '/'))}),`).join('\n');
@@ -464,22 +681,22 @@ export function createScreens(project: Project): string {
     layout: 'grid', lockUnread: false, confirmJump: true,
   } : undefined;
   const bindings = new Set(components.filter(component => component.kind === 'text').map(component => component.binding));
-  const customChoiceList = components.some(component => component.page === 'choice' && component.kind === 'choiceList');
+  const customChoiceList = components.some(component => component.page === 'choice' && (component.kind === 'choiceList' || component.repeat?.source === 'choices'));
   const customSaveSlots = components.some(component => component.page === 'save' && component.kind === 'saveSlots');
-  const customPreferences = new Set(components.filter(component => component.page === 'preferences' && component.kind === 'preference').map(component => component.preference));
-  const customPreferenceActions = new Set(components.filter(component => component.page === 'preferences' && component.kind === 'button').map(component => component.action));
+  const customGalleryRows = uiHasSystemRepeat(components, 'galleryEntries');
+  const hasPreferenceAction = (action: NonNullable<UiComponent['action']>) => components.some(c => replacesPreferenceAction(c, action));
   const fullyCustomPreferences = ui.pages?.preferences?.layout === 'custom' || replacesStandardPreferences(components);
   const preferenceLabelHeight = Math.ceil(Math.min(24, pageTheme('preferences').fontSize) * 1.4);
   // Settings the author hid leave the default menu entirely; names follow the author's wording.
   const preferenceShown = (key: PlayerPreference) => preferenceInfo(project, key).visible;
-  const preferenceControl = (key: keyof typeof preferenceControls) => !preferenceShown(key) ? '' : customPreferences.has(key) ?
+  const preferenceControl = (key: keyof typeof preferenceControls) => !preferenceShown(key) ? '' : components.some(c => replacesPreferenceSlider(c, key)) ?
     `        null height ${preferenceLabelHeight + 38}` :
     `        label ${renpyText(preferenceInfo(project, key).name)} ysize ${preferenceLabelHeight}\n        bar value VnPreferenceValue(${pythonLiteral(key)}) style vn_ui_native_style("preferences", "slider")`;
   const preferenceButton = (key: NonNullable<UiComponent['action']>, text: string, indent = '        ') => {
     if (!uiActionAvailable(ui, key)) return '';
     const buttonWidth = text.length * Math.min(24, pageTheme('preferences').fontSize) + 24;
     const buttonHeight = preferenceLabelHeight + 16;
-    return customPreferenceActions.has(key) ? `${indent}null width ${buttonWidth} height ${buttonHeight}` :
+    return hasPreferenceAction(key) ? `${indent}null width ${buttonWidth} height ${buttonHeight}` :
       `${indent}textbutton ${renpyText(text)} action ${componentActions[key]} xysize (${buttonWidth}, ${buttonHeight})`;
   };
   const preferenceChoices = standardPreferenceChoices.filter(group => preferenceShown(group.preference)).map(group => [
@@ -493,7 +710,7 @@ export function createScreens(project: Project): string {
         `            textbutton ${renpyText(option.label)} action VnSetPreference(${pythonLiteral(group.preference)}, ${pythonLiteral(option.value)}) style vn_ui_native_style("preferences", "vn_small_button") ${size} id "vn_preference_${group.preference}_${index}"`;
     }),
   ].join('\n')).join('\n');
-  const customVoiceCharacters = components.filter(component => component.page === 'voiceSettings' && component.kind === 'preference' && component.preference === 'characterVolume').map(component => component.preferenceCharacterId ?? '');
+  const customVoiceCharacters = components.filter(c => replacesVoiceSlider(c, c.preferenceCharacterId)).map(c => c.preferenceCharacterId ?? '');
   const mainButtons = uiMainButtons.filter(([action]) => uiActionAvailable(ui, action));
   const mainNavigation = mainButtons.map(([action, title]) => components.some(c => replacesMainButton(c, action)) ?
     `        null width ${Math.min(260, contentWidth)} height ${mainButtonHeight}` :
@@ -517,7 +734,7 @@ init -10 python:
     config.font_name_map["fonts/SourceHanSansLite.ttf"] = vn_default_font
 
 init python:
-    def vn_keep_dialogue():
+${hasAdvanceDialogue ? advanceDialogueRuntime : ''}    def vn_keep_dialogue():
         global vn_retained_dialogue
         vn_stop_type_sound()
         last = renpy.last_say()
@@ -585,6 +802,8 @@ ${nativeCallDirectory ? '    globals()["vn_flow_options_:native-flow"] = ' + pyt
         if case_sensitive:
             return actual == expected
         return actual.casefold() == expected.casefold()
+
+${createUiConfirmationRuntime(project, components)}
 
 style default:
     font ${pythonLiteral(fontPath)}
@@ -658,7 +877,7 @@ screen main_menu():
     style_prefix vn_ui_native_prefix("main")
     tag menu
 ${customMain ? '    use vn_page_background("main")' : `    add Solid(${pythonLiteral(ui.background)})
-${menuImage ? `    add Transform(${pythonLiteral(menuImage.path.replaceAll('\\', '/'))}, xysize=(${w}, ${h}), fit="cover")` : ''}
+${titleBackgroundId ? '    use vn_components_main_background' : menuImage ? `    add Transform(${pythonLiteral(menuImage.path.replaceAll('\\', '/'))}, xysize=(${w}, ${h}), fit="cover")` : ''}
     add Solid("#00000070")
 ${bindings.has('title') ? '' : `    text ${renpyText(project.name)} xpos ${margin} ypos ${Math.round(h * 0.085)} xsize ${contentWidth} size ${Math.min(48, Math.max(28, pageTheme('main').fontSize + 8))} outlines [(2, "#00000080", 0, 1)]`}
     vbox:
@@ -698,14 +917,16 @@ ${bindings.has('speaker') && bindings.has('dialogue') ? '            pass' : ''}
         vn_dialogue_text what id "what" color "#00000000" size 1 vn_line_style "timing"
 
 screen choice(items):
+    zorder 10
     style_prefix vn_ui_native_prefix("choice")
 ${customChoiceList ? '' : `    vbox:
         xalign 0.5
         yalign 0.45
         xsize ${Math.min(760, contentWidth)}
         spacing 12
-        for item in items:
+        for index, item in enumerate(items):
             button:
+                id ("vn_native_choice_%d" % index)
                 action item.action
                 xfill True
                 padding (20, 14)
@@ -805,13 +1026,13 @@ ${uiMenuButtons.filter(([action]) => uiActionAvailable(ui, action)).map(([action
 screen save():
     style_prefix vn_ui_native_prefix("save")
     tag menu
-${customSaveSlots ? '    use vn_game_menu("存档", page="save"):\n        pass' : '    use vn_slots("存档")'}
+${customSaveSlots || uiHasSystemRepeat(components, 'saveSlots', 'save') ? '    use vn_game_menu("存档", page="save"):\n        pass' : '    use vn_slots("存档")'}
     use vn_components_save
 
 screen load():
     style_prefix vn_ui_native_prefix("save")
     tag menu
-${customSaveSlots ? '    use vn_game_menu("读档", page="save"):\n        pass' : '    use vn_slots("读档")'}
+${customSaveSlots || uiHasSystemRepeat(components, 'saveSlots', 'load') ? '    use vn_game_menu("读档", page="save"):\n        pass' : '    use vn_slots("读档")'}
     use vn_components_save
 
 screen vn_slots(title):
@@ -838,7 +1059,7 @@ screen vn_slots(title):
                             spacing 3
                             button:
                                 id ("vn_file_slot_%d" % slot)
-                                action FileAction(slot)
+                                action ${confirmFileAction}(slot)
                                 xsize ${slotWidth}
                                 padding (4, 4)
                                 add FileScreenshot(slot) xysize (${slotWidth - 8}, ${thumbnailHeight})
@@ -873,7 +1094,7 @@ screen vn_slot_grid(area_width, area_height, font_size, text_color, surface):
                     vbox:
                         button:
                             id ("vn_file_slot_%d" % slot)
-                            action FileAction(slot)
+                            action ${confirmFileAction}(slot)
                             xysize (slot_width, max(1, slot_height - caption_height))
                             padding (4, 4)
                             add FileScreenshot(slot) xysize (max(1, slot_width - 8), max(1, slot_height - caption_height - 8))
@@ -886,7 +1107,7 @@ screen preferences():
     style_prefix vn_ui_native_prefix("preferences")
     tag menu
 ${fullyCustomPreferences ? '    use vn_game_menu("设置", page="preferences"):\n        pass' : `    use vn_game_menu("设置", scroll=True, page="preferences"):
-${preferenceShown('fullscreen') ? `${customPreferenceActions.has('window') && customPreferenceActions.has('fullscreen') ? `        null height ${preferenceLabelHeight}` : `        label "显示" ysize ${preferenceLabelHeight}`}
+${preferenceShown('fullscreen') ? `${hasPreferenceAction('window') && hasPreferenceAction('fullscreen') ? `        null height ${preferenceLabelHeight}` : `        label "显示" ysize ${preferenceLabelHeight}`}
         hbox:
             spacing 10
 ${preferenceButton('window', '窗口', '            ')}
@@ -894,7 +1115,7 @@ ${preferenceButton('fullscreen', '全屏', '            ')}
             pass` : ''}
 ${preferenceControl('textSpeed')}
 ${preferenceControl('autoForwardTime')}
-${preferenceShown('skipAll') ? `${customPreferenceActions.has('skipSeen') && customPreferenceActions.has('skipAll') ? `        null height ${preferenceLabelHeight}` : `        label "跳过范围" ysize ${preferenceLabelHeight}`}
+${preferenceShown('skipAll') ? `${hasPreferenceAction('skipSeen') && hasPreferenceAction('skipAll') ? `        null height ${preferenceLabelHeight}` : `        label "跳过范围" ysize ${preferenceLabelHeight}`}
         hbox:
             spacing 10
 ${preferenceButton('skipSeen', '已读文本', '            ')}
@@ -955,7 +1176,7 @@ screen history():
 screen gallery():
     style_prefix vn_ui_native_prefix("gallery")
     tag menu
-    use vn_game_menu("画廊", scroll=True, page="gallery"):
+${customGalleryRows ? '    use vn_game_menu("画廊", page="gallery"):\n        pass' : `    use vn_game_menu("画廊", scroll=True, page="gallery"):
         if not vn_gallery_entries:
             text "暂无图片" size ${Math.min(24, pageTheme('gallery').fontSize)}
         else:
@@ -974,7 +1195,7 @@ screen gallery():
                                 add Transform(asset_path, xysize=(${slotWidth - 30}, ${Math.max(50, Math.round(h * 0.25) - 54)}), fit="contain")
                                 text asset_name size ${Math.min(18, pageTheme('gallery').fontSize)} xmaximum ${slotWidth - 30}
                             else:
-                                text "未解锁" size ${Math.min(24, pageTheme('gallery').fontSize)} xalign 0.5
+                                text "未解锁" size ${Math.min(24, pageTheme('gallery').fontSize)} xalign 0.5`}
     use vn_components_gallery
 
 screen vn_gallery_image(asset_path=None, asset_paths=None, fit="contain", end_action="close", show_controls=True):
@@ -1012,11 +1233,11 @@ screen vn_gallery_image(asset_path=None, asset_paths=None, fit="contain", end_ac
 screen music_room():
     style_prefix vn_ui_native_prefix("musicRoom")
     tag menu
-    default original_pause = renpy.music.get_pause(channel="music")
-    on "show" action Function(renpy.music.set_pause, True, channel="music")
-    on "replace" action Function(renpy.music.set_pause, True, channel="music")
-    on "hide" action [vn_music_room.Stop(), Function(renpy.music.set_pause, original_pause, channel="music")]
-    on "replaced" action [vn_music_room.Stop(), Function(renpy.music.set_pause, original_pause, channel="music")]
+    default original_pause = vn_bgm_pause_state()
+    on "show" action Function(vn_bgm_pause)
+    on "replace" action Function(vn_bgm_pause)
+    on "hide" action [vn_music_room.Stop(), Function(vn_bgm_pause, original_pause)]
+    on "replaced" action [vn_music_room.Stop(), Function(vn_bgm_pause, original_pause)]
     use vn_game_menu("音乐", scroll=True, page="musicRoom"):
         if not vn_music_entries:
             text "暂无音乐" size ${Math.min(24, pageTheme('musicRoom').fontSize)}
@@ -1071,14 +1292,14 @@ screen voice_collection():
     on "hide" action Stop("vn_replayvoice")
     on "replaced" action Stop("vn_replayvoice")
     use vn_game_menu("语音收藏", page="voiceCollection"):
-        use vn_collection("voiceCollection", ${contentWidth - 36}, ${Math.max(100, h - 230)}, ${Math.min(24, pageTheme('voiceCollection').fontSize)}, ${pythonLiteral(pageTheme('voiceCollection').textColor)}, "#283133", {}, {"favoritesOnly": True}, "vn_voice_collection", ${pythonLiteral(pageFontPath('voiceCollection'))})
+        use vn_collection("voiceCollection", ${contentWidth - 36}, ${Math.max(100, h - 230)}, ${Math.min(24, pageTheme('voiceCollection').fontSize)}, ${pythonLiteral(pageTheme('voiceCollection').textColor)}, "#283133", {}, ${nativeCollectionOptions(project, 'ui:voiceCollection', pythonLiteral({ favoritesOnly: true }))}, "vn_voice_collection", ${pythonLiteral(pageFontPath('voiceCollection'))})
     use vn_components_voiceCollection
 
 screen flowchart():
     style_prefix vn_ui_native_prefix("flowchart")
     tag menu
     use vn_game_menu("剧情流程图", scroll=${nativeCallDirectory ? 'False' : 'True'}, page="flowchart"):
-${nativeCallDirectory ? `        use vn_collection("flowchart", ${contentWidth - 36}, ${Math.max(100, h - 210)}, ${Math.min(24, pageTheme('flowchart').fontSize)}, ${pythonLiteral(pageTheme('flowchart').textColor)}, "#283133", {}, globals()["vn_flow_options_:native-flow"], "vn_flow_native", ${pythonLiteral(pageFontPath('flowchart'))})` : `
+${nativeCallDirectory ? `        use vn_collection("flowchart", ${contentWidth - 36}, ${Math.max(100, h - 210)}, ${Math.min(24, pageTheme('flowchart').fontSize)}, ${pythonLiteral(pageTheme('flowchart').textColor)}, "#283133", {}, ${nativeCollectionOptions(project, 'ui:flowchart', 'globals()["vn_flow_options_:native-flow"]')}, "vn_flow_native", ${pythonLiteral(pageFontPath('flowchart'))})` : `
         if not vn_flow_entries:
             text "暂无流程节点" size ${Math.min(24, pageTheme('flowchart').fontSize)}
         else:
@@ -1095,27 +1316,29 @@ screen staff_roll():
         text "制作人员名单可由组件实例自定义。" size ${Math.min(24, pageTheme('staff').fontSize)}
     use vn_components_staff
 
-screen confirm(message, yes_action, no_action):
+screen confirm(message, yes_action, no_action, page_id="ui:messageBox", inputs=None):
     style_prefix vn_ui_native_prefix("messageBox")
     modal True
     zorder 200
-${customPage('messageBox') ? `    use vn_page_background("messageBox")` : `
-    add Solid("#000000aa")
-    frame:
-        xalign 0.5
-        yalign 0.5
-        xsize ${Math.min(720, contentWidth)}
-        padding (24, 24)
-        background Solid(${pythonLiteral(ui.background)})
-        vbox:
-            spacing 24
-            text _(message) size ${Math.min(24, pageTheme('messageBox').fontSize)} xmaximum ${Math.min(672, contentWidth - 48)}
-            hbox:
-                spacing 20
-                textbutton "确认" action yes_action id "vn_confirm_yes"
-                textbutton "取消" action no_action id "vn_confirm_no"`}
-    use vn_components_messageBox(message, yes_action, no_action)
-    key "game_menu" action no_action
+    $ _vn_confirm = vn_ui_confirmation_prepare(message, yes_action, no_action, page_id, inputs)
+    if _vn_confirm is not None:
+        $ message = vn_ui_confirmation_display(_vn_confirm["message"], True) if _vn_confirm["literal"] else _vn_confirm["message"]
+        $ yes_action = VnUiConfirmationAnswer(_vn_confirm["token"], True) if _vn_confirm["yes"] is not None else None
+        $ no_action = VnUiConfirmationAnswer(_vn_confirm["token"], False) if _vn_confirm["no"] is not None else None
+        $ _vn_accepts = vn_ui_confirmation_interactive(_vn_confirm)
+        timer 0.02 repeat True action Function(vn_ui_confirmation_poll, _vn_confirm, _update_screens=False)
+        if _vn_accepts and no_action is not None and vn_ui_confirmation_options.get("cancelOnBackdrop", False) and not _vn_confirm["motion"]["backdropActions"]:
+            add VnUiConfirmationBackdrop(_vn_confirm["token"], ${Math.min(720, contentWidth)}, ${Math.round(h * .4)})
+        vn_ui_input_gate vn_interactive _vn_accepts:
+            if _vn_confirm["page"] == "ui:messageBox":
+${confirmDefaults.split('\n').map(line => '            ' + line).join('\n')}
+${confirmationPages.map(page => `            elif _vn_confirm["page"] == ${pythonLiteral(page.id)}:\n                use vn_custom_page_body_${page.id}(_vn_session=_vn_confirm, _vn_interactive=_vn_accepts) id _vn_confirm["token"]`).join('\n')}
+        if _vn_accepts and no_action is not None and _vn_confirm["motion"]["escape"] and vn_ui_confirmation_options.get("cancelOnEscape", True):
+            key "game_menu" action no_action
+            key "mouseup_3" action no_action
+        else:
+            key "game_menu" action NullAction()
+            key "mouseup_3" action NullAction()
 
 screen input(prompt):
     style_prefix vn_ui_native_prefix("keyboard")
@@ -1164,9 +1387,9 @@ screen skip_indicator():
 screen vn_interaction(prompt, hotspots, timeout_seconds=0, show_hints=True):
     modal True
     zorder 50
-    for hotspot in hotspots:
+${interactionStage(stageGroup(`    for ${stageViewport ? 'hotspot, _vn_hit_rect in vn_stage_viewport_hotspots(hotspots)' : 'hotspot in hotspots'}:
         button:
-            id ("vn_hotspot_" + hotspot["id"])
+            id ("vn_hotspot_" + hotspot["id"])${stageViewport ? '\n            properties { "focus_rect": _vn_hit_rect }' : ''}
             xpos int(hotspot["x"] * ${w})
             ypos int(hotspot["y"] * ${h})
             xysize (max(1, int(hotspot["width"] * ${w})), max(1, int(hotspot["height"] * ${h})))
@@ -1174,7 +1397,7 @@ screen vn_interaction(prompt, hotspots, timeout_seconds=0, show_hints=True):
             hover_background Solid("#ffffff44")
             action Return(hotspot["id"])
             if show_hints:
-                text hotspot["name"] substitute False size ${smallFs} xalign 0.5 yalign 0.5 text_align 0.5
+                text hotspot["name"] substitute False size ${smallFs} xalign 0.5 yalign 0.5 text_align 0.5`))}
     frame:
         xpos ${margin}
         ypos 18
@@ -1248,7 +1471,7 @@ screen vn_chapter_title(title, subtitle="", duration=2.5, effect=None, backgroun
     $ effect = effect or ${pythonLiteral(ui.chapterTransition?.effect ?? 'fade')}
     $ duration = max(0.01, duration)
     $ background = background or ${pythonLiteral(chapterBackground?.path.replaceAll('\\', '/'))}
-    fixed:
+${stageGroup(`    fixed:
         xysize (${w}, ${h})
         at vn_chapter_presence(duration, effect)
         add Solid("#000000")
@@ -1258,7 +1481,7 @@ screen vn_chapter_title(title, subtitle="", duration=2.5, effect=None, backgroun
             add Solid("#0b1017")
 ${chapterOverlay ? `        if effect == "ink":
             add ${chapterMask ? `AlphaMask(Transform(${pythonLiteral(chapterOverlay.path.replaceAll('\\', '/'))}, xysize=(${w}, ${h})), Transform(${pythonLiteral(chapterMask.path.replaceAll('\\', '/'))}, xysize=(${w}, ${h})))` : `Transform(${pythonLiteral(chapterOverlay.path.replaceAll('\\', '/'))}, xysize=(${w}, ${h}))`}` : ''}
-${customPage('chapterTitle') ? '' : `        vbox:
+${customPage('chapterTitle') || hasChapterTitle ? '' : `        vbox:
             xalign 0.5
             yalign 0.5
             xsize ${Math.round(w * 0.8)}
@@ -1274,7 +1497,7 @@ ${customPage('chapterTitle') ? '' : `        vbox:
 ${ui.chapterTransition?.particles === false ? '' : `        if effect == "ink":
             for particle in vn_chapter_particles_for(title_image, title):
                 add Solid(${pythonLiteral(ui.chapterTransition?.particleColor ?? "#ffffff")}, xsize=max(1, int(particle["pixels"])), ysize=max(1, int(particle["pixels"]))):
-                    at vn_chapter_particle_motion(particle, duration)`}
+                    at vn_chapter_particle_motion(particle, duration)`}`, stageDisplays ? '_vn_layer != "master" and vn_stage_display_target() is None' : '_vn_layer != "master"')}
     if _vn_clock["held"]:
         timer 0.02 repeat True action Function(vn_chapter_tick, _vn_clock, duration, _vn_wait, _vn_layer, _update_screens=False)
     else:
@@ -1286,7 +1509,7 @@ ${ui.chapterTransition?.particles === false ? '' : `        if effect == "ink":
 
 ${createUiWidgets(ui)}
 
-${componentScreen(project, 'main')}
+${componentScreen(project, 'main', { titleBackgroundId })}
 
 ${componentScreen(project, 'say')}
 

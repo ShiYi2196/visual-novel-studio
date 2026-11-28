@@ -3,6 +3,7 @@ import path from 'node:path';
 import { projectSchema, type UiSkin } from '../src/core/model';
 import { UnityUi } from './lib/unity-ui';
 import { addAihongSpatialMenus } from './lib/aihong-spatial-menus';
+import { requireLegacyAihongLayout } from './lib/aihong-legacy-layout';
 
 // Refresh only the generated template's flow components; retain every other edit.
 const root = path.resolve('.');
@@ -12,6 +13,7 @@ for (const relative of ['resources/templates/aihong', 'artifacts/aihong-template
   const file = path.join(root, relative, 'project.vns.json');
   const original = projectSchema.parse(JSON.parse(await fs.readFile(file, 'utf8')));
   if (original.id !== 'project_aihong_ui_template') throw new Error('Unexpected template');
+  requireLegacyAihongLayout(original);
   const updated = structuredClone(original);
   const asset = (record: Parameters<typeof ui.key>[0] | undefined) => {
     const found = record && manifest.assets.find((item: {source: Parameters<typeof ui.key>[0]}) => ui.key(item.source) === ui.key(record));

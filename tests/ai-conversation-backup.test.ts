@@ -1,15 +1,15 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { aiConversationSchema, type AiConversation } from '../src/core/ai-conversations';
 import { AiConversationStore } from '../src/desktop/ai-conversations';
 import { aiConversationBackupSchema, writeAiConversationBackup } from '../src/desktop/ai-conversation-backup';
 
 async function temporary(t: TestContext) {
-  const root=path.resolve('artifacts/ai-assistant-review-2026-11-15/backup-unit');
-  await fs.mkdir(root,{recursive:true});
-  const directory=await fs.mkdtemp(path.join(root,'case-'));
+  const root=await fs.realpath(tmpdir());
+  const directory=await fs.mkdtemp(path.join(root,'vns-conversation-backup-'));
   t.after(async()=>{
     const relative=path.relative(root,path.resolve(directory));
     assert.ok(relative&&!relative.startsWith('..')&&!path.isAbsolute(relative));

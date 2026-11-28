@@ -1,5 +1,17 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 
+export async function revealInspectorStyleOwner(shell: Locator) {
+  const group = shell.locator('.ui-inspector-view:not([hidden]) [data-ui-inspector-group="appearance"]');
+  if (!await group.count()) {
+    const search = shell.getByRole('searchbox', { name: '搜索控件属性', exact: true });
+    const previous = await search.inputValue();
+    await search.fill('恢复本组外观');
+    await expect(group).toBeVisible();
+    await search.fill(previous);
+  }
+  await openDisclosureAncestors(group);
+}
+
 /** Reveal an already mounted field through its real parent summary buttons. */
 export async function openDisclosureAncestors(target: Locator) {
   await expect(target).toHaveCount(1);
@@ -35,7 +47,7 @@ export async function openDisclosure(page: Page, label: string) {
 }
 
 export async function clickUiButtonEvent(page: Page, label: string) {
-  if (label !== '点击时 · OnClicked') await openDisclosure(page, '更多按钮事件');
+  if (label !== '点击时 · OnClicked') await openDisclosure(page, '其他触发时机');
   await page.getByRole('button', { name: label, exact: true }).click();
 }
 

@@ -17,6 +17,10 @@ init python:
             if key == "assetId":
                 if value:
                     data[key] = value
+            elif key == "bus":
+                if value not in ("music", "sound", "voice"):
+                    raise ValueError("音量分类必须是音乐、音效或语音。")
+                data[key] = value
             else:
                 data[key] = vn_bp_number(value, 0, 1 if key == "volume" else None, key)
         if data["assetId"] != template["assetId"]:

@@ -36,7 +36,7 @@ test('design reads use page defaults and remain observational', () => {
   }
   for (const property of ['font', 'fontSize', 'textColor', 'hoverBackground', 'clickSound'] as const) assert.equal(readUiDesignProperty(project, target, property).source, '页面默认');
   assert.equal(readUiDesignProperty(project, component('text'), 'background').source, '默认透明');
-  assert.equal(readUiDesignProperty(project, component('panel'), 'background').value, '#00000000');
+  assert.equal(uiDesignPropertyApplies(component('panel'), 'background', project), false);
   assert.equal(readUiDesignProperty(project, component('text'), 'align').value, 'left');
   assert.deepEqual({ project, target }, before);
 });
@@ -117,7 +117,7 @@ test('media backgrounds and borders share design fields and keep source and play
     const before = structuredClone(target);
     assert.equal(readUiDesignProperty(project, target, 'background').value, '#00000000', 'Static media underlays begin transparent');
     assert.equal(uiDesignPropertyApplies(target, 'background', project), true);
-    assert.equal(uiPropertyApplies(target, 'background'), false, 'Design underlays do not imply dynamic background support');
+    assert.equal(uiPropertyApplies(target, 'background'), kind === 'image', 'The unified image has dynamic color support; video and spine retain design-only underlays');
     for (const [property, value] of [['background', '#44556680'], ['borderWidth', 2], ['borderColor', '#11223380'], ['radius', 17.5]] as const) {
       assert.equal(uiDesignPropertyApplies(target, property, project), true, kind + '/' + property);
       assert.equal(applyUiDesignProperty(project, target, property, value), true);
@@ -195,7 +195,7 @@ test('state colors retain the core fallback order and progress fill stays indepe
   assert.equal(readUiDesignProperty(project, target, 'selectedBackground').source, '沿用鼠标经过状态');
   assert.equal(applyUiDesignProperty(project, target, 'textColor', '#123456'), true);
   assert.equal(readUiDesignProperty(project, target, 'disabledTextColor').source, '沿用普通状态');
-  const panel = component('panel', { style: { background: '#234567' } });
+  const panel = component('image', { style: { background: '#234567' } });
   assert.equal(readUiDesignProperty(project, panel, 'pressedBackground').source, '沿用普通状态');
   const progress = component('progress', { style: { background: '#abcdef', hoverBackground: '#456789' } });
   assert.equal(readUiDesignProperty(project, progress, 'selectedBackground').value, '#124578');
@@ -243,7 +243,7 @@ test('empty resource writes remove optional IDs and preserve other design settin
 
 test('bound text cannot silently become fixed text and required geometry cannot be deleted', () => {
   const project = fixture(), target = component('text', { page: 'say', binding: 'dialogue' }), before = structuredClone(target);
-  assert.throws(() => applyUiDesignProperty(project, target, 'text', '替代文字'), /此文字由.*当前对白.*提供，请先.*固定文字/);
+  assert.throws(() => applyUiDesignProperty(project, target, 'text', '替代文字'), /此文字由.*当前对白.*提供。.*在文字属性中点“解除旧绑定”/);
   assert.deepEqual(target, before);
   assert.match(readUiDesignProperty(project, target, 'text').source, /当前对白/);
   for (const property of ['text', 'x', 'y', 'width', 'height'] as const) {

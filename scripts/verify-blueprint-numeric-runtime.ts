@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { defaultPageParts } from './lib/default-page-parts';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { createBlueprintNumericFixture } from './lib/blueprint-numeric-fixture';
@@ -34,7 +35,7 @@ try {
     'testcase numeric_story_dataflow:', ...start, ...assertions, '    screenshot "numeric-story.png"', '',
     'testcase numeric_page_event_dataflow:', ...start, ...reset,
     '    run Jump(' + q('vn_node_' + f.after.id) + ')', '    pause until eval (' + q(f.page.id) + ' in vn_ui_open_pages)', ...assertions,
-    '    screenshot "numeric-page.png"', '    click id ' + q('vn_component_' + f.page.components[1].id) + ' pos (0.5, 0.5)', '    pause until "数值页面已返回。"',
+    '    screenshot "numeric-page.png"', '    click id ' + q('vn_component_' + defaultPageParts(f.page).closeInput.id) + ' pos (0.5, 0.5)', '    pause until "数值页面已返回。"',
     '    assert eval (not vn_ui_open_pages and vn_bp_frame is None and vn_bp_task is None)', '',
     'testcase numeric_save_restore:', ...start,
     '    $ renpy.save("numeric-checkpoint")', ...reset, '    run FileLoad("numeric-checkpoint", confirm=False, slot=True)', '    pause until "数值运算准备完成。"', ...assertions, '',

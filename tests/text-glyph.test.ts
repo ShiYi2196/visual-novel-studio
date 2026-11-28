@@ -9,7 +9,9 @@ test('text glyphs preserve text inputs through project and script roundtrips wit
   const object = createVisualObject('particles');
   object.glyphParticles = { source: 'text', count: 200, emissionStart: 0, timeScale: 1, motionScale: 1, sizeScale: 1, rect: { x: 0, y: 0, width: 1, height: 1 } };
   const fields = visualInputFields(object);
-  assert.ok(fields.some(field => field.key === 'text'));
+  assert.equal(fields.find(field => field.key === 'text')?.name, '发射用文字');
+  assert.equal(visualInputFields(createVisualObject('text')).find(field => field.key === 'text')?.name, '对象文字');
+  assert.ok(!visualInputFields(createVisualObject('particles')).some(field => field.key === 'text'));
   assert.ok(fields.some(field => field.key === 'fontSize'));
   assert.ok(!fields.some(field => field.key === 'glyphAssetId'));
   const changed = applyVisualInputs(object, { text: '春日\n{Chapter} <1>', fontSize: 48 });
@@ -22,6 +24,7 @@ test('text glyphs preserve text inputs through project and script roundtrips wit
   assert.equal(object.text, '');
   const image = { ...object, glyphParticles: { ...object.glyphParticles, source: undefined, assetId: 'legacy' } };
   assert.equal(visualInputFields(image).find(field => field.key === 'glyphAssetId')?.value, 'legacy');
+  assert.equal(visualInputFields(image).find(field => field.key === 'glyphAssetId')?.name, '发射用图片');
   assert.ok(!visualInputFields(image).some(field => field.key === 'text'));
 });
 

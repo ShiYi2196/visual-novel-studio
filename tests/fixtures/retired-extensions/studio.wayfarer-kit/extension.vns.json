@@ -1,0 +1,123 @@
+{
+  "format": "vns-extension",
+  "formatVersion": 2,
+  "id": "studio.wayfarer-kit",
+  "name": "行旅手札 · 完整界面",
+  "version": "1.0.1",
+  "author": "叙事工坊",
+  "license": "本包的原创布局、配色与示例文字以 CC0-1.0 提供，可使用、修改和分享。不包含任何第三方游戏的美术、音乐、字体或标识。",
+  "description": "原创纸色与墨青布局，包含标题、对白、选项、存读档、设置、记录及收藏等系统页面。各页独立采用，可与其他界面混用。",
+  "dependencies": [],
+  "bindings": [],
+  "provides": [
+    {
+      "kind": "page",
+      "id": "page_main",
+      "name": "标题页",
+      "slot": "main"
+    },
+    {
+      "kind": "page",
+      "id": "page_say",
+      "name": "对话页",
+      "slot": "say"
+    },
+    {
+      "kind": "page",
+      "id": "page_choice",
+      "name": "选项页",
+      "slot": "choice"
+    },
+    {
+      "kind": "page",
+      "id": "page_save",
+      "name": "存读档页",
+      "slot": "save"
+    },
+    {
+      "kind": "page",
+      "id": "page_preferences",
+      "name": "设置页",
+      "slot": "preferences"
+    },
+    {
+      "kind": "page",
+      "id": "page_history",
+      "name": "对话历史页",
+      "slot": "history"
+    },
+    {
+      "kind": "page",
+      "id": "page_messagebox",
+      "name": "确认对话框页",
+      "slot": "messageBox"
+    },
+    {
+      "kind": "page",
+      "id": "page_gallery",
+      "name": "画廊页",
+      "slot": "gallery"
+    },
+    {
+      "kind": "page",
+      "id": "page_musicroom",
+      "name": "音乐室页",
+      "slot": "musicRoom"
+    },
+    {
+      "kind": "page",
+      "id": "page_voicecollection",
+      "name": "语音收藏页",
+      "slot": "voiceCollection"
+    },
+    {
+      "kind": "page",
+      "id": "page_flowchart",
+      "name": "剧情流程图页",
+      "slot": "flowchart"
+    },
+    {
+      "kind": "page",
+      "id": "page_pause",
+      "name": "暂停菜单页",
+      "slot": "pause"
+    },
+    {
+      "kind": "page",
+      "id": "page_chapterselect",
+      "name": "章节选择页",
+      "slot": "chapterSelect"
+    },
+    {
+      "kind": "page",
+      "id": "page_voicesettings",
+      "name": "角色音量页",
+      "slot": "voiceSettings"
+    },
+    {
+      "kind": "page",
+      "id": "page_staff",
+      "name": "制作人员页",
+      "slot": "staff"
+    },
+    {
+      "kind": "page",
+      "id": "page_keyboard",
+      "name": "虚拟键盘页",
+      "slot": "keyboard"
+    },
+    {
+      "kind": "page",
+      "id": "page_gameover",
+      "name": "游戏结束页",
+      "slot": "gameOver"
+    },
+    {
+      "kind": "prefab",
+      "id": "wayfarer_volume_row",
+      "name": "行旅 · 音量设置行"
+    }
+  ],
+  "project": "b8cdbe09bdb2269728ab129d061d8ef780b4ade8839592ae192fcb4bc994285b",
+  "files": []
+}

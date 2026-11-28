@@ -21,7 +21,7 @@ const server=await createViteServer({root,server:{host:'127.0.0.1',port:0,watch:
 const app=await launchDesktopFixture({root,profile,projectFile,sdkRoot:path.resolve(root,'..'),devUrl:'http://127.0.0.1:'+(server.httpServer!.address() as {port:number}).port});const page=await app.firstWindow();let assistant:Page|undefined;
 try {
  await expect(page.locator('.project-title strong')).toHaveText(project.name,{timeout:45000});const before=await fs.readFile(projectFile,'utf8');
- await page.locator('[data-workspace-tab="ui"]').click();await page.getByRole('button',{name:'添加组件',exact:true}).click();await page.getByLabel('添加组件菜单',{exact:true}).getByRole('button',{name:'文字',exact:true}).click();const componentId=await page.locator('[data-hierarchy-id]').getAttribute('data-hierarchy-id');
+ await page.locator('[data-workspace-tab="ui"]').click();const componentId=await createUiDesignObject(page,'text');
  const opened=app.waitForEvent('window');await page.getByRole('button',{name:'AI 助手',exact:true}).click();assistant=await opened;
  await assistant.getByLabel('发给 AI 的内容',{exact:true}).fill('生成一个简短故事框架，然后检查工程、保存、试玩，并提供停止试玩、打开剧情脚本和导入素材按钮');await assistant.getByRole('button',{name:'发送',exact:true}).click();
  await expect(assistant.getByRole('button',{name:'应用创作方案',exact:true})).toBeVisible({timeout:45000});
@@ -35,3 +35,4 @@ try {
  await fs.writeFile(path.join(output,'report.json'),JSON.stringify({status:'passed',externalApiCalled:false,checks:['UI内整批创作写草稿不提前保存','撤销AI方案保留先前手动组件','重做恢复方案','AI保存合并手动UI和完整剧情','保存后离开不再询问']}));console.log(output);
 } catch(error){await page.screenshot({path:path.join(output,'failure.png')});await assistant?.screenshot({path:path.join(output,'failure-assistant.png')});throw error;}
 finally {await page.evaluate(()=>window.studio?.controlPreview?.('stop')).catch(()=>undefined);await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().forEach(w=>w.destroy())).catch(()=>undefined);await app.close();await server.close();mock.closeAllConnections();mock.close();}
+import { createUiDesignObject } from './lib/ui-design-controls';

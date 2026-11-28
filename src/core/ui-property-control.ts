@@ -1,13 +1,37 @@
-import { editableUiComponent, effectiveUiComponents, uiComponentLimit, variableAssetKind, type Project, type UiComponent, type UiPropertyControl, type Variable } from './model';
+import { editableUiComponent, effectiveUiComponents, uiComponentLimit, variableAssetKind, type GameDataKey, type GameListKey, type Project, type UiComponent, type UiPropertyControl, type Variable, type VariableValue } from './model';
 import { uiProperties, uiPropertyApplies, uiPropertyPinType, uiPropertyValueProblem, type UiProperty } from './ui-properties';
 import { isUiControlRangeProperty, isUiControlValueProperty, uiControlDefinition, uiControlPrimaryProperty, uiControlRangeFields, uiControlRangeProblem, uiControlValueProblem } from './ui-control-properties';
 import { uiControlPropertyAssignmentProblem } from './ui-control-authoring';
 import { detachUiParameterBinding, listUiParameterBindings } from './ui-parameter-links';
+import { gameData, gameDataEntry, gameDataParameter, type GameDataEntry } from './game-data';
+import { uiRepeatDataProblem, uiRepeatSiblings, uiRepeatSource } from './ui-repeat';
+import { playerPreferences, preferenceInfo } from './preferences';
+import { formatUiText, uiTextFormatProblem } from './ui-text-format';
+import { requireProjectFormat } from './project-format';
 
 export type { UiPropertyControl } from './model';
 export const uiPropertyControlModes = { default: '默认设置', follow: '单向跟随参数', sync: '与参数双向同步' } as const;
 const supportedAssets = new Set(['image', 'audio', 'video']);
 const known = (property: string): property is UiProperty => Object.hasOwn(uiProperties, property);
+
+export function uiPropertyControlSourceName(project: Project, control: UiPropertyControl): string {
+  if (control.preference) return (Object.hasOwn(playerPreferences, control.preference) ? preferenceInfo(project, control.preference).name : '玩家设置已删除') + (control.preferenceCharacterId ? ' · ' + (project.characters.find(character => character.id === control.preferenceCharacterId)?.name ?? '角色已删除') : '');
+  return project.variables.find(variable => variable.id === control.parameterId)?.name ?? '参数已删除';
+}
+
+export function uiPropertyControlInitial(project: Project, control: UiPropertyControl): VariableValue | undefined {
+  if (control.preference) return Object.hasOwn(playerPreferences, control.preference) ? preferenceInfo(project, control.preference).initial : undefined;
+  return project.variables.find(variable => variable.id === control.parameterId)?.initial;
+}
+
+export function uiPropertyControlDisplayValue(project: Project, property: string, control: UiPropertyControl, value: VariableValue | undefined): VariableValue | undefined {
+  const type = control.preference ? playerPreferences[control.preference]?.type : project.variables.find(variable => variable.id === control.parameterId)?.type;
+  return property === 'text' && control.mode === 'follow' && (control.format || type === 'number' || type === 'boolean') ? formatUiText(value, control.format) : value;
+}
+
+export function uiPropertyControlRequiresFormat12(project: Pick<Project, 'variables'>, property: string, control: UiPropertyControl): boolean {
+  return !!control.format || !!control.preference || property === 'text' && control.mode === 'follow' && project.variables.some(variable => variable.id === control.parameterId && (variable.type === 'number' || variable.type === 'boolean'));
+}
 
 /** Ratios and selected-option indices are alternate views of the same writable value. */
 export function uiPropertyControlKey(project: Project, component: UiComponent, property: UiProperty): UiProperty {
@@ -31,20 +55,44 @@ export function uiPropertyControlSourceProblem(project: Project, component: UiCo
   const key = uiPropertyControlKey(project, component, property), info = uiProperties[key];
   if (!info.writable || !info.bindable || !uiPropertyApplies(component, property, project) || !uiPropertyApplies(component, key, project)) return '当前控件不支持关联这项属性：' + uiProperties[property].name;
   if (!control || !['follow', 'sync'].includes(control.mode)) return '属性控制方式无效，请重新选择默认设置、单向跟随或双向同步。';
-  if (!control.parameterId || typeof control.parameterId !== 'string') return '请选择来源参数。';
+  if (!!control.parameterId === !!control.preference) return '请选择一个来源参数或玩家设置。';
+  if (control.format) {
+    if (key !== 'text' || control.mode !== 'follow') return '显示格式只用于文字的单向跟随，不能反向写回来源。';
+    const problem = uiTextFormatProblem(control.format); if (problem) return problem;
+  }
+  if (control.preferenceCharacterId && control.preference !== 'characterVolume') return '只有角色单独音量需要选择角色。';
   const aliases = Object.keys(component.propertyControls ?? {}).filter(candidate => known(candidate) && uiPropertyControlKey(project, component, candidate) === key);
   if (aliases.length > 1) return '同一当前值有多项参数关联，请重新选择这一项的控制来源。';
   if (aliases.some(candidate => !uiPropertyApplies(component, candidate as UiProperty, project))) return '保存的当前值属性不适用于此控件，请重新选择这一项的控制来源。';
   if (info.resource && !supportedAssets.has(info.resource)) return '参数集目前不支持此素材类型，请使用默认设置或蓝图。';
+  if (control.preference) {
+    if (!Object.hasOwn(playerPreferences, control.preference)) return '玩家设置已不存在，请重新选择来源。';
+    if (key !== 'text' || control.mode !== 'follow') return '玩家设置显示仅支持文字的单向跟随。';
+    if (control.preference === 'characterVolume' && (!control.preferenceCharacterId || !project.characters.some(character => character.id === control.preferenceCharacterId))) return '请选择要显示音量的角色。';
+    return;
+  }
   const parameter = project.variables.find(variable => variable.id === control.parameterId);
   if (!parameter) return '来源参数已删除，关联已保留，请重新选择参数或恢复默认设置。';
-  if (parameter.type !== uiPropertyPinType(key) || parameter.type === 'asset' && variableAssetKind(parameter) !== info.resource) return '来源参数类型与“' + info.name + '”不匹配，请重新选择。';
+  const textValue = key === 'text' && control.mode === 'follow' && ['number', 'boolean', 'string'].includes(parameter.type);
+  if (!textValue && (parameter.type !== uiPropertyPinType(key) || parameter.type === 'asset' && variableAssetKind(parameter) !== info.resource)) return '来源参数类型与“' + info.name + '”不匹配，请重新选择。';
+  if (parameter.source) {
+    // What the game supplies is neither the control's to change nor the author's to constrain.
+    if (control.mode === 'sync') return `“${parameter.name}”是游戏数据，只能读取，请改用单向跟随。`;
+    if (constrained(info)) return `“${parameter.name}”的内容由游戏决定，不能用于只接受固定选项、颜色或素材的“${info.name}”。`;
+    // A record's value exists only for the controls of a row of its list. A control
+    // of another scheme is not laid out now; validation checks it where it is.
+    const siblings = uiRepeatSiblings(project, component.id);
+    if (siblings.length) { const problem = uiRepeatDataProblem(project, siblings, component, parameter.id); if (problem) return problem; }
+  }
 }
+const constrained = (info: { options?: unknown; color?: unknown; resource?: unknown }) => !!(info.options || info.color || info.resource);
+/** Whether the control can read this game value: a record's value needs a row of its list. */
+const readable = (source: GameDataKey, list: GameListKey | undefined) => { const scope = gameDataEntry(source).list; return !scope || scope === list; };
 
 function initialControlValue(project: Project, component: UiComponent, property: UiProperty) {
   const linked = uiPropertyControlFor(project, component, property);
   if (!linked || uiPropertyControlSourceProblem(project, component, property, linked.control)) return;
-  const value = project.variables.find(variable => variable.id === linked.control.parameterId)!.initial;
+  const value = uiPropertyControlDisplayValue(project, property, linked.control, uiPropertyControlInitial(project, linked.control));
   return uiPropertyValueProblem(project, property, value) ? undefined : value;
 }
 
@@ -52,27 +100,27 @@ function initialControlValue(project: Project, component: UiComponent, property:
 export function uiPropertyControlProblem(project: Project, component: UiComponent, property: string, control: UiPropertyControl): string | undefined {
   const sourceProblem = uiPropertyControlSourceProblem(project, component, property, control);
   if (sourceProblem || !known(property)) return sourceProblem;
-  const parameter = project.variables.find(variable => variable.id === control.parameterId)!;
   const key = uiPropertyControlKey(project, component, property);
+  const initial = uiPropertyControlDisplayValue(project, key, control, uiPropertyControlInitial(project, control))!;
   // A source parameter can exceed a slider's display range. Clamping belongs
   // to presentation and must never rewrite or disqualify that source value.
-  let valueProblem = uiPropertyValueProblem(project, key, parameter.initial);
+  let valueProblem = uiPropertyValueProblem(project, key, initial);
   if (!valueProblem && isUiControlRangeProperty(key)) {
     const definition = uiControlDefinition(project, component)!;
     const range = { ...definition.range! };
     // Read the complete starting range; comparing a linked minimum against
     // only the original maximum would reject valid linked range pairs.
     for (const candidate of Object.keys(uiControlRangeFields) as (keyof typeof uiControlRangeFields)[]) {
-      const value = candidate === key ? parameter.initial : initialControlValue(project, component, candidate);
+      const value = candidate === key ? initial : initialControlValue(project, component, candidate);
       if (typeof value === 'number') range[uiControlRangeFields[candidate]] = value;
     }
     valueProblem = uiControlRangeProblem(definition, range);
   } else if (!valueProblem && key === 'numberValue') {
-    valueProblem = uiControlValueProblem({ ...uiControlDefinition(project, component)!, range: undefined }, parameter.initial);
+    valueProblem = uiControlValueProblem({ ...uiControlDefinition(project, component)!, range: undefined }, initial);
   } else if (!valueProblem) {
     const maxLength = initialControlValue(project, component, 'maxLength');
     const effective = typeof maxLength === 'number' ? { ...component, input: { ...component.input, maxLength } } : component;
-    valueProblem = uiControlPropertyAssignmentProblem(project, effective, key, parameter.initial);
+    valueProblem = uiControlPropertyAssignmentProblem(project, effective, key, initial);
   }
   return valueProblem ? '来源参数的初始值不适用：' + valueProblem : undefined;
 }
@@ -82,7 +130,17 @@ export function uiPropertyControlCandidates(project: Project, component: UiCompo
   if (!known(property)) return [];
   const key = uiPropertyControlKey(project, component, property), info = uiProperties[key];
   if (!info.writable || !info.bindable || !uiPropertyApplies(component, property, project) || !uiPropertyApplies(component, key, project) || info.resource && !supportedAssets.has(info.resource)) return [];
-  return project.variables.filter(variable => variable.type === uiPropertyPinType(key) && (variable.type !== 'asset' || variableAssetKind(variable) === info.resource));
+  const list = uiRepeatSource(project, component);
+  return project.variables.filter(variable => (key === 'text' ? ['number', 'boolean', 'string'].includes(variable.type) : variable.type === uiPropertyPinType(key)) && (variable.type !== 'asset' || variableAssetKind(variable) === info.resource) && !(variable.source && (constrained(info) || !readable(variable.source, list))));
+}
+
+/** Game values this property could follow that the work has no parameter for yet. */
+export function uiPropertyGameDataOffers(project: Project, component: UiComponent, property: UiProperty): GameDataEntry[] {
+  if (!known(property)) return [];
+  const key = uiPropertyControlKey(project, component, property), info = uiProperties[key];
+  if (!info.writable || !info.bindable || !uiPropertyApplies(component, property, project) || !uiPropertyApplies(component, key, project) || constrained(info)) return [];
+  const list = uiRepeatSource(project, component);
+  return gameData.filter(entry => (key === 'text' || entry.type === uiPropertyPinType(key)) && !gameDataParameter(project, entry.key) && readable(entry.key, list));
 }
 
 /** Include unknown and conflicting entries so the inspector can offer repair instead of hiding them. */
@@ -107,7 +165,7 @@ export function uiPropertyControlChange(project: Project, component: UiComponent
   const key = known(property) ? uiPropertyControlKey(project, component, property) : property;
   const controls = { ...component.propertyControls };
   for (const candidate of Object.keys(controls)) if (candidate === key || known(candidate) && uiPropertyControlKey(project, component, candidate) === key) delete controls[candidate];
-  if (control) controls[key] = { mode: control.mode, parameterId: control.parameterId };
+  if (control) controls[key] = { ...control, ...(control.format ? { format: { ...control.format } } : {}) };
   const next = { ...component, propertyControls: controls };
   if (control) {
     const problem = uiPropertyControlProblem(project, next, property, control);
@@ -140,7 +198,7 @@ export function setUiPropertyControl(project: Project, componentId: string, page
   const { controls: next, problem } = uiPropertyControlChange(project, component, property, control);
   if (problem) throw new Error(problem);
   const old = component.propertyControls ?? {};
-  const changed = Object.keys(old).length !== Object.keys(next).length || Object.keys(next).some(candidate => old[candidate]?.mode !== next[candidate].mode || old[candidate]?.parameterId !== next[candidate].parameterId);
+  const changed = Object.keys(old).length !== Object.keys(next).length || Object.keys(next).some(candidate => JSON.stringify(old[candidate]) !== JSON.stringify(next[candidate]));
   // Existing independent timer bindings are removed only by this explicit author operation.
   // User-authored/shared/inherited graphs remain intact and are reported as controlling sources.
   const obsolete = known(property) ? listUiParameterBindings(project, componentId, pageId).filter(binding => binding.managed && uiPropertyControlKey(project, component, binding.property) === key) : [];
@@ -155,4 +213,5 @@ export function setUiPropertyControl(project: Project, componentId: string, page
   const editable = standard ? editableUiComponent(project.ui, componentId)! : component;
   if (Object.keys(next).length) editable.propertyControls = next;
   else delete editable.propertyControls;
+  if (control && uiPropertyControlRequiresFormat12(project, key, control)) requireProjectFormat(project, 12);
 }

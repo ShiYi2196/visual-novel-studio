@@ -1,11 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Plus } from 'lucide-react';
+import { ChevronDown, Plus } from 'lucide-react';
 import { blueprintCatalog } from '../core/blueprint';
 import { timelineNodeTypes } from '../core/performance-timeline';
 import type { VisualObject } from '../core/model';
 
-type MenuPoint = { x: number; y: number; above?: boolean; anchor?: HTMLElement };
+type MenuPoint = { x: number; y: number; above?: boolean; anchor?: HTMLElement; focusTarget?: HTMLElement };
 
 /** Measure the real menu: commands, font size and wrapping all affect its size. */
 function useTimelineMenuPlacement(point?: MenuPoint) {
@@ -30,31 +30,54 @@ function useTimelineMenuPlacement(point?: MenuPoint) {
   return menu;
 }
 
-export function TimelineContextMenu({ point, label, children }: { point: MenuPoint; label: string; children: ReactNode }) {
+function menuEntries(menu?: HTMLElement | null) {
+  return Array.from(menu?.querySelectorAll<HTMLElement>('button:not(:disabled):not(details:not([open]) *), summary') ?? []).filter(item => item.getClientRects().length > 0);
+}
+
+function navigateMenu(event: KeyboardEvent<HTMLElement>, close: () => void) {
+  if (event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); return; }
+  if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+  event.preventDefault(); event.stopPropagation();
+  const entries = menuEntries(event.currentTarget), index = entries.indexOf(document.activeElement as HTMLElement);
+  if (!entries.length) return;
+  const next = event.key === 'Home' ? 0 : event.key === 'End' ? entries.length - 1 : event.key === 'ArrowDown' ? index + 1 : index < 0 ? entries.length - 1 : index - 1;
+  entries[(next + entries.length) % entries.length]?.focus();
+}
+
+export function TimelineContextMenu({ point, label, onClose, children }: { point: MenuPoint; label: string; onClose: () => void; children: ReactNode }) {
   const menu = useTimelineMenuPlacement(point);
-  return createPortal(<div ref={menu} className="timeline-context-menu" role="menu" aria-label={label} style={{ left: point.x, top: point.y }} onKeyDown={event => {
-    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-    event.preventDefault();
-    const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
-    const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
-    buttons[(index + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length]?.focus();
-  }}>{children}</div>, document.body);
+  return createPortal(<div ref={menu} className="timeline-context-menu" role="menu" aria-label={label} style={{ left: point.x, top: point.y }} onKeyDown={event => navigateMenu(event, () => {
+    onClose();
+    if (point.focusTarget?.isConnected) point.focusTarget.focus({ preventScroll: true });
+  })}>{children}</div>, document.body);
 }
 
 export function TimelineCreateMenu({ onCreate, onAudio, onCommand }: { onCreate: (content: VisualObject['content']) => void; onAudio?: () => void; onCommand?: (type: typeof timelineNodeTypes[number]) => void }) {
-  const [point, setPoint] = useState<MenuPoint>();
+  const [point, setPoint] = useState<MenuPoint & { focusLast: boolean }>();
   const menu = useTimelineMenuPlacement(point);
+  useLayoutEffect(() => {
+    if (point) menuEntries(menu.current).at(point.focusLast ? -1 : 0)?.focus();
+  }, [point, menu]);
+  const open = (anchor: HTMLElement, focusLast = false) => {
+    const box = anchor.getBoundingClientRect(), above = box.top > innerHeight / 2;
+    setPoint({ x: box.left, y: above ? box.top : box.bottom, above, anchor, focusLast });
+  };
+  const close = (restore = false) => { setPoint(undefined); if (restore) point?.anchor?.focus({ preventScroll: true }); };
   useEffect(() => {
     if (!point) return;
     const close = (event: Event) => { if (!(event.target as Element).closest('.timeline-create-menu, .timeline-create-button')) setPoint(undefined); };
-    const key = (event: KeyboardEvent) => { if (event.key === 'Escape') setPoint(undefined); };
-    document.addEventListener('pointerdown', close); document.addEventListener('keydown', key);
-    return () => { document.removeEventListener('pointerdown', close); document.removeEventListener('keydown', key); };
+    document.addEventListener('pointerdown', close); document.addEventListener('focusin', close);
+    return () => { document.removeEventListener('pointerdown', close); document.removeEventListener('focusin', close); };
   }, [point]);
-  return <><button type="button" className="small-button timeline-create-button" aria-expanded={!!point} onClick={event => { const anchor = event.currentTarget, box = anchor.getBoundingClientRect(), above = box.top > innerHeight / 2; setPoint(point ? undefined : { x: box.left, y: above ? box.top : box.bottom, above, anchor }); }}><Plus size={14} />添加片段</button>{point && createPortal(<div ref={menu} role="menu" aria-label="添加片段菜单" className="timeline-add-menu timeline-floating-menu timeline-create-menu" style={{ left: point.x, top: point.y }}>
-    {(['image', 'video', 'text', 'solid', 'group', 'particles'] as const).map(content => <button key={content} role="menuitem" onClick={() => { setPoint(undefined); onCreate(content); }}>{{ image: '图片片段', video: '视频片段', text: '文字片段', solid: '色块片段', group: '组合片段', particles: '粒子效果' }[content]}</button>)}
-    {onAudio && <button role="menuitem" onClick={() => { setPoint(undefined); onAudio(); }}>音频片段</button>}
-    {onCommand && <details className="timeline-add-commands"><summary>演出指令</summary>{timelineNodeTypes.filter(type => type !== 'showChapter').map(type => <button role="menuitem" key={type} onClick={() => { setPoint(undefined); onCommand(type); }}>{blueprintCatalog[type].name}</button>)}</details>}
+  return <><button type="button" className="small-button timeline-create-button" aria-label="添加片段" title="添加片段" aria-haspopup="menu" aria-expanded={!!point} onClick={event => point ? close() : open(event.currentTarget)} onKeyDown={event => {
+    if (event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); event.stopPropagation(); open(event.currentTarget, event.key === 'ArrowUp'); }
+    if (event.key === 'Escape' && point) { event.preventDefault(); event.stopPropagation(); close(true); }
+  }}><Plus size={17} aria-hidden="true" /><span>片段</span><ChevronDown size={10} aria-hidden="true" /></button>{point && createPortal(<div ref={menu} role="menu" aria-label="添加片段菜单" className="timeline-add-menu timeline-floating-menu timeline-create-menu" style={{ left: point.x, top: point.y }} onKeyDown={event => navigateMenu(event, () => close(true))}>
+    {(['image', 'video', 'text', 'solid', 'group', 'particles'] as const).map(content => <button type="button" key={content} role="menuitem" onClick={() => { close(true); onCreate(content); }}>{{ image: '图片片段', video: '视频片段', text: '文字片段', solid: '色块片段', group: '组合片段', particles: '粒子效果' }[content]}</button>)}
+    {onAudio && <button type="button" role="menuitem" onClick={() => { close(true); onAudio(); }}>音频片段</button>}
+    {onCommand && <details className="timeline-add-commands"><summary>演出指令</summary>{timelineNodeTypes.filter(type => type !== 'showChapter').map(type => <button type="button" role="menuitem" key={type} onClick={() => { close(true); onCommand(type); }}>{blueprintCatalog[type].name}</button>)}</details>}
   </div>, document.body)}</>;
 }
 

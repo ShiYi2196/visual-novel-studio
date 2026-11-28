@@ -66,7 +66,7 @@ try {
   await duration.fill('600'); await duration.press('Tab');
   await page!.getByRole('button', { name: '适合窗口', exact: true }).click();
   await expect.poll(() => page!.locator('.timeline-scroll').evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(2);
-  await expect(page!.locator('.timeline-ruler')).toContainText('600');
+  await expect(page!.locator('.timeline-ruler .timeline-ruler-ticks')).toContainText('10:00');
   await page!.screenshot({ path: path.join(output, 'timeline-long.png') });
   await duration.fill('7'); await duration.press('Tab');
   checks.push('十分钟演出可完整适配窗口，刻度覆盖末尾，缩放不再受 24% 下限限制');

@@ -73,7 +73,8 @@ export function createUiVideoRuntime(project: Project): string {
         old = vn_ui_video_states.get(component_id)
         problem = vn_ui_video_problem(old) if old is not None else None
         if problem and strict: raise Exception(problem)
-        if owner is None:
+        if owner is None or not vn_ui_component_active(component_id, get):
+            if strict and owner is not None: raise Exception("视频所属对象或组件已停用。")
             if strict: raise Exception("视频所在页面实例已经关闭或尚未显示。")
             return dict(status="empty", mode="stopped", suspended=False, position=0.0, duration=0.0, durationKnown=False, error=problem or "")
         if problem:
@@ -111,13 +112,14 @@ export function createUiVideoRuntime(project: Project): string {
     def vn_ui_video_sync(component_id):
         if component_id in vn_ui_videos:
             task = vn_bp_task_create(vn_ui_videos[component_id]["pageId"], create_native=False)
-            if vn_ui_image_owner(task) is None: return
+            if vn_ui_image_owner(task) is None or not vn_ui_component_active(component_id): return
             row = vn_ui_video_snapshot(component_id, task, strict=True)
             vn_ui_video_store(component_id, row)
 
     def vn_ui_video_control(component_id, operation, value=None):
         if operation not in ("play", "pause", "stop") or value is not None and type(value) is not bool:
             raise Exception("视频播放操作或开关参数无效。")
+        if component_id in vn_ui_videos and not vn_ui_component_active(component_id): return
         row = vn_ui_video_snapshot(component_id, strict=True)
         if not row["assetId"]:
             if operation == "play": raise Exception("视频控件尚未设置视频素材。")
@@ -165,7 +167,7 @@ export function createUiVideoRuntime(project: Project): string {
             vn_ui_video_recovery[component_id] = old
             vn_ui_video_release(component_id)
         task = vn_bp_task_create(vn_ui_videos[component_id]["pageId"], create_native=False)
-        if vn_ui_image_owner(task) is None:
+        if vn_ui_image_owner(task) is None or not vn_ui_component_active(component_id):
             vn_ui_video_release(component_id)
             return
         row = vn_ui_video_snapshot(component_id, task, strict=True)
@@ -175,7 +177,8 @@ export function createUiVideoRuntime(project: Project): string {
         vn_ui_video_store(component_id, row)
 
     def vn_ui_video_presence(component_id):
-        task = vn_bp_task_create(vn_ui_videos[component_id]["pageId"], create_native=False)
+        if not vn_ui_component_active(component_id): return None
+        task = vn_ui_component_bind_task(vn_bp_task_create(vn_ui_videos[component_id]["pageId"], create_native=False), component_id)
         owner = vn_ui_image_owner(task)
         if owner is None: return None
         live = vn_ui_video_live().get(component_id)

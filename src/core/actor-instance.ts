@@ -1,5 +1,5 @@
 import { projectGraphs } from './project-resources';
-import { actionSchema, characterFeatureActions, effectiveCharacter, effectiveScene, type BlueprintGraph, type BlueprintNode, type Project, type StageAction, type VariableValue } from './model';
+import { actionSchema, characterFeatureActions, effectiveCharacter, effectiveScene, type BlueprintGraph, type BlueprintNode, type BlueprintValue, type Project, type StageAction } from './model';
 import { blueprintStaticInput, unknownBlueprintValue, type StaticBlueprintValue, type StaticValueContext } from './blueprint-static-values';
 import { textCommandAction } from './text-script';
 import { actorInstanceNumber, actorInstanceProblem, maxActorInstanceNumber, parseActorInstance } from './actor-instance-identity';
@@ -58,7 +58,7 @@ export function actorInstanceReferences(project: Project): ActorReference[] {
     return saved.get(node);
   };
   const defaults = (graph: BlueprintGraph, supplied?: ReadonlyMap<string, StaticBlueprintValue>) => new Map<string, StaticBlueprintValue>(graph.exposedInputs.map(pin => [pin.id, supplied?.has(pin.id) ? supplied.get(pin.id) : pin.defaultValue]));
-  const explicitInputs = (inputs?: Record<string, VariableValue>) => new Map<string, StaticBlueprintValue>(Object.entries(inputs ?? {}));
+  const explicitInputs = (inputs?: Readonly<Record<string, BlueprintValue>>) => new Map<string, StaticBlueprintValue>(Object.entries(inputs ?? {}));
   const visitAction = (action: StageAction | undefined, speakerId?: string, stack: ReadonlySet<string> = new Set()): void => {
     if (!action) return;
     if (action.kind === 'show' || action.kind === 'hide' || action.kind === 'animate') record(action.characterId, action.instanceId, speakerId);

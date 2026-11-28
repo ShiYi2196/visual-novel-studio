@@ -1,4 +1,5 @@
 import type { UiComponent, UiLayout, VariableValue } from './model';
+import { projectUiObjectComponents } from './ui-object-projection';
 
 export interface UiPoint { x: number; y: number }
 export interface UiPixelRect extends UiPoint { width: number; height: number }
@@ -94,13 +95,14 @@ export function uiContentRect(width: number, height: number, layout: ReturnType<
 }
 /** Two passes: measure in local space, then place/clip in world pixels. No project mutation. */
 export function resolveUiLayout(components: readonly UiComponent[], viewport = uiLayoutViewport, visible: (c: UiComponent)=>boolean = ()=>true): Map<string,UiLayoutGeometry> {
+  components = projectUiObjectComponents(components);
   const ids=new Set(components.map(c=>c.id)), children=new Map<string|undefined,UiComponent[]>(), ranks=new Map(components.map((c,i)=>[c.id,i]));
   for(const c of components){const key=c.parentId&&ids.has(c.parentId)?c.parentId:undefined;const group=children.get(key);if(group)group.push(c);else children.set(key,[c]);}
   // Equal explicit/default orders retain declaration order, never paint/list order.
   for(const group of children.values())group.sort((a,b)=>(uiLayoutProblem(a)?0:a.layout?.order??0)-(uiLayoutProblem(b)?0:b.layout?.order??0)||ranks.get(a.id)!-ranks.get(b.id)!);
   const make=(c:UiComponent,basis:UiPixelRect,slot:UiPoint,parentVisible:boolean,legacy:boolean,seen:Set<string>):Frame|undefined=>{
-    if(seen.has(c.id)||seen.size>=32)return;
-    const layout=uiLayoutValues(c),width=Math.max(0,c.width*basis.width),height=Math.max(0,c.height*basis.height),ownVisible=parentVisible&&visible(c);
+    if(seen.has(c.id)||!c.objectId&&seen.size>=32)return;
+    const layout=uiLayoutValues(c),width=Math.max(0,c.width*basis.width),height=Math.max(0,c.height*basis.height),ownVisible=parentVisible&&c.active!==false&&c.visible!==false&&visible(c);
     const angle=layout.rotation*Math.PI/180,co=Math.cos(angle),si=Math.sin(angle),a=co*layout.scaleX,b=si*layout.scaleX,cc=-si*layout.scaleY,d=co*layout.scaleY;
     const x=basis.x+(c.x+layout.anchorX)*basis.width+slot.x,y=basis.y+(c.y+layout.anchorY)*basis.height+slot.y;
     const local:UiMatrix=[a,b,cc,d,x-a*layout.pivotX*width-cc*layout.pivotY*height,y-b*layout.pivotX*width-d*layout.pivotY*height];
@@ -108,7 +110,7 @@ export function resolveUiLayout(components: readonly UiComponent[], viewport = u
     const frame:Frame={component:c,layout,width,height,visible:ownVisible,content,basis,slot,local,overflow:outer,children:[],scrollX:0,scrollY:0,minX:0,minY:0,maxX:0,maxY:0,legacy:legacy&&isIdentityLayout(layout)};
     let cursor=0,extent={...content};
     for(const child of children.get(c.id)??[]){
-      const background=child.childLayer==='background',childSlot={x:!background&&layout.flow==='horizontal'?cursor:0,y:!background&&layout.flow==='vertical'?cursor:0};
+      const background=child.childLayer==='background'||!!child.objectId,childSlot={x:!background&&layout.flow==='horizontal'?cursor:0,y:!background&&layout.flow==='vertical'?cursor:0};
       const nested=make(child,background?outer:content,childSlot,ownVisible,frame.legacy,new Set(seen).add(c.id));
       if(!nested)continue;
       frame.children.push(nested);
@@ -119,7 +121,7 @@ export function resolveUiLayout(components: readonly UiComponent[], viewport = u
     const scrollH=layout.scroll==='horizontal'||layout.scroll==='both',scrollV=layout.scroll==='vertical'||layout.scroll==='both';
     frame.scrollX=scrollH?clamp(layout.scrollX,frame.minX,frame.maxX):0;frame.scrollY=scrollV?clamp(layout.scrollY,frame.minY,frame.maxY):0;
     for(const child of frame.children){
-      const background=child.component.childLayer==='background';
+      const background=child.component.childLayer==='background'||!!child.component.objectId;
       if(!background)child.local=uiMultiply(uiTranslate(-frame.scrollX,-frame.scrollY),child.local);
       if(!child.visible)continue;
       let overflow=transformedBounds(child.local,child.overflow);
@@ -131,7 +133,7 @@ export function resolveUiLayout(components: readonly UiComponent[], viewport = u
   const result=new Map<string,UiLayoutGeometry>();
   const place=(frame:Frame,parentMatrix:UiMatrix,parentRenderMatrix:UiMatrix,clips:UiPoint[][],parent?:Frame)=>{
     const matrix=uiMultiply(parentMatrix,frame.local),renderMatrix:UiMatrix=frame.legacy?[1,0,0,1,Math.floor(matrix[4]+.5),Math.floor(matrix[5]+.5)]:matrix;
-    const inverse=uiInverse(renderMatrix),background=frame.component.childLayer==='background';
+    const inverse=uiInverse(renderMatrix),background=frame.component.childLayer==='background'||!!frame.component.objectId;
     const scroll=parent&&!background?{x:parent.scrollX,y:parent.scrollY}:{x:0,y:0};
     const basisMatrix=uiMultiply(parentMatrix,uiTranslate(frame.basis.x-scroll.x,frame.basis.y-scroll.y));
     const localRenderMatrix=uiMultiply(uiInverse(parentRenderMatrix)??uiIdentity,renderMatrix);
@@ -143,7 +145,7 @@ export function resolveUiLayout(components: readonly UiComponent[], viewport = u
       contentWidth:frame.content.width+frame.maxX-frame.minX,contentHeight:frame.content.height+frame.maxY-frame.minY,legacy:frame.legacy,visible:frame.visible};
     result.set(frame.component.id,geometry);
     for(const child of frame.children){
-      const rect=child.component.childLayer==='background'?localRect:frame.content;
+      const rect=child.component.childLayer==='background'||child.component.objectId?localRect:frame.content;
       const nextClips=frame.layout.clip||frame.layout.scroll!=='none'?[...clips,uiRectPolygon(rect).map(p=>uiTransformPoint(renderMatrix,p))]:clips;
       place(child,matrix,renderMatrix,nextClips,frame);
     }

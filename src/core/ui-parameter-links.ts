@@ -176,7 +176,9 @@ function externallyReferencedGraphs(project: Project): Set<string> {
     } else if (Array.isArray(value)) value.forEach(item => inspect(item));
     else if (value && typeof value === 'object') Object.entries(value).forEach(([name, item]) => inspect(item, name));
   };
-  inspect(project);
+  // An extension's record notes the graphs its pages brought (the identity it gave
+  // each one, its credits) and keeps copies of content; none of that calls a graph.
+  for (const [name, item] of Object.entries(project)) if (name !== 'extensions') inspect(item, name);
   // Unsynchronized text can be the only remaining caller, including old names
   // without a stable-ID suffix. Use the same resolver as resource deletion.
   const sources = [project.scriptText?.content ?? '', ...project.effects.flatMap(effect => effect.commands),

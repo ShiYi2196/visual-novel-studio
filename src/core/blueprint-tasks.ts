@@ -1,15 +1,17 @@
 import { blueprintTaskCatalog } from './blueprint-task-catalog';
+import { behaviorScriptProblem } from './behavior-script';
 export { blueprintTaskCatalog } from './blueprint-task-catalog';
 import { visitBlueprintOperationClosure } from './blueprint-operation-closure';
 import type { BlueprintGraph, BlueprintNode, BlueprintPin, Project } from './model';
 import { projectGraphs } from './project-resources';
+import { isUiTransform } from './ui-transform-value';
 
 export type BlueprintTaskNodeType = keyof typeof blueprintTaskCatalog;
 export type BlueprintTaskScope = 'call' | 'page';
 export type BlueprintTaskConflict = 'parallel' | 'replace' | 'ignore';
 export type BlueprintTaskStatus = 'queued' | 'running' | 'waiting' | 'completed' | 'cancelled' | 'failed' | 'missing';
 export const blueprintTaskStatusNames: Record<BlueprintTaskStatus, string> = { queued: '等待启动', running: '执行中', waiting: '等待中', completed: '已完成', cancelled: '已取消', failed: '执行失败', missing: '标识失效' };
-export type BlueprintTaskCompletion = { status: BlueprintTaskStatus; reason: string; graphId?: string; outputs: Record<string, import('./model').VariableValue> };
+export type BlueprintTaskCompletion = { status: BlueprintTaskStatus; reason: string; graphId?: string; outputs: Record<string, import('./model').BlueprintValue> };
 export const blueprintTaskVersion = 1;
 export const blueprintTaskActiveLimit = 256;
 export const blueprintTaskResultLimit = 512;
@@ -22,7 +24,8 @@ export function blueprintTaskPageId(graph: Pick<BlueprintGraph, 'uiPageId'>, nod
 export function validBlueprintTaskValue(type: BlueprintPin['dataType'], value: unknown): boolean {
   if (type === 'number') return typeof value === 'number' && Number.isFinite(value);
   if (type === 'boolean') return typeof value === 'boolean';
-  if (type === 'any') return typeof value === 'string' || typeof value === 'boolean' || typeof value === 'number' && Number.isFinite(value);
+  if (type === 'uiTransform') return isUiTransform(value);
+  if (type === 'any') return typeof value === 'string' || typeof value === 'boolean' || typeof value === 'number' && Number.isFinite(value) || isUiTransform(value);
   return type !== 'exec' && typeof value === 'string';
 }
 export function blueprintTaskFinished(status: BlueprintTaskStatus): boolean { return ['completed', 'cancelled', 'failed', 'missing'].includes(status); }
@@ -48,18 +51,20 @@ export function transitionBlueprintThrottle(entry: string, until: number | undef
 
 // These operations never enter a nested Ren'Py interaction. Cooperative waits,
 // animations and module calls are serialized continuations, not Python threads.
-const taskActions = new Set<BlueprintNode['type']>(['event', 'return', 'sequence', 'branch', 'switchValue', 'doOnce', 'gate', 'throttle', 'delay', 'forLoop', 'callFunction', 'callMacro', 'setVariable', 'setOutput', 'setPageOutput', 'editUiControlOptions', 'focusUiComponent', 'setUiControlRange', 'resetUiControlRange', 'setUiProperty', 'resetUiProperty', 'resetUiComponent', 'animateUiProperty', 'playUiAnimation', 'stopUiAnimation', 'stopUiAnimationPlayback', 'setPlayerPreference', 'playSound', 'playMusic', 'stopMusic', 'playUiVideo', 'pauseUiVideo', 'stopUiVideo', 'playSpine', 'pauseSpine', 'setSpineSpeed', 'startTask', 'debounce', 'cancelTask', 'waitTask']);
-export function blueprintTaskOperationSupported(node: BlueprintNode): boolean { return node.pins.every(pin => pin.dataType !== 'exec') || taskActions.has(node.type); }
+const taskActions = new Set<BlueprintNode['type']>(['event', 'return', 'sequence', 'branch', 'switchValue', 'doOnce', 'gate', 'throttle', 'delay', 'forLoop', 'callFunction', 'callMacro', 'setVariable', 'setOutput', 'setPageOutput', 'editUiControlOptions', 'focusUiComponent', 'setUiControlRange', 'resetUiControlRange', 'setUiProperty', 'resetUiProperty', 'resetUiComponent', 'animateUiProperty', 'playUiAnimation', 'stopUiAnimation', 'stopUiAnimationPlayback', 'setPlayerPreference', 'playSound', 'playMusic', 'stopMusic', 'setMusicVolume', 'playUiVideo', 'pauseUiVideo', 'stopUiVideo', 'playSpine', 'pauseSpine', 'setSpineSpeed', 'startTask', 'debounce', 'cancelTask', 'waitTask']);
+export function blueprintTaskOperationSupported(node: BlueprintNode): boolean { return node.type === 'confirmMessage' || node.pins.every(pin => pin.dataType !== 'exec') || taskActions.has(node.type); }
 export interface BlueprintTaskProblem { graphId: string; nodeId?: string; message: string }
 /** Audit only executable paths and actually evaluated data dependencies. */
 export function blueprintTaskProblems(project: Project, graphId: string): BlueprintTaskProblem[] {
   const graph = projectGraphs(project).find(graph => graph.id === graphId);
   if (!graph) return [{ graphId, message: '任务模块已不存在。' }];
+  if (graph.native) return [{ graphId, message: '高级代码入口可能进入原生交互，不能从后台任务调用；请在普通执行路线调用。' }];
+  if (graph.script) { const problem = behaviorScriptProblem(graph); return problem ? [{ graphId, message: problem }] : []; }
   const problems: BlueprintTaskProblem[] = [], reported = new Set<string>();
   const add = (problem: BlueprintTaskProblem) => { const key = JSON.stringify(problem); if (!reported.has(key)) { reported.add(key); problems.push(problem); } };
   const closure = visitBlueprintOperationClosure(project, graph, graph.nodes.find(node => node.type === 'event'), (owner, node) => {
     if (!blueprintTaskOperationSupported(node)) add({ graphId: owner.id, nodeId: node.id, message: '“' + node.name + '”需要前台交互或剧情栈，不能在后台任务内执行；请把导航、对话或场景切换放在等待任务之后。' });
-  }, { followTasks: true, onGraph: owner => { if (owner.timeline) add({ graphId: owner.id, message: '时间轴演出不能作为后台任务模块；请从普通执行路线调用。' }); } });
+  }, { followTasks: true, onGraph: owner => { if (owner.native) add({ graphId: owner.id, message: '高级代码入口可能进入原生交互，不能从后台任务调用；请在普通执行路线调用。' }); if (owner.timeline) add({ graphId: owner.id, message: '时间轴演出不能作为后台任务模块；请从普通执行路线调用。' }); const problem = behaviorScriptProblem(owner); if (problem) add({ graphId: owner.id, message: problem }); } });
   for (const problem of closure) add({ graphId: problem.graphId, nodeId: problem.nodeId, message: problem.kind === 'recursion' ? '后台任务不支持递归调用或递归启动自身；请使用定时事件或有界循环。' : problem.kind === 'missingModule' ? '任务调用的模块已不存在。' : problem.kind === 'missingEntry' ? '任务模块缺少主调用入口。' : '后台任务的静态检查达到上下文上限，尚不能确认所有路线安全；请拆分模块。' });
   return problems;
 }

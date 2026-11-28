@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { defaultPageParts } from './default-page-parts';
 import { createProject, newNode, type BlueprintGraph, type BlueprintNode, type UiComponent } from '../../src/core/model';
 import { blueprintNodeDefaults, blueprintPin, connectBlueprintPins, createBlueprintGraph, synchronizeBlueprintSignatures } from '../../src/core/blueprint';
 import { createCustomUiPage } from '../../src/core/game-flow';
@@ -19,7 +20,7 @@ export function createBlueprintFlowControlFixture() {
     wire(g, read, add, 'value', 'a'); wire(g, add, write, 'result', 'value'); return write;
   };
   const root = createCustomUiPage(project, '执行一次与门控'), child = createCustomUiPage(project, '第二个页面实例');
-  root.components[0].y = .03; root.components[1].y = .87; child.components[0].y = .1;
+  const parts = defaultPageParts(root); parts.titleObject.y = .03; parts.closeObject.y = .87; defaultPageParts(child).titleObject.y = .1;
   const pageGraph = project.blueprints.find(g => g.uiPageId === root.id)!;
   project.ui.pageVariables = { [root.id]: [{ id: 'counter', name: '页面计数', type: 'number', initial: 0 }] };
   let buttonIndex = 0;

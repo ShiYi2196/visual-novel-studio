@@ -12,6 +12,7 @@ import { createVisualObject } from '../src/core/visual-object';
 import { projectToText } from '../src/core/text-script';
 import { saveProject } from '../src/desktop/project-store';
 import { launchDesktopFixture } from './lib/desktop-fixture';
+import { openStoryMode } from './lib/story-workspace';
 import { cleanVerificationDirectories } from './lib/verification-cleanup';
 
 const root = path.resolve('.'), output = path.join(root, 'artifacts/timeline-layer-keyframes', new Date().toISOString().replaceAll(':', '-'));
@@ -53,9 +54,12 @@ const open = async () => {
   app = await launchDesktopFixture({ root, projectFile, profile: path.join(output, 'profile'), devUrl: server ? 'http://127.0.0.1:' + (server.httpServer!.address() as { port: number }).port : undefined });
   page = await app.firstWindow(); page.on('pageerror', error => errors.push(error.message));
   await expect(page.locator('.project-title strong')).toHaveText(project.name, { timeout: 30000 });
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1440, 940));
-  await page.locator('.view-tabs').getByRole('button', { name: '蓝图', exact: true }).click();
-  await page.getByLabel('演出目标', { exact: true }).selectOption('graph:' + graph.id);
+  await app.evaluate(({ BrowserWindow }) => { const window = BrowserWindow.getAllWindows()[0]; if (window.isMaximized()) window.unmaximize(); window.setContentSize(1440, 940); });
+  await page.locator('[data-workspace-tab="assets"]').click();
+  await page.getByLabel('资源显示范围', { exact: true }).selectOption('all');
+  await page.getByLabel('搜索资源和蓝图', { exact: true }).fill(graph.name);
+  await page.locator(`[data-content-key="timeline:${graph.id}"]`).dblclick();
+  await expect(page.getByLabel('时间轴预设', { exact: true })).toHaveValue('graph:' + graph.id);
   await expect(page.locator('.timeline-clip')).toHaveCount(2);
   await page.getByLabel('轨道缩放', { exact: true }).selectOption('100');
 };
@@ -138,6 +142,7 @@ try {
   let diamond = page.getByRole('button', { name: '关键帧：水平位置 %', exact: true });
   await inspectPropertyLayout('1440px 常规窗口');
   const label = page.locator('.timeline-property-value').filter({ has: input }).locator('.field-label');
+  await label.scrollIntoViewIfNeeded();
   const labelBox = (await label.boundingBox())!, originalValue = await input.inputValue();
   await page.mouse.move(labelBox.x + labelBox.width / 2, labelBox.y + labelBox.height / 2);
   await page.mouse.down(); await page.mouse.move(labelBox.x + labelBox.width / 2 + 25, labelBox.y + labelBox.height / 2, { steps: 5 }); await page.mouse.up();
@@ -215,12 +220,13 @@ try {
   diamond = page.getByRole('button', { name: '关键帧：水平位置 %', exact: true });
   await page.locator('.timeline-clip[data-node-id="' + redId + '"]').click({ position: { x: 25, y: 16 } });
   await expect(page.getByRole('spinbutton', { name: '水平位置 %', exact: true })).toHaveValue('50');
-  expect(performanceTimeline(JSON.parse(await fs.readFile(projectFile, 'utf8')), graph).clips.find(clip => clip.nodeId === blueId)?.at).toBe(0);
+  const reopened: Project = JSON.parse(await fs.readFile(projectFile, 'utf8'));
+  expect(performanceTimeline(reopened, projectGraphs(reopened).find(item => item.id === graph.id)!).clips.find(clip => clip.nodeId === blueId)?.at).toBe(0);
   checks.push('退出重开后关键帧插值和片段位置保持。');
   for (const [width, height] of [[1100, 800], [1024, 768]]) {
     await app!.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setContentSize(size[0], size[1]), [width, height]);
     await inspectPropertyLayout(width + 'px 窄窗口');
-    const workspace = page.getByRole('region', { name: '演出工作区', exact: true });
+    const workspace = page.getByRole('region', { name: '时间轴工作区', exact: true });
     expect(await workspace.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
     await page.getByRole('spinbutton', { name: '不透明度 %', exact: true }).scrollIntoViewIfNeeded();
     await page.screenshot({ path: path.join(output, 'timeline-' + width + '.png') });
@@ -242,7 +248,7 @@ try {
 
   phase = 'composition properties';
   await app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1440, 940));
-  await page.getByLabel('演出目标', { exact: true }).selectOption('graph:' + composition.id);
+  await page.getByLabel('时间轴预设', { exact: true }).selectOption('graph:' + composition.id);
   await page.locator('.timeline-clip').click();
   await inspectPropertyLayout('组合外层变换');
   await page.getByRole('button', { name: '进入组合', exact: true }).click();
@@ -281,8 +287,12 @@ try {
   if (!propertiesOnly) {
   phase = 'bound performance preview';
   await app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1440, 940));
-  await page.locator('.view-tabs').getByRole('button', { name: '剧本', exact: true }).click();
-  await page.locator('.line-effects').getByRole('button', { name: '编辑演出', exact: true }).first().click();
+  await openStoryMode(page, 'script');
+  const card = page.locator('#node-' + passage.id), effect = card.locator('[data-action-kind="blueprint"]');
+  if (await effect.getAttribute('aria-expanded') !== 'true') await effect.click();
+  await card.getByRole('button', { name: '编辑演出', exact: true }).click();
+  const timelineMode = page.getByRole('button', { name: '返回时间轴编辑', exact: true });
+  if (await timelineMode.isVisible()) await timelineMode.click();
   await page.getByLabel('轨道缩放', { exact: true }).selectOption('100');
   await seek(4.4);
   await expect(page.locator('.preview-performance-cover')).toBeVisible();

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { assetFiles, type Project } from '../core/model';
 import { assetCategories, resourceDirectoryParts } from '../core/asset-library';
 import { relocateProjectAssets, type AssetRelocation } from '../core/asset-relocation';
+import { isExtensionMediaPath } from '../core/extension-package';
 import { atomicWrite, containedPath } from './project-store';
 import { readResourcePaths, relativeResourcePath, resolveResourcePath, resourcePathLedger } from './resource-paths';
 
@@ -37,6 +38,8 @@ export async function prepareResourceLayout(root: string, project: Project) {
     if (key(real) !== key(path.resolve(realRoot, path.relative(root, existing)))) hasPathAliases = true;
   };
   for (const asset of project.assets) {
+    // Files received from an extension stay where their content places them.
+    if (isExtensionMediaPath(asset.path)) continue;
     const folder = project.contentBrowser?.assignments['asset:' + asset.id];
     if (asset.externalPath || Object.keys(asset.externalFiles ?? {}).length) continue;
     const base = [asset.kind === 'script' ? 'scripts' : project.resourceSettings?.directory ?? 'assets', ...resourceDirectoryParts(project, categories.get(asset.id) ?? 'other', folder), ...(asset.spine ? [safeResourceName(asset.name) + '_' + safeResourceName(asset.id)] : [])].join('/');

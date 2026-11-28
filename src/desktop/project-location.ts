@@ -3,7 +3,8 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import type { Project } from '../core/model';
 import type { ProjectRecoveryOptions } from '../core/bridge';
-import { autosaveProject, loadProject } from './project-store';
+import { autosaveProject, loadProject, UnsupportedProjectFormatError } from './project-store';
+import type { LegacyTemplateCompatibilitySources } from './legacy-template-compatibility';
 
 export const projectFileExists = (file: string) => fs.stat(file).then(stat => stat.isFile(), error => {
   if (['ENOENT', 'ENOTDIR'].includes(error.code)) return false;
@@ -36,7 +37,7 @@ export async function discardProjectRecovery(file: string | null, userData: stri
   });
 }
 
-export async function recoverProjectAtLocation(file: string, userData: string) {
+export async function recoverProjectAtLocation(file: string, userData: string, compatibilitySources: LegacyTemplateCompatibilitySources = []) {
   const fallback = projectRecoveryFile(userData, file);
   const savedAt = async (target: string) => {
     try { const raw = JSON.parse(await fs.readFile(target + '.autosave', 'utf8')); return typeof raw.savedAt === 'number' ? raw.savedAt : 0; }
@@ -44,15 +45,13 @@ export async function recoverProjectAtLocation(file: string, userData: string) {
   };
   const candidates = await savedAt(fallback) > await savedAt(file) ? [fallback, file] : [file, fallback];
   for (const candidate of candidates) {
-    try { return { ...await loadProject(candidate), path: file, locationMissing: !await projectFileExists(file), recovered: true }; }
-    catch { /* Try the other recovery copy if one was incomplete. */ }
+    try { return { ...await loadProject(candidate, compatibilitySources), path: file, locationMissing: !await projectFileExists(file), recovered: true }; }
+    catch (error) { if (error instanceof UnsupportedProjectFormatError) throw error; /* Try the other copy only for an incomplete write. */ }
   }
   throw new Error('没有可用的恢复内容，请重新定位移动后的工程。');
 }
 
-export async function loadRelocatedProject(file: string, expectedId?: string) {
+export async function loadRelocatedProject(file: string, expectedId?: string, compatibilitySources: LegacyTemplateCompatibilitySources = []) {
   if (!await projectFileExists(file)) throw new Error('请选择移动后的 project.vns.json 工程文件。');
-  const next = await loadProject(file);
-  if (expectedId && next.project.id !== expectedId) throw new Error('选择的文件属于另一个工程，请选择原工程移动后的文件。');
-  return next;
+  return loadProject(file, compatibilitySources, expectedId);
 }

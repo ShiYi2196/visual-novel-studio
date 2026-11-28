@@ -13,7 +13,6 @@
 .app-header .tabs > button { display: inline-flex; align-items: center; padding: 8px 10px; gap: 6px; border-radius: 0; white-space: nowrap; }
 .app-header .project-title { flex: 0 1 180px; min-width: 0; max-width: 180px; gap: 6px; }
 .app-header .project-title strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
-.app-header .project-title > span:not(.dirty-dot) { display: none; }
 .app-header .header-actions { flex: none; gap: 3px; }
 .app-header .toolbar-divider { margin-inline: 3px; }
 .main-workspace > .workspace-body { flex: 1; min-height: 0; }
@@ -125,7 +124,6 @@
 .line-expand > svg { transition: transform .1s; }
 .line-expand.is-open > svg { transform: rotate(90deg); }
 .line-expand > span { position: absolute; right: 0; bottom: 0; min-width: 12px; padding: 0 2px; border-radius: 6px; background: #3b8f80; color: #fff; font-size: 9px; line-height: 12px; text-align: center; }
-.line-summary { grid-column: 1 / -1; grid-row: 3; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 11px; }
 .line-effects.line-text-effects { grid-row: 3; display: grid; gap: 8px; padding: 10px; border: 1px solid #4e6a70; border-radius: 6px; background: #27333c; }
 .text-source-panel .line-top { display: contents; }
 .text-source-panel .line-top > select { grid-column: 1; grid-row: 2; width: 100%; max-width: none; height: var(--line-input-height); min-height: var(--line-input-height); align-self: start; padding: 5px 6px; margin: 0; background: #222b33; border: 1px solid #414f5b; border-radius: 4px; font-size: 12px; }

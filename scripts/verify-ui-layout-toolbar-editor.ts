@@ -276,7 +276,7 @@ try {
   await row('b').click(); const otherX = page.getByLabel('横向位置 %', { exact: true }), otherBefore = await otherX.inputValue();
   await otherX.fill('40'); await otherX.press('Control+z'); await expect(otherX).toHaveValue(otherBefore); await expect.poll(designState).toEqual(inspectorBefore);
   await row('a').click();
-  const search = page.getByLabel('搜索控件', { exact: true }); await search.fill('继续'); await search.press('Control+a'); await search.pressSequentially('x'); await search.press('Control+z');
+  const search = page.getByLabel('搜索对象或组件', { exact: true }); await search.fill('继续'); await search.press('Control+a'); await search.pressSequentially('x'); await search.press('Control+z');
   await expect(search).toHaveValue('继续'); await expect.poll(designState).toEqual(inspectorBefore); await search.fill('');
   await expect(button('保存界面')).toBeDisabled(); assert.deepEqual((await read()).ui.components, original.ui.components);
   record('右侧位置、大小、旋转、缩放、锚点在输入框仍聚焦时可 Ctrl+Z 撤销，Ctrl+Y/Shift+Ctrl+Z 重做；不同字段分步撤回，标签拖动也可撤销，搜索文字保留原生撤销。');

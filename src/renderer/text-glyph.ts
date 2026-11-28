@@ -1,6 +1,6 @@
 import type { VisualObject } from '../core/model';
 import { uiTextShadow, textClipCss } from '../core/ui-text-effects';
-import { chapterGlyphPoints } from '../core/chapter';
+import { glyphPoints } from '../core/glyph-particle-motion';
 
 const fonts = new Map<string, Promise<string>>();
 function embeddedFont(source: string): Promise<string> {
@@ -29,7 +29,7 @@ async function rasterizeTextGlyph(text: string, fontSize: number, width: number,
   const canvas = document.createElement('canvas'); canvas.width = sw; canvas.height = sh;
   const context = canvas.getContext('2d'); if (!context) throw new Error('无法创建文字字形画布');
   context.drawImage(image, 0, 0);
-  return { points: chapterGlyphPoints(context.getImageData(0, 0, sw, sh).data, sw, sh), width: sw, height: sh };
+  return { points: glyphPoints(context.getImageData(0, 0, sw, sh).data, sw, sh), width: sw, height: sh };
 }
 
 const glyphs = new Map<string, ReturnType<typeof rasterizeTextGlyph>>();

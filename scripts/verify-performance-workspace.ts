@@ -182,8 +182,8 @@ try {
   await expect(page.locator('.ui-hierarchy-row[data-hierarchy-id="inventory_button"]')).toHaveClass(/selected/);
   await expect(page.getByLabel('选择界面实例', { exact: true })).toHaveValue('');
   await expect(page.locator('.dirty-dot')).toHaveCount(0);
-  await expect(page.getByLabel('点击行为', { exact: true })).toBeFocused();
-  await page.getByLabel('点击行为', { exact: true }).selectOption('history');
+  await expect(page.getByLabel('点击动作', { exact: true })).toBeFocused();
+  await page.getByLabel('点击动作', { exact: true }).selectOption('history');
   const repairedUi = await save();
   expect(repairedUi.ui.components.find(component => component.id === 'inventory_button')?.action).toBe('history');
   expect(repairedUi.ui.instances![0].components[0].action).toBeUndefined();

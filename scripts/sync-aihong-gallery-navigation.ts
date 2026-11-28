@@ -3,13 +3,15 @@ import path from 'node:path';
 import { assetSchema, projectSchema } from '../src/core/model';
 import { UnityUi } from './lib/unity-ui';
 import { addAihongGalleryNavigation } from './lib/aihong-gallery-navigation';
+import { requireLegacyAihongLayout } from './lib/aihong-legacy-layout';
 
 const root = path.resolve('.'), source = path.join(root, 'artifacts/aihong-ui-assets');
 const ui = await UnityUi.load(path.join(root, 'artifacts/aihong-ui-inspection/2026-09-10-layout'));
 const manifest = JSON.parse(await fs.readFile(path.join(source, 'manifest.json'), 'utf8'));
-for (const directory of ['artifacts/aihong-template', 'resources/templates/aihong']) {
+for (const directory of ['resources/templates/aihong', 'artifacts/aihong-template']) {
   const projectFile = path.join(root, directory, 'project.vns.json');
   const project = projectSchema.parse(JSON.parse(await fs.readFile(projectFile, 'utf8')));
+  requireLegacyAihongLayout(project);
   const used = new Set<string>();
   addAihongGalleryNavigation(project, ui, record => {
     const asset = manifest.assets.find((a: any) => record && a.source.file === record.file && a.source.pathId === record.pathId);

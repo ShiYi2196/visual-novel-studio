@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { defaultPageParts } from '../scripts/lib/default-page-parts';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { createProject, projectSchema, uiInstanceSchema, type UiComponent } from '../src/core/model';
@@ -44,7 +45,7 @@ test('settings language placeholders never become navigation exits, including un
   const p = projectSchema.parse(JSON.parse(readFileSync(new URL('../resources/templates/aihong/project.vns.json', import.meta.url), 'utf8')));
   const arrows = p.ui.components.filter(component => /^ai_settings_(voice)?languagesetting_btn(pre|next)$/.test(component.id));
   assert.equal(arrows.length, 4);
-  assert.equal(new Set(arrows.map(component => component.name)).size, 4);
+  assert.equal(new Set(arrows.map(component => p.ui.components.find(owner => owner.id === component.objectId)?.name ?? component.name)).size, 4);
   for (const arrow of arrows) { assert.equal(arrow.disabled, true); assert.equal(arrow.action, undefined); }
   const arrowIds = new Set(arrows.map(component => 'button:' + component.id));
   const checkExits = () => {
@@ -196,9 +197,9 @@ test('passive overlays execute show/close lifecycle, pass clicks and keys, and a
 
 test('modal overlay waits and blocks lower controls; closing resumes once; game lifetime survives owner close', () => {
   const f = uiFlowOverlayFixture();
-  const p = previewUiLogic(f.project, f.parent.components, f.parent.id, {}, [click(f.openDialog.component.id), click(f.under.id), click(f.dialog.components[1].id)], { timed: true });
+  const p = previewUiLogic(f.project, f.parent.components, f.parent.id, {}, [click(f.openDialog.component.id), click(f.under.id), click(defaultPageParts(f.dialog).closeInput.id)], { timed: true });
   assert.equal(p.variables.under_clicks, 0); assert.equal(p.variables.wait_returns, 1);
-  const hud = previewUiLogic(f.project, f.parent.components, f.parent.id, {}, [click(f.openHud.component.id), click(f.openHud.component.id), click(f.parent.components[1].id)], { timed: true });
+  const hud = previewUiLogic(f.project, f.parent.components, f.parent.id, {}, [click(f.openHud.component.id), click(f.openHud.component.id), click(defaultPageParts(f.parent).closeInput.id)], { timed: true });
   assert.equal(hud.variables.hud_shows, 1); assert.equal(hud.variables.shown_returns, 2); assert.equal(hud.layers.some(p => p.pageId === f.hud.id), true);
   assert.equal(hud.layers.some(p => p.pageId === f.parent.id), false); assert.equal(hud.pageResults.some(p => p.reason === 'alreadyOpen'), false);
 });

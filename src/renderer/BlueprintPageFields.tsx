@@ -5,6 +5,7 @@ import { uiPages, uiPage } from '../core/ui-pages';
 import { uiPageInterface, uiPageInterfaceKnown, uiPageLifecyclePhases, uiPageNodeContractId, uiPageNodePageId, uiPageNodePins, type UiPageLifecyclePhase } from '../core/ui-page-interface';
 import { blueprintPageOpeningOverrides, setBlueprintPageOpening } from '../core/ui-page-opening';
 import { UiPageOpeningFields } from './UiPageOpeningFields';
+import { confirmationPageOptions } from '../core/ui-confirmation';
 
 function PageChoice({ project, graph, node, edit, contract = false }: BlueprintFieldProps & { contract?: boolean }) {
   const [pending, setPending] = useState<{ nodeId: string; value: string; count: number }>();
@@ -20,7 +21,9 @@ function PageChoice({ project, graph, node, edit, contract = false }: BlueprintF
     const count = pins ? graph.links.filter(link => link.fromNodeId === node.id && !pins.some(pin => pin.direction === 'output' && pin.id === link.fromPinId) || link.toNodeId === node.id && !pins.some(pin => pin.direction === 'input' && pin.id === link.toPinId)).length : 0;
     if (count) setPending({ nodeId: node.id, value, count }); else apply(value);
   };
-  return <><select aria-label={node.name + (contract ? ' · 动态页面接口' : ' · 页面')} value={value} onChange={event => request(event.target.value)}><option value="">请选择页面</option>{value && !uiPage(project, value) && <option value={value}>缺失页面 · {value}</option>}{uiPages(project).map(page => <option key={page.id} value={page.id}>{page.name}{page.disabled ? '（已停用）' : page.template ? ' · 模板' : ''}</option>)}</select>
+  const confirmation = node.type === 'confirmMessage';
+  const choices = confirmation ? confirmationPageOptions(project) : uiPages(project).map(page => ({ id: page.id, name: page.name + (page.disabled ? '（已停用）' : page.template ? ' · 模板' : '') }));
+  return <><select aria-label={node.name + (confirmation ? ' · 确认框页面' : contract ? ' · 动态页面接口' : ' · 页面')} value={value} onChange={event => request(event.target.value)}>{!confirmation && <option value="">请选择页面</option>}{value && !choices.some(item => item.id === value) && <option value={value} disabled>{uiPage(project, value) ? '页面打开方式不兼容' : '缺失页面'} · {value}</option>}{choices.map(page => <option key={page.id} value={page.id}>{page.name}</option>)}</select>
     {pending?.nodeId === node.id && <div role="alertdialog" aria-label="修改页面接口确认"><p>更换{contract ? '接口声明' : '页面'}将断开 {pending.count} 条失效连接点连线；类型不兼容的线和旧实参保留供修复。本次修改可一次撤销。</p><button type="button" onClick={() => { apply(pending.value); setPending(undefined); }}>确认更换页面</button><button type="button" onClick={() => setPending(undefined)}>保留原页面</button></div>}</>;
 }
 export const BlueprintPageTarget = PageChoice;
@@ -29,6 +32,7 @@ export function BlueprintPageFields({ project, graph, node, edit, surface = 'car
   const dynamic = graph.links.some(link => link.toNodeId === node.id && link.toPinId === 'pageId');
   const parameters = node.type === 'getPageInput' ? definition?.inputs ?? [] : definition?.outputs ?? [];
   const selected = String(node.properties.parameterId ?? '');
+  if (node.type === 'confirmMessage') return <label className="blueprint-inline-field"><span>确认框页面</span><PageChoice project={project} graph={graph} node={node} edit={edit} /></label>;
   if (surface === 'card') return <small>{node.type === 'eventPage' ? uiPageLifecyclePhases[node.properties.phase as UiPageLifecyclePhase]?.name ?? '生命周期事件无效' : !uiPageInterfaceKnown(definition) ? '接口版本未知，请在页面接口面板恢复。' : '页面参数与实例生命周期共用；详细配置在“节点参数”。'}</small>;
   return <section className="blueprint-page-fields">
     {(dynamic || node.type === 'eventPage') && <label className="blueprint-inline-field"><span>{dynamic ? '接口声明页' : '所属页面'}</span><PageChoice project={project} graph={graph} node={node} edit={edit} contract={dynamic} /></label>}

@@ -170,3 +170,14 @@ test('restoring a chapter after save does not select a newly inserted preamble',
   assert.equal(selectedTextChapter(chapters, { key: 'frontmatter', index: 0 }).name, '序言与全局设置');
   assert.equal(selectedTextChapter(chapters, { key: 'deleted', index: 99 }).name, '结尾');
 });
+
+test('mixed separators preserve each chapter boundary and source-line lookup', () => {
+  const source = '@入口：开场\r\n#章节：开场\r旁白：开场。\n#章节：雨夜\r\n#章节：天明\r旁白：结束。';
+  const chapters = textChapters(source);
+  assert.deepEqual(chapters.map(chapter => source.slice(chapter.start, chapter.end)), [
+    '@入口：开场', '#章节：开场\r旁白：开场。', '#章节：雨夜', '#章节：天明\r旁白：结束。',
+  ]);
+  assert.deepEqual(Array.from({ length: 8 }, (_, index) => textChapterAtLine(chapters, index)?.name), [
+    undefined, '序言与全局设置', '开场', '开场', '雨夜', '天明', '天明', undefined,
+  ]);
+});

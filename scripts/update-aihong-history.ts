@@ -2,8 +2,10 @@ import { readFile, writeFile, copyFile } from 'node:fs/promises';
 import path from 'node:path';
 import { projectSchema } from '../src/core/model';
 import { applyTemplateHistory, historyTemplateAssets } from '../src/core/template-history';
+import { requireLegacyAihongLayout } from './lib/aihong-legacy-layout';
 const root = 'resources/templates/aihong';
 const project = projectSchema.parse(JSON.parse(await readFile(path.join(root, 'project.vns.json'), 'utf8')));
+requireLegacyAihongLayout(project);
 const manifest = JSON.parse(await readFile('artifacts/aihong-ui-assets/manifest.json', 'utf8'));
 for (const id of historyTemplateAssets) {
   if (project.assets.some(a => a.id === id)) continue;

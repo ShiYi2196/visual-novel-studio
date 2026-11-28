@@ -11,7 +11,7 @@ export function UiDesignColorField({ label, value, onChange, source, onReset, ca
   source?: string; onReset?: () => void; canReset?: boolean; property?: UiProperty; disabled?: boolean; allowAlpha?: boolean;
 }) {
   const id = useId();
-  const control = useUiPropertyControlField(property, label);
+  const control = useUiPropertyControlField(property, label, disabled);
   const normalized = /^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(value) ? (allowAlpha ? value : value.slice(0, 7)).toLowerCase() : '#000000';
   const [draft, setDraft] = useState(normalized);
   useEffect(() => { setDraft(normalized); }, [normalized]);

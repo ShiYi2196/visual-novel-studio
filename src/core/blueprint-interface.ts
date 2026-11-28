@@ -5,6 +5,7 @@ import { blueprintTypesCompatible, blueprintTypeNames, blueprintScreens, synchro
 import { cloneData, mutateProject, projectEditSnapshot } from './project-mutation';
 import { projectGraphs } from './project-resources';
 import { blueprintUsages, type BlueprintUsageLocation } from './blueprint-usages';
+import { isUiTransform } from './ui-transform-value';
 
 export type BlueprintInterfaceChange =
   | { kind: 'update'; direction: BlueprintPin['direction']; pinId: string; patch: Partial<Pick<BlueprintPin, 'name' | 'description' | 'dataType' | 'required' | 'defaultValue'>> }
@@ -38,7 +39,8 @@ function changeInterface(graph: BlueprintGraph, change: BlueprintInterfaceChange
 }
 function valueValid(project: Project, pin: BlueprintPin, value: unknown): boolean {
   if (value === undefined) return !pin.required;
-  if (pin.dataType === 'any') return ['string', 'number', 'boolean'].includes(typeof value) && (typeof value !== 'number' || Number.isFinite(value));
+  if (pin.dataType === 'any') return ['string', 'number', 'boolean'].includes(typeof value) && (typeof value !== 'number' || Number.isFinite(value)) || isUiTransform(value);
+  if (pin.dataType === 'uiTransform') return isUiTransform(value);
   if (pin.dataType === 'number') return typeof value === 'number' && Number.isFinite(value);
   if (pin.dataType === 'string' || pin.dataType === 'boolean') return typeof value === pin.dataType;
   if (value === '') return !pin.required;
@@ -51,7 +53,7 @@ function valueValid(project: Project, pin: BlueprintPin, value: unknown): boolea
 }
 function actualType(project: Project, graph: BlueprintGraph, node: BlueprintNode, pin: BlueprintPin) {
   if (pin.dataType === 'exec') return pin.dataType;
-  if (node.type === 'literal' && pin.dataType === 'any' && node.properties.value !== undefined) return typeof node.properties.value as 'string' | 'number' | 'boolean';
+  if (node.type === 'literal' && pin.dataType === 'any' && node.properties.value !== undefined) return isUiTransform(node.properties.value) ? 'uiTransform' : typeof node.properties.value as 'string' | 'number' | 'boolean';
   if (node.type === 'getVariable') return blueprintStateVariable(project, graph, node)?.type ?? pin.dataType;
   if (node.type === 'getInput') return graph.exposedInputs.find(item => item.id === node.properties.inputId)?.dataType ?? pin.dataType;
   return pin.dataType;

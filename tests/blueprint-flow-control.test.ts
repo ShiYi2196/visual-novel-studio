@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { defaultPageParts } from '../scripts/lib/default-page-parts';
 import assert from 'node:assert/strict';
 import { blueprintCatalog, blueprintNodeDefaults, blueprintPin, connectBlueprintPins, synchronizeBlueprintSignatures } from '../src/core/blueprint';
 import { blueprintFlowControlInitial, transitionBlueprintFlowControl } from '../src/core/blueprint-flow-control';
@@ -70,7 +71,7 @@ test('different incoming exec pins reach open/close/toggle/reset rather than acc
 
 test('a shared module remembers per actual page parameter, survives a child menu, and resets only the reopened child', () => {
   const f = createBlueprintFlowControlFixture();
-  const { result } = sample(['control_shared_root', 'control_shared_root', 'control_child', 'control_shared_child', 'control_shared_child', f.child.components[1].id, 'control_shared_root', 'control_child', 'control_shared_child'].map(click), f);
+  const { result } = sample(['control_shared_root', 'control_shared_root', 'control_child', 'control_shared_child', 'control_shared_child', defaultPageParts(f.child).closeInput.id, 'control_shared_root', 'control_child', 'control_shared_child'].map(click), f);
   assert.equal(result.variables.shared_hits, 3); assert.equal(result.variables.shared_blocked, 3);
   const entries = result.trace!.entries.filter(e => e.nodeId === f.sharedOnce.id && e.kind === 'branch');
   assert.equal(new Set(entries.map(e => e.targetPageInstance)).size, 3);
@@ -82,7 +83,7 @@ test('another event is blocked while the successful Do Once continuation is wait
 });
 
 test('closing a page cancels its waiting continuation without rolling back the already-consumed event', () => {
-  const f = createBlueprintFlowControlFixture(), { result } = sample([click('control_wait_a'), click(f.root.components[1].id), advance(2)], f);
+  const f = createBlueprintFlowControlFixture(), { result } = sample([click('control_wait_a'), click(defaultPageParts(f.root).closeInput.id), advance(2)], f);
   assert.equal(result.variables.wait_started, 1); assert.equal(result.variables.wait_done, 0); assert.equal(result.closed, true);
 });
 
@@ -90,7 +91,7 @@ test('reopening the same page restores initial control state and cannot wake a s
   const f = createBlueprintFlowControlFixture(), host = createCustomUiPage(f.project, '外层验收页'), open = f.graph('外层打开控制页');
   f.chain(open, open.nodes[0], f.node(open, 'showUiPage', { pageId: f.root.id, wait: true }));
   host.components.push({ id: 'open_controls', text: '打开', kind: 'button', page: 'custom', x: .3, y: .4, width: .4, height: .1, action: 'blueprint', blueprintId: open.id });
-  const result = previewUiLogic(f.project, host.components, host.id, {}, [click('open_controls'), click('control_once_a'), click('control_wait_a'), click(f.root.components[1].id), click('open_controls'), click('control_once_a'), click('control_wait_b'), advance(1.7)], { timed: true });
+  const result = previewUiLogic(f.project, host.components, host.id, {}, [click('open_controls'), click('control_once_a'), click('control_wait_a'), click(defaultPageParts(f.root).closeInput.id), click('open_controls'), click('control_once_a'), click('control_wait_b'), advance(1.7)], { timed: true });
   assert.equal(result.incomplete, false); assert.equal(result.variables.once_hits, 2); assert.equal(result.variables.wait_started, 2); assert.equal(result.variables.wait_done, 1);
 });
 

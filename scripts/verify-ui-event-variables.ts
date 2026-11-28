@@ -64,7 +64,7 @@ try{
  await selectComponent('preset');await expect(page.getByLabel('按钮执行顺序')).toContainText('预设动作：设置');await page.getByRole('button',{name:'编辑按钮行为',exact:true}).click();
  const interaction=page.locator('.ui-inspector-view:not([hidden]) [data-ui-inspector-group="interaction"]');
  await expect(interaction).toHaveCount(1);if(await interaction.getAttribute('open')===null)await interaction.locator(':scope > summary').click();
- await expect(page.getByLabel('点击行为',{exact:true})).toHaveValue('preferences');await mode('事件图');await selectComponent('legacy');
+ await expect(page.getByLabel('点击动作',{exact:true})).toHaveValue('preferences');await mode('事件图');await selectComponent('legacy');
  await page.getByRole('button',{name:'＋ 添加独立点击事件',exact:true}).click();await expect(page.locator('.react-flow__node')).toHaveCount(2);await expect(page.getByLabel('按钮执行顺序').locator('li')).toHaveCount(3);
  // Shared variables belong to their real parameter set; creation can be cancelled without a placeholder definition.
  await variables().getByLabel('状态列表作用域').selectOption('project');

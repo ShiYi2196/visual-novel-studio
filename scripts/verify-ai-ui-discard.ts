@@ -7,7 +7,8 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { expect, type Page } from '@playwright/test';
 import { createServer as createViteServer } from 'vite';
-import { createProject } from '../src/core/model';
+import { createProject, projectSchema } from '../src/core/model';
+import { createUiDesignObject } from './lib/ui-design-controls';
 import { defaultAiConfig } from '../src/core/ai';
 import { saveProject } from '../src/desktop/project-store';
 import { launchDesktopFixture } from './lib/desktop-fixture';
@@ -24,13 +25,14 @@ const server=await createViteServer({root,server:{host:'127.0.0.1',port:0,watch:
 const app=await launchDesktopFixture({root,profile,projectFile,sdkRoot:path.resolve(root,'..'),devUrl:'http://127.0.0.1:'+(server.httpServer!.address() as {port:number}).port});const page=await app.firstWindow();let assistant:Page|undefined;
 try {
  await expect(page.locator('.project-title strong')).toHaveText(project.name,{timeout:45000});const before=await fs.readFile(projectFile,'utf8');
- await page.locator('[data-workspace-tab="ui"]').click();const add=async()=>{await page.getByRole('button',{name:'添加组件',exact:true}).click();await page.getByLabel('添加组件菜单',{exact:true}).getByRole('button',{name:'文字',exact:true}).click();};await add();
+ await page.locator('[data-workspace-tab="ui"]').click();const add=()=>createUiDesignObject(page,'text');await add();
  const opened=app.waitForEvent('window');await page.getByRole('button',{name:'AI 助手',exact:true}).click();assistant=await opened;
  await assistant.getByLabel('发给 AI 的内容',{exact:true}).fill('放弃未保存的界面修改');await assistant.getByRole('button',{name:'发送',exact:true}).click();const command=assistant.getByRole('button',{name:'放弃界面修改…',exact:true}),dialog=page.getByRole('dialog',{name:'保存界面修改',exact:true});
  await command.click();await expect(dialog).toBeVisible();await expect(page.locator('[data-hierarchy-id]')).toHaveCount(1);await dialog.getByRole('button',{name:'取消',exact:true}).click();await expect(assistant.locator('body')).toContainText('界面草稿保留');await expect(page.locator('[data-hierarchy-id]')).toHaveCount(1);
  await command.click();await expect(dialog).toBeVisible();await dialog.getByRole('button',{name:'不保存',exact:true}).click();await expect(assistant.locator('body')).toContainText('未保存的界面修改已放弃');await expect(page.locator('[data-hierarchy-id]')).toHaveCount(0);expect(await fs.readFile(projectFile,'utf8')).toBe(before);
  await command.click();await expect(assistant.locator('body')).toContainText('没有未保存的界面修改');await expect(dialog).toHaveCount(0);
- await add();await command.click();await dialog.getByRole('button',{name:'保存并继续',exact:true}).click();await expect(assistant.locator('body')).toContainText('已按选择保存界面');await expect(page.locator('[data-hierarchy-id]')).toHaveCount(1);expect(JSON.parse(await fs.readFile(projectFile,'utf8')).ui.components).toHaveLength(1);
+ const persisted=await add();await command.click();await dialog.getByRole('button',{name:'保存并继续',exact:true}).click();await expect(assistant.locator('body')).toContainText('已按选择保存界面');await expect(page.locator('[data-hierarchy-id]')).toHaveCount(1);
+ const {components}=projectSchema.parse(JSON.parse(await fs.readFile(projectFile,'utf8'))).ui;expect(components.filter(item=>item.objectRoot).map(item=>item.id)).toEqual([persisted]);expect(components.filter(item=>item.objectId===persisted).map(item=>item.kind)).toEqual(['text']);
  await fs.writeFile(path.join(output,'report.json'),JSON.stringify({status:'passed',externalApiCalled:false,checks:['操作先显示保存选择且草稿仍在','取消保留草稿并反馈取消','不保存恢复工程版本且磁盘不变','无草稿返回明确取消','选择保存落盘且如实反馈未放弃']}));console.log(output);
 } catch(error){await page.screenshot({path:path.join(output,'failure.png')});await assistant?.screenshot({path:path.join(output,'failure-assistant.png')});throw error;}
 finally {await page.evaluate(()=>window.studio?.controlPreview?.('stop')).catch(()=>undefined);await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().forEach(w=>w.destroy())).catch(()=>undefined);await app.close();await server.close();mock.closeAllConnections();mock.close();}

@@ -1,9 +1,10 @@
-import { memo, useLayoutEffect, useRef } from 'react';
+import { memo, useLayoutEffect, useMemo, useRef } from 'react';
 import { BaseEdge, EdgeLabelRenderer, getBezierPath, useStore, type Edge, type EdgeProps } from '@xyflow/react';
 import { ArrowRightLeft } from 'lucide-react';
-import { storyReturnWirePath, type StoryWireBounds } from './story-wire-path';
+import { storyReturnWirePath, storyWireBounds, type StoryWireBounds } from './story-wire-path';
+import type { StoryGraphWire } from '../core/story-graph';
 
-export type StudioEdge = Edge<{ label: string; readonly?: boolean; caption?: string; storySource?: string; storyPort?: string; storyTarget?: string; gameFlowSource?: string; pageEvent?: { pageId: string; eventId: string }; routeReturns?: boolean; returnLane?: number; transitionLabel?: string; inspectTransition?: (id: string) => void }, 'studio'>;
+export type StudioEdge = Edge<{ label: string; readonly?: boolean; caption?: string; storySource?: string; storyPort?: string; storyTarget?: string; storyRoutes?: StoryGraphWire[]; gameFlowSource?: string; pageEvent?: { pageId: string; eventId: string }; routeReturns?: boolean; returnLane?: number; transitionLabel?: string; inspectTransition?: (id: string) => void }, 'studio'>;
 const wireHitWidth = 28;
 
 const SelectableEdge = memo(function SelectableEdge(props: EdgeProps<StudioEdge>) {
@@ -21,13 +22,13 @@ const SelectableEdge = memo(function SelectableEdge(props: EdgeProps<StudioEdge>
   })() : getBezierPath(props);
   const zoom = useStore(state => state.transform[2]);
   const curve = useRef<SVGGElement>(null);
+  const bounds = useMemo(() => storyWireBounds(path), [path]);
   useLayoutEffect(() => {
     const group = curve.current, svg = group?.ownerSVGElement;
-    if (!group || !svg) return;
+    if (!bounds || !svg) return;
     // The default 300 × 150 SVG can clip pointer hits on overflowing strokes.
     // Fit its viewport to the curve, including the screen-sized hit area and
     // reconnect handles, without changing any graph coordinates.
-    const bounds = group.getBBox();
     const padding = Math.max((wireHitWidth / 2 + 6) / zoom, 24);
     const left = bounds.x - padding, top = bounds.y - padding;
     const width = bounds.width + padding * 2, height = bounds.height + padding * 2;
@@ -36,12 +37,13 @@ const SelectableEdge = memo(function SelectableEdge(props: EdgeProps<StudioEdge>
     svg.setAttribute('viewBox', `${left} ${top} ${width} ${height}`);
     svg.style.left = `${left}px`;
     svg.style.top = `${top}px`;
-  }, [path, zoom]);
+  }, [bounds, zoom]);
   return <>
     <g ref={curve}><BaseEdge id={props.id} path={path} interactionWidth={wireHitWidth / zoom} style={props.style} markerEnd={props.markerEnd} /></g>
     {props.data?.transitionLabel ? <EdgeLabelRenderer><button type="button" className={'story-wire-transition nodrag nopan' + (props.selected ? ' selected' : '')} data-flow-transition-edge={props.id} aria-label={props.data.label + ' · ' + props.data.transitionLabel} title={props.data.label + '\n' + props.data.transitionLabel + ' · 点击编辑'} style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px)` }} onClick={event => { event.stopPropagation(); props.data?.inspectTransition?.(props.id); }} onContextMenu={event => { event.preventDefault(); event.stopPropagation(); props.data?.inspectTransition?.(props.id); }}>
       {props.data.caption && <span className="story-wire-transition-caption">{props.data.caption}</span>}<ArrowRightLeft size={12} aria-hidden="true" /><span>{props.data.transitionLabel}</span>
-    </button></EdgeLabelRenderer> : props.data?.caption && <EdgeLabelRenderer><div className="story-wire-caption" title={props.data.label} style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px)` }}>{props.data.caption}</div></EdgeLabelRenderer>}
+    </button></EdgeLabelRenderer> : props.data?.storyRoutes?.length ? <EdgeLabelRenderer><button type="button" className="story-wire-caption story-wire-routes nodrag nopan" aria-label={props.data.label} title="选择具体路线" style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px)` }} onClick={event => { event.stopPropagation(); props.data?.inspectTransition?.(props.id); }}>{props.data.caption}</button></EdgeLabelRenderer>
+      : props.data?.caption && <EdgeLabelRenderer><div className="story-wire-caption" title={props.data.label} style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px)` }}>{props.data.caption}</div></EdgeLabelRenderer>}
   </>;
 });
 

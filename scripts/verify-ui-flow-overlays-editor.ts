@@ -91,7 +91,7 @@ try {
   await eventSection.getByRole('button', { name: '定位原按钮 ↗', exact: true }).click();
   await expect(page!.locator('[data-hierarchy-id="' + authored.id + '"]')).toBeVisible();
   await openDisclosure(page!, '点击与交互');
-  await page!.getByLabel('点击行为', { exact: true }).selectOption('preferences'); await button('保存界面').click(); await expect(page!.locator('.dirty-dot')).toHaveCount(0);
+  await page!.getByLabel('点击动作', { exact: true }).selectOption('preferences'); await button('保存界面').click(); await expect(page!.locator('.dirty-dot')).toHaveCount(0);
   await page!.locator('[data-workspace-tab="flowchart"]').click(); await locate('标题菜单');
   await expect(page!.getByLabel(loadEvent.name + ' · 流程目标', { exact: true })).toHaveValue('page:ui:preferences:load');
   checks.push('实际鼠标拖线同步到按钮；定位原按钮修改点击行为，流程图立即反映同一份数据。');

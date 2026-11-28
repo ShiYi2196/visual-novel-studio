@@ -1,0 +1,6 @@
+.editor-panel-split { touch-action: none; user-select: none; }
+.editor-panel-split[role="separator"]:focus-visible,
+.editor-panel-split[role="separator"][data-split-active="true"] {
+  outline: 2px solid var(--editor-accent, Highlight);
+  outline-offset: -2px;
+}

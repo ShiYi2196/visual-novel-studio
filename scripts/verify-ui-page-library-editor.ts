@@ -102,7 +102,7 @@ try {
   await expect(global.getByLabel('菜单快捷键打开', { exact: true })).toHaveValue('preferences');
   await global.getByRole('button', { name: '完成', exact: true }).click();
   await picker().selectOption('main'); await page!.locator('[data-hierarchy-id="library_disabled_target"]').click();
-  await expect(page!.getByLabel('点击行为', { exact: true }).locator('option:checked')).toContainText('页面已停用');
+  await expect(page!.getByLabel('点击动作', { exact: true }).locator('option:checked')).toContainText('当前页面不可用');
   record('暂停页没有固定入口，设置页列出 Esc 和真实按钮；可定位到全局菜单设置，旧按钮明确显示停用状态。');
 
   phase = 'enable and history';

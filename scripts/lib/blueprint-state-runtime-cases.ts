@@ -1,4 +1,5 @@
 import type { createBlueprintStateFixture } from './blueprint-state-fixture';
+import { defaultPageParts } from './default-page-parts';
 
 export function blueprintStateRuntimeCases(f: ReturnType<typeof createBlueprintStateFixture>, start: string[], open: string[], close: string[]) {
   const q = JSON.stringify, state = (page: string) => 'vn_ui_state_get(' + q(page) + ', ' + q(f.counterId) + ')';
@@ -26,10 +27,10 @@ export function blueprintStateRuntimeCases(f: ReturnType<typeof createBlueprintS
     click('state_open_child'), '    pause until eval (' + q(f.childA.id) + ' in vn_ui_open_pages)',
     click('state_child_increment'),
     '    assert eval (' + state(f.childA.id) + ' == 11 and ' + state(f.root.id) + ' == 2)',
-    click(f.childA.components[1].id), '    pause until eval (' + q(f.childA.id) + ' not in vn_ui_open_pages)',
+    click(defaultPageParts(f.childA).closeInput.id), '    pause until eval (' + q(f.childA.id) + ' not in vn_ui_open_pages)',
     click('state_open_child'), '    pause until eval (' + q(f.childA.id) + ' in vn_ui_open_pages)',
     '    assert eval (' + state(f.childA.id) + ' == 10 and ' + state(f.root.id) + ' == 2)',
-    click(f.childA.components[1].id), '    pause until eval (' + q(f.childA.id) + ' not in vn_ui_open_pages)',
+    click(defaultPageParts(f.childA).closeInput.id), '    pause until eval (' + q(f.childA.id) + ' not in vn_ui_open_pages)',
     ...close, '    assert eval (not vn_ui_state_records)', '',
 
     'testcase author_native_template_instances:', ...start, ...open,
@@ -44,7 +45,7 @@ export function blueprintStateRuntimeCases(f: ReturnType<typeof createBlueprintS
     '    assert eval (' + q(f.childA.id) + ' in vn_ui_visible_page_order() and ' + q(f.root.id) + ' not in vn_ui_visible_page_order())',
     click('state_child_increment'),
     '    assert eval (' + state(f.childA.id) + ' == 11 and ' + state('ui:preferences') + ' == 101)',
-    click(f.childA.components[1].id), '    pause until eval (' + q(f.childA.id) + ' not in vn_ui_open_pages)',
+    click(defaultPageParts(f.childA).closeInput.id), '    pause until eval (' + q(f.childA.id) + ' not in vn_ui_open_pages)',
     click('state_native_close'), '    pause until eval (vn_var_state_native_done == 1)',
     '    assert eval (vn_var_state_native_result == "native-ok" and ' + state(f.root.id) + ' == 1)',
     '    assert eval (vn_ui_page_interactive(' + q(f.root.id) + ') and not vn_ui_native_page_is_open("ui:preferences"))',
@@ -74,7 +75,7 @@ export function blueprintStateRuntimeCases(f: ReturnType<typeof createBlueprintS
       '    assert eval (vn_var_cache_b == 22 and vn_bp_frame.get("locals", {}).get("captured") == 11)',
       '    pause until eval (vn_var_done_a == 1)',
       '    assert eval (vn_var_cache_a == 11 and ' + state(f.root.id) + ' == 1)',
-      click(f.root.components[1].id), '    pause until "可保存调用已完成。"',
+      click(defaultPageParts(f.root).closeInput.id), '    pause until "可保存调用已完成。"',
       '    assert eval (not vn_ui_state_records and vn_bp_frame is None)',
       '    run Rollback()', '    pause until "准备检查调用隔离。"',
       '    assert eval (not vn_ui_open_pages and not vn_ui_state_records and vn_var_ready == 0)', '',

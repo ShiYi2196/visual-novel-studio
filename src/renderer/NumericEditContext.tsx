@@ -30,7 +30,7 @@ export function useLiveParameterEdit(project: Project, commit?: Commit) {
   }, []);
   const edit: Commit = useCallback((label, change, options) => {
     const current = session.current;
-    if (!current || current.base !== latest.current.project) { latest.current.commit?.(label, change, options); return; }
+    if (!current || current.base !== latest.current.project) return latest.current.commit?.(label, change, options);
     const next = shareProjectBranches(current.value, mutateProject(current.value, change));
     if (next === current.value) return;
     current.value = next; current.label = label; current.edits.push(change);

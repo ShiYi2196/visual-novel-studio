@@ -29,7 +29,7 @@ export function UiGalleryContentFields({ project, component, edit, assetUrl }: G
   const selectedImageId = filteredImages.find(id => id === imageSelection) ?? filteredImages[0];
   const selectedImage = assets.get(selectedImageId ?? '');
   const missingImages = imageIds.filter(id => !assets.has(id)).length;
-  const change: GalleryEditorProps['edit'] = (update, options) => edit(current => { if (current.id === component.id && current.kind === 'galleryGrid') update(current); }, options);
+  const change: GalleryEditorProps['edit'] = (update, options) => edit(current => { if (current.id === component.id && (current.kind === 'galleryGrid' || current.repeat?.source === 'galleryEntries')) update(current); }, options);
   const changeGroup = (id: string, update: (current: GalleryGroup) => void, options?: EditOptions) => change(current => {
     const target = current.list?.galleryGroups?.find(item => item.id === id);
     if (target) update(target);

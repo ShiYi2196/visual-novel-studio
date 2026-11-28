@@ -1,4 +1,5 @@
 import type { Project } from '../core/model';
+import { uiAnimationProperties } from '../core/ui-animation';
 import { pythonLiteral } from './literals';
 
 /** Elapsed time is saved; wall-clock samples live on the function, outside rollback state. */
@@ -49,7 +50,7 @@ init python:
         assignments, updates = [], []
         for key, current in list(vn_ui_animations.items()):
             if vn_ui_animations.get(key) is not current: continue
-            if not vn_bp_task_alive(current.get("task")):
+            if not vn_bp_task_alive(current.get("task")) or not vn_ui_active(key[0]):
                 vn_ui_animations.pop(key, None)
                 continue
             sample = cached.get((current["token"], key))
@@ -86,10 +87,11 @@ init python:
         global vn_ui_animation_serial
         import math
         source = vn_ui_get(component_id, property)
-        if property not in ("x", "y", "width", "height", "opacity", "value") or isinstance(target, bool) or not isinstance(target, (int, float)) or not math.isfinite(target) or (property in ("opacity", "value") and not 0 <= target <= 1):
+        if property not in ${pythonLiteral(uiAnimationProperties)} or isinstance(target, bool) or not isinstance(target, (int, float)) or not math.isfinite(target) or (property in ("opacity", "value") and not 0 <= target <= 1):
             raise Exception("控件动画需要数值属性；不透明度和进度使用 0 至 1。")
         if isinstance(duration, bool) or not isinstance(duration, (int, float)) or not math.isfinite(duration) or duration < 0 or easing not in ("linear", "ease", "easein", "easeout"):
             raise Exception("控件动画时长不能为负数，并需选择有效缓动。")
+        if not vn_ui_active(component_id): return 0
         vn_ui_property_prepare([(component_id, property, target)])
         vn_ui_animation_tick(False)
         source = vn_ui_get(component_id, property)
@@ -115,13 +117,21 @@ init python:
         clip = vn_ui_animation_clips.get(animation_id)
         if clip is None:
             raise Exception("界面动画已不存在。")
+        if (vn_bp_task or {}).get("componentInstance"):
+            for track in clip["tracks"]: vn_script_bound_component(track["componentId"])
         if mode not in ("forward", "reverse", "pingpong") or isinstance(loops, bool) or not isinstance(loops, (int, float)) or not math.isfinite(loops) or loops < 0 or int(loops) != loops or isinstance(speed, bool) or not isinstance(speed, (int, float)) or not math.isfinite(speed) or speed < .01 or not isinstance(from_current, bool):
             raise Exception("界面动画需要有效方向、不小于 0 的整数循环次数、不小于 0.01 的速度和沿用进度开关。")
         # Read every target before mutating anything, including when a caller
         # references a component removed from this game build.
-        sources = [vn_ui_get(t["componentId"], t["property"]) for t in clip["tracks"]]
-        parameter_drivers = set()
+        tracks, sources = [], []
         for track in clip["tracks"]:
+            source = vn_ui_get(track["componentId"], track["property"])
+            if vn_ui_active(track["componentId"]):
+                tracks.append(track)
+                sources.append(source)
+        if not tracks: return 0
+        parameter_drivers = set()
+        for track in tracks:
             component_id, property = track["componentId"], track["property"]
             control = vn_ui_property_control(component_id, property)
             if control is not None:
@@ -133,12 +143,12 @@ init python:
         # Validate related sources together at every authored key time. Two
         # parameters may shift a range as a whole without an invalid half-write.
         times = {0.0, clip["duration"]}
-        for track in clip["tracks"]: times.update(key["time"] for key in track["keys"])
+        for track in tracks: times.update(key["time"] for key in track["keys"])
         for time in sorted(times):
-            vn_ui_property_prepare([(track["componentId"], track["property"], vn_ui_track_value(track["keys"], time, source)) for track, source in zip(clip["tracks"], sources)])
+            vn_ui_property_prepare([(track["componentId"], track["property"], vn_ui_track_value(track["keys"], time, source)) for track, source in zip(tracks, sources)])
         vn_ui_animation_tick(False)
-        sources = [vn_ui_get(t["componentId"], t["property"]) for t in clip["tracks"]]
-        previous = [vn_ui_animations.get((t["componentId"], t["property"])) for t in clip["tracks"]]
+        sources = [vn_ui_get(t["componentId"], t["property"]) for t in tracks]
+        previous = [vn_ui_animations.get((t["componentId"], t["property"])) for t in tracks]
         first = previous[0] if previous else None
         continuing = from_current and first is not None and all(s is not None and s.get("clip") == animation_id and s["token"] == first["token"] for s in previous)
         position = vn_ui_clip_time(first) if continuing else None
@@ -147,7 +157,7 @@ init python:
         token = vn_ui_animation_serial + 1
         samples = getattr(vn_ui_animation_tick, "samples", {})
         assignments, states = [], []
-        for index, (track, source) in enumerate(zip(clip["tracks"], sources)):
+        for index, (track, source) in enumerate(zip(tracks, sources)):
             key = (track["componentId"], track["property"])
             source = previous[index]["from"] if continuing else source
             target = vn_ui_track_value(track["keys"], clip["duration"] if mode == "forward" else 0.0, source)
@@ -172,6 +182,8 @@ init python:
         return token
 
     def vn_ui_stop_playback(animation_id, finish=False):
+        if (vn_bp_task or {}).get("componentInstance"):
+            for track in vn_ui_animation_clips.get(animation_id, {}).get("tracks", ()): vn_script_bound_component(track["componentId"])
         if animation_id not in vn_ui_animation_clips or not isinstance(finish, bool):
             raise Exception("请选择有效界面动画和停止方式。")
         finishing = [(key[0], key[1], state["target"]) for key, state in vn_ui_animations.items() if state.get("clip") == animation_id]
@@ -192,7 +204,7 @@ init python:
         return any(state["token"] == token for state in vn_ui_animations.values())
 
     def vn_ui_stop_animation(component_id, property="all", finish=False):
-        if component_id not in vn_ui_defaults or property not in ("all", "x", "y", "width", "height", "opacity", "value") or not isinstance(finish, bool):
+        if component_id not in vn_ui_defaults or property not in ${pythonLiteral(['all', ...uiAnimationProperties])} or not isinstance(finish, bool):
             raise Exception("请选择控件和要停止的动画属性。")
         finishing = [(key[0], key[1], state["target"]) for key, state in vn_ui_animations.items() if key[0] == component_id and (property == "all" or key[1] == property)]
         if finish: vn_ui_property_prepare(finishing)

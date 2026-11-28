@@ -1,0 +1,60 @@
+.blueprint-commandbar .blueprint-find-trigger { display: inline-flex; align-items: center; gap: 5px; height: 30px; min-height: 30px; white-space: nowrap; }
+.blueprint-find-popup[popover] { position: fixed; inset: auto; margin: 0; box-sizing: border-box; width: min(366px, calc(100vw - 16px)); max-height: min(475px, calc(100vh - 16px)); padding: 8px; border: 1px solid var(--editor-border); border-radius: 8px; color: var(--editor-panel-text); background: var(--editor-panel); box-shadow: 0 8px 28px #0004; text-align: left; }
+.blueprint-find-popup[popover]:popover-open { display: flex; flex-direction: column; gap: 5px; }
+.blueprint-find-popup header, .blueprint-find-counter, .blueprint-find-counter > div { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.blueprint-find-popup header { padding: 2px 4px; font-size: 13px; }
+.blueprint-find-popup .search { display: flex; align-items: center; width: 100%; box-sizing: border-box; flex: none; }
+.blueprint-find-popup .search input { flex: 1; width: 0; min-width: 0; }
+.blueprint-find-popup header button, .blueprint-find-counter button, .blueprint-find-popup .search button { display: inline-grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 4px; color: inherit; background: transparent; }
+.blueprint-find-popup header button:hover, .blueprint-find-counter button:hover:enabled { color: var(--editor-raised-text); background: var(--editor-raised); }
+.blueprint-find-popup .blueprint-find-counter { padding-inline: 4px; min-height: 22px; font-size: 11px; }
+.blueprint-find-rows { min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.blueprint-find-popup .blueprint-find-rows > button { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 3px 8px; width: 100%; min-width: 0; padding: 7px 8px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--editor-panel-text); text-align: left; }
+.blueprint-find-popup .blueprint-find-rows :is(strong, span, small) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.blueprint-find-popup .blueprint-find-rows strong { font-size: 12px; }
+.blueprint-find-popup .blueprint-find-rows :is(span, small) { font-size: 11px; color: var(--editor-panel-muted, var(--editor-panel-text)); }
+.blueprint-find-popup .blueprint-find-rows span { max-width: 15ch; }
+.blueprint-find-popup .blueprint-find-rows small { grid-column: 1 / -1; }
+.blueprint-find-popup .blueprint-find-rows > button:is([aria-current="true"], :hover, :focus-visible) { color: var(--editor-selection-text); background: var(--editor-selection); border-color: var(--editor-accent); }
+.blueprint-find-popup .blueprint-find-rows > button:is([aria-current="true"], :hover, :focus-visible) :is(span, small) { color: var(--editor-selection-muted, var(--editor-selection-text)); }
+.blueprint-find-popup .blueprint-find-rows p, .blueprint-find-popup footer { margin: 0; padding: 5px 4px; font-size: 11px; line-height: 1.5; color: var(--editor-panel-muted, var(--editor-panel-text)); }
+.blueprint-find-popup footer { border-top: 1px solid var(--editor-border); }
+.blueprint-find-announcement { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.generic-blueprint-workspace .blueprint-wire-selection { display: flex; flex: none; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; padding: 4px 10px; color: var(--editor-panel-text); background: var(--editor-panel); border-bottom: 1px solid var(--editor-border); font-size: 12px; }
+.blueprint-wire-selection > span { flex: 1 1 160px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.generic-blueprint-workspace .blueprint-wire-selection > button { border: 1px solid var(--editor-border); background: var(--editor-raised); color: var(--editor-raised-text); border-radius: 4px; padding: 4px 8px; min-height: 26px; font-size: 11px; }
+#root .blueprint-neighbors { min-width: 0; margin: 7px 0; border: 1px solid var(--editor-border); border-radius: 5px; background: var(--editor-panel); color: var(--editor-panel-text); }
+#root .blueprint-neighbors > summary { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; padding: 5px; min-height: 28px; font-size: 11px; }
+#root .blueprint-neighbors > summary span { font-size: 10px; }
+#root .blueprint-neighbors > summary::after { font-size: 10px; }
+.blueprint-neighbor-links { display: grid; gap: 4px; padding: 0 5px 5px; }
+.blueprint-neighbor-row { display: grid; grid-template-columns: minmax(0, 1fr) 26px; gap: 3px; }
+.blueprint-neighbor-links .blueprint-neighbor-wire { justify-content: center; padding: 2px; }
+.blueprint-neighbor-links button { display: flex; align-items: center; gap: 5px; min-width: 0; width: 100%; padding: 5px; text-align: left; background: var(--editor-raised); color: var(--editor-raised-text); border: 1px solid var(--editor-border); border-radius: 3px; }
+.blueprint-neighbor-links button svg { flex: none; }
+.blueprint-neighbor-links button span { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.blueprint-neighbor-links strong { font-size: 12px; }
+.blueprint-neighbor-links small { color: var(--editor-raised-muted, var(--editor-raised-text)); font-size: 11px; }
+.blueprint-neighbor-links p { margin: 4px 0; font-size: 11px; }
+.blueprint-multiple-selection { display: grid; gap: 4px; padding: 7px; border-inline-start: 3px solid var(--editor-accent); background: var(--editor-selection); color: var(--editor-selection-text); font-size: 12px; overflow-wrap: anywhere; }
+.blueprint-multiple-selection > p { margin: 0; }
+.blueprint-multiple-selection > button { justify-self: start; padding: 4px 6px; min-height: 24px; background: var(--editor-raised); color: var(--editor-raised-text); border: 1px solid var(--editor-border); }
+.generic-blueprint-workspace .blueprint-selection-empty, .generic-blueprint-workspace .blueprint-selection-empty > svg { color: var(--editor-panel-text); }
+.generic-blueprint-workspace .blueprint-node-outline { border-color: var(--editor-border); }
+.generic-blueprint-workspace .blueprint-node-outline > button { color: var(--editor-raised-text); background: var(--editor-raised); border-color: var(--editor-border); overflow-wrap: anywhere; }
+.generic-blueprint-workspace .blueprint-status > button { color: var(--editor-toolbar-text); }
+.generic-blueprint-workspace .blueprint-graph-node.selected .blueprint-node-settings { opacity: 1; }
+.generic-blueprint-workspace .blueprint-property-tabs > button.active { color: var(--editor-selection-text); background: var(--editor-selection); border-color: var(--editor-accent); }
+.blueprint-find-popup :is(button, input):focus-visible, .blueprint-neighbors :is(summary, button):focus-visible, .blueprint-wire-selection button:focus-visible { outline: 2px solid var(--editor-accent); outline-offset: -2px; }
+@container blueprint-authoring (max-width: 750px) {
+  .blueprint-commandbar .blueprint-find-trigger { width: 30px; padding: 5px; justify-content: center; }
+  .blueprint-find-trigger > span { display: none; }
+}
+@container blueprint-authoring (max-width: 650px) {
+  .generic-blueprint-workspace > .workspace-toolbar.blueprint-commandbar { height: auto; min-height: 40px; flex: none; flex-wrap: wrap; }
+  .blueprint-commandbar > .spacer { display: none; }
+}
+.unified-flow-workspace > .workspace-toolbar.unified-flow-toolbar { height: auto; flex-shrink: 0; }
+.game-flow-inspector .game-flow-locate-next { display: flex; align-items: center; gap: 4px; max-width: 100%; text-align: left; color: var(--editor-panel-text); }
+.game-flow-locate-next > svg { flex: none; }
+.game-flow-locate-next > span { min-width: 0; white-space: normal; overflow-wrap: anywhere; }

@@ -113,7 +113,7 @@ def make_states():
 def _task(component_id):
     store = engine.store
     if component_id not in store.vn_spine_components: raise Exception("请选择骨骼动画组件。")
-    return store.vn_bp_task_create(store.vn_spine_components[component_id]["pageId"], create_native=False)
+    return store.vn_ui_component_bind_task(store.vn_bp_task_create(store.vn_spine_components[component_id]["pageId"], create_native=False), component_id)
 
 
 def _waiting(row):
@@ -153,7 +153,7 @@ def snapshot(component_id, task=None, rows=None, strict=False, get=None, assigne
     old = store.vn_spine_states.get(component_id)
     issue = problem(old) if old is not None else None
     if strict and issue: raise Exception(issue)
-    if owner is None:
+    if owner is None or not store.vn_ui_component_active(component_id, get):
         if strict: raise Exception("骨骼所在页面实例已经关闭或尚未显示。")
         return dict(animation="", status="empty", paused=False, suspended=False, speed=0.0, time=0.0, duration=0.0, durationKnown=False, error=issue or "")
     if issue:
@@ -236,6 +236,7 @@ def get(component_id, property):
 
 
 def play(component_id, animation, loop=True, restart=True):
+    if component_id in engine.store.vn_spine_components and not engine.store.vn_ui_component_active(component_id): return
     row = snapshot(component_id, strict=True)
     asset = engine.store.vn_spine_assets.get(row["assetId"])
     if not asset or animation not in [a["name"] for a in asset["spine"]["animations"]]: raise Exception("当前骨骼素材没有所选动画。")
@@ -258,6 +259,7 @@ def play(component_id, animation, loop=True, restart=True):
 
 def pause(component_id, paused=True):
     if type(paused) is not bool: raise Exception("暂停骨骼动画需要开关值。")
+    if component_id in engine.store.vn_spine_components and not engine.store.vn_ui_component_active(component_id): return
     row = snapshot(component_id, strict=True)
     if row["paused"] == paused or not row["assetId"]: return
     row = dict(row, paused=paused, sequence=_next(row["sequence"]), lastSample=0)

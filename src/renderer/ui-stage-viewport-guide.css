@@ -1,0 +1,10 @@
+.ui-stage-viewport-overlay { position: absolute; inset: 0; overflow: hidden; z-index: 2147483647; touch-action: none; }
+.ui-stage-viewport-guide { position: absolute; outline: 1px dashed #fff; outline-offset: -2px; box-shadow: 0 0 0 1px #18222d, 0 0 0 100vmax #0c11184d; }
+.ui-stage-viewport-guide > button { position: absolute; border: 0; border-radius: 0; min-width: 0; min-height: 0; padding: 0; }
+.ui-stage-viewport-guide .ui-stage-viewport-move { inset: 0; width: 100%; height: 100%; display: grid; place-items: center; cursor: move; background: transparent; color: #fff; }
+.ui-stage-viewport-move svg { filter: drop-shadow(0 1px 2px #000); pointer-events: none; }
+.ui-stage-viewport-guide .ui-stage-viewport-handle { width: 12px; height: 12px; background: #fff; box-shadow: 0 0 0 1px #18222d; }
+.ui-stage-viewport-handle[data-stage-viewport-handle="nw"] { top: 0; left: 0; cursor: nwse-resize; }
+.ui-stage-viewport-handle[data-stage-viewport-handle="ne"] { top: 0; right: 0; cursor: nesw-resize; }
+.ui-stage-viewport-handle[data-stage-viewport-handle="sw"] { bottom: 0; left: 0; cursor: nesw-resize; }
+.ui-stage-viewport-handle[data-stage-viewport-handle="se"] { bottom: 0; right: 0; cursor: nwse-resize; }

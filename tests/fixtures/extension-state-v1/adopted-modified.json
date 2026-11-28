@@ -1,0 +1,475 @@
+{
+  "schemaVersion": 4,
+  "id": "project_fixture",
+  "name": "已采用",
+  "version": "1.0.0",
+  "resourceSettings": {
+    "importMode": "copy",
+    "syncFolders": true,
+    "directory": "assets"
+  },
+  "width": 1280,
+  "height": 720,
+  "assets": [],
+  "characters": [],
+  "variables": [],
+  "effects": [],
+  "blueprints": [],
+  "timelinePresets": [],
+  "minigames": [],
+  "chapters": [
+    {
+      "id": "chapter_one",
+      "name": "第一章"
+    }
+  ],
+  "scenes": [
+    {
+      "id": "scene_one",
+      "name": "开场",
+      "chapterId": "chapter_one"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "node_start",
+      "name": "开始",
+      "sceneId": "scene_one",
+      "x": 40,
+      "y": 120,
+      "kind": "start",
+      "next": "node_passage"
+    },
+    {
+      "id": "node_passage",
+      "name": "第一段",
+      "sceneId": "scene_one",
+      "x": 300,
+      "y": 120,
+      "kind": "passage",
+      "lines": [
+        {
+          "id": "line_one",
+          "text": "",
+          "actions": []
+        }
+      ],
+      "next": "node_end"
+    },
+    {
+      "id": "node_end",
+      "name": "返回标题界面",
+      "sceneId": "scene_one",
+      "x": 580,
+      "y": 120,
+      "kind": "end"
+    }
+  ],
+  "entryId": "node_start",
+  "ui": {
+    "accent": "#1b8a78",
+    "background": "#141819",
+    "textColor": "#f5f7f7",
+    "fontSize": 28,
+    "dialogueHeight": 0.27,
+    "dialogueOpacity": 0.88,
+    "components": [
+      {
+        "id": "ext_1pv9s3s",
+        "page": "say",
+        "name": "对话底板",
+        "kind": "panel",
+        "text": "",
+        "layer": 0,
+        "style": {
+          "background": "#182827"
+        },
+        "x": 0.045,
+        "y": 0.648,
+        "width": 0.91,
+        "height": 0.263
+      },
+      {
+        "id": "ext_e8w1h0",
+        "page": "say",
+        "name": "侧边金线",
+        "kind": "panel",
+        "text": "",
+        "layer": 1,
+        "style": {
+          "background": "#D8AE72"
+        },
+        "x": 0.045,
+        "y": 0.648,
+        "width": 0.004,
+        "height": 0.263
+      },
+      {
+        "id": "ext_hsep0r",
+        "page": "say",
+        "name": "说话人",
+        "kind": "text",
+        "text": "",
+        "layer": 2,
+        "binding": "speaker",
+        "style": {
+          "fontSize": 30,
+          "textColor": "#ffffff"
+        },
+        "x": 0.075,
+        "y": 0.666,
+        "width": 0.85,
+        "height": 0.062
+      },
+      {
+        "id": "ext_1y5nt7q",
+        "page": "say",
+        "name": "对白正文",
+        "kind": "text",
+        "text": "",
+        "layer": 3,
+        "binding": "dialogue",
+        "style": {
+          "fontSize": 27,
+          "textColor": "#F6F0E3"
+        },
+        "x": 0.075,
+        "y": 0.74,
+        "width": 0.85,
+        "height": 0.155
+      }
+    ],
+    "customPages": [],
+    "pages": {
+      "say": {
+        "layout": "custom"
+      }
+    }
+  },
+  "extensions": {
+    "formatVersion": 1,
+    "installed": [
+      {
+        "id": "studio.wayfarer",
+        "name": "行旅 · 对话与选项",
+        "version": "1.0.0",
+        "manifest": {
+          "format": "vns-extension",
+          "formatVersion": 1,
+          "id": "studio.wayfarer",
+          "name": "行旅 · 对话与选项",
+          "version": "1.0.0",
+          "author": "叙事工坊",
+          "license": "本示例布局可在作品中使用、修改和分享；不含第三方图片、音频或字体文件。",
+          "description": "深青底、浅色正文的对话框，配一列居中选项。两页可分开采用，沿用剧本原有的台词和选项。",
+          "dependencies": [],
+          "bindings": [],
+          "resources": [
+            {
+              "id": "dialogue",
+              "name": "行旅对话",
+              "kind": "page",
+              "slot": "say",
+              "components": [
+                {
+                  "id": "backdrop",
+                  "name": "对话底板",
+                  "kind": "panel",
+                  "style": {
+                    "background": "#182827"
+                  },
+                  "layer": 0,
+                  "x": 0.045,
+                  "y": 0.648,
+                  "width": 0.91,
+                  "height": 0.263
+                },
+                {
+                  "id": "accent",
+                  "name": "侧边金线",
+                  "kind": "panel",
+                  "style": {
+                    "background": "#D8AE72"
+                  },
+                  "layer": 1,
+                  "x": 0.045,
+                  "y": 0.648,
+                  "width": 0.004,
+                  "height": 0.263
+                },
+                {
+                  "id": "speaker",
+                  "name": "说话人",
+                  "kind": "speaker",
+                  "style": {
+                    "fontSize": 24,
+                    "textColor": "#F2C888"
+                  },
+                  "layer": 2,
+                  "x": 0.075,
+                  "y": 0.666,
+                  "width": 0.85,
+                  "height": 0.062
+                },
+                {
+                  "id": "body",
+                  "name": "对白正文",
+                  "kind": "dialogue",
+                  "style": {
+                    "fontSize": 27,
+                    "textColor": "#F6F0E3"
+                  },
+                  "layer": 3,
+                  "x": 0.075,
+                  "y": 0.74,
+                  "width": 0.85,
+                  "height": 0.155
+                }
+              ]
+            },
+            {
+              "id": "choices",
+              "name": "行旅选项",
+              "kind": "page",
+              "slot": "choice",
+              "components": [
+                {
+                  "id": "rule",
+                  "name": "选项上沿",
+                  "kind": "panel",
+                  "style": {
+                    "background": "#D8AE72"
+                  },
+                  "layer": 0,
+                  "x": 0.31,
+                  "y": 0.342,
+                  "width": 0.38,
+                  "height": 0.004
+                },
+                {
+                  "id": "list",
+                  "name": "剧情选项",
+                  "kind": "choiceList",
+                  "style": {
+                    "fontSize": 24,
+                    "textColor": "#F6F0E3",
+                    "background": "#26413F",
+                    "align": "center"
+                  },
+                  "list": {
+                    "gapY": 12,
+                    "itemHeight": 56
+                  },
+                  "layer": 1,
+                  "x": 0.31,
+                  "y": 0.36,
+                  "width": 0.38,
+                  "height": 0.34
+                }
+              ]
+            }
+          ]
+        },
+        "bindings": {},
+        "idMap": {
+          "dialogue": "ext_1en5izn",
+          "dialogue/control/backdrop": "ext_1pv9s3s",
+          "dialogue/control/accent": "ext_e8w1h0",
+          "dialogue/control/speaker": "ext_hsep0r",
+          "dialogue/control/body": "ext_1y5nt7q",
+          "choices": "ext_1vx5lgv",
+          "choices/control/rule": "ext_17ubnrc",
+          "choices/control/list": "ext_vpsc3u"
+        },
+        "resources": [
+          {
+            "id": "dialogue",
+            "projectId": "ext_1en5izn",
+            "baselineVersion": "1.0.0",
+            "kind": "page",
+            "slot": "say",
+            "baseline": [
+              {
+                "id": "ext_1pv9s3s",
+                "page": "say",
+                "name": "对话底板",
+                "kind": "panel",
+                "text": "",
+                "layer": 0,
+                "style": {
+                  "background": "#182827"
+                },
+                "x": 0.045,
+                "y": 0.648,
+                "width": 0.91,
+                "height": 0.263
+              },
+              {
+                "id": "ext_e8w1h0",
+                "page": "say",
+                "name": "侧边金线",
+                "kind": "panel",
+                "text": "",
+                "layer": 1,
+                "style": {
+                  "background": "#D8AE72"
+                },
+                "x": 0.045,
+                "y": 0.648,
+                "width": 0.004,
+                "height": 0.263
+              },
+              {
+                "id": "ext_hsep0r",
+                "page": "say",
+                "name": "说话人",
+                "kind": "text",
+                "text": "",
+                "layer": 2,
+                "binding": "speaker",
+                "style": {
+                  "fontSize": 24,
+                  "textColor": "#F2C888"
+                },
+                "x": 0.075,
+                "y": 0.666,
+                "width": 0.85,
+                "height": 0.062
+              },
+              {
+                "id": "ext_1y5nt7q",
+                "page": "say",
+                "name": "对白正文",
+                "kind": "text",
+                "text": "",
+                "layer": 3,
+                "binding": "dialogue",
+                "style": {
+                  "fontSize": 27,
+                  "textColor": "#F6F0E3"
+                },
+                "x": 0.075,
+                "y": 0.74,
+                "width": 0.85,
+                "height": 0.155
+              }
+            ]
+          },
+          {
+            "id": "choices",
+            "projectId": "ext_1vx5lgv",
+            "baselineVersion": "1.0.0",
+            "kind": "page",
+            "slot": "choice",
+            "baseline": [
+              {
+                "id": "ext_17ubnrc",
+                "page": "choice",
+                "name": "选项上沿",
+                "kind": "panel",
+                "text": "",
+                "layer": 0,
+                "style": {
+                  "background": "#D8AE72"
+                },
+                "x": 0.31,
+                "y": 0.342,
+                "width": 0.38,
+                "height": 0.004
+              },
+              {
+                "id": "ext_vpsc3u",
+                "page": "choice",
+                "name": "剧情选项",
+                "kind": "choiceList",
+                "text": "",
+                "layer": 1,
+                "list": {
+                  "gapY": 12,
+                  "itemHeight": 56
+                },
+                "style": {
+                  "fontSize": 24,
+                  "textColor": "#F6F0E3",
+                  "background": "#26413F",
+                  "align": "center"
+                },
+                "x": 0.31,
+                "y": 0.36,
+                "width": 0.38,
+                "height": 0.34
+              }
+            ],
+            "localPage": [
+              {
+                "id": "ext_17ubnrc",
+                "page": "choice",
+                "name": "选项上沿",
+                "kind": "panel",
+                "text": "",
+                "layer": 0,
+                "style": {
+                  "background": "#D8AE72"
+                },
+                "x": 0.31,
+                "y": 0.342,
+                "width": 0.38,
+                "height": 0.004
+              },
+              {
+                "id": "ext_vpsc3u",
+                "page": "choice",
+                "name": "剧情选项",
+                "kind": "choiceList",
+                "text": "",
+                "layer": 1,
+                "list": {
+                  "itemHeight": 64,
+                  "gapY": 8
+                },
+                "style": {
+                  "fontSize": 24,
+                  "textColor": "#F6F0E3",
+                  "background": "#26413F",
+                  "align": "center"
+                },
+                "x": 0.31,
+                "y": 0.36,
+                "width": 0.38,
+                "height": 0.34
+              }
+            ],
+            "localLayout": "custom"
+          }
+        ]
+      }
+    ],
+    "adoptions": [
+      {
+        "packageId": "studio.wayfarer",
+        "resourceId": "dialogue",
+        "schemeId": "base",
+        "slot": "say",
+        "previous": {
+          "components": [
+            {
+              "id": "own_dialogue",
+              "page": "say",
+              "kind": "text",
+              "binding": "dialogue",
+              "text": "",
+              "x": 0.1,
+              "y": 0.7,
+              "width": 0.8,
+              "height": 0.2
+            }
+          ],
+          "positions": [
+            0
+          ],
+          "maskedIds": []
+        }
+      }
+    ]
+  }
+}

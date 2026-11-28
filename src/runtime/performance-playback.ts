@@ -1,4 +1,4 @@
-export function createPerformancePlaybackRuntime(): string {
+export function createPerformancePlaybackRuntime(stageViewport = false): string {
   return `default vn_performance_active = False
 default vn_performance_settings = {}
 default vn_performance_skipped = False
@@ -14,7 +14,7 @@ init python:
     def vn_stage_transition(transition, duration):
         vn_flow_transition_release_capture()
         if transition is None:
-            return renpy.with_statement(None)
+            return renpy.with_statement(None)${stageViewport ? '\n        transition = vn_stage_viewport_transition(transition)' : ''}
         if getattr(vn_flow_transition_play, "restoring", None) is renpy.game.context() and renpy.game.after_rollback and renpy.game.interface.suppress_transition and preferences.transitions and not renpy.is_skipping():
             # Only a saved sequence's unconsumed phase bypasses load's one-shot
             # suppression. The normal transition API still enforces preferences

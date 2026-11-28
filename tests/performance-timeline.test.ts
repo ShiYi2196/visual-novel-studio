@@ -232,6 +232,19 @@ test('nested lifecycle rows use absolute starts and clip to every ancestor and r
   assert.deepEqual(rows[2].objectPath, [0, 0]);
 });
 
+test('lifetime rows read the sampled lane model without expanding its nodes again', () => {
+  const project = createProject(), group = createVisualObject('group'), title = createVisualObject('text');
+  group.duration = 4; title.startAt = 1; title.duration = 6; group.children = [title];
+  const graph = blueprintFromPerformance(project, [group]); addProjectGraphs(project, graph);
+  const sampled = performanceTimeline(project, graph), rows = performanceLifetimes(project, graph, sampled);
+  const [clip] = sampled.clips;
+  assert.deepEqual(rows.map(row => [row.nodeId, row.instanceId, row.at, row.until]), [[clip.nodeId, group.instanceId, 0, 4], [clip.nodeId, title.instanceId, 1, 4]]);
+  assert.deepEqual(rows, performanceLifetimes(project, graph));
+  graph.nodes.find(node => node.id === clip.nodeId)!.properties.object_duration = 2;
+  assert.deepEqual(performanceLifetimes(project, graph, sampled), rows);
+  assert.deepEqual(performanceLifetimes(project, graph).map(row => row.until), [2, 2]);
+});
+
 function fixture() {
   const project = createProject();
   const graph = blueprintFromPerformance(project, [

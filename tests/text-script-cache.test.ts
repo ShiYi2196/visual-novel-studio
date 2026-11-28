@@ -2,7 +2,9 @@ import { projectGraphs } from '../src/core/project-resources';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createProject } from '../src/core/model';
-import { applyTextScript } from '../src/core/text-script';
+import { currentScriptText } from '../src/core/script-text';
+import { isStandaloneNode } from '../src/core/standalone-performance';
+import { applyTextScript, standaloneText } from '../src/core/text-script';
 import { createTextScriptReader } from '../src/core/text-script-cache';
 import { performanceTextDocument } from '../src/core/text-performance';
 import { availablePerformanceBlueprints, installPerformanceBlueprint } from '../src/core/builtin-performances';
@@ -50,6 +52,23 @@ test('解析缓存保留来源名称，限制为最近两份文本', () => {
   assert.equal(renamed.project.scriptText?.sourceName, '乙.txt');
   read(project, '旁白：二'); read(project, '旁白：三');
   assert.notEqual(read(project, '旁白：一', '甲.txt'), first);
+});
+
+test('同样的原文升级播放语法后重解析，撤销后仍按旧版名称读取', () => {
+  const legacyName = '片尾，允许点击跳过=否';
+  const project = applyTextScript(createProject(), '@等待：1\n' + standaloneText(legacyName)).project;
+  const source = '@等待：1\n@独立演出：' + legacyName;
+  const legacy = { ...project, scriptText: { format: 'vns-text-1' as const, content: source } };
+  const upgraded = { ...legacy, scriptText: currentScriptText(source) };
+  const read = createTextScriptReader();
+  const before = read(legacy, source), after = read(upgraded, source);
+  assert.deepEqual(before.issues, []);
+  assert.deepEqual(after.issues, []);
+  assert.equal(before.project.nodes.find(isStandaloneNode)?.name, legacyName);
+  const standalone = after.project.nodes.find(isStandaloneNode);
+  assert.equal(standalone?.name, '片尾');
+  assert.equal(standalone?.lines[0].playback?.clickSkip, false);
+  assert.equal(read(legacy, source), before);
 });
 
 test('已验证的舞台提交可复用解析结果，下一次文本或素材修改仍重新解析', () => {

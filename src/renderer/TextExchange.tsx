@@ -8,7 +8,7 @@ import { applyTextScript, projectToText } from '../core/text-script';
 import { currentTextProject, dialogueRows, exportText, previewDialogueRevision, type ImportedText, type TextExportMode } from '../core/text-exchange';
 import './text-exchange.css';
 
-export function TextExchange({ project, imported, bridge, onClose, onApply, onNotice }: { project: Project; imported?: ImportedText; bridge: StudioBridge; onClose: () => void; onApply: (project: Project, label: string) => void; onNotice: (message: string) => void }) {
+export function TextExchange({ project, imported, bridge, onClose, onApply, onNotice }: { project: Project; imported?: ImportedText; bridge: StudioBridge; onClose: () => void; onApply: (project: Project, label: string) => false | void; onNotice: (message: string) => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [importMode, setImportMode] = useState(imported?.mapping || /^@对白标记/m.test(imported?.text ?? '') && !/^@(入口|节点标记|背景|显示角色)/m.test(imported?.text ?? '') ? 'revision' : 'replace');
   const [exportMode, setExportMode] = useState<TextExportMode>('commands');
@@ -30,7 +30,7 @@ export function TextExchange({ project, imported, bridge, onClose, onApply, onNo
     try {
       if (imported) {
         const result = preview.revision?.project ?? preview.replacement;
-        if (result) { onApply(result, preview.revision ? `更新 ${preview.revision.changes.length} 句台词` : `导入文本 ${imported.name}`); onClose(); }
+        if (result && onApply(result, preview.revision ? `更新 ${preview.revision.changes.length} 句台词` : `导入文本 ${imported.name}`) !== false) onClose();
       } else {
         setSaving(true);
         const destination = await bridge.exportText?.(project, exportMode);

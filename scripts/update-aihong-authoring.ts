@@ -7,6 +7,7 @@ import { projectSchema } from '../src/core/model';
 import { validateProject } from '../src/core/validate';
 import { applyTextScript } from '../src/core/text-script';
 import { prepareAihongAuthoring } from './lib/aihong-authoring';
+import { requireLegacyAihongLayout } from './lib/aihong-legacy-layout';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 for (const relative of ['resources/templates/aihong', 'artifacts/aihong-template']) {
@@ -14,6 +15,7 @@ for (const relative of ['resources/templates/aihong', 'artifacts/aihong-template
   if (!(await fs.stat(file).catch(() => undefined))) continue;
   const project = projectSchema.parse(JSON.parse(await fs.readFile(file, 'utf8')));
   assert.equal(project.id, 'project_aihong_ui_template');
+  requireLegacyAihongLayout(project);
   prepareAihongAuthoring(project);
   simplifySample(project);
   const valid = projectSchema.parse(project);

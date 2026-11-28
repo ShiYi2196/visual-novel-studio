@@ -1,7 +1,8 @@
-import { createProject, makeId, type Project } from './model';
+import { createAuthoringProject, makeId, type Project } from './model';
 import { endingPerformanceNodes } from './ending-migration';
+import type { LegacyUiMigrationPlan } from './ui-project-migration';
 
-export type ProjectTemplate = 'blank' | 'aihong' | `user:${string}`;
+export type ProjectTemplate = 'blank' | 'aihong' | `builtin:${string}` | `user:${string}`;
 export interface ProjectTemplateInfo {
   id: Exclude<ProjectTemplate, 'blank'>;
   name: string;
@@ -10,11 +11,26 @@ export interface ProjectTemplateInfo {
   customized: boolean;
   updatedAt: number;
   available: boolean;
+  legacyUiCount?: number;
+}
+
+export interface ProjectTemplateUpgrade {
+  id: ProjectTemplateInfo['id'];
+  revision: string;
+  project: Project;
+  summary: LegacyUiMigrationPlan;
+}
+
+export function legacyTemplateUiCount(project: Project): number {
+  const components = [...project.ui.components, ...(project.ui.instances ?? []).flatMap(item => item.components),
+    ...project.ui.customPages.flatMap(item => item.components), ...(project.ui.prefabs ?? []).flatMap(item => item.components),
+    ...(project.ui.prefabInstances ?? []).flatMap(item => item.baseline.components)];
+  return new Set(components.filter(item => !item.objectRoot && !item.objectId).map(item => item.id)).size;
 }
 
 /** An editable, self-contained example using ordinary story nodes. */
 export function createBranchingProject(name: string): Project {
-  const project = createProject(name);
+  const project = createAuthoringProject(name);
   const chapterId = project.chapters[0].id;
   const sceneId = project.scenes[0].id;
   project.chapters[0].name = '第一章：雨中的车站';

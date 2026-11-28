@@ -7,7 +7,10 @@ export function BlueprintStateFields({ project, graph, node, edit }: {
   project: Project; graph: BlueprintGraph; node: BlueprintNode; edit: (edit: (node: BlueprintNode) => void) => void;
 }) {
   const scope = blueprintStateScope(project, node), pageId = blueprintStatePageId(graph, node);
-  const variables = blueprintStateVariables(project, graph, scope, pageId), selected = blueprintStateVariable(project, graph, node);
+  const selected = blueprintStateVariable(project, graph, node);
+  // Game data can be read but not set, so a node that sets a variable does not offer it.
+  const variables = blueprintStateVariables(project, graph, scope, pageId)
+    .filter(variable => node.type !== 'setVariable' || !(variable as { source?: unknown }).source || variable.id === node.properties.variableId);
   return <>
     <label className="blueprint-inline-field"><span>状态作用域</span><select aria-label={node.name + ' · 状态作用域'} value={scope} onChange={event => edit(target => {
       const scope = event.target.value as BlueprintStateScope;

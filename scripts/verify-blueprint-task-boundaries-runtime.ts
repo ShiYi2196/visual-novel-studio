@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { defaultPageParts } from './lib/default-page-parts';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { createBlueprintTaskBoundaryFixture } from './lib/blueprint-task-boundary-fixture';
@@ -30,7 +31,7 @@ try {
   const q = JSON.stringify, click = (id: string) => '    click id ' + q('vn_component_' + id) + ' pos (0.5, 0.5)';
   const start = ['    pause until screen "main_menu"', '    click id "vn_main_start" pos (0.5, 0.5)', '    pause until "准备验收任务边界。"'];
   const open = ['    run Jump(' + q('vn_node_' + f.interactive.id) + ')', '    pause until eval (' + q(f.page.id) + ' in vn_ui_open_pages)'];
-  const close = [click(f.page.components[1].id), '    pause until "任务边界页面已返回。"', '    assert eval (not vn_ui_open_pages and not vn_ui_state_records and not vn_bp_live_frames)', '    assert eval (not any(vn_bp_async_active(record) for record in vn_bp_async_tasks.values()))', '    assert eval (len(renpy.game.contexts) == 1 and vn_bp_frame is None and vn_bp_wait is None)'];
+  const close = [click(defaultPageParts(f.page).closeInput.id), '    pause until "任务边界页面已返回。"', '    assert eval (not vn_ui_open_pages and not vn_ui_state_records and not vn_bp_live_frames)', '    assert eval (not any(vn_bp_async_active(record) for record in vn_bp_async_tasks.values()))', '    assert eval (len(renpy.game.contexts) == 1 and vn_bp_frame is None and vn_bp_wait is None)'];
   const result = 'vn_bp_async_result(vn_var_boundary_handle)';
   const finished = '    pause until eval (' + result + '["status"] == "completed") timeout 10.0';
   const progressing = '    pause until eval (vn_bp_async_tasks.get(vn_var_boundary_handle, {}).get("steps", 0) >= 64)';

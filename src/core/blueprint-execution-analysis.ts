@@ -1,4 +1,5 @@
 import { isUiLayoutObservation } from './ui-layout';
+import { behaviorScriptUsesPage, compileBehaviorScript } from './behavior-script';
 import { uiPageLifecycleHandlers } from './ui-logic';
 import { uiPageLifecyclePhases } from './ui-page-interface';
 import { blueprintTaskPins, isBlueprintTaskLaunch } from './blueprint-tasks';
@@ -12,7 +13,7 @@ import { blueprintCapabilityNames, blueprintEnvironments, blueprintNodeCapabilit
 import { blueprintStaticInput, blueprintStaticOutput, staticTruth, unknownBlueprintValue as unknown, type StaticBlueprintValue as Value, type StaticValueContext } from './blueprint-static-values';
 import { gameFlowRoute } from './game-flow-graph';
 import { gameFlowPhaseNames, type GameFlowPhase, type GameFlowStep } from './game-flow-schema';
-import { effectiveUiComponents, effectiveCharacter, type BlueprintGraph, type BlueprintNode, type Diagnostic, type Project, type StageAction, type UiComponent, type VariableValue } from './model';
+import { effectiveUiComponents, effectiveCharacter, type BlueprintGraph, type BlueprintNode, type Diagnostic, type Project, type StageAction, type UiComponent, type BlueprintValue } from './model';
 import { projectGraphs } from './project-resources';
 import { actionTiming } from './performance-timing';
 import { visualTransitionSeconds } from './visual-transitions';
@@ -143,7 +144,7 @@ class BlueprintPathAnalyzer {
     return this.diagnostics;
   }
 
-  analyzeCallable(graph: BlueprintGraph, inputs?: Record<string, VariableValue>): BlueprintCapabilitySummary {
+  analyzeCallable(graph: BlueprintGraph, inputs?: Record<string, BlueprintValue>): BlueprintCapabilitySummary {
     this.fuel = 24000;
     this.summarizeSurvivingPages(this.invoke(graph, emptyState(), { origin: graph.name, path: [], calls: [], menus: [] }, undefined, new Map(Object.entries(inputs ?? {}))));
     return { required: [...this.required], incomplete: this.incomplete };
@@ -242,8 +243,13 @@ class BlueprintPathAnalyzer {
     }
     if (--this.fuel < 0 || context.calls.length >= 48) { this.limit(context, root); return [{ ...run, stop: 'blocked' }]; }
     this.requirements(nested, graph.requiredCapabilities ?? [], root);
+    if (graph.script || graph.native) {
+      try { if (graph.script && behaviorScriptUsesPage(compileBehaviorScript(graph.script.source))) this.requirements(nested, ['page'], root); } catch { this.incomplete = true; }
+      for (const pin of graph.exposedOutputs) run.outputs.set(pin.id, unknown);
+      return [run];
+    }
     for (const node of graph.nodes) {
-      if (node.type === 'showUiPage') for (const pin of node.pins.filter(pin => pin.direction === 'output' && pin.dataType !== 'exec')) run.results.set(node.id + ':' + pin.id, pin.defaultValue ?? '');
+      if (node.type === 'showUiPage' || node.type === 'confirmMessage') for (const pin of node.pins.filter(pin => pin.direction === 'output' && pin.dataType !== 'exec')) run.results.set(node.id + ':' + pin.id, pin.defaultValue ?? '');
       if (node.type === 'callFunction' || node.type === 'callMacro') for (const pin of this.byId.get(String(node.properties.graphId))?.exposedOutputs ?? []) run.results.set(node.id + ':out_' + pin.id, pin.defaultValue);
     }
     return root ? this.walk({ graph, inputs, context: nested }, run, root, new Set()) : [run];
@@ -338,10 +344,14 @@ class BlueprintPathAnalyzer {
       if (node.type === 'branch') {
         const value = read('condition');
         condition = value === undefined && node.properties.variableId ? undefined : staticTruth(value);
-      } else { read('message'); }
+      } else { for (const pin of node.pins) if (pin.direction === 'input' && pin.dataType !== 'exec') read(pin.id); }
       const pins = node.type === 'branch' ? ['true', 'false'] : ['yes', 'no'];
       const paths = condition === undefined ? pins : [pins[condition ? 0 : 1]];
-      return this.bound(paths.flatMap(pin => follow([cloneRun(run)], pin)), context);
+      return this.bound(paths.flatMap(pin => {
+        const next = cloneRun(run);
+        if (node.type === 'confirmMessage') for (const result of node.pins.filter(output => output.id.startsWith('out_') && output.direction === 'output')) next.results.set(node.id + ':' + result.id, result.id === 'out_confirmed' ? pin === 'yes' : unknown);
+        return follow([next], pin);
+      }), context);
     }
     if (node.type === 'sequence') {
       let items = [run];
@@ -769,7 +779,7 @@ export function gameFlowPathDiagnostics(project: Project): Diagnostic[] {
 export function uiBlueprintPathDiagnostics(project: Project): Diagnostic[] {
   return new BlueprintPathAnalyzer(project).analyzeUiPages();
 }
-export function callableBlueprintCapabilities(project: Project, graph: BlueprintGraph, inputs?: Record<string, VariableValue>): BlueprintCapabilitySummary {
+export function callableBlueprintCapabilities(project: Project, graph: BlueprintGraph, inputs?: Record<string, BlueprintValue>): BlueprintCapabilitySummary {
   return new BlueprintPathAnalyzer(project).analyzeCallable(graph, inputs);
 }
 export function blueprintNodeCapabilitySummary(project: Project, node: CapabilityNode, callerGraph?: BlueprintGraph): BlueprintCapabilitySummary {

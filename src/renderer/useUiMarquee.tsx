@@ -12,6 +12,8 @@ interface Options {
   canvas: RefObject<HTMLDivElement | null>; rows: readonly UiHierarchyRow[];
   width: number; height: number; scale: number; scope: string; revision: unknown; enabled: boolean;
   selectedIds: readonly string[]; selectMany: (ids: readonly string[]) => void;
+  /** Installed parts select and move their host until the author enters the group. */
+  partOwners?: ReadonlyMap<string, string>;
   transform: Pick<ReturnType<typeof useUiComponentTransform>, 'beginMove' | 'move' | 'end' | 'cancel'>;
 }
 interface Gesture {
@@ -177,11 +179,14 @@ export function useUiMarquee(options: Options) {
       if (!view || event.clientX < view.viewport.x || event.clientY < view.viewport.y || event.clientX >= view.viewport.x + view.viewport.width || event.clientY >= view.viewport.y + view.viewport.height) return;
       const pointer = { x: event.clientX, y: event.clientY };
       const start = { x: (pointer.x - view.canvas.left) * view.unitX, y: (pointer.y - view.canvas.top) * view.unitY };
-      const hits = uiCanvasHitIds(current.rows, start, current), moveId = component && !event.ctrlKey && !event.metaKey && !event.shiftKey
+      const rawHits = uiCanvasHitIds(current.rows, start, current);
+      if (component && !rawHits.includes(component.dataset.componentId!)) return;
+      const owners = current.partOwners;
+      const hits = owners?.size ? [...new Set(rawHits.map(id => owners.get(id) ?? id))] : rawHits;
+      const moveId = component && !event.ctrlKey && !event.metaKey && !event.shiftKey
         ? uiCanvasMoveTarget(current.rows, hits, current.selectedIds, current) : undefined;
-      const candidates = moveId ? [] : uiMarqueeCandidates(current.rows, current);
+      const candidates = moveId ? [] : uiMarqueeCandidates(current.rows, current).filter(item => !owners?.has(item.id));
       const byId = new Map(candidates.map(candidate => [candidate.id, candidate]));
-      if (component && !hits.includes(component.dataset.componentId!)) return;
       const capture = component ?? surface;
       const moved = moveId && current.transform.beginMove(moveId, event, capture);
       // Prevent nested design previews from acting before their object is chosen.

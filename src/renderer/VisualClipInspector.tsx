@@ -1,31 +1,87 @@
-import { useState } from 'react';
-import { Diamond, Layers, Sparkles } from 'lucide-react';
+import { useId, useLayoutEffect, useMemo, useState } from 'react';
+import { Layers, Sparkles } from 'lucide-react';
 import type { BlueprintGraph, Project, VariableValue, VisualObject } from '../core/model';
-import { compositionFieldBinding, type CompositionObjectView } from '../core/composition-timeline';
-import { visualInputFields, type VisualClipPatch, type VisualInputField, type VisualTransformProperty } from '../core/visual-object';
+import { compositionParticleSourceImpact, insideCompositionResource, type CompositionObjectView } from '../core/composition-timeline';
+import type { VisualClipPatch, VisualInputField, VisualTransformProperty } from '../core/visual-object';
+import { visualInputPoseKey } from '../core/visual-object';
+import { clipVariableBlockReason } from './timeline-variable-authoring';
 import { chapterSource } from '../core/chapter';
-import { visualAtPath, visualAssetKind, visualValue } from '../core/visual-parameters';
 import { TimelineVisualClipEditor } from './TimelineVisualClipEditor';
 import { VisualObjectEditor } from './VisualObjectEditor';
-import { AssetReferenceInput } from './AssetReferenceInput';
-import { NumberInput } from './NumberInput';
+import { ParticleInspector } from './ParticleInspector';
+import { particleRegionKeys, particleSourceClockValue, type ParticleEmissionRect, type ParticleRegionAxis } from '../core/particle-authoring';
+import { VisualClipParameters, visualClipParameterIndex } from './VisualClipParameters';
+import type { TimelineVariableActionFor } from './TimelineVariableLabel';
 import type { AssetUrl } from './StageEditor';
+import type { VisualEditing } from './VisualObjectPreview';
+import { useStableCallbacks } from './useStableCallbacks';
+import type { TimelinePreviewClock } from '../core/timeline-preview-clock';
+import { useTimelineValue } from './TimelineClock';
 import './visual-clip-inspector.css';
+import './compact-parameters.css';
 
-export function VisualClipInspector({ project, graph, view, assetUrl, time, onSeek, onChange, onPose, onKeyframe, onEffects, onExpose, onParameterValue, onRemoveParameter, onRenameParameter, onOpen, onSave, onResource, onDetach, onGlyphParticles }: {
-  project: Project; graph: BlueprintGraph; view: CompositionObjectView; assetUrl: AssetUrl; time: number;
-  onSeek: (time: number) => void; onChange: (patch: VisualClipPatch) => void;
+export function useVisualClipVariableControls(graph: BlueprintGraph, view: CompositionObjectView | undefined, expose: (view: CompositionObjectView, field: VisualInputField, existingId?: string) => void) {
+  const fields = useMemo(() => {
+    if (!view) return;
+    const index = visualClipParameterIndex(graph, view);
+    const byKey = new Map(index.fields.map(field => [field.key, field]));
+    return { index, byKey };
+  }, [graph, view]);
+  if (!view || !fields) return;
+  const onExpose = (field: VisualInputField, existingId?: string) => expose(view, field, existingId);
+  const variableAction: TimelineVariableActionFor = key => {
+    const field = fields.byKey.get(key), binding = fields.index.bindings.get(key);
+    if (!field || !binding) return;
+    const reason = clipVariableBlockReason(view, field, binding);
+    if (!reason && !binding.pinId && !field.onDemand) return;
+    return { scope: view.path.length ? 'composition' : 'timeline', label: reason, disabled: !!reason, run: () => { if (!reason) onExpose(field); } };
+  };
+  return { parameterIndex: fields.index, variableAction, onExpose };
+}
+
+export function useClipParticleRegion(view: CompositionObjectView | undefined, computed: ReadonlySet<string> | undefined, available: boolean, save: (view: CompositionObjectView, patch: Partial<ParticleEmissionRect>, separate: boolean) => void) {
+  const [tabActive, onRegionTabChange] = useState(false);
+  const { onRegionChange, commit } = useStableCallbacks({ onRegionChange: (patch: Partial<ParticleEmissionRect>) => { if (view) save(view, patch, false); }, commit: (patch: Partial<ParticleEmissionRect>) => { if (view) save(view, patch, true); } });
+  const particleRegion = useMemo<VisualEditing['particleRegion']>(() => {
+    if (!available || !tabActive || view?.object.content !== 'particles' || insideCompositionResource(view)) return;
+    const keys = particleRegionKeys(view.object), axes = Object.keys(keys) as ParticleRegionAxis[];
+    return { rootId: view.root.instanceId, instanceId: view.object.instanceId, revision: view, locked: new Set(axes.filter(axis => computed?.has('object_' + keys[axis]))), commit };
+  }, [available, tabActive, view, computed, commit]);
+  return { particleRegion, onRegionChange, onRegionTabChange };
+}
+
+export function VisualClipInspector({ project, graph, view, parameterIndex, variableAction, assetUrl, clock, showLocate = true, onSeek, onChange, onPose, onKeyframe, onEffects, onRegionTabChange, onRegionChange, onExpose, onParameterValue, onRemoveParameter, onRenameParameter, onOpen, onSave, onResource, onDetach, onGlyphParticles }: {
+  project: Project; graph: BlueprintGraph; view: CompositionObjectView; assetUrl: AssetUrl; clock: TimelinePreviewClock;
+  parameterIndex: ReturnType<typeof visualClipParameterIndex>; variableAction: TimelineVariableActionFor;
+  showLocate?: boolean; onSeek: (time: number) => void; onChange: (patch: VisualClipPatch) => void;
   onPose: (key: VisualTransformProperty, value: number) => void; onKeyframe: (key: VisualTransformProperty) => void;
   onEffects: (object: VisualObject) => void;
-  onExpose: (field: VisualInputField, existingId?: string) => void; onParameterValue: (field: VisualInputField, value: VariableValue) => void;
+  onRegionTabChange: (active: boolean) => void; onRegionChange: (patch: Partial<ParticleEmissionRect>) => void;
+  onExpose: (field: VisualInputField, existingId?: string) => void; onParameterValue: (field: VisualInputField, value: VariableValue | undefined) => void;
   onRemoveParameter?: (id: string) => void; onRenameParameter?: (id: string, name: string) => void;
   onOpen?: () => void; onSave?: () => void; onResource?: () => void; onDetach?: () => void; onGlyphParticles?: () => void;
 }) {
-  const [tab, setTab] = useState<'basic' | 'animation' | 'parameters'>('basic');
-  const object = view.action, local = Math.max(0, time - view.at), enabled = time >= view.at && time < view.until;
-  const fields = visualInputFields(view.object).filter(field => field.path[0] !== 'children' && (object.content !== 'group' || field.path[0] === 'parameterValues' || ['duration', 'width', 'height'].includes(field.key)));
-  const computed = new Set(fields.filter(field => compositionFieldBinding(graph, view, field.path).computed).map(field => 'object_' + field.key));
-  for (const key of ['textAlign', 'textVerticalAlign', 'textEffects', 'textClip'] as const) if (compositionFieldBinding(graph, view, [key]).computed) computed.add('object_' + key);
+  const object = view.action;
+  const isParticle = object.content === 'particles';
+  const tabId = useId();
+  const [tab, setTab] = useState<'basic' | 'animation' | 'parameters' | 'particles'>(() => isParticle ? 'particles' : 'basic');
+  const local = useTimelineValue(clock, time => tab === 'basic' ? Math.max(0, time - view.at) : 0);
+  const enabled = useTimelineValue(clock, time => (tab === 'basic' || showLocate && tab === 'particles') && time >= view.at && time < view.until);
+  useLayoutEffect(() => {
+    if (tab !== 'particles' || !isParticle) return;
+    onRegionTabChange(true);
+    return () => onRegionTabChange(false);
+  }, [tab, isParticle, onRegionTabChange]);
+  const { fields, computed } = parameterIndex;
+  const lockedPose = new Set<VisualTransformProperty>();
+  const boundEffects = new Set<string>();
+  for (const field of fields) {
+    const key = visualInputPoseKey(field.path), binding = parameterIndex.bindings.get(field.key);
+    if (binding?.link || binding?.publicPath) { if (key) lockedPose.add(key); else boundEffects.add(field.key); }
+  }
+  const inkLocked = lockedPose.has('x') || [...boundEffects].some(key => key.startsWith('dissolve_'));
+  const tabs = isParticle ? [['particles', '粒子'], ['basic', '基础'], ['animation', '动画'], ['parameters', '变量']] as const
+    : [['basic', '基础'], ['animation', '动画'], ['parameters', '变量']] as const;
   const animate = (kind: 'fade' | 'slide' | 'ink') => {
     const duration = object.duration, curves = { ...object.curves }, first = object.keyframes[0];
     const key = (at: number, value: number, easing: 'linear' | 'outquad' = 'linear') => ({ at, value, easing });
@@ -38,12 +94,27 @@ export function VisualClipInspector({ project, graph, view, assetUrl, time, onSe
     }
     onEffects({ ...object, curves });
   };
-  return <div className="visual-clip-inspector" aria-label="通用片段属性">
-    {object.content === 'group' && <div className="visual-composition-actions">{onOpen && <button className="small-button" onClick={onOpen}><Layers size={15} />进入组合</button>}{onSave && !object.compositionId && <button className="small-button" onClick={onSave}>保存为组合资源</button>}{object.compositionId && <><button className="small-button" onClick={onResource}>编辑组合资源</button><button className="small-button" onClick={onDetach}>转为本地组合</button></>}</div>}
-    <div className="segmented visual-inspector-tabs" role="tablist" aria-label="片段属性分类">{([['basic', '基础'], ['animation', '动画'], ['parameters', '可替换参数']] as const).map(([id, name]) => <button type="button" role="tab" key={id} aria-selected={tab === id} onClick={() => setTab(id)}>{name}</button>)}</div>
+  return <div className="visual-clip-inspector compact-parameters" aria-label="通用片段属性">
+    {object.content === 'group' && <div className="visual-composition-actions">{onOpen && <button className="small-button" onClick={onOpen}><Layers size={15} />进入组合</button>}{onSave && !object.compositionId && <button className="small-button" onClick={onSave}>保存为组合资源</button>}{object.compositionId && onResource && <button className="small-button" onClick={onResource}>编辑组合资源</button>}{object.compositionId && onDetach && <button className="small-button" onClick={onDetach}>转为本地组合</button>}</div>}
+    <div className="visual-inspector-tabs" role="tablist" aria-label="片段属性分类" data-particle-tabs={isParticle || undefined}>{tabs.map(([id, name], index) => <button type="button" role="tab" id={`${tabId}-${id}`} key={id} aria-selected={tab === id} aria-controls={tab === id ? `${tabId}-panel` : undefined} tabIndex={tab === id ? 0 : -1} onClick={() => setTab(id)} onKeyDown={event => {
+      const next = event.key === 'ArrowLeft' ? (index + tabs.length - 1) % tabs.length : event.key === 'ArrowRight' ? (index + 1) % tabs.length : event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : -1;
+      if (next < 0) return;
+      event.preventDefault(); event.stopPropagation(); setTab(tabs[next][0]);
+      event.currentTarget.parentElement?.querySelectorAll('button')[next]?.focus();
+    }}>{name}</button>)}</div>
+    <div role="tabpanel" id={`${tabId}-panel`} aria-labelledby={`${tabId}-${tab}`}>
+    {showLocate && (tab === 'basic' || tab === 'particles') && !enabled && view.until > view.at && <button className="visual-locate" onClick={() => onSeek(view.at + Math.min(.01, (view.until - view.at) / 2))}>定位到片段，调整当前画面</button>}
+    {isParticle && tab === 'particles' && <ParticleInspector project={project} object={object} onChange={onEffects} controlled={computed} regionReadOnly={insideCompositionResource(view)} variableAction={variableAction} preview={{ duration: view.until - view.at, seek: localTime => onSeek(view.at + localTime) }}
+      sourceImpact={next => compositionParticleSourceImpact(graph, view, next)} onTypography={() => setTab('basic')} onBoundEdit={(key, value) => {
+        const keys = particleRegionKeys(object), axis = (Object.keys(keys) as ParticleRegionAxis[]).find(axis => keys[axis] === key);
+        if (axis && typeof value === 'number') { onRegionChange({ [axis]: value }); return true; }
+        const field = fields.find(item => item.key === key), binding = parameterIndex.bindings.get(key);
+        if (!field || !binding?.pinId || !(binding.input || binding.publicPath || Object.hasOwn(view.node.properties, binding.pinId))) return false;
+        onParameterValue(field, typeof value === 'number' ? particleSourceClockValue(key, value, view.scale) : value);
+        return true;
+      }} />}
     {tab === 'basic' && <>
-      {!enabled && <button className="visual-locate" onClick={() => onSeek(view.at + Math.min(.01, (view.until - view.at) / 2))}>定位到片段，调整当前画面</button>}
-      <TimelineVisualClipEditor project={project} object={object} linked={computed} linkedHint="此属性由组件连线控制。" assetUrl={assetUrl} onChange={onChange} onTextEffectChange={(key, value) => {
+      <TimelineVisualClipEditor project={project} object={object} linked={computed} lockedPose={lockedPose} variableAction={variableAction} assetUrl={assetUrl} onChange={onChange} onTextEffectChange={(key, value) => {
         const field = fields.find(item => item.key === 'textEffects_' + key);
         if (field && !computed.has('object_' + field.key)) onParameterValue(field, value);
       }} time={local} keyframesEnabled={enabled} onPoseChange={onPose} onToggleKeyframe={onKeyframe} onSeek={at => onSeek(view.at + at)} />
@@ -51,27 +122,12 @@ export function VisualClipInspector({ project, graph, view, assetUrl, time, onSe
     </>}
     {tab === 'animation' && <div className="visual-effects">
       {object.content === 'group' && <label className="visual-retime"><input type="checkbox" aria-label="快进时跳过此演出" checked={object.chapterPresentation ?? false} onChange={event => onChange({ chapterPresentation: event.target.checked })} />快进时跳过此演出</label>}
-      <div className="visual-animation-presets" aria-label="添加动画"><button onClick={() => animate('fade')}><Sparkles size={14} />淡入淡出</button><button onClick={() => animate('slide')}>滑入</button>{['text', 'image'].includes(object.content) && <button onClick={() => animate('ink')}>笔触消散</button>}</div>
+      <div className="visual-animation-presets" aria-label="添加动画"><button disabled={lockedPose.has('opacity')} title={lockedPose.has('opacity') ? '不透明度由变量或蓝图连线控制' : undefined} onClick={() => animate('fade')}><Sparkles size={14} />淡入淡出</button><button disabled={lockedPose.has('x')} title={lockedPose.has('x') ? '水平位置由变量或蓝图连线控制' : undefined} onClick={() => animate('slide')}>滑入</button>{['text', 'image'].includes(object.content) && <button disabled={inkLocked} title={inkLocked ? '水平位置或消散属性由变量或蓝图连线控制' : undefined} onClick={() => animate('ink')}>笔触消散</button>}</div>
       {onGlyphParticles && ['text', 'image'].includes(object.content) && <button className="visual-glyph-create" onClick={onGlyphParticles}>从此{object.content === 'text' ? '文字' : '图片'}生成粒子</button>}
-      {(object.content === 'text' || object.glyphParticles?.source === 'text') && <p className="muted">字体、颜色和排版在“基础”页设置。</p>}
-      <VisualObjectEditor project={project} object={object} effectsOnly textAppearanceInBasics onChange={onEffects} start={view.at} onSeek={onSeek} />
+      <VisualObjectEditor project={project} object={object} effectsOnly lockedPose={lockedPose} variableAction={variableAction} computed={computed} boundEffects={boundEffects} textAppearanceInBasics onChange={onEffects} start={view.at} onSeek={onSeek} />
     </div>}
-    {tab === 'parameters' && <div className="visual-parameters" aria-label="片段可替换参数">
-      <p className="muted">公开后可在上层替换；组合参数可继续向外传递。</p>
-      {fields.map(field => {
-        const binding = compositionFieldBinding(graph, view, field.path), parameter = field.path[0] === 'parameterValues' ? object.parameters?.find(item => item.id === field.path[1]) : undefined;
-        const value = parameter ? object.parameterValues?.[parameter.id] ?? parameter.defaultValue : visualValue(object, field.path) as VariableValue ?? field.value;
-        const assetKind = visualAssetKind(view.object, field.path);
-        const parent = view.path.length ? visualAtPath(view.root, view.path.slice(0, -1)) : undefined;
-        const shared = parent?.parameters?.filter(item => item.dataType === field.type && (field.type !== 'asset' || visualAssetKind(parent, ['parameterValues', item.id]) === assetKind)) ?? [];
-        return <div className="visual-parameter-row" data-parameter-key={field.key} key={field.key}>
-          {parameter && onRenameParameter ? <input aria-label={'组合参数名称 ' + parameter.name} value={parameter.name} onChange={event => onRenameParameter(parameter.id, event.target.value)} /> : <strong>{field.name}</strong>}
-          <fieldset disabled={binding.computed}>{field.type === 'asset' ? <AssetReferenceInput project={project} kind={assetKind} label={'参数值 ' + field.name} value={String(value || '') || undefined} empty="使用默认素材" onChange={value => onParameterValue(field, value ?? '')} /> : field.type === 'number' ? <NumberInput aria-label={'参数值 ' + field.name} value={Number(value)} step={.1} onChange={event => onParameterValue(field, Number(event.target.value))} /> : field.type === 'boolean' ? <input aria-label={'参数值 ' + field.name} type="checkbox" checked={Boolean(value)} onChange={event => onParameterValue(field, event.target.checked)} /> : <input aria-label={'参数值 ' + field.name} value={String(value)} onChange={event => onParameterValue(field, event.target.value)} />}</fieldset>
-          <div className="visual-parameter-actions">{binding.input ? <span>时间轴 · {binding.input.name}</span> : binding.publicPath ? <span>已公开到上层组合</span> : <button className="small-button" disabled={binding.computed} onClick={() => onExpose({ ...field, value })}><Diamond size={12} />公开到{view.path.length ? '上层组合' : '时间轴'}</button>}{parameter && onRemoveParameter && <button className="small-button danger-text" aria-label={'移除组合参数 ' + parameter.name} onClick={() => onRemoveParameter(parameter.id)}>移除</button>}</div>
-          {!!shared.length && !binding.publicPath && <select aria-label={'关联已有参数 ' + field.name} value="" disabled={binding.computed} onChange={event => { if (event.target.value) onExpose({ ...field, value }, event.target.value); }}><option value="">关联上层已有参数…</option>{shared.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select>}
-        </div>;
-      })}
-      {object.content === 'group' && !object.parameters?.length && <p className="muted">进入组合，选中图片或文字，在这里公开需要替换的属性。</p>}
-    </div>}
+    {tab === 'parameters' && <VisualClipParameters project={project} graph={graph} view={view} index={parameterIndex} variableAction={variableAction} onExpose={onExpose} onParameterValue={onParameterValue}
+      onRemoveParameter={object.compositionId ? undefined : onRemoveParameter} onRenameParameter={object.compositionId ? undefined : onRenameParameter} />}
+    </div>
   </div>;
 }

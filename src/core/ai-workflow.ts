@@ -1,5 +1,6 @@
 import { cloneData } from "./project-mutation";
 import { projectSchema, type Project } from './model';
+import { canStoreUiTemplates, iconScaleFormat, pageAndBindingFormat, requireProjectFormat } from './project-format';
 import { assertNoNewAiProjectErrors } from './ai-project-validation';
 import { assertTimelineEditDoesNotOverlap } from './timeline-edit-validation';
 import { aiLines } from './ai';
@@ -61,6 +62,9 @@ export function applyAiWorkflow(project: Project, proposal: AiWorkflowProposal):
     if (parsed[field] === undefined) delete (next as Record<string, unknown>)[field];
     else Object.assign(next, { [field]: cloneData(parsed[field]) });
   }
+  if (fields.some(field => field === 'exportSettings')) requireProjectFormat(next, iconScaleFormat(next.exportSettings));
+  requireProjectFormat(next, pageAndBindingFormat(next));
+  if (!canStoreUiTemplates(next)) requireProjectFormat(next, 2);
   // A valid proposal can become invalid when only its changed fields are merged.
   // Preserve unchanged draft issues that were already accepted by this workflow.
   const merged = projectSchema.safeParse(next);

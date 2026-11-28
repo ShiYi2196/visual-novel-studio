@@ -261,8 +261,8 @@ async function installNativeGates() {
           state.holdConfig = false; state.heldConfig = true;
           await new Promise<void>(resolve => { state.configRelease = resolve; }); state.heldConfig = false;
         }
-        if (channel === 'studio:discover-assets' && state.holdDiscoveryName && result?.project?.assets.some((asset: { name: string }) => asset.name === state.holdDiscoveryName)) {
-          state.holdDiscoveryName = undefined; state.heldDiscovery = true; state.heldDiscoveryAssetNames = result.project.assets.map((asset: { name: string }) => asset.name);
+        if (channel === 'studio:discover-assets' && state.holdDiscoveryName && result?.assets.some((asset: { name: string }) => asset.name === state.holdDiscoveryName)) {
+          state.holdDiscoveryName = undefined; state.heldDiscovery = true; state.heldDiscoveryAssetNames = result.assets.map((asset: { name: string }) => asset.name);
           await new Promise<void>(resolve => { state.discoveryRelease = resolve; }); state.heldDiscovery = false;
         }
         if (channel === 'studio:ai-config-save') state.configResponses++;

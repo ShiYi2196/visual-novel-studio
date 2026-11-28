@@ -8,7 +8,7 @@ import { createProject, projectSchema, type Project } from '../src/core/model';
 import { projectToText } from '../src/core/text-script';
 import { compileProject } from '../src/runtime/compiler';
 import { launchDesktopFixture } from './lib/desktop-fixture';
-import { openDisclosure } from './lib/ui-disclosures';
+import { createUiDesignObject, editUiDesignMember } from './lib/ui-design-controls';
 import { cleanVerificationDirectories } from './lib/verification-cleanup';
 
 const root = path.resolve('.'), output = path.join(root, 'artifacts/asset-parameters-editor', new Date().toISOString().replaceAll(':', '-'));
@@ -52,13 +52,12 @@ try {
   report.checks.push('从参数集“素材”菜单添加图片参数，初始值在资源浏览器中选择，列表显示素材名，不出现玩家控件设置。');
 
   await page.locator('[data-workspace-tab="ui"]').click();
-  await page.getByRole('button', { name: '添加组件', exact: true }).click();
-  await page.getByLabel('添加组件菜单', { exact: true }).getByRole('button', { name: '图片', exact: true }).click();
+  const imageOwner = await createUiDesignObject(page, 'image');
+  const imageMember = await editUiDesignMember(page, imageOwner, { group: 'content' });
   await page.getByLabel('图片来源', { exact: true }).selectOption({ label: '参数：头像' });
   await expect(page.getByText('参数为空时显示', { exact: true })).toBeVisible();
   await expect(page.locator(`.ui-canvas [data-ui-image-source="${imageA.id}"]`)).toHaveCount(1);
   await visibleImage(imageA.id);
-  await openDisclosure(page, '内容与素材');
   await page.screenshot({ path: path.join(output, '02-bound-image.png') });
   await page.getByRole('button', { name: '保存界面', exact: true }).click();
   await page.getByRole('button', { name: '保存工程', exact: true }).click(); await expect(page.locator('.dirty-dot')).toHaveCount(0);
@@ -76,7 +75,7 @@ try {
   await page.screenshot({ path: path.join(output, '03-canvas-follows-parameter.png') });
   await page.getByRole('button', { name: '保存工程', exact: true }).click(); await expect(page.locator('.dirty-dot')).toHaveCount(0);
   const final = projectSchema.parse(await saved());
-  const component = final.ui.components.find(item => item.kind === 'image');
+  const component = final.ui.components.find(item => item.id === imageMember && item.objectId === imageOwner);
   assert.equal(component?.assetParameterId, variable!.id);
   assert.notEqual(component?.assetId, imageB.id);
   assert.equal(final.variables.find(item => item.id === variable!.id)?.initial, imageB.id);

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { defaultPageParts } from './default-page-parts';
 import { createBlueprintInvocationFixture } from './blueprint-invocation-fixture';
 import { blueprintNodeDefaults, blueprintPin, connectBlueprintPins, createBlueprintGraph, synchronizeBlueprintSignatures } from '../../src/core/blueprint';
 import type { BlueprintGraph, BlueprintNode, UiComponent, VariableValue } from '../../src/core/model';
@@ -70,7 +71,7 @@ export function createBlueprintStateFixture() {
     chain(g, event, localWrite, pageWrite, localCapture, call, capture, pageCapture);
     return g;
   };
-  root.components[1].y = .88;
+  defaultPageParts(root).closeObject.y = .88;
   const rootIncrement = button('state_root_increment', '页面状态 +1', 'custom', .07, .74, .26); root.components.push(rootIncrement); installCounter(root.id, rootIncrement);
   const childIncrement = button('state_child_increment', '子页面状态 +1', 'custom', .35, .5); childA.components.push(childIncrement); installCounter(childA.id, childIncrement);
   project.ui.pages = { ...project.ui.pages, preferences: { layout: 'custom' } };

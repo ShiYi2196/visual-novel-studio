@@ -15,14 +15,19 @@ export function matches(condition: Condition, values: Record<string, VariableVal
 
 /** Find a valid route to an authoring target, tracking calls and deterministic variables. */
 export function previewRoute(project: Project, targetId: string, preferences: PreviewRouteChoices = {}, expandActions = createPreviewActionExpander(project)) {
-  type Candidate = { id: string; path: StoryNode[]; stack: string[]; context: ReturnType<typeof previewActionContext>; sceneId?: string; choices: string[]; decisions: PreviewRouteDecision[] };
+  type Candidate = { id: string; parent?: number; stack: string[]; context: ReturnType<typeof previewActionContext>; sceneId?: string; choices: string[]; decisions: PreviewRouteDecision[] };
   const nodes = new Map(project.nodes.map(node => [node.id, node]));
-  const pending: Candidate[] = [{ id: project.entryId, path: [], stack: [], context: previewActionContext(project), choices: [], decisions: [] }];
+  const pending: Candidate[] = [{ id: project.entryId, stack: [], context: previewActionContext(project), choices: [], decisions: [] }];
   const visited = new Set<string>();
+  const hasPreferences = Object.keys(preferences).length > 0;
   for (let cursor = 0; cursor < pending.length && cursor < 4096; cursor++) {
     const current = pending[cursor], node = nodes.get(current.id); if (!node) continue;
-    if (node.id === targetId) return { nodes: [...current.path, node], choices: current.choices, decisions: current.decisions, incomplete: current.context.incomplete };
-    const signature = JSON.stringify([node.id, current.stack, current.context.variables, [...current.context.actors], current.context.incomplete, current.sceneId, Object.keys(preferences).length ? current.decisions.map(item => item.key) : undefined]);
+    if (node.id === targetId) {
+      const path: StoryNode[] = [];
+      for (let parent: number | undefined = cursor; parent !== undefined; parent = pending[parent].parent) path.push(nodes.get(pending[parent].id)!);
+      return { nodes: path.reverse(), choices: current.choices, decisions: current.decisions, incomplete: current.context.incomplete };
+    }
+    const signature = JSON.stringify([node.id, current.stack, current.context.variables, [...current.context.actors], current.context.incomplete, current.sceneId, hasPreferences ? current.decisions.map(item => item.key) : undefined]);
     if (visited.has(signature)) continue; visited.add(signature);
     const context = { ...current.context, variables: { ...current.context.variables }, actors: new Map(current.context.actors) };
     let sceneId = current.sceneId;
@@ -36,13 +41,13 @@ export function previewRoute(project: Project, targetId: string, preferences: Pr
         context.speakerId = line.speakerId;
         const entry = sceneId !== node.sceneId ? [...(scene?.entryActions ?? []), ...(scene?.blueprintId ? [{ kind: 'blueprint' as const, blueprintId: scene.blueprintId }] : [])] : [];
         sceneId = node.sceneId;
-        expandActions([...entry, ...line.actions], context);
+        if (entry.length || line.actions.length) expandActions([...entry, ...line.actions], context);
         if (!line.silent) for (const [id, actor] of context.actors) if (actor.lifetime === 'line') context.actors.delete(id);
       }
     }
     if (node.kind === 'jump' && node.sceneTransition) sceneId = undefined;
-    if (node.kind === 'minigame' && node.template === 'custom') context.incomplete = true;
-    const enqueue = (id: string | undefined, stack = current.stack, choice?: string, decision?: PreviewRouteDecision) => { if (id && stack.length <= 32 && pending.length < 4096) pending.push({ id, path: [...current.path, node], stack, context, sceneId, choices: choice ? [...current.choices, choice] : current.choices, decisions: decision ? [...current.decisions, decision] : current.decisions }); };
+    if (node.kind === 'minigame' && (node.template === 'custom' || node.template === 'preset')) context.incomplete = true;
+    const enqueue = (id: string | undefined, stack = current.stack, choice?: string, decision?: PreviewRouteDecision) => { if (id && stack.length <= 32 && pending.length < 4096) pending.push({ id, parent: cursor, stack, context, sceneId, choices: choice ? [...current.choices, choice] : current.choices, decisions: decision ? [...current.decisions, decision] : current.decisions }); };
     const branch = (options: { id: string; label: string; target?: string }[]) => {
       const key = `${node.id}:${current.decisions.filter(item => item.nodeId === node.id).length}`;
       const available = options.filter(option => option.target);

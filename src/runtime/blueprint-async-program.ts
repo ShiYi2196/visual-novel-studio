@@ -1,7 +1,8 @@
 import { uiControlOptionExecutionPin } from '../core/ui-control-options';
 import { uiControlOptionEditExpression } from './ui-control-options-runtime';
 import { uiPropertyWriteExpression } from './ui-property-batch-runtime';
-import type { BlueprintGraph, BlueprintNode, BlueprintPin, Project, VariableValue } from '../core/model';
+import type { BlueprintGraph, BlueprintNode, BlueprintPin, BlueprintValue, Project } from '../core/model';
+import { blueprintConfirmationCall } from './blueprint-confirmation';
 import { projectGraphs } from '../core/project-resources';
 import { blueprintTaskProblems, isBlueprintTaskLaunch, isBlueprintModuleCall, blueprintTaskScope, blueprintTaskPageId, blueprintTaskOperationSupported } from '../core/blueprint-tasks';
 import { blueprintFlowControlInitial, blueprintFlowControlScope, blueprintFlowControlPageId, isBlueprintFlowControl } from '../core/blueprint-flow-control';
@@ -10,11 +11,12 @@ import { blueprintStateVariable, blueprintStateScope, blueprintStatePageId } fro
 import { blueprintInvocationDefaults } from './blueprint-invocation-runtime';
 import { variableReference } from './expressions';
 import { pythonLiteral as py, pythonBlockLiteral } from './literals';
+import { blueprintMusicChannel } from '../core/music-tracks';
 
 type Expression = (graph: BlueprintGraph, node: BlueprintNode, pin: string) => string | undefined;
 /** The normal compiler supplies its data resolver, so lazy logic and typed
  * numeric/reference reads cannot diverge in tasks. Only exec suspension differs. */
-export function createBlueprintAsyncProgram(project: Project, expression: Expression): string {
+export function createBlueprintAsyncProgram(project: Project, expression: Expression, registerMusicChannel = (channel: string) => channel): string {
   const graphs = projectGraphs(project), byId = new Map(graphs.map(graph => [graph.id, graph]));
   const selected = new Set<string>(), metadata = new Set<string>();
   const include = (id: string) => { if (selected.has(id)) return; selected.add(id); metadata.add(id); for (const node of byId.get(id)?.nodes ?? []) if (isBlueprintModuleCall(node.type)) include(String(node.properties.graphId ?? '')); };
@@ -23,16 +25,24 @@ export function createBlueprintAsyncProgram(project: Project, expression: Expres
   const definitions = Object.fromEntries(graphs.filter(graph => metadata.has(graph.id)).map(graph => {
     const links: Record<string, Record<string, string[]>> = {};
     for (const link of graph.links) if (graph.nodes.find(node => node.id === link.fromNodeId)?.pins.some(pin => pin.id === link.fromPinId && pin.dataType === 'exec')) (links[link.fromNodeId] ??= {})[link.fromPinId] = [link.toNodeId, link.toPinId];
-    return [graph.id, { inputs: pins(graph.exposedInputs), outputs: pins(graph.exposedOutputs), defaults: blueprintInvocationDefaults(graph, byId), entry: graph.nodes.find(node => node.type === 'event')?.id, links, problem: selected.has(graph.id) ? blueprintTaskProblems(project, graph.id).map(problem => problem.message).join(' / ') : '此模块未用作任务入口。' }];
+    return [graph.id, { inputs: pins(graph.exposedInputs), outputs: pins(graph.exposedOutputs), defaults: blueprintInvocationDefaults(graph, byId), entry: graph.script ? '__script' : graph.nodes.find(node => node.type === 'event')?.id, links, problem: selected.has(graph.id) ? blueprintTaskProblems(project, graph.id).map(problem => problem.message).join(' / ') : '此模块未用作任务入口。' }];
   }));
   const lines = ['init python:', '    vn_bp_async_graphs = ' + pythonBlockLiteral(definitions, 1), '    vn_bp_async_steps = {}'];
   const emit = (line: string) => lines.push('        ' + line);
+  for (const graph of graphs.filter(graph => selected.has(graph.id) && graph.script)) {
+    const name = 'vn_bp_async_script_' + graph.id;
+    lines.push('    def ' + name + '(entry):');
+    emit('result = vn_script_execute(' + py(graph.id) + ', vn_bp_frame.get("arguments", {}))');
+    if (graph.exposedOutputs.length) emit('vn_bp_capture_local(' + py('vn_bp_out_' + graph.id + '_result') + ', result)');
+    emit('return ("return",)');
+    lines.push('    vn_bp_async_steps[(' + py(graph.id) + ', "__script")] = ' + name);
+  }
   for (const graph of graphs.filter(graph => selected.has(graph.id))) for (const node of graph.nodes.filter(node => node.pins.some(pin => pin.dataType === 'exec'))) {
     const name = 'vn_bp_async_node_' + graph.id + '_' + node.id;
     lines.push('    def ' + name + '(entry):');
     for (const pin of graph.exposedInputs) emit('vn_bp_in_' + graph.id + '_' + pin.id + ' = vn_bp_frame.get("arguments", {}).get(' + py(pin.id) + ', ' + py(pin.defaultValue) + ')');
     emit('vn_bp_event_values = {}');
-    const value = (pin: string, fallback?: VariableValue) => expression(graph, node, pin) ?? py(fallback);
+    const value = (pin: string, fallback?: BlueprintValue) => expression(graph, node, pin) ?? py(fallback);
     const capture = (slot: string, expression: string, prefix = '') => emit(prefix + 'vn_bp_capture_local(' + py(slot) + ', ' + expression + ')');
     const local = (slot: string) => 'vn_bp_local(' + py(slot) + ')';
     const next = (pins = [node.type === 'editUiControlOptions' ? uiControlOptionExecutionPin(node) : 'exec_out']) => emit('return ("next", ' + py(pins) + ')');
@@ -45,6 +55,9 @@ export function createBlueprintAsyncProgram(project: Project, expression: Expres
       const variable = project.variables.find(item => item.id === node.properties.variableId);
       const condition = expression(graph, node, 'condition') ?? (variable ? variableReference(project, variable.id) + ' == ' + py(node.properties.value ?? variable.initial) : py(node.properties.condition ?? true));
       emit('return ("next", ["true" if vn_bp_boolean(' + condition + ', "分支条件") else "false"])');
+    } else if (node.type === 'confirmMessage') {
+      const outputDefaults = Object.fromEntries(node.pins.filter(pin => pin.direction === 'output' && pin.id.startsWith('out_')).map(pin => [pin.id.slice(4), pin.defaultValue]));
+      emit(`return ("confirm", ${blueprintConfirmationCall(node, pin => expression(graph, node, pin))}, ${py(outputDefaults)})`);
     } else if (node.type === 'switchValue') {
       const definition = blueprintChoiceDefinition(node);
       emit('return ("next", [vn_bp_choice_match(' + value('key') + ', ' + py(definition.keyType) + ', ' + py((definition.cases ?? []).map(item => [item.id, item.key])) + ')])');
@@ -103,8 +116,9 @@ export function createBlueprintAsyncProgram(project: Project, expression: Expres
         stopUiAnimationPlayback: 'vn_ui_stop_playback(' + py(node.properties.animationId ?? '') + ', ' + value('finish', false) + ')',
         setPlayerPreference: 'vn_preference_set(' + [py(node.properties.preference), value('value'), value('characterId')].join(', ') + ')',
         playSound: 'renpy.music.play(vn_bp_asset(' + value('assetId') + ', "audio"), channel=' + py(node.properties.channel ?? 'sound') + ', loop=' + value('loop', false) + ') if ' + value('assetId', '') + ' else None',
-        playMusic: 'renpy.music.play(vn_bp_asset(' + value('assetId') + ', "audio"), channel="music", loop=' + value('loop', true) + ', fadein=vn_bp_number(' + value('fade', .3) + ', 0, None, "音乐淡入秒数")) if ' + value('assetId', '') + ' else None',
-        stopMusic: 'renpy.music.stop(channel=' + py(node.properties.channel ?? 'music') + ', fadeout=vn_bp_number(' + value('fade', .3) + ', 0, None, "声音淡出秒数"))',
+        playMusic: 'renpy.music.play(vn_bp_asset(' + value('assetId') + ', "audio"), channel=' + py(registerMusicChannel(blueprintMusicChannel(node))) + ', loop=' + value('loop', true) + ', fadein=vn_bp_number(' + value('fade', .3) + ', 0, None, "音乐淡入秒数")) if ' + value('assetId', '') + ' else None',
+        stopMusic: 'renpy.music.stop(channel=' + py(registerMusicChannel(blueprintMusicChannel(node))) + ', fadeout=vn_bp_number(' + value('fade', .3) + ', 0, None, "声音淡出秒数"))',
+        setMusicVolume: 'vn_bgm_set_volume(vn_bp_number(' + value('volume', 1) + ', 0, 1, "背景音乐音量"), vn_bp_number(' + value('fade', 0) + ', 0, None, "音量渐变秒数"), ' + py(registerMusicChannel(blueprintMusicChannel(node))) + ')',
         playUiVideo: 'vn_ui_video_control(' + value('componentId') + ', "play", ' + value('restart', false) + ')',
         pauseUiVideo: 'vn_ui_video_control(' + value('componentId') + ', "pause", ' + value('paused', true) + ')',
         stopUiVideo: 'vn_ui_video_control(' + value('componentId') + ', "stop")',

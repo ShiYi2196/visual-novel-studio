@@ -4,7 +4,7 @@ import { uiImageEvents } from '../core/ui-image';
 import type { Project, UiComponent } from '../core/model';
 import { uiProperties, uiPropertyApplies, uiPropertySources, uiOperations, uiOperationApplies, type UiProperty } from '../core/ui-properties';
 import { uiControlValueType, uiTextInput } from '../core/ui-control-events';
-import { uiPropertyControlFor, uiPropertyControlSourceProblem } from '../core/ui-property-control';
+import { uiPropertyControlFor, uiPropertyControlSourceName, uiPropertyControlSourceProblem } from '../core/ui-property-control';
 
 /** The same capability definitions used by graph fields and runtime validation. */
 export function UiPropertyCapabilities({ project, component, embedded = false }: { project: Project; component: UiComponent; embedded?: boolean }) {
@@ -16,12 +16,11 @@ export function UiPropertyCapabilities({ project, component, embedded = false }:
     <p className="ui-field-help" aria-label="控件蓝图操作">操作：{uiOperations.filter(operation=>uiOperationApplies(project,component,operation.id)).map(operation=>operation.name).join('、')}。</p>
     <dl>{properties.map(([property, info]) => {
       const target = uiPropertyControlFor(project, component, property), following = target?.control.mode === 'follow';
-      const parameter = target && project.variables.find(item => item.id === target.control.parameterId);
       const problem = target && uiPropertyControlSourceProblem(project, component, property, target.control);
       return <div key={property} data-ui-property-capability={property}>
         <dt>{info.name}<span>{problem ? '来源待修复' : !info.writable ? '只读' : following ? '读取 / 单项重置 · 参数控制' : target ? '读 / 写回参数 / 单项重置' : '读 / 写 / 单项重置'}</span></dt>
         <dd>{[info.unit, info.min !== undefined || info.max !== undefined ? '范围：' + (info.min ?? '不限') + '～' + (info.max ?? '不限') : undefined, info.resource ? '引用素材：' + info.resource : undefined, info.animated ? following ? '动画受参数控制限制' : target ? '动画写回参数' : '可动画' : undefined].filter(Boolean).join(' · ')}</dd>
-        <dd>{problem ? '原参数关联已保留，请在此属性的右键菜单中修复来源或恢复默认设置。' : target ? `${following ? '单向跟随' : '双向同步'}参数“${parameter?.name ?? target.control.parameterId}”。${following ? '蓝图不能直接写入此属性；需要改变时请修改来源参数。' : '蓝图和玩家对这一项的改动写回参数，共享此参数的属性随之更新。'}重置保留关联与参数值。` : uiPropertySources(component, property).join(' → ')}</dd>
+        <dd>{problem ? '原参数关联已保留，请在此属性的右键菜单中修复来源或恢复默认设置。' : target ? `${following ? '单向跟随' : '双向同步'}“${uiPropertyControlSourceName(project, target.control)}”。${following ? '蓝图不能直接写入此属性；需要改变时请修改来源。' : '蓝图和玩家对这一项的改动写回参数，共享此参数的属性随之更新。'}重置保留关联与来源值。` : uiPropertySources(component, property).join(' → ')}</dd>
         {problem && <dd role="status">{problem}</dd>}
         {info.description && <dd>{info.description}</dd>}
       </div>;

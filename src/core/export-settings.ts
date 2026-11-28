@@ -4,7 +4,8 @@ import type { Diagnostic, Project } from './model';
 const iconAppearance = {
   iconBackgroundMode: z.enum(['transparent', 'solid']).default('transparent'),
   iconBackground: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#202731'),
-  iconScale: z.number().min(.1).max(2).default(1),
+  // The editor displays a percentage; keep it representable without an artistic zoom limit.
+  iconScale: z.number().positive().max(Number.MAX_VALUE / 100).default(1),
   iconX: z.number().min(-1).max(1).default(0),
   iconY: z.number().min(-1).max(1).default(0),
 };

@@ -1,4 +1,5 @@
 import { cleanVerificationDirectories } from './lib/verification-cleanup';
+import { defaultPageParts } from './lib/default-page-parts';
 import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
@@ -25,9 +26,9 @@ try {
   const q = JSON.stringify, click = (id: string) => '    click id ' + q('vn_component_' + id) + ' pos (0.5, 0.5)';
   const start = ['    pause until screen "main_menu"', '    click id "vn_main_start" pos (0.5, 0.5)', '    pause until "准备检查状态控制节点。"'];
   const open = ['    run Jump(' + q('vn_node_' + f.interactive.id) + ')', '    pause until eval (' + q(root.id) + ' in vn_ui_open_pages)'];
-  const close = [click(root.components[1].id), '    pause until "状态控制页面已返回。"', '    assert eval (not vn_ui_open_pages and not vn_ui_page_sessions and not vn_ui_state_records)', '    assert eval (len(renpy.game.contexts) == 1 and vn_bp_frame is None and vn_bp_task is None and vn_bp_wait is None)'];
+  const close = [click(defaultPageParts(root).closeInput.id), '    pause until "状态控制页面已返回。"', '    assert eval (not vn_ui_open_pages and not vn_ui_page_sessions and not vn_ui_state_records)', '    assert eval (len(renpy.game.contexts) == 1 and vn_bp_frame is None and vn_bp_task is None and vn_bp_wait is None)'];
   const childOpen = [click('control_child'), '    pause until eval (' + q(child.id) + ' in vn_ui_open_pages)'];
-  const childClose = [click(child.components[1].id), '    pause until eval (' + q(child.id) + ' not in vn_ui_open_pages)'];
+  const childClose = [click(defaultPageParts(child).closeInput.id), '    pause until eval (' + q(child.id) + ' not in vn_ui_open_pages)'];
   const test = [
     'testsuite global:', '    before testcase:', '        $ _test.timeout = 8.0', '        $ _test.screenshot_directory = "tests/screenshots"', '        $ preferences.text_cps = 0',
     '    after testcase:', '        if eval not main_menu:', '            run MainMenu(confirm=False)', '        pause until screen "main_menu"', '    teardown:', '        exit', '',

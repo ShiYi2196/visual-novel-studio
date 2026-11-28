@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { defaultPageParts } from './lib/default-page-parts';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { createProject, newNode, type BlueprintGraph, type BlueprintNode } from '../src/core/model';
@@ -109,7 +110,7 @@ try {
     '    assert eval (' + q(startup.id) + ' in vn_ui_open_pages)',
     '    assert eval (not renpy.get_screen("main_menu"))',
     '    screenshot "safe-unreachable-capabilities.png"',
-    '    click id ' + q('vn_component_' + startup.components[1].id),
+    '    click id ' + q('vn_component_' + defaultPageParts(startup).closeInput.id),
     '    pause until screen "main_menu"',
     '    assert eval (not vn_ui_open_pages and not vn_ui_page_sessions)',
     '    assert eval (vn_var_safe_runs == 1)',
@@ -131,7 +132,7 @@ try {
     '    assert eval (vn_var_mini_shows == 1 and vn_var_final_value == 41)',
     '    assert eval (vn_minigame_context.get("didShow") is True)',
     '    screenshot "legacy-minigame-context.png"',
-    '    click id ' + q('vn_component_' + mini.components[1].id),
+    '    click id ' + q('vn_component_' + defaultPageParts(mini).closeInput.id),
     '    pause until "小游戏验证完成。"',
     '    assert eval (vn_minigame_result == "success")',
     '    assert eval (not vn_minigame_context and vn_minigame_finished is None)',

@@ -1,0 +1,101 @@
+import assert from 'node:assert/strict';
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { expect, type ElectronApplication, type Page } from '@playwright/test';
+import { gamePresetCall } from '../src/core/game-presets';
+import { createProject, newNode, type Project } from '../src/core/model';
+import { planExtension } from '../src/core/extensions';
+import { readExtensionFolder } from '../src/desktop/extension-library';
+import { parseProject, saveProject } from '../src/desktop/project-store';
+import { installedExecutable, launchDesktopFixture } from './lib/desktop-fixture';
+import { investigationPackage } from './lib/tide-archive-investigation';
+import { openStoryMode } from './lib/story-workspace';
+import { cleanVerificationDirectories } from './lib/verification-cleanup';
+
+if (installedExecutable) throw new Error('玩法预设验收仅使用隔离的开发版。');
+const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
+const parent = path.join(root, 'artifacts/game-preset-editor-2026-11-27');
+await fs.mkdir(parent, { recursive: true });
+const output = await fs.mkdtemp(path.join(parent, 'run-')), file = path.join(output, 'fixture/project.vns.json'), profile = path.join(output, 'profile');
+const checks: string[] = [], errors: string[] = [], pids: number[] = [];
+let app: ElectronApplication | undefined, page!: Page, failed: unknown;
+const button = (name: string) => page.getByRole('button', { name, exact: true });
+const library = () => page.getByRole('dialog', { name: '玩法预设', exact: true });
+const read = async () => parseProject(JSON.parse(await fs.readFile(file, 'utf8'))).project;
+const launch = async () => {
+  app = await launchDesktopFixture({ root, projectFile: file, profile }); page = await app.firstWindow();
+  const pid = app.process().pid; if (pid) pids.push(pid);
+  page.setDefaultTimeout(12_000); page.on('pageerror', reason => errors.push(reason.message));
+  await expect(page.locator('.project-title strong')).toHaveText('礁岸调查验收', { timeout: 45_000 });
+  assert.equal(path.resolve(fileURLToPath(page.url())), path.join(root, 'dist/index.html'));
+};
+const quit = async () => {
+  if (!app) return;
+  const owned = app, child = owned.process();
+  try {
+    await owned.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows().forEach(window => window.close()); });
+    await expect.poll(() => child.exitCode, { timeout: 15000 }).toBe(0);
+  } finally { if (child.exitCode === null) await owned.close(); app = undefined; }
+};
+const save = async () => { await button('保存工程').click(); await expect(page.locator('.dirty-dot')).toHaveCount(0); return read(); };
+
+try {
+  const source = await readExtensionFolder(path.join(root, 'resources/extensions', investigationPackage.id));
+  const target = createProject('礁岸调查验收');
+  target.variables.push({ id: 'recorded_clue', name: '鉴定记录', type: 'string', initial: '', persistent: false });
+  const plan = planExtension(target, { kind: 'install', packageId: investigationPackage.id }, source);
+  assert.ok(plan.canApply && plan.candidate, plan.problems.join('；'));
+  const project: Project = plan.candidate, preset = project.gamePresets![0];
+  const passage = project.nodes.find(node => node.kind === 'passage')!, call = newNode('minigame', passage.sceneId), result = newNode('passage', passage.sceneId), cancelled = newNode('passage', passage.sceneId);
+  assert.ok(passage.kind === 'passage' && call.kind === 'minigame' && result.kind === 'passage' && cancelled.kind === 'passage');
+  passage.lines[0].text = '灯塔的门开着。'; result.lines[0].text = '调查员收起了线索。'; cancelled.lines[0].text = '调查员空手离开。';
+  result.next = cancelled.next = passage.next; passage.next = call.id; Object.assign(call, { template: 'preset', presetId: preset.id, name: '调查信号室', success: result.id, failure: cancelled.id, cancel: cancelled.id });
+  project.nodes.push(call, result, cancelled); await fs.mkdir(path.dirname(file), { recursive: true }); await saveProject(file, project);
+  await launch(); await openStoryMode(page, 'script'); await button('玩法预设').click();
+  await expect(library().getByRole('heading', { name: preset.name })).toBeVisible(); await expect(library().getByRole('button', { name: '编辑预设', exact: true })).toHaveCount(0);
+  await library().getByRole('button', { name: '复制为作品预设' }).click();
+  const sheet = library().getByRole('group', { name: '现场勘查单', exact: true });
+  await expect(sheet.getByRole('heading')).toHaveText(['现场记录', '第一件物证', '第二件物证']);
+  await expect(sheet.getByRole('region', { name: '第一件物证' }).locator('textarea[aria-label="调查点一的线索"]')).toBeVisible();
+  await expect(sheet.getByRole('region', { name: '第一件物证' }).locator('input[aria-label="调查点一"]')).toBeVisible();
+  await library().locator('summary').filter({ hasText: '设计填写页' }).click();
+  await library().getByLabel('填写页标题', { exact: true }).fill('栈桥勘查单');
+  const secondSection = library().getByRole('region', { name: '编排分区 3' }); await secondSection.getByRole('button', { name: '上移分区' }).click();
+  const firstSection = library().getByRole('region', { name: '编排分区 3' }); await firstSection.locator('summary').filter({ hasText: '调查点一的线索' }).click();
+  await firstSection.getByRole('button', { name: '上移字段' }).click();
+  await library().locator('summary').filter({ hasText: '设计填写页' }).click();
+  const authoredSheet = library().getByRole('group', { name: '栈桥勘查单', exact: true });
+  await expect(authoredSheet.getByRole('heading')).toHaveText(['现场记录', '第二件物证', '第一件物证']);
+  await expect(authoredSheet.getByRole('region', { name: '第一件物证' }).getByRole('textbox').first()).toHaveAttribute('aria-label', '调查点一的线索');
+  await page.screenshot({ path: path.join(output, 'form.png') }); checks.push('包内声明式填写页按三区与长文本呈现；作者无需代码即可改页名并重排分区和输入');
+  await library().getByRole('textbox', { name: '预设名称' }).fill('栈桥的回声');
+  await library().getByRole('textbox', { name: '调查点一', exact: true }).fill('螺旋刻纹的钥匙');
+  await library().getByRole('textbox', { name: '调查点一的线索', exact: true }).fill('钥匙上留着南塔的沙粒。');
+  await library().getByRole('button', { name: '保存预设' }).click(); await expect(library().getByRole('heading', { name: '栈桥的回声' })).toBeVisible();
+  checks.push('随附预设只读，复制后从页面接口生成六项表单并保存调查点与线索');
+  await library().getByRole('button', { name: '新建预设' }).click(); await library().getByRole('textbox', { name: '预设名称' }).fill('另一处现场');
+  await library().getByRole('button', { name: '保存预设' }).click(); await library().getByRole('button', { name: '编辑预设' }).click();
+  await library().getByRole('textbox', { name: '预设说明' }).fill('明日再来。'); await library().getByRole('button', { name: '保存预设' }).click();
+  await library().getByRole('button', { name: '删除预设' }).click(); await library().getByRole('button', { name: '确认删除' }).click();
+  await expect(library().getByRole('navigation').getByRole('button', { name: '另一处现场' })).toHaveCount(0);
+  await library().getByRole('button', { name: '关闭玩法预设' }).click(); const edited = await save(), local = edited.gamePresets!.find(item => item.name === '栈桥的回声')!;
+  assert.equal(local.inputs?.first_clue, '钥匙上留着南塔的沙粒。'); assert.deepEqual(edited.gamePresets!.find(item => item.id === preset.id), preset);
+  checks.push('新建、编辑和删除本地预设不影响来源包');
+  await page.locator(`#node-${call.id} .node-summary`).click(); const fields = page.locator(`[data-module-inline-inspector="${call.id}"]`).getByRole('region', { name: '玩法调用设置' });
+  await fields.getByRole('combobox', { name: '调用玩法预设' }).selectOption(local.id);
+  await expect(fields.getByRole('group', { name: '栈桥勘查单' }).getByRole('heading')).toHaveText(['现场记录', '第二件物证', '第一件物证']);
+  await fields.getByRole('checkbox', { name: '自定 现场名称', exact: true }).check(); await fields.getByRole('textbox', { name: '现场名称', exact: true }).fill('雨后的栈桥');
+  await fields.getByRole('combobox', { name: '接收结果 取得的线索' }).selectOption('recorded_clue');
+  await page.screenshot({ path: path.join(output, 'call.png') }); const saved = await save();
+  const node = saved.nodes.find(item => item.id === call.id); assert.ok(node?.kind === 'minigame'); const resolved = gamePresetCall(saved, node);
+  assert.equal(resolved.inputs.heading, '雨后的栈桥'); assert.equal(resolved.inputs.first_point, '螺旋刻纹的钥匙'); assert.equal(resolved.outputs[0].variable.id, 'recorded_clue'); assert.equal(saved.gamePresets!.find(item => item.id === local.id)?.inputs?.heading, preset.inputs?.heading);
+  await fs.copyFile(file, path.join(output, 'saved-project.vns.json')); checks.push('剧本节点选用本地预设、单次覆盖标题、绑定线索结果并保存');
+  await quit(); await launch(); await button('玩法预设').click(); await library().getByRole('navigation').getByRole('button', { name: '栈桥的回声' }).click();
+  await expect(library().getByRole('button', { name: '删除预设' })).toBeDisabled(); await expect(library().getByText('调查信号室', { exact: true })).toBeVisible();
+  await page.screenshot({ path: path.join(output, 'library.png') }); await library().getByRole('button', { name: '关闭玩法预设' }).click();
+  checks.push('重启后保留修改，已引用预设禁止删除'); assert.deepEqual(errors, []);
+} catch (reason) { failed = reason; if (page && !page.isClosed()) await page.screenshot({ path: path.join(output, 'failure.png') }).catch(() => undefined); }
+finally { try { await quit(); } catch (reason) { failed ??= reason; } const cleanup = await cleanVerificationDirectories(output, ['fixture', 'profile']); if (cleanup.errors.length) failed ??= new Error(JSON.stringify(cleanup.errors)); await fs.writeFile(path.join(output, 'report.json'), JSON.stringify({ passed: !failed, checks, errors, failure: failed ? String(failed) : undefined, cleanup, pids }, null, 2)); }
+if (failed) throw failed;
+console.log(output);

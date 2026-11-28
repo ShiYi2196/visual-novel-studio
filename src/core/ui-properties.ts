@@ -3,8 +3,11 @@ import { uiVideoStatuses } from './ui-video';
 import { uiImageStatuses } from './ui-image';
 import { resolveUiLayout, uiLayoutObservation, isUiLayoutObservation, type UiLayoutGeometry } from './ui-layout';
 import { allUiComponents, effectiveUiComponents, type Asset, type Project, type UiComponent, type UiTheme, type VariableValue } from './model';
-import { uiComponentTheme, uiPageTheme } from './ui-page-settings';
+import { uiComponentTheme, uiPageInteractionTheme } from './ui-page-settings';
+import { isUiPageMedia } from './ui-page-media';
+import { uiButtonPropertyRemoved, uiButtonTooltipDefault } from './ui-button-behavior-state';
 import { uiControlDefinition, uiControlPropertyApplies, uiControlPropertyDefault, isUiControlValueProperty, isUiControlRangeProperty, type UiControlDefinition } from './ui-control-properties';
+import { uiTransformPropertyField } from './ui-transform-properties';
 
 export interface UiPropertyDefinition {
   name: string;
@@ -32,16 +35,17 @@ export interface UiPropertyDefinition {
 const define = (info: Pick<UiPropertyDefinition, 'name' | 'type' | 'initial' | 'path'> & Partial<UiPropertyDefinition>): UiPropertyDefinition => ({ readable: true, writable: true, bindable: true, animated: false, reset: 'field', preview: true, runtime: true, ...info });
 const textKinds: UiComponent['kind'][] = ['text', 'button'];
 const controlKinds: UiComponent['kind'][] = ['preference', 'preferenceChoice'];
-const boxKinds: UiComponent['kind'][] = ['text', 'button', 'panel', 'progress'];
-const framedKinds: UiComponent['kind'][] = [...boxKinds, 'image', 'video', 'spine'];
+const boxKinds: UiComponent['kind'][] = ['text', 'button', 'image', 'progress'];
+const framedKinds: UiComponent['kind'][] = [...boxKinds, 'video', 'spine'];
 const observed = (info: Pick<UiPropertyDefinition, 'name' | 'type' | 'initial'> & Partial<UiPropertyDefinition>) => define({ path: [], writable: false, bindable: false, reset: 'none', ...info });
 const image = (name: string, path: string[], kinds: UiComponent['kind'][] = ['button']) => define({ name, path, kinds, type: 'string', initial: '', resource: 'image' });
 const color = (name: string, field: string, initial: string, kinds = textKinds) => define({ name, path: ['style', field], type: 'string', initial, kinds, color: true });
 
 /** Stable IDs are shared by pins, field editors, diagnostics, preview and generated runtime. */
 export const uiProperties = {
-  visible: define({ name: '显示', type: 'boolean', initial: true, path: [] }),
-  enabled: define({ name: '启用', type: 'boolean', initial: true, path: [], kinds: ['button', 'preference', 'preferenceChoice'] }),
+  visible: define({ name: '显示', type: 'boolean', initial: true, path: ['visible'] }),
+  active: define({ name: '启用对象／组件', type: 'boolean', initial: true, path: ['active'], description: '停用时停止行为与媒体，并隐藏自身；停用对象时也停用其子树。只隐藏时不会因此停止纯逻辑。' }),
+  enabled: define({ name: '允许玩家操作', type: 'boolean', initial: true, path: [], kinds: ['button', 'preference', 'preferenceChoice'] }),
   selected: define({ name: '选中', type: 'boolean', initial: false, path: [], kinds: ['button'] }),
   hovered: observed({ name: '鼠标悬停（只读）', type: 'boolean', initial: false, kinds: ['button'], description: '当前页面实例上真实鼠标命中状态；隐藏、禁用或失去页面输入时为否。' }),
   pressed: observed({ name: '鼠标按下（只读）', type: 'boolean', initial: false, kinds: ['button'], description: '鼠标按住并仍在按钮内；程序赋值不能伪造点击。' }),
@@ -92,9 +96,9 @@ export const uiProperties = {
   anchorY: define({ name: '父内容区纵向锚点', type: 'number', initial: 0, path: ['layout', 'anchorY'], min: 0, max: 1 }),
   pivotX: define({ name: '自身横向轴心', type: 'number', initial: 0, path: ['layout', 'pivotX'], min: 0, max: 1 }),
   pivotY: define({ name: '自身纵向轴心', type: 'number', initial: 0, path: ['layout', 'pivotY'], min: 0, max: 1 }),
-  layoutRotation: define({ name: '控件整体旋转', type: 'number', initial: 0, path: ['layout', 'rotation'], unit: '顺时针角度', description: '围绕自身轴心旋转整个控件、子树和命中区域；与图片效果、Spine 内部变换分开。' }),
-  scaleX: define({ name: '控件整体横向缩放', type: 'number', initial: 1, path: ['layout', 'scaleX'], description: '负值镜像；0 不可见且不可命中。先缩放再旋转，不改变排列槽位。' }),
-  scaleY: define({ name: '控件整体纵向缩放', type: 'number', initial: 1, path: ['layout', 'scaleY'] }),
+  layoutRotation: define({ name: '控件整体旋转', type: 'number', initial: 0, path: ['layout', 'rotation'], unit: '顺时针角度', animated: true, description: '围绕自身轴心旋转整个控件、子树和命中区域；与图片效果、Spine 内部变换分开。' }),
+  scaleX: define({ name: '控件整体横向缩放', type: 'number', initial: 1, path: ['layout', 'scaleX'], animated: true, description: '负值镜像；0 不可见且不可命中。先缩放再旋转，不改变排列槽位。' }),
+  scaleY: define({ name: '控件整体纵向缩放', type: 'number', initial: 1, path: ['layout', 'scaleY'], animated: true }),
   layoutFlow: define({ name: '前景子项排列', type: 'string', initial: 'absolute', path: ['layout', 'flow'], options: { absolute: '自由布局', horizontal: '横向排列', vertical: '纵向排列' }, description: '仅排列创作的直接前景子项；隐藏项不占槽位，背景子项不随排列或滚动移动。复杂控件内部条目不受此设置影响。' }),
   layoutOrder: define({ name: '子项排列顺序', type: 'number', initial: 0, path: ['layout', 'order'], description: '同父级内排序；不改变绘制层级或编辑器列表顺序。' }),
   childGap: define({ name: '子项间距', type: 'number', initial: 0, path: ['layout', 'gap'], min: 0, unit: '画面像素' }),
@@ -194,7 +198,10 @@ export const uiProperties = {
 export type UiProperty = keyof typeof uiProperties;
 export function uiPropertyApplies(component: UiComponent, property: UiProperty, project?: Project, control?: UiControlDefinition): boolean {
   const info = uiProperties[property];
-  return !!info && (!info.kinds || info.kinds.includes(component.kind)) && (!project || uiControlPropertyApplies(control ?? uiControlDefinition(project, component), property));
+  if (isUiPageMedia(component)) return property === 'active' || (property === 'visible' && !!component.dialogueIndicator);
+  if (component.objectId && (['x', 'y', 'width', 'height', 'layer'].includes(property) || info?.path[0] === 'layout')) return false;
+  if (component.objectRoot && !(['visible', 'active', 'opacity', 'layer', 'x', 'y', 'width', 'height'].includes(property) || info?.path[0] === 'layout' || isUiLayoutObservation(property))) return false;
+  return !!info && (!info.kinds || info.kinds.includes(component.kind)) && !uiButtonPropertyRemoved(component, property) && (!project || uiControlPropertyApplies(control ?? uiControlDefinition(project, component), property));
 }
 export function uiPropertyWritable(property: string): boolean { return uiProperties[property as UiProperty]?.writable === true; }
 export function uiPropertyPinType(property: string) {
@@ -220,6 +227,7 @@ function uiLayoutDesignComponents(project: Project, component: UiComponent): UiC
 }
 export function uiPropertyDefault(project: Project, component: UiComponent, property: UiProperty, components?: readonly UiComponent[], control?: UiControlDefinition, resolvedTheme?: UiTheme): VariableValue {
   const info = uiProperties[property];
+  if (uiButtonPropertyRemoved(component, property)) return info.initial;
   let value: unknown = component;
   for (const key of info.path) value = value && typeof value === 'object' ? (value as Record<string, unknown>)[key] : undefined;
   if (info.path.length && value !== undefined && value !== null) return value as VariableValue;
@@ -249,7 +257,7 @@ export function uiPropertyDefault(project: Project, component: UiComponent, prop
   if (property === 'align') return component.kind === 'text' ? 'left' : 'center';
   if (property === 'background' && component.kind !== 'button' && component.kind !== 'progress') return '#00000000';
   if (property === 'enabled') return !component.disabled;
-  if (property === 'tooltip') return component.skin?.hideText ? component.text : '';
+  if (property === 'tooltip') return uiButtonTooltipDefault(component);
   if (property === 'hoverSound') return project.assets.find(asset => asset.kind === 'audio' && asset.id === (component.hoverSoundId === undefined ? theme.hoverSoundId : component.hoverSoundId))?.id ?? '';
   if (property === 'clickSound') return project.assets.find(asset => asset.kind === 'audio' && asset.id === (component.clickSoundId === undefined ? theme.clickSoundId : component.clickSoundId))?.id ?? '';
   return info.initial;
@@ -280,7 +288,7 @@ export function uiPropertyDefaults(project: Project, components: readonly UiComp
     const themeKey = owner + '/' + page;
     let theme = themes.get(themeKey);
     if (!theme) {
-      theme = uiPageTheme(owner === (project.ui.activeInstanceId ?? 'base') ? project : { ...project, ui: { ...project.ui, activeInstanceId: owner === 'base' ? undefined : owner } }, component.page === 'custom' ? page : 'ui:' + page);
+      theme = uiPageInteractionTheme(owner === (project.ui.activeInstanceId ?? 'base') ? project : { ...project, ui: { ...project.ui, activeInstanceId: owner === 'base' ? undefined : owner } }, component.page === 'custom' ? page : 'ui:' + page);
       themes.set(themeKey, theme);
     }
     const index = pageRanks.get(page) ?? 0; pageRanks.set(page, index + 1);
@@ -318,6 +326,7 @@ export function uiPropertyFallbacks(component: UiComponent, property: UiProperty
 
 export function uiPropertySources(component: UiComponent, property: UiProperty): string[] {
   const info = uiProperties[property], sources = [info.writable ? '设计默认值 / 方案继承' : '当前页面实例（只读）'];
+  if (component.objectRoot && component.transformInput && uiTransformPropertyField(property)) sources.push('整卡关联的页面变换只覆盖已填写的项；单项关联和实例覆盖优先。');
   if (isUiControlValueProperty(property)) sources.push('绑定源实时值；临时覆盖 / 修改绑定源由节点明确选择；用户改值解除本控件值覆盖');
   if (isUiControlRangeProperty(property)) sources.push('控件设计范围 / 绑定源范围；缩小只限制本控件显示，扩大或重置会重新显示原来源值');
   if (property === 'text' && component.binding) sources.push('系统文字绑定；只能临时覆盖显示，不修改系统来源');

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { createProject, projectSchema } from '../src/core/model';
 import { cloneData, mutateProject, projectEditSnapshot, projectReadSnapshot } from '../src/core/project-mutation';
 import { sameProjectValue, shareProjectBranches, singleProjectChange } from '../src/core/project-history';
-import { addParameter, createParameterControl, gameParametersId } from '../src/core/parameter-sets';
+import { addParameter, gameParametersId } from '../src/core/parameter-sets';
+import { createParameterControl } from '../src/core/ui-parameter-object-authoring';
 import { addInteractionBlueprintExample } from '../src/core/blueprint-examples';
 import { createBlueprintGraph, synchronizeBlueprintSignatures } from '../src/core/blueprint';
 

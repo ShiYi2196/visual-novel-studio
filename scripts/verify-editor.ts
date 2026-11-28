@@ -168,8 +168,14 @@ try {
   await page.screenshot({ path: path.join(output, 'ui-preferences-1280.png') });
   await page.locator('.ui-toolbar').getByRole('button', { name: '对话', exact: true }).click();
   await clickTab(page, '编辑当前对白');
-  await expect(page.getByLabel('文字内容', { exact: true })).toHaveValue('dialogue');
-  expect((await snapshot(page)).project.ui.components.some(component => component.page === 'say' && component.binding === 'dialogue')).toBe(true);
+  await expect(page.getByRole('combobox', { name: /^(文字内容|(?:默认)?文字来源)$/ })).toHaveCount(0);
+  await expect(page.getByRole('note', { name: '控制器来源' })).toContainText('当前对白');
+  const dialoguePage = (await snapshot(page)).project.ui.components.filter(component => component.page === 'say');
+  const dialogueRoute = dialoguePage.flatMap(component => component.controller?.routes ?? []).find(route => route.kind === 'text' && route.binding === 'dialogue');
+  expect(dialogueRoute).toBeDefined();
+  const receiver = dialoguePage.find(component => component.id === dialogueRoute?.targetId);
+  expect(receiver?.kind).toBe('text');
+  expect(receiver?.binding).toBeUndefined();
   projectSchema.parse((await snapshot(page)).project);
   await assertNoOverflow(page);
   checks.push('All five UI pages support native bindings: singleton choice list, six save slots, music preference, dialogue binding, and per-component style properties pass the project schema.');

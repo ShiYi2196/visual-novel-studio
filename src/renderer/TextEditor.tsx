@@ -4,6 +4,7 @@ import { isStandaloneNode } from '../core/standalone-performance';
 import { useStorySplit } from './StorySplit';
 import { textareaOffsetPoint } from './text-wrap-layout';
 import { ToolbarMenu } from './components';
+import './story-authoring-controls.css';
 import { TextColorSettings } from './TextColorSettings';
 import { currentScriptText } from '../core/script-text';
 import { plainTextMarkupRange, spanMarkupText, type TextMarkupSyntax } from '../core/text-spans';
@@ -24,6 +25,7 @@ import {
   Music2,
   LoaderCircle,
   Play,
+  Plus,
   RefreshCw,
   Settings2,
   Sparkles,
@@ -48,6 +50,7 @@ import {
   useRef,
   useState,
   type ChangeEvent,
+  type DragEvent,
   type ReactNode,
 } from "react";
 import {
@@ -56,9 +59,11 @@ import {
   type TextIssue,
   type TextParseResult,
 } from "../core/text-script";
-import { effectiveCharacter, variableAssetKind, type Diagnostic, type Project, type StageAction } from "../core/model";
-import { parameterAssetText } from "../core/parameter-sets";
-import { validateProject } from "../core/validate";
+import { effectiveCharacter, variableAssetKind, type BlueprintValue, type Diagnostic, type Project, type StageAction } from "../core/model";
+import { musicTrackLabel } from '../core/music-tracks';
+import { MusicTrackInput } from './MusicTrackField';
+import { parameterSuits } from "../core/game-data";
+import { parameterAssetFromText, parameterAssetText } from "../core/parameter-sets";
 import { diagnosticSourceLine, uniqueDiagnostics } from '../core/diagnostic-location';
 import { nodeNames } from "./editor";
 import { TextPreview, type TextPreviewSelection } from "./StoryPreview";
@@ -70,6 +75,11 @@ import { performanceTextDocument, performanceTextFolds } from '../core/text-perf
 import { createTextScriptReader, type TextScriptReader } from '../core/text-script-cache';
 import { performanceTargetAt, type PerformanceTarget } from '../core/performance-workspace';
 import { TextCodeSurface } from './TextCodeSurface';
+import { useTextareaSelection } from './useTextareaSelection';
+import { readStoryAssetDrag, useStoryAssetSession } from './story-asset-transfer';
+import { StoryAssetDropDialog } from './StoryAssetDropDialog';
+import { storyAssetLine, storyAssetOptions, storyAssetTextRows, writeStoryAssetDrop, type StoryAssetOption, type StoryAssetUse } from '../core/story-asset-drop';
+import type { PreviewSelection } from '../core/line-preview';
 import { foldTextDocument, visibleTextSections } from '../core/text-folding';
 import { commandGroup, storyTargetItems, textAssistance, type TextCompletion } from '../core/text-completion';
 import { TextAssistance } from './TextAssistance';
@@ -77,9 +87,10 @@ import type { StageCommit } from '../core/stage-edit';
 import type { Commit } from './editor';
 import { PassagePerformances } from './PassagePerformances';
 import { createPortal } from 'react-dom';
-import { actionText, projectToText, textCommandAction } from '../core/text-script';
-import { addPerformanceToLines, assignBlueprintGroup, availablePerformanceBlueprints, blueprintGroup, installPerformanceBlueprint, performanceFromText } from '../core/blueprint-authoring';
-import { BatchPerformance, EncapsulatePerformance } from './PerformanceTools';
+import { actionText, textCommandAction } from '../core/text-script';
+import { assignBlueprintGroup, availablePerformanceBlueprints, blueprintGroup, installPerformanceBlueprint, performanceFromText } from '../core/blueprint-authoring';
+import { applyQuickPerformancePlan } from '../core/quick-performance';
+import { QuickPerformance, EncapsulatePerformance, type PerformanceScopeChoice } from './PerformanceTools';
 import { BlueprintCallFields } from './BlueprintCallFields';
 import { blueprintCallName } from '../core/blueprint-names';
 import { BlueprintRenameDialog } from './BlueprintNaming';
@@ -89,6 +100,8 @@ import { commandPerformanceBlueprints } from '../core/builtin-performances';
 import { moveMenuIndex } from './menu-navigation';
 
 const emptyModuleDocument = textDocument('');
+const emptyModuleChapters = textChapters('');
+const noDiagnostics: Diagnostic[] = [];
 
 /**
  * The text editor deliberately keeps the source string controlled by App.
@@ -113,9 +126,10 @@ export interface TextEditorProps {
   preview?: (result: TextParseResult, source: string) => void | Promise<void>;
   previewBusy?: boolean;
   errors?: Array<Diagnostic | TextIssue>;
+  checkedDiagnostics?: Diagnostic[];
   onLocateDiagnostic?: (issue: Diagnostic) => void;
   onOpenEntrySettings?: () => void;
-  onAuthoringEdit?: (label: string, next: Project, source: string) => void;
+  onAuthoringEdit?: (label: string, next: Project, source: string, separate?: boolean) => false | void;
   onOpenBlueprint?: (id: string) => void;
   onOpenPerformance?: (target: PerformanceTarget) => void;
   onNotice?: (message: string) => void;
@@ -141,6 +155,7 @@ type CommandKey =
   | "sound"
   | "voice"
   | "stopMusic"
+  | "musicVolume"
   | "show"
   | "hide"
   | "hideInterface"
@@ -175,10 +190,11 @@ const COMMANDS: CommandDefinition[] = [
   { key: 'hideVisual', label: '隐藏对象', description: '按 ID 隐藏图片、视频或文字', icon: Square, needsPicker: true },
   { key: "jump", label: "跳转", description: "跳到章节、小章节或段落，可设置过渡效果", icon: ArrowRight, needsPicker: true },
   { key: "background", label: "背景", description: "切换图片背景并设置淡入", icon: Image, needsPicker: true },
-  { key: "bgm", label: "背景音乐", description: "播放或循环一段背景音乐", icon: Music2, needsPicker: true },
+  { key: "bgm", label: "背景音乐", description: "播放或替换指定轨道的背景音乐", icon: Music2, needsPicker: true },
   { key: "sound", label: "音效", description: "播放一次声音素材", icon: Volume2, needsPicker: true },
   { key: "voice", label: "配音", description: "为下一句对白设置配音，按角色文件夹选择", icon: Volume2, needsPicker: true },
-  { key: "stopMusic", label: "停止音乐", description: "让背景音乐淡出停止", icon: Square, needsPicker: true },
+  { key: "stopMusic", label: "停止音乐", description: "淡出并停止指定的背景音乐轨", icon: Square, needsPicker: true },
+  { key: 'musicVolume', label: '音乐音量', description: '立即或渐变调整指定背景音乐轨的音量', icon: Volume2, needsPicker: true },
   { key: "show", label: "显示角色", description: "角色留空跟随当前台词，也可指定角色与表情", icon: UserRound, needsPicker: true },
   { key: "hide", label: "隐藏角色", description: "让角色离开舞台", icon: UserRound, needsPicker: true },
   { key: "hideInterface", label: "隐藏界面", description: "手动隐藏对话框及快捷按钮", icon: Square, argumentless: true },
@@ -223,7 +239,7 @@ function displayAction(action: StageAction, project: Project) {
     case "background":
       return `背景：${displayAsset(project, (action as { assetId: string }).assetId)}`;
     case "music":
-      return `背景音乐：${displayAsset(project, (action as { assetId: string }).assetId)}`;
+      return `${musicTrackLabel(action.track)}：${displayAsset(project, action.assetId)}`;
     case "sound":
       return `音效：${displayAsset(project, (action as { assetId: string }).assetId)}`;
     case "show": {
@@ -248,7 +264,8 @@ function displayAction(action: StageAction, project: Project) {
       return `角色功能：${character?.name ?? action.characterId} · ${character?.features?.find(feature => feature.id === action.featureId)?.name ?? action.featureId}`;
     }
     case "stopMusic":
-      return "停止音乐";
+      return `停止${musicTrackLabel(action.track)}`;
+    case 'musicVolume': return `${musicTrackLabel(action.track)}音量：${Math.round(action.volume * 100)}%`;
     case 'hideInterface': return '隐藏界面';
     case 'showInterface': return '显示界面';
     case 'startDialogue': return '开始台词演出';
@@ -269,15 +286,21 @@ interface PreviewRow {
 
 function previewRows(project: Project, visibleNodes?: Set<string>): PreviewRow[] {
   const rows: PreviewRow[] = [];
+  const sceneNodes = new Map<string, Project['nodes']>();
+  for (const node of project.nodes) if (!visibleNodes || visibleNodes.has(node.id)) {
+    const nodes = sceneNodes.get(node.sceneId) ?? [];
+    nodes.push(node); sceneNodes.set(node.sceneId, nodes);
+  }
+  const speakers = new Map(project.characters.map(character => [character.id, character.name]));
   for (const scene of project.scenes) {
-    const nodes = project.nodes.filter(item => item.sceneId === scene.id && (!visibleNodes || visibleNodes.has(item.id)));
+    const nodes = sceneNodes.get(scene.id) ?? [];
     if (visibleNodes && !nodes.length) continue;
     rows.push({ id: `scene-${scene.id}`, kind: "scene", title: scene.name, sceneId: scene.id });
     for (const node of nodes) {
       if (node.kind === "passage") {
         rows.push({ id: node.id, kind: "passage", title: node.name, nodeId: node.id, sceneId: scene.id, detail: `${node.lines.length} 行对白` });
         node.lines.forEach((line, index) => {
-          const speaker = project.characters.find((item) => item.id === line.speakerId)?.name ?? "旁白";
+          const speaker = line.speakerId ? speakers.get(line.speakerId) ?? '旁白' : '旁白';
           const text = line.text.trim() || "（空白对白）";
           const action = line.actions[0] ? ` · ${displayAction(line.actions[0], project)}` : "";
           rows.push({ id: `${node.id}-${line.id}`, kind: "dialogue", title: `${speaker}：${text}`, detail: `第 ${index + 1} 行${action}`, nodeId: node.id, lineId: line.id, sceneId: scene.id });
@@ -343,7 +366,7 @@ function NumberField({ label, value, onChange, min, max, step = 0.1 }: { label: 
   return (
     <label className="text-command-field text-command-number">
       <span>{label}</span>
-      <NumberInput aria-label={label} type="number" value={value} step={step} onChange={event => onChange(event.target.valueAsNumber)} />
+      <NumberInput aria-label={label} type="number" value={value} min={min} max={max} step={step} onChange={event => onChange(event.target.valueAsNumber)} />
     </label>
   );
 }
@@ -356,13 +379,19 @@ function CommandPicker({ project, state, onInsert, onCancel, assetUrl }: { proje
   const [expressionId, setExpressionId] = useState("");
   const [effectId, setEffectId] = useState(project.effects[0]?.id ?? "builtin_vertical_shake");
   const [blueprintId, setBlueprintId] = useState(state.blueprintId ?? projectGraphs(project)?.[0]?.id ?? "");
-  const [blueprintInputs, setBlueprintInputs] = useState<Record<string, string | number | boolean>>();
-  const [variableId, setVariableId] = useState(project.variables[0]?.id ?? "");
+  const [blueprintInputs, setBlueprintInputs] = useState<Record<string, BlueprintValue>>();
+  // 设置 changes a parameter, so what the game supplies is not offered here.
+  const variables = project.variables.filter(variable => parameterSuits(variable, 'write'));
+  const [variableId, setVariableId] = useState(variables[0]?.id ?? "");
   const [targetId, setTargetId] = useState(project.nodes.find((node) => node.kind === "passage")?.id ?? "");
   const [text, setText] = useState("");
-  const [operation, setOperation] = useState<"set" | "add">(project.variables[0]?.type === "number" ? "add" : "set");
-  const [value, setValue] = useState(project.variables[0]?.type === "boolean" ? "是" : project.variables[0]?.type === "number" ? "1" : "");
+  const [operation, setOperation] = useState<"set" | "add">(variables[0]?.type === "number" ? "add" : "set");
+  const [value, setValue] = useState(variables[0]?.type === "boolean" ? "是" : variables[0]?.type === "number" ? "1" : variables[0]?.type === "asset" ? "无" : "");
   const [seconds, setSeconds] = useState(1);
+  const [musicTrack, setMusicTrack] = useState(1);
+  const [musicLoop, setMusicLoop] = useState(true);
+  const [musicFade, setMusicFade] = useState(state.command === 'musicVolume' ? 0 : .5);
+  const [musicVolume, setMusicVolume] = useState(100);
   const [direction, setDirection] = useState<"horizontal" | "vertical">("horizontal");
   const [x, setX] = useState(0);
   const [y, setY] = useState(0);
@@ -384,7 +413,6 @@ function CommandPicker({ project, state, onInsert, onCancel, assetUrl }: { proje
   const images = project.assets.filter((asset) => asset.kind === "image");
   const audio = project.assets.filter((asset) => asset.kind === "audio");
   const targets = storyTargetItems(project);
-  const variables = project.variables;
   const effects = [
     { id: "builtin_vertical_shake", name: "震动" },
     { id: "builtin_horizontal_shake", name: "横向震动" },
@@ -413,12 +441,14 @@ function CommandPicker({ project, state, onInsert, onCancel, assetUrl }: { proje
 
   const submit = () => {
     const ref = (item: { id: string; name: string } | undefined) => item ? textReference(item.name, item.id) : "";
+    const track = musicTrack === 1 ? undefined : musicTrack;
     switch (state.command) {
       case "background": onInsert(`@背景：${ref(images.find((item) => item.id === assetId))}\n`); break;
-      case "bgm": onInsert(`@背景音乐：${ref(audio.find((item) => item.id === audioId))} 循环\n`); break;
+      case "bgm": onInsert(actionText(project, { kind: 'music', assetId: audioId, loop: musicLoop, fade: musicFade, track }) + '\n'); break;
       case "sound": onInsert(`@音效：${ref(audio.find((item) => item.id === audioId))}\n`); break;
       case "voice": onInsert(`@配音：${ref(audio.find((item) => item.id === audioId))}\n`); break;
-      case "stopMusic": onInsert(`@停止音乐：${seconds}\n`); break;
+      case "stopMusic": onInsert(actionText(project, { kind: 'stopMusic', fade: musicFade, track }) + '\n'); break;
+      case 'musicVolume': onInsert(actionText(project, { kind: 'musicVolume', volume: musicVolume / 100, fade: musicFade, track }) + '\n'); break;
       case "show": {
         const name = ref(character);
         const expression = ref(expressions.find((item) => item.id === expressionId));
@@ -459,7 +489,12 @@ function CommandPicker({ project, state, onInsert, onCancel, assetUrl }: { proje
       <div className="text-command-fields">
         {state.command === "background" && (images.length ? <div className="text-command-field"><span>背景图片</span><UiAssetSelect project={project} assetUrl={assetUrl} kind="image" category="scene" label="背景图片" value={assetId} empty="选择场景图片" onChange={id => setAssetId(id ?? '')} /></div> : resourceMessage("素材库中没有图片"))}
         {(['bgm', 'sound', 'voice'] as string[]).includes(state.command) && (audio.length ? <div className="text-command-field"><span>{state.command === 'voice' ? '配音素材' : state.command === 'bgm' ? '音乐素材' : '音效素材'}</span><UiAssetSelect project={project} assetUrl={assetUrl} kind="audio" category={audioCategory} label={state.command === 'voice' ? '配音素材' : state.command === 'bgm' ? '音乐素材' : '音效素材'} value={audioId} empty="选择音频" onChange={id => setAudioId(id ?? '')} /></div> : resourceMessage("素材库中没有音频"))}
-        {state.command === "stopMusic" && <NumberField label="淡出秒数" value={seconds} min={0} step={0.1} onChange={setSeconds} />}
+        {(['bgm', 'stopMusic', 'musicVolume'] as string[]).includes(state.command) && <>
+          <label className="text-command-field"><span>背景音乐轨道</span><MusicTrackInput value={musicTrack} onChange={setMusicTrack} /></label>
+          {state.command === 'bgm' && <label className="text-command-field"><span>循环播放</span><input type="checkbox" aria-label="循环播放" checked={musicLoop} onChange={event => setMusicLoop(event.target.checked)} /></label>}
+          {state.command === 'musicVolume' && <NumberField label="轨道音量 %" value={musicVolume} min={0} max={100} step={1} onChange={setMusicVolume} />}
+          <NumberField label={state.command === 'bgm' ? '淡入秒数' : state.command === 'stopMusic' ? '淡出秒数' : '渐变秒数'} value={musicFade} min={0} step={.1} onChange={setMusicFade} />
+        </>}
         {(state.command === "show" || state.command === "hide") && (project.characters.length || state.command === "show" ? <>
           <SelectField label="角色" value={characterId} onChange={setCharacterId}>{state.command === "show" && <option value="">当前台词角色（自动）</option>}{project.characters.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</SelectField>
           {state.command === "show" && (!characterId ? <><p className="text-command-hint">角色留空跟随当前台词。旁白及没有立绘的角色跳过。</p><label className="text-command-field"><span>表情</span><input aria-label="表情" value={expressionId} placeholder="留空使用角色默认表情" onChange={event => setExpressionId(event.target.value)} /></label></> : expressions.length ? <SelectField label="表情" value={expressionId} onChange={setExpressionId}><option value="">角色默认表情</option>{expressions.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</SelectField> : resourceMessage("该角色没有表情素材"))}
@@ -473,7 +508,7 @@ function CommandPicker({ project, state, onInsert, onCancel, assetUrl }: { proje
         {(state.command === 'camera' || state.command === 'shake') && <><label className="check-field"><input type="checkbox" checked={waitMotion} onChange={event => setWaitMotion(event.target.checked)} />等待完成</label><p className="text-command-hint">关闭等待后，后面的演出会同时开始。镜头移动与震动可以直接相接。</p></>}
         {state.command === 'camera' && <><NumberField label="旋转" value={rotation} onChange={setRotation} /><SelectField label="缓动" value={motionEasing} onChange={value => setMotionEasing(value as typeof motionEasing)}><option value="ease">缓入缓出</option><option value="linear">匀速</option><option value="easein">缓入</option><option value="easeout">缓出</option></SelectField></>}
         {state.command === 'shake' && <><NumberField label="时长" value={duration} step={0.1} onChange={setDuration} /><NumberField label="幅度（像素）" value={amplitude} onChange={setAmplitude} /></>}
-        {state.command === "set" && (variables.length ? <div className="text-command-grid"><SelectField label="状态变量" value={variableId} onChange={(next) => { setVariableId(next); const variable = variables.find((item) => item.id === next); setValue(variable?.type === "boolean" ? "是" : variable?.type === "number" ? "1" : variable?.type === "asset" ? "无" : ""); if (variable?.type !== "number") setOperation("set"); }}>{variables.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</SelectField><SelectField label="操作" value={operation} onChange={(next) => setOperation(next as typeof operation)}>{selectedVariable?.type === "number" && <option value="add">增加</option>}<option value="set">设为</option></SelectField><label className="text-command-field"><span>值</span>{selectedVariable?.type === "boolean" ? <select aria-label="状态值" value={value} onChange={(event) => setValue(event.target.value)}><option value="是">是</option><option value="否">否</option></select> : selectedVariable?.type === "asset" ? <select aria-label="状态值" value={value} onChange={(event) => setValue(event.target.value)}><option value="无">无</option>{project.assets.filter((asset) => asset.kind === variableAssetKind(selectedVariable)).map((asset) => { const text = parameterAssetText(project, selectedVariable, asset.id); return <option key={asset.id} value={text}>{text}</option>; })}</select> : <NumberInput aria-label="状态值" type={selectedVariable?.type === "number" ? "number" : "text"} value={value} onChange={(event) => setValue(event.target.value)} />}</label></div> : resourceMessage("尚未创建状态变量"))}
+        {state.command === "set" && (variables.length ? <div className="text-command-grid"><SelectField label="状态变量" value={variableId} onChange={(next) => { setVariableId(next); const variable = variables.find((item) => item.id === next); setValue(variable?.type === "boolean" ? "是" : variable?.type === "number" ? "1" : variable?.type === "asset" ? "无" : ""); if (variable?.type !== "number") setOperation("set"); }}>{variables.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</SelectField><SelectField label="操作" value={operation} onChange={(next) => setOperation(next as typeof operation)}>{selectedVariable?.type === "number" && <option value="add">增加</option>}<option value="set">设为</option></SelectField><label className="text-command-field"><span>值</span>{selectedVariable?.type === "boolean" ? <select aria-label="状态值" value={value} onChange={(event) => setValue(event.target.value)}><option value="是">是</option><option value="否">否</option></select> : selectedVariable?.type === "asset" ? <UiAssetSelect project={project} assetUrl={assetUrl} kind={variableAssetKind(selectedVariable)!} category="all" label="状态值" value={parameterAssetFromText(project, selectedVariable, value) ?? (value || undefined)} empty="无" onChange={assetId => setValue(parameterAssetText(project, selectedVariable, assetId ?? ''))} /> : <NumberInput aria-label="状态值" type={selectedVariable?.type === "number" ? "number" : "text"} value={value} onChange={(event) => setValue(event.target.value)} />}</label></div> : resourceMessage("尚未创建状态变量"))}
         {(state.command === "option" || state.command === "jump" || state.command === "call") && (targets.length ? <>
           <SelectField label="目标目录项" value={targetId} onChange={setTargetId}>{['章节', '小章节', '段落'].map(kind => <optgroup key={kind} label={kind}>{targets.filter(item => item.kind === kind).map(item => <option key={item.id} value={item.id}>{kind === '章节' ? item.label : item.detail}</option>)}</optgroup>)}</SelectField>
           {state.command === "option" && <label className="text-command-field"><span>选项文字</span><input aria-label="选项文字" value={text} placeholder="例如：一起去图书馆" onChange={(event) => setText(event.target.value)} /></label>}
@@ -500,7 +535,7 @@ function restoreViewport(input: HTMLTextAreaElement, position: TextViewport, foc
   input.scrollTop = position.top; input.scrollLeft = position.left;
 }
 
-export function TextEditor({ project, source: storedSource, parsedResult, readTextScript: sharedReader, defaultChapterId, onChange, onStageCommit, onUndo, onRedo, canUndo, canRedo, onImport, onExport, onApply, preview, previewBusy, errors = [], onLocateDiagnostic, onOpenEntrySettings, onAuthoringEdit, onOpenBlueprint, onOpenPerformance, onNotice, assetUrl, focusSourceLine, modeControls, onSelectionChange, moduleEditor, moduleToolbar, moduleSelection, previewSuspended }: TextEditorProps) {
+export function TextEditor({ project, source: storedSource, parsedResult, readTextScript: sharedReader, defaultChapterId, onChange, onStageCommit, onUndo, onRedo, canUndo, canRedo, onImport, onExport, onApply, preview, previewBusy, errors = noDiagnostics, checkedDiagnostics = noDiagnostics, onLocateDiagnostic, onOpenEntrySettings, onAuthoringEdit, onOpenBlueprint, onOpenPerformance, onNotice, assetUrl, focusSourceLine, modeControls, onSelectionChange, moduleEditor, moduleToolbar, moduleSelection, previewSuspended }: TextEditorProps) {
   const split=useStorySplit();
   const [softWrap,setSoftWrap]=useState(()=>{try{return localStorage.getItem('vns:text-soft-wrap')==='true';}catch{return false;}});
   const [localReader] = useState(createTextScriptReader);
@@ -510,10 +545,16 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
   const [revealedSourceLine, setRevealedSourceLine] = useState<number>();
   const [collapsedSections, setCollapsedSections] = useState<Set<string>>(new Set());
   useEffect(() => setCollapsedSections(new Set()), [project.id]);
-  const parsed = useMemo<TextParseResult>(() => isModule ? { project, issues: [], sourceMap: [], nodeLocations: [] } : parsedResult ?? readTextScript(project, storedSource), [isModule, project, storedSource, parsedResult, readTextScript]);
-  const chapters = useMemo(() => textChapters(storedSource, parsed.project.chapters), [storedSource, parsed.project.chapters]);
+  const textSource = isModule ? '' : storedSource;
+  const parsed = useMemo<TextParseResult>(() => isModule ? { project, issues: [], sourceMap: [], nodeLocations: [] } : parsedResult ?? readTextScript(project, textSource), [isModule, project, textSource, parsedResult, readTextScript]);
+  const chapters = useMemo(() => isModule ? emptyModuleChapters : textChapters(textSource, parsed.project.chapters), [isModule, textSource, parsed.project.chapters]);
   const [chapterChoice, setChapterChoice] = useState(() => {
     try { const saved = JSON.parse(localStorage.getItem(`vns:text-chapter:${project.id}`) ?? 'null'); if (typeof saved?.key === 'string' && Number.isInteger(saved.index) && saved.index >= 0) return saved as { key: string; index: number }; } catch { /* Start at the current story chapter. */ }
+    if (isModule) {
+      const chapterId = defaultChapterId ?? project.chapters[0]?.id;
+      const index = Math.max(0, project.chapters.findIndex(chapter => chapter.id === chapterId));
+      return { key: chapterId ? `chapter:${chapterId}:0` : 'unsectioned', index };
+    }
     const index = Math.max(0, chapters.findIndex(chapter => chapter.chapterId === (defaultChapterId ?? parsed.project.chapters[0]?.id)));
     return { key: chapters[index].key, index };
   });
@@ -549,7 +590,7 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
   }, [storedSource, parsed, hidePerformance, revealedSourceLine, isModule, range, collapsedSections]);
   const sectionFolds = useMemo(() => new Map(visibleTextSections(document, collapsedSections).map(section => [section.line, section])), [document, collapsedSections]);
   const source = document.text;
-  useEffect(() => { try { localStorage.setItem(`vns:text-chapter:${project.id}`, JSON.stringify(chapterChoice)); } catch { /* Optional view preference. */ } }, [project.id, chapterChoice]);
+  useEffect(() => { if (!isModule) try { localStorage.setItem(`vns:text-chapter:${project.id}`, JSON.stringify(chapterChoice)); } catch { /* Optional view preference. */ } }, [isModule, project.id, chapterChoice]);
   const chapterCounts = useMemo(() => {
     const counts = new Map<string, Set<string>>();
     for (const location of parsed.sourceMap) if (!location.reference && location.actionCount === undefined) {
@@ -558,12 +599,20 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
     }
     return counts;
   }, [chapters, parsed.sourceMap]);
-  const performanceGraphs = useMemo(() => availablePerformanceBlueprints(parsed.project), [parsed.project]);
-  const pickerProject = useMemo(() => (withProjectGraphs({ ...parsed.project }, performanceGraphs.filter(graph => graph.kind !== 'ui'))), [parsed.project, performanceGraphs]);
+  const performanceGraphs = useMemo(() => isModule ? [] : availablePerformanceBlueprints(parsed.project), [isModule, parsed.project]);
+  const pickerProject = useMemo(() => isModule ? project : withProjectGraphs({ ...parsed.project }, performanceGraphs.filter(graph => graph.kind !== 'ui')), [isModule, parsed.project, project, performanceGraphs]);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; start: number; end: number }>();
   const [encapsulation, setEncapsulation] = useState<{ start: number; end: number; actions: StageAction[]; standalone: boolean }>();
-  const [batch, setBatch] = useState<{ ids?: Set<string> }>();
+  const [quickPerformance, setQuickPerformance] = useState<{ selectedIds: Set<string>; initialScope?: string }>();
+  const quickParsed = useMemo(() => quickPerformance ? isModule ? readTextScript(project, storedSource) : parsed : undefined, [quickPerformance, isModule, readTextScript, project, storedSource, parsed]);
   const [authoringMessage, setAuthoringMessage] = useState('');
+  const storyAssetSession = useStoryAssetSession(project);
+  const [assetDrop, setAssetDrop] = useState<{ id: string; name: string; label: string; source: string; session: string; target: PreviewSelection; options: StoryAssetOption[] }>();
+  const assetDropRows = useRef<{ parsed: TextParseResult; document: TextDocument; rows: ReturnType<typeof storyAssetTextRows> }>(undefined);
+  const assetDropRow = (row: number) => {
+    if (assetDropRows.current?.parsed !== parsed || assetDropRows.current.document !== document) assetDropRows.current = { parsed, document, rows: storyAssetTextRows(parsed, document) };
+    return assetDropRows.current.rows.get(row);
+  };
   useEffect(() => { if (authoringMessage) { onNotice?.(authoringMessage); setAuthoringMessage(''); } }, [authoringMessage, onNotice]);
   const [renaming, setRenaming] = useState<{ graphId: string; mode: 'name' | 'callName' }>();
   const [collapsedCommandGroups, setCollapsedCommandGroups] = useState<Set<string>>(new Set());
@@ -603,7 +652,7 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
   const lastPosition = useRef<TextViewport>({ start: 0, end: 0, top: 0, left: 0 });
   const palettePosition = useRef<TextViewport | undefined>(undefined);
   const focusAfterChange = useRef(false);
-  const paletteSearch = useRef<HTMLInputElement>(null);
+  const commandParameters = useRef<HTMLDivElement>(null);
   const inputSelection = useRef<{ source: string; start: number; end: number } | undefined>(undefined);
   const [findOpen, setFindOpen] = useState(false);
   const [replaceOpen, setReplaceOpen] = useState(false);
@@ -626,6 +675,16 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
     chapterPositions.current.set(range?.key ?? 'all', position);
     if (positions.current.size > 64) positions.current.delete(positions.current.keys().next().value!);
   };
+  const synchronizeSelection = (input: HTMLTextAreaElement) => {
+    if (input.ownerDocument.activeElement !== input || input.value !== source || composing) return;
+    const start = input.selectionStart, end = input.selectionEnd;
+    if (start !== cursorOffset || end !== selectionEnd || selectionCollapsed !== (start === end)) {
+      setCursorOffset(start); setSelectionEnd(end); setSelectionCollapsed(start === end);
+      setPreviewSelection(undefined);
+    }
+    rememberPosition();
+  };
+  useTextareaSelection(textareaRef, synchronizeSelection, !isModule);
   const selectChapter = (key: string) => {
     rememberPosition();
     const next = chapters.find(chapter => chapter.key === key);
@@ -666,12 +725,45 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
     rememberPosition();
     const position = lastPosition.current;
     const result = onStageCommit?.(label, edit);
-    if (!result || isModule) return;
+    if (!result) return false;
+    if (isModule) return;
     const next = foldTextDocument(textDocument(result.source, result.sourceMap, { range: viewRange(result.source), performances: hidePerformance ? performanceTextFolds(result.source, { ...parsed, sourceMap: result.sourceMap, issues: [] }) : [] }), collapsedSections).text;
     setRevealedSourceLine(undefined);
     const change = textEdit(source, next);
     const offset = (at: number) => at < change.start ? at : at >= change.end ? at + change.text.length - (change.end - change.start) : change.start + Math.min(at - change.start, change.text.length);
     positions.current.set(next, { ...position, start: offset(position.start), end: offset(position.end) });
+  };
+  const beginAssetDrop = (event: DragEvent, row: number | undefined) => {
+    try {
+      const id = readStoryAssetDrag(event.dataTransfer, storyAssetSession);
+      const location = row === undefined ? undefined : assetDropRow(row);
+      if (!location) throw new Error('请把素材拖到一行台词上。');
+      if (composing) throw new Error('请先完成正在输入的文字，再拖入素材。');
+      if (parsed.issues.some(issue => issue.severity === 'error')) throw new Error('文本有未完成或无效的指令，请先修正；现有草稿没有改动。');
+      const target = { nodeId: location.nodeId, lineId: location.lineId };
+      const line = storyAssetLine(parsed.project, target);
+      const asset = parsed.project.assets.find(item => item.id === id);
+      const options = storyAssetOptions(parsed.project, target, id);
+      if (!line || !asset || !options.length) throw new Error('本作品中找不到适用素材或目标台词，请重新拖入。');
+      const speaker = parsed.project.characters.find(character => character.id === line.speakerId)?.name ?? '旁白';
+      setContextMenu(undefined); setPaletteOpen(false); setPicker(undefined);
+      setAssistanceEnabled(false);
+      setAssetDrop({ id, name: asset.name, label: `第 ${row} 行 · ${speaker}：${line.text.slice(0, 80)}`, source: storedSource, session: storyAssetSession, target, options });
+    } catch (error) { setAuthoringMessage(error instanceof Error ? error.message : String(error)); }
+  };
+  const confirmAssetDrop = (use: StoryAssetUse) => {
+    if (!assetDrop || assetDrop.session !== storyAssetSession || assetDrop.source !== storedSource) throw new Error('台词或作品已改变，请取消后重新拖入。');
+    if (!onAuthoringEdit) throw new Error('目标台词暂不可编辑。');
+    const edited = writeStoryAssetDrop(parsed, storedSource, assetDrop.target, assetDrop.id, use);
+    if (!edited) throw new Error('素材未添加：没有需要修改的内容。');
+    rememberPosition();
+    const position = lastPosition.current;
+    const next = foldTextDocument(textDocument(edited.source, edited.sourceMap, { range: viewRange(edited.source, edited.project),
+      performances: hidePerformance ? performanceTextFolds(edited.source, edited) : [] }), collapsedSections);
+    if (onAuthoringEdit('台词添加素材', edited.project, edited.source, true) === false) throw new Error('目标台词暂不可编辑。');
+    prepareEditedDocument(next, edited.mapOffset(sourceTextOffset(document, position.start)), edited.mapOffset(sourceTextOffset(document, position.end)), position, undefined, true);
+    setAuthoringMessage('素材已添加到台词，可撤销。');
+    return true;
   };
   useEffect(() => {
     const input = textareaRef.current;
@@ -706,11 +798,24 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
     });
     return () => cancelAnimationFrame(frame);
   }, [source, storedSource, isModule]);
-  useLayoutEffect(() => { if (paletteOpen && !picker) paletteSearch.current?.focus({ preventScroll: true }); }, [paletteOpen, picker]);
+  useLayoutEffect(() => {
+    if (paletteOpen && picker) commandParameters.current?.querySelector<HTMLElement>('input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled)')?.focus({ preventScroll: true });
+    if (paletteOpen && picker && !commandParameters.current?.contains(globalThis.document.activeElement)) {
+      commandParameters.current?.querySelector<HTMLElement>('button')?.focus({ preventScroll: true });
+    }
+  }, [paletteOpen, picker]);
   const closePalette = () => {
     setPaletteOpen(false); setPicker(undefined); setPaletteRange(undefined);
     const position = palettePosition.current;
     if (position && textareaRef.current) restoreViewport(textareaRef.current, position, true);
+  };
+  const showPalette = () => {
+    const input = textareaRef.current;
+    if (!input) return;
+    palettePosition.current = readViewport(input);
+    const start = input.selectionStart === 0 ? 0 : input.value.lastIndexOf('\n', input.selectionStart - 1) + 1;
+    setPaletteRange({ start, end: start });
+    setPicker(undefined); setQuery(''); setPaletteOpen(true);
   };
 
   const focusLine = useCallback((lineNumber: number, visible = false) => {
@@ -739,9 +844,7 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
   }, [focusLine, focusSourceLine, document, chapters, activeChapter.key, chapterChoice.key, isModule]);
 
   const rows = useMemo(() => previewMode === 'structure' ? previewRows(parsed.project, range ? new Set([...previewNodeLocations, ...previewSourceMap.filter(location => !location.reference)].map(location => location.nodeId)) : undefined) : [], [previewMode, parsed.project, range, previewNodeLocations, previewSourceMap]);
-  // The app already checks the project after edits. Only the text surface needs
-  // an immediate second pass for its inline line markers.
-  const allIssues = useMemo(() => isModule ? [] : uniqueDiagnostics([...parsed.issues, ...validateProject(parsed.project), ...errors]), [isModule, errors, parsed]);
+  const allIssues = useMemo(() => isModule ? [] : uniqueDiagnostics([...parsed.issues, ...checkedDiagnostics, ...errors]), [isModule, errors, parsed, checkedDiagnostics]);
   const issueLines = useMemo(() => {
     const lines = new Map<number, string>();
     for (const issue of allIssues) {
@@ -773,7 +876,8 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
     return [...new Set(previewSourceMap.filter(location => !location.reference && location.sourceLine >= cursorLine && location.sourceLine <= endLine).map(location => location.lineId))];
   }, [isModule, selectionCollapsed, selectionEnd, cursorOffset, cursorLine, source, previewSourceMap]);
   useEffect(() => { if (!isModule && cursorSelection) onSelectionChange?.(cursorSelection); }, [cursorSelection, onSelectionChange, isModule]);
-  useEffect(() => { setPreviewSelection(undefined); }, [cursorOffset]);
+  useEffect(() => { setPreviewSelection(undefined); }, [cursorOffset, isModule, moduleSelection?.nodeId, moduleSelection?.lineId]);
+  useEffect(() => { setContextMenu(undefined); setPaletteOpen(false); setPicker(undefined); setPaletteRange(undefined); setFindOpen(false); }, [isModule]);
 
   const matches = useMemo(() => {
     const found: number[] = [];
@@ -818,15 +922,19 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
     prepareEditedSource(edited.source, rawCaret, rawCaret, before, true);
     onChange(edited.source, true);
   };
-  const commitAuthoring = (label: string, next: Project, nextSource: string, caret = lastPosition.current.start) => {
+  const commitAuthoring = (label: string, next: Project, nextSource: string, caret = lastPosition.current.start, mapOffset?: (offset: number) => number) => {
     const result = applyTextScript(next, nextSource);
     const error = result.issues.find(issue => issue.severity === 'error');
     if (error) throw new Error(`第 ${error.sourceLine} 行：${error.message}`);
     const clean = projectedDocument(next, nextSource, hidePerformance);
+    if (onAuthoringEdit?.(label, result.project, nextSource, !!mapOffset) === false) return false;
     setRevealedSourceLine(undefined);
-    const position = { ...lastPosition.current, start: Math.min(caret, clean.text.length), end: Math.min(caret, clean.text.length) };
+    const position = mapOffset && !isModule ? {
+      ...lastPosition.current,
+      start: visibleTextOffset(clean, mapOffset(sourceTextOffset(document, lastPosition.current.start))),
+      end: visibleTextOffset(clean, mapOffset(sourceTextOffset(document, lastPosition.current.end))),
+    } : { ...lastPosition.current, start: Math.min(caret, clean.text.length), end: Math.min(caret, clean.text.length) };
     positions.current.set(clean.text, position); lastPosition.current = position; focusAfterChange.current = true;
-    onAuthoringEdit?.(label, result.project, nextSource);
   };
   // Part-line marks go on the words of one dialogue row, after any speaker prefix.
   const markupSyntaxAt = (at: number): TextMarkupSyntax => {
@@ -859,11 +967,35 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
     try { setEncapsulation({ start, end, actions: performanceFromText(parsed.project, selected), standalone: /^\s*[@／/]\s*(独立演出)(?:[:：]|\s*$)/m.test(selected) }); setAuthoringMessage(''); }
     catch (error) { setAuthoringMessage(error instanceof Error ? error.message : String(error)); }
   };
-  const batchSelection = () => {
-    const { first, last } = selectedLines();
-    const ids = new Set(previewSourceMap.filter(location => !location.reference && location.sourceLine >= first && location.sourceLine <= last).map(location => location.lineId));
-    setBatch({ ids }); setContextMenu(undefined);
+  const openQuickPerformance = (initialScope?: string) => {
+    rememberPosition();
+    const { first, last, range: selection } = selectedLines();
+    const selectedIds = new Set<string>();
+    if (isModule && moduleSelection?.lineId) selectedIds.add(moduleSelection.lineId);
+    if (!isModule && (initialScope === 'selected' || selection.start !== selection.end)) {
+      for (const location of parsed.sourceMap) {
+        if (location.reference || !textDocumentContainsLine(document, location.sourceLine) || document.projection[location.sourceLine - 1]?.hidden) continue;
+        const line = visibleTextLine(document, location.sourceLine);
+        if (line >= first && line <= last) selectedIds.add(location.lineId);
+      }
+    }
+    setQuickPerformance({ selectedIds, initialScope }); setContextMenu(undefined);
   };
+  const quickScopes = useMemo<PerformanceScopeChoice[]>(() => {
+    if (!quickPerformance || !quickParsed) return [];
+    const result: PerformanceScopeChoice[] = [];
+    const selectedNode = quickParsed.project.nodes.find(node => node.id === (isModule ? moduleSelection?.nodeId : cursorSelection?.nodeId));
+    const chapterId = quickParsed.project.scenes.find(scene => scene.id === selectedNode?.sceneId)?.chapterId ?? defaultChapterId;
+    const currentChapter = quickParsed.project.chapters.find(chapter => chapter.id === chapterId);
+    if (quickPerformance.selectedIds.size || quickPerformance.initialScope === 'selected') result.push({ key: 'selected', label: '选中的台词', scope: { kind: 'lines', ids: quickPerformance.selectedIds } });
+    if (selectedNode?.kind === 'passage' && !isStandaloneNode(selectedNode)) result.push({ key: 'passage', label: `当前段落 · ${selectedNode.name}`, scope: { kind: 'passages', ids: new Set([selectedNode.id]) } });
+    if (range || currentChapter) {
+      const sceneIds = new Set(quickParsed.project.scenes.filter(scene => scene.chapterId === chapterId).map(scene => scene.id));
+      result.push({ key: 'chapter', label: `当前章节 · ${range?.name ?? currentChapter?.name}`, scope: range ? { kind: 'lines', ids: chapterCounts.get(range.key) ?? new Set() } : { kind: 'passages', ids: new Set(quickParsed.project.nodes.filter(node => sceneIds.has(node.sceneId)).map(node => node.id)) } });
+    }
+    result.push({ key: 'all', label: '整部作品', scope: { kind: 'all' } });
+    return result;
+  }, [quickPerformance, quickParsed, isModule, moduleSelection, cursorSelection, defaultChapterId, range, chapterCounts]);
   const blueprintAt = (at: number) => {
     const start = at ? source.lastIndexOf('\n', at - 1) + 1 : 0;
     const index = document.projection.findIndex(line => !line.hidden && line.start === start);
@@ -924,7 +1056,7 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
       const graph = action?.kind === 'blueprint' ? performanceGraphs.find(graph => graph.id === action.blueprintId) : undefined;
       if (graph && !projectGraphs(project).some(item => item.id === graph.id)) {
         const next = cloneData(parsed.project); installPerformanceBlueprint(next, graph); assignBlueprintGroup(next, graph.id, '演出 / 角色');
-        commitAuthoring('插入内置演出蓝图', next, nextSource, caret);
+        if (commitAuthoring('插入内置演出蓝图', next, nextSource, caret) === false) return;
       } else onChange(nextSource, true);
     } else onChange(nextSource, true);
     setPaletteOpen(false);
@@ -971,8 +1103,14 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
   };
 
   const onTextKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.nativeEvent.isComposing || composing) return;
-    if ((event.ctrlKey || event.metaKey) && event.code === 'Space') { event.preventDefault(); event.stopPropagation(); setAssistanceEnabled(true); setExplicitAssistance(true); setDismissedAssistance(''); setCompletionIndex(0); return; }
+    if (event.nativeEvent.isComposing || event.keyCode === 229 || composing) return;
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && event.code === 'Space') {
+      const input = event.currentTarget, start = input.value.lastIndexOf('\n', input.selectionStart - 1) + 1;
+      if (event.shiftKey || /^\s*[@／/#]/.test(input.value.slice(start, input.selectionStart))) {
+        event.preventDefault(); event.stopPropagation(); setAssistanceEnabled(true); setExplicitAssistance(true); setDismissedAssistance(''); setCompletionIndex(0); return;
+      }
+      setAssistanceEnabled(false); setExplicitAssistance(false);
+    }
     if (completionItems.length && !event.ctrlKey && !event.metaKey && !event.altKey) {
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); setCompletionIndex(moveMenuIndex(selectedCompletion, event.key === 'ArrowDown' ? 1 : -1, completionItems.length)); return; }
       if ((event.key === 'Enter' || event.key === 'Tab' || event.code === 'Space') && !event.shiftKey) { event.preventDefault(); complete(completionItems[selectedCompletion]); return; }
@@ -1005,10 +1143,10 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
       if (event.key.toLowerCase() === 'y' || event.shiftKey) onRedo(); else onUndo();
       return;
     }
-    if (event.key === "Escape") {
+    if (event.key === 'Escape' && (paletteOpen || completionItems.length || assistance?.signature)) {
+      event.preventDefault(); event.stopPropagation();
       setDismissedAssistance(assistanceKey); setExplicitAssistance(false);
-      setPaletteOpen(false);
-      setPicker(undefined);
+      if (paletteOpen) closePalette();
     }
   };
 
@@ -1031,14 +1169,15 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
     onChange(await file.text());
   };
 
+  const hasTextErrors = !isModule && parsed.issues.some(issue => issue.severity === 'error');
   return (
-    <div className="text-editor-view" data-chapter-key={range?.key ?? 'all'}>
+    <div className="text-editor-view story-author-editor" data-chapter-key={range?.key ?? 'all'}>
       <div className="text-editor-toolbar">
         {modeControls ?? <div className="text-editor-heading"><FileText size={17} /><h2>文本编辑</h2></div>}
-        {isModule ? moduleToolbar : <div className="spacer" />}
+        <div className="spacer" />{isModule ? moduleToolbar : <button type="button" className="small-button" title="在当前行前插入演出或剧情指令，也可直接输入 /" aria-expanded={paletteOpen} onClick={() => paletteOpen ? closePalette() : showPalette()}><Plus size={14} />插入指令</button>}
         <button type="button" className="icon-button" title="撤销文本修改（Ctrl+Z）" aria-label="撤销文本修改" disabled={!canUndo} onClick={onUndo}><Undo2 size={15} /></button>
         <button type="button" className="icon-button" title="重做文本修改（Ctrl+Y / Ctrl+Shift+Z）" aria-label="重做文本修改" disabled={!canRedo} onClick={onRedo}><Redo2 size={15} /></button>
-        {onAuthoringEdit && <button className="small-button" onClick={() => { rememberPosition(); setBatch({ ids: range ? chapterCounts.get(range.key) ?? new Set() : undefined }); }}><Sparkles size={14} />批量演出</button>}
+        {onAuthoringEdit && <button type="button" className="small-button" onClick={() => openQuickPerformance()}><Sparkles size={14} />快捷演出</button>}
         <ToolbarMenu label="文本文件">
           <button type="button" className="small-button" onClick={triggerImport}><Upload size={14} />导入文本</button>
           {onExport && <button type="button" className="small-button" onClick={onExport}><Download size={14} />导出文本</button>}
@@ -1046,18 +1185,19 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
         {!isModule && <>
         <input ref={fileInputRef} className="visually-hidden" type="file" accept=".docx,.txt,.md,.vns,text/plain" onChange={handleLocalFile} />
         </>}
-        {!isModule && <button type="button" className="primary" onClick={() => void onApply(parsed, storedSource)}><Check size={14} />应用到项目</button>}
+        {!isModule && <button type="button" className="primary" title="将文本草稿同步到剧本；写入磁盘请使用保存（Ctrl+S）" onClick={() => void onApply(parsed, storedSource)}><Check size={14} />应用到项目</button>}
       </div>
       <div className="text-editor-layout" ref={split.root} style={split.style}>
         <section className="text-source-panel">
           <div className="text-panel-heading">{!isModule && <><strong>剧情脚本</strong>{!isModule && <button type="button" className="small-button" aria-pressed={softWrap} title="只改变显示换行，不修改剧本内容" onClick={()=>{setSoftWrap(value=>{const next=!value;try{localStorage.setItem('vns:text-soft-wrap',String(next));}catch{}return next;});if(textareaRef.current)textareaRef.current.scrollLeft=0;}}>自动换行</button>}{!isModule && <button type="button" className={`small-button hide-performance-toggle ${hidePerformance ? 'active' : ''}`} aria-pressed={hidePerformance} title="在正文中隐藏演出指令，在预览下方编辑所选段落的演出" onClick={() => changeProjection(!hidePerformance)}><EyeOff size={14} />隐藏演出</button>}<button type="button" className="small-button" aria-pressed={colorfulText} title="为章节标题、演出指令和不同发言人的台词着色" onClick={() => setColorfulText(value => !value)}>彩色标注</button><button type="button" className="icon-button" aria-label="文本配色设置" title="文本配色设置" onClick={() => setColorSettings(true)}><Settings2 size={15} /></button>{colorSettings && <TextColorSettings source={source} onClose={() => setColorSettings(false)} />}<span>{source.split('\n').length + ' 行'}</span></>}<div className="spacer" />{onOpenEntrySettings && <button type="button" className="story-entry-link" title="新游戏从故事入口开始。点击可更换入口，并查看它与 @开始 的区别。" onClick={onOpenEntrySettings}><Play size={12} /><span>故事入口：{parsed.project.nodes.find(node => node.id === parsed.project.entryId)?.name ?? '未设置'}</span></button>}{!isModule && <><button type="button" className="icon-button" aria-label="查找文本" title="查找（Ctrl+F）" onClick={() => openFind()}><Search size={14} /></button><button type="button" className="icon-button" aria-label="替换文本" title="替换（Ctrl+H）" onClick={() => openFind(true)}><Replace size={14} /></button></>}</div>
           {isModule ? <>{moduleEditor}</> : <>
-          {findOpen && <div className="text-find-panel" role="search" aria-label="查找和替换" onKeyDown={event => { if (event.key === 'Escape') { setFindOpen(false); textareaRef.current?.focus({ preventScroll: true }); } }}>
-            <div className="text-find-row"><input ref={findInput} aria-label="查找内容" value={findText} placeholder="查找…" onChange={event => setFindText(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); findNext(event.shiftKey); } }} /><small>{matches.length} 处</small><button type="button" className="icon-button" aria-label="上一个匹配" disabled={!matches.length} onClick={() => findNext(true)}><ArrowUp size={14} /></button><button type="button" className="icon-button" aria-label="下一个匹配" disabled={!matches.length} onClick={() => findNext()}><ArrowDown size={14} /></button><button type="button" className="icon-button" aria-label="关闭查找" onClick={() => setFindOpen(false)}><X size={14} /></button></div>
+          <p className="story-text-draft-note" data-has-errors={hasTextErrors} role={hasTextErrors ? 'status' : undefined}>{hasTextErrors ? '草稿已保留。请修正标出的文本问题，再应用或切换编辑模式。' : '正文可直接写；演出可用「插入指令」。应用同步剧本，Ctrl+S 保存作品。'}</p>
+          {findOpen && <div className="text-find-panel" role="search" aria-label="查找和替换" onKeyDown={event => { if (event.key === 'Escape' && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); event.stopPropagation(); setFindOpen(false); textareaRef.current?.focus({ preventScroll: true }); } }}>
+              <div className="text-find-row"><input ref={findInput} aria-label="查找内容" value={findText} placeholder="查找…" onChange={event => setFindText(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); findNext(event.shiftKey); } }} /><small>{matches.length} 处</small><button type="button" className="icon-button" aria-label="上一个匹配" disabled={!matches.length} onClick={() => findNext(true)}><ArrowUp size={14} /></button><button type="button" className="icon-button" aria-label="下一个匹配" disabled={!matches.length} onClick={() => findNext()}><ArrowDown size={14} /></button><button type="button" className="icon-button" aria-label="关闭查找" onClick={() => { setFindOpen(false); textareaRef.current?.focus({ preventScroll: true }); }}><X size={14} /></button></div>
             {replaceOpen && <div className="text-find-row"><input aria-label="替换为" value={replaceText} placeholder="替换为…" onChange={event => setReplaceText(event.target.value)} /><button type="button" className="small-button" disabled={!matches.length} onClick={() => replaceMatch(false)}>替换</button><button type="button" className="small-button" disabled={!matches.length} onClick={() => replaceMatch(true)}>全部替换</button></div>}
           </div>}
           <div className="text-editor-input-wrap">
-            <TextCodeSurface softWrap={softWrap} colorful={colorfulText} source={source} inputRef={textareaRef} cursorLine={cursorLine} issues={issueLines} onLine={line => focusLine(line, true)} folds={sectionFolds} onFold={key => {
+            <TextCodeSurface softWrap={softWrap} colorful={colorfulText} source={source} inputRef={textareaRef} cursorLine={cursorLine} issues={issueLines} onLine={line => focusLine(line, true)} folds={sectionFolds} assetDrop={onAuthoringEdit ? { canDrop: row => !!assetDropRow(row), drop: beginAssetDrop } : undefined} onFold={key => {
               rememberPosition();
               const next = new Set(collapsedSections); if (next.has(key)) next.delete(key); else next.add(key);
               const base = document.folding?.document ?? document;
@@ -1075,19 +1215,25 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
             }}>
               <textarea ref={textareaRef} className="text-source-input" value={source} wrap={softWrap ? "soft" : "off"} onContextMenu={event => { event.preventDefault(); rememberPosition(); setPaletteOpen(false); setContextMenu({ x: Math.min(event.clientX, window.innerWidth - 250), y: Math.min(event.clientY, window.innerHeight - 360), start: event.currentTarget.selectionStart, end: event.currentTarget.selectionEnd }); }} onPointerDown={() => { setAssistanceEnabled(false); setExplicitAssistance(false); }} onClick={event => {
                 const input = event.currentTarget;
+                synchronizeSelection(input);
                 if (event.ctrlKey || event.metaKey) { openBlueprintAt(input.selectionStart); return; }
                 const line = input.value.slice(0, input.selectionStart).split('\n').length;
                 const key = range?.key + ':' + line + ':' + input.value.split('\n')[line - 1];
                 const repeated = clickedCommandLine.current === key && input.selectionStart === input.selectionEnd;
                 clickedCommandLine.current = key;
                 setAssistanceEnabled(repeated); setDismissedAssistance('');
-              }} onChange={onTextChange} onKeyDown={onTextKeyDown} onScroll={() => rememberPosition()} onFocus={() => setInputFocused(true)} onBlur={() => { rememberPosition(true); setInputFocused(false); clickedCommandLine.current = undefined; }} onCompositionStart={() => setComposing(true)} onCompositionEnd={() => { setComposing(false); setAssistanceEnabled(true); }} onSelect={(event) => { if (event.currentTarget.ownerDocument.activeElement !== event.currentTarget) return; setCursorOffset(event.currentTarget.selectionStart); setSelectionEnd(event.currentTarget.selectionEnd); setSelectionCollapsed(event.currentTarget.selectionStart === event.currentTarget.selectionEnd); setPreviewSelection(undefined); rememberPosition(); }} spellCheck={false} aria-label="中文文本剧本" aria-autocomplete="list" aria-controls={assistance?.items.length ? 'text-completion-list' : undefined} aria-activedescendant={assistance?.items.length ? `text-completion-${selectedCompletion}` : undefined} placeholder={'# 章节：第一章\n# 小章节：开场\n# 段落：相遇\n\n@背景：校园.png\n旁白：故事从这里开始。\n'} />
+              }} onChange={onTextChange} onKeyDown={onTextKeyDown} onScroll={() => rememberPosition()} onFocus={() => setInputFocused(true)} onBlur={() => { rememberPosition(true); setInputFocused(false); setComposing(false); clickedCommandLine.current = undefined; }} onCompositionStart={() => setComposing(true)} onCompositionEnd={() => { setComposing(false); setAssistanceEnabled(true); }} onSelect={event => synchronizeSelection(event.currentTarget)} spellCheck={false} aria-label="中文文本剧本" aria-autocomplete="list" aria-controls={assistance?.items.length ? 'text-completion-list' : undefined} aria-activedescendant={assistance?.items.length ? `text-completion-${selectedCompletion}` : undefined} placeholder={'# 章节：第一章\n# 小章节：开场\n# 段落：相遇\n\n@背景：校园.png\n旁白：故事从这里开始。\n'} />
             </TextCodeSurface>
             {paletteOpen && !picker && <NodePicker x={0} y={0} embedded closeOnChoose={false} initialQuery={query} title="插入指令" onClose={closePalette} items={[
               ...COMMANDS.map(item => ({ id: item.key, name: item.label, hint: item.description, category: commandGroup(item.label), choose: () => item.needsPicker ? setPicker({ command: item.key, range: paletteRange ?? { start: source.length, end: source.length } }) : insertText(`@${item.label}${item.argumentless ? '' : '：'}\n`) })),
               ...commandPerformanceBlueprints(parsed.project).map(graph => ({ id: graph.id, name: blueprintCallName(graph), hint: `${graph.exposedInputs.length} 个输入`, category: blueprintGroup(project, graph.id) || (projectGraphs(project).some(item => item.id === graph.id) ? '未分组蓝图' : '内置演出'), choose: () => graph.exposedInputs.length ? setPicker({ command: 'blueprint', blueprintId: graph.id, range: paletteRange ?? { start: source.length, end: source.length } }) : insertText(actionText(pickerProject, { kind: 'blueprint', blueprintId: graph.id }) + '\n') })),
             ].sort((a, b) => Number(b.category === '基础') - Number(a.category === '基础'))} />}
-            {paletteOpen && picker && (['displayImage', 'displayVideo', 'displayText', 'hideVisual'].includes(picker.command) ? <MediaCommandPicker key={picker.command} project={pickerProject} content={picker.command === 'displayImage' ? 'image' : picker.command === 'displayVideo' ? 'video' : picker.command === 'displayText' ? 'text' : 'hide'} assetUrl={assetUrl ?? (id => project.assets.find(asset => asset.id === id)?.path)} onInsert={insertText} onCancel={closePalette} /> : <CommandPicker key={`${picker.command}/${picker.blueprintId ?? ''}`} project={pickerProject} state={picker} assetUrl={assetUrl ?? (id => project.assets.find(asset => asset.id === id)?.path)} onInsert={insertText} onCancel={closePalette} />)}
+            {paletteOpen && picker && <div ref={commandParameters} className="story-command-parameters" onKeyDown={event => {
+              if (event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229 || event.key !== 'Escape') return;
+              event.preventDefault(); event.stopPropagation(); closePalette();
+            }}>
+              {(['displayImage', 'displayVideo', 'displayText', 'hideVisual'].includes(picker.command) ? <MediaCommandPicker key={picker.command} project={pickerProject} content={picker.command === 'displayImage' ? 'image' : picker.command === 'displayVideo' ? 'video' : picker.command === 'displayText' ? 'text' : 'hide'} assetUrl={assetUrl ?? (id => project.assets.find(asset => asset.id === id)?.path)} onInsert={insertText} onCancel={closePalette} /> : <CommandPicker key={`${picker.command}/${picker.blueprintId ?? ''}`} project={pickerProject} state={picker} assetUrl={assetUrl ?? (id => project.assets.find(asset => asset.id === id)?.path)} onInsert={insertText} onCancel={closePalette} />)}
+            </div>}
             {assistance && (assistance.signature || assistance.items.length > 0) && <TextAssistance onBrowseChange={setResourceBrowsing} project={parsed.project} assistance={assistance} input={textareaRef} selected={selectedCompletion} onSelect={complete} visibleItems={completionItems} collapsed={collapsedCommandGroups} onToggleGroup={toggleCompletionGroup} onMove={direction => setCompletionIndex(moveMenuIndex(selectedCompletion, direction, completionItems.length))} assetUrl={assetUrl ?? (id => project.assets.find(asset => asset.id === id)?.path)} />}
           </div>
           <div className="text-source-help"><span>行 {cursorLine}，列 {cursorColumn} · Ctrl+F 查找 · Ctrl+Z 撤销 · Ctrl+滚轮 缩放</span><span>Ctrl+点击 查看蓝图 · / 插入</span></div>
@@ -1095,11 +1241,12 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
         </section>
         {split.divider}
         <section className="text-preview-panel">
-          <TextPreview allowSuspend={!isModule} onNotice={onNotice} performanceContent={onStageCommit ? (active, select, following, liveProject, liveCommit) => isModule ? null : parsed.issues.some(issue => issue.severity === 'error') ? <section className="passage-performances"><h3>演出设置</h3><p role="status" className="muted">文本中有未完成或无效的指令。修正后即可编辑当前台词的演出设置。</p></section> : <PassagePerformances selectedLineIds={following && active.nodeId === cursorSelection?.nodeId ? selectedDialogueIds : undefined} key={active.nodeId} project={liveProject} nodeId={active.nodeId} lineId={active.lineId} commit={liveCommit ?? commitStage} assetUrl={assetUrl ?? (id => project.assets.find(asset => asset.id === id)?.path)} select={select} openBlueprint={onOpenBlueprint} openPerformance={onOpenPerformance} /> : undefined} commit={onStageCommit ? commitStage : undefined} editDisabled={parsed.issues.some(issue => issue.severity === 'error') ? '文本中有未完成或无效的指令，修正后可编辑舞台。' : undefined} nodeSelection={isModule ? moduleSelection?.nodeId : cursorSelection?.nodeId} suspended={previewSuspended} project={isModule ? project : parsed.project} source={source} sourceMap={previewSourceMap} cursorOffset={isModule ? undefined : cursorOffset} selection={moduleSelection ?? previewSelection} assetUrl={assetUrl ?? ((id) => project.assets.find((asset) => asset.id === id)?.path)} headerActions={<div className="segmented text-preview-modes"><button type="button" className={previewMode === 'stage' ? 'active' : ''} onClick={() => setPreviewMode('stage')}>画面</button><button type="button" className={previewMode === 'structure' ? 'active' : ''} onClick={() => setPreviewMode('structure')}>结构</button></div>} alternateContent={previewMode === 'structure' ? <div className="text-preview-scroll">
+          <TextPreview allowSuspend onNotice={onNotice} performanceContent={!isModule && onStageCommit ? (active, select, following, liveProject, liveCommit) => hasTextErrors ? <section className="passage-performances"><h3>演出设置</h3><p role="status" className="muted">文本中有未完成或无效的指令。修正后即可编辑当前台词的演出设置。</p></section> : <PassagePerformances selectedLineIds={following && active.nodeId === cursorSelection?.nodeId ? selectedDialogueIds : undefined} key={active.nodeId} project={liveProject} nodeId={active.nodeId} lineId={active.lineId} commit={liveCommit ?? commitStage} assetUrl={assetUrl ?? (id => project.assets.find(asset => asset.id === id)?.path)} select={select} openBlueprint={onOpenBlueprint} openPerformance={onOpenPerformance} /> : undefined} commit={onStageCommit ? commitStage : undefined} editDisabled={hasTextErrors ? '文本中有未完成或无效的指令，修正后可编辑舞台。' : undefined} nodeSelection={isModule ? moduleSelection?.nodeId : cursorSelection?.nodeId} suspended={previewSuspended} project={parsed.project} source={source} sourceMap={previewSourceMap} cursorOffset={isModule ? undefined : cursorOffset} selection={previewSelection ?? moduleSelection} assetUrl={assetUrl ?? ((id) => project.assets.find((asset) => asset.id === id)?.path)} headerActions={<div className="segmented text-preview-modes" role="group" aria-label="预览内容"><button type="button" aria-pressed={previewMode === 'stage'} className={previewMode === 'stage' ? 'active' : ''} onClick={() => setPreviewMode('stage')}>画面</button><button type="button" aria-pressed={previewMode === 'structure'} className={previewMode === 'structure' ? 'active' : ''} onClick={() => setPreviewMode('structure')}>结构</button></div>} alternateContent={previewMode === 'structure' ? <div className="text-preview-scroll">
             <TextStructure key={range?.key ?? 'all'} rows={rows} onSelect={row => { if (row.nodeId && row.lineId) { setPreviewSelection({ nodeId: row.nodeId, lineId: row.lineId }); setPreviewMode('stage'); } }} />
           </div> : undefined} />
         </section>
       </div>
+      {assetDrop && assetDrop.session === storyAssetSession && <StoryAssetDropDialog name={assetDrop.name} target={assetDrop.label} options={assetDrop.options} onCancel={() => setAssetDrop(undefined)} onApply={confirmAssetDrop} />}
       {contextMenu && createPortal(<div className="performance-context-menu" role="menu" aria-label="文本编辑菜单" style={{ left: Math.max(8, contextMenu.x), top: Math.max(8, contextMenu.y) }} onKeyDown={event => { if (event.key === 'Escape') setContextMenu(undefined); }}>
         <button role="menuitem" disabled={!canUndo} onClick={() => { setContextMenu(undefined); onUndo?.(); }}>撤销</button><button role="menuitem" disabled={!canRedo} onClick={() => { setContextMenu(undefined); onRedo?.(); }}>重做</button>
         <button role="menuitem" disabled={contextMenu.start === contextMenu.end || !markableRange(contextMenu)} onClick={() => { const range = contextMenu, text = spanMarkupText(source.slice(range.start, range.end), '颜色=#ff5a4f', markupSyntaxAt(range.start)); setContextMenu(undefined); commitEdits([{ start: range.start, end: range.end, text }], range.start + text.length); }}>设为局部文字效果</button>
@@ -1110,13 +1257,14 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
         {(['name', 'callName'] as const).map(mode => <button role="menuitem" key={mode} disabled={!onAuthoringEdit || !blueprintAt(contextMenu.start)} onClick={() => { const graph = blueprintAt(contextMenu.start); if (graph) setRenaming({ graphId: graph.id, mode }); setContextMenu(undefined); }}>{mode === 'name' ? '修改蓝图名称…' : '修改调用名称…'}</button>)}<hr />
         <button role="menuitem" disabled={!onAuthoringEdit || contextMenu.start === contextMenu.end} onClick={encapsulate}>封装选中演出为蓝图…</button>
         <button role="menuitem" disabled={!onOpenPerformance || !performanceAt(contextMenu.start)} onClick={() => { openBlueprintAt(contextMenu.start); setContextMenu(undefined); }}><Clapperboard size={14} />在蓝图中编辑演出…</button>
-        <button role="menuitem" disabled={!onAuthoringEdit} onClick={batchSelection}>为选中台词添加演出…</button>
-        <button role="menuitem" disabled={!onAuthoringEdit} onClick={() => { setContextMenu(undefined); setBatch({ ids: range ? chapterCounts.get(range.key) ?? new Set() : undefined }); }}>{range ? '为本章台词添加演出…' : '为全部台词添加演出…'}</button>
+        <button role="menuitem" disabled={!onAuthoringEdit} onClick={() => openQuickPerformance('selected')}>为选中台词添加演出…</button>
+        <button role="menuitem" disabled={!onAuthoringEdit} onClick={() => openQuickPerformance(range ? 'chapter' : 'all')}>{range ? '为本章台词添加演出…' : '为全部台词添加演出…'}</button>
       </div>, globalThis.document.body)}
       {renaming && performanceGraphs.find(graph => graph.id === renaming.graphId) && <BlueprintRenameDialog project={{ ...parsed.project, scriptText: currentScriptText(storedSource, project.scriptText?.sourceName) }} graph={performanceGraphs.find(graph => graph.id === renaming.graphId)!} mode={renaming.mode} onClose={() => setRenaming(undefined)} onApply={next => {
         const nextSource = next.scriptText!.content, clean = projectedDocument(next, nextSource, hidePerformance);
+        if (onAuthoringEdit?.(renaming.mode === 'name' ? '修改蓝图名称' : '修改调用名称', next, nextSource) === false) return false;
         positions.current.set(clean.text, { ...lastPosition.current, start: Math.min(lastPosition.current.start, clean.text.length), end: Math.min(lastPosition.current.end, clean.text.length) }); focusAfterChange.current = true;
-        onAuthoringEdit?.(renaming.mode === 'name' ? '修改蓝图名称' : '修改调用名称', next, nextSource); setAuthoringMessage('名称及已有调用已同步更新，可一次撤销。');
+        setAuthoringMessage('名称及已有调用已同步更新，可一次撤销。');
       }} />}
       {encapsulation && <EncapsulatePerformance project={parsed.project} actions={encapsulation.actions} assetUrl={assetUrl ?? (id => project.assets.find(asset => asset.id === id)?.path)} onClose={() => setEncapsulation(undefined)} onCreate={(graph, group) => {
         graph.performanceKind = encapsulation.standalone ? 'standalone' : 'dialogue';
@@ -1124,16 +1272,18 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
         const moduleName = source.slice(encapsulation.start, encapsulation.end).match(/@独立演出\s*[:：]\s*([^\n]+)/)?.[1] ?? graph.name;
         const replacement = actionText(next, { kind: 'blueprint', blueprintId: graph.id }) + (encapsulation.standalone ? `\n@独立演出：${moduleName}` : '');
         const nextSource = editTextDocument(document, { start: encapsulation.start, end: encapsulation.end, text: replacement });
-        commitAuthoring('封装演出为蓝图', next, nextSource, encapsulation.start + textDocument(replacement).text.length);
+        if (commitAuthoring('封装演出为蓝图', next, nextSource, encapsulation.start + textDocument(replacement).text.length) === false) return;
         setEncapsulation(undefined); setAuthoringMessage(`已封装“${graph.name}”，可通过 / 调用，Ctrl+点击蓝图指令进入编辑。`);
       }} />}
-      {batch && <BatchPerformance project={isModule ? project : parsed.project} selectedIds={batch.ids} assetUrl={assetUrl ?? (id => project.assets.find(asset => asset.id === id)?.path)} onClose={() => setBatch(undefined)} onApply={(action, narration, graph) => {
-        try {
-          const next = cloneData(isModule ? project : parsed.project); if (graph) { installPerformanceBlueprint(next, graph); if (!projectGraphs(project).some(item => item.id === graph.id)) assignBlueprintGroup(next, graph.id, '演出 / 角色'); }
-          const count = addPerformanceToLines(next, action, batch.ids, narration);
-          commitAuthoring('批量添加台词演出', next, projectToText(next)); setBatch(undefined); setAuthoringMessage(`已为 ${count} 句台词添加演出，可一次撤销。`);
-        } catch (error) { setAuthoringMessage(error instanceof Error ? error.message : String(error)); }
-      }} />}
+      {quickPerformance && quickParsed && !!quickScopes.length && <QuickPerformance project={quickParsed.project} source={storedSource} sourceMap={quickParsed.sourceMap} scopes={quickScopes}
+        initialScope={quickPerformance.initialScope ?? (isModule && quickScopes.some(item => item.key === 'passage') ? 'passage' : quickScopes.find(item => item.key === 'selected' || item.key === 'chapter')?.key ?? 'all')}
+        blocked={quickParsed.issues.some(issue => issue.severity === 'error')} assetUrl={assetUrl ?? (id => project.assets.find(asset => asset.id === id)?.path)} onClose={() => setQuickPerformance(undefined)} onApply={(plan, graph) => {
+          const next = cloneData(quickParsed.project);
+          if (graph && !projectGraphs(next).some(item => item.id === graph.id)) { installPerformanceBlueprint(next, graph); assignBlueprintGroup(next, graph.id, '演出 / 角色'); }
+          const changed = applyQuickPerformancePlan(next, plan);
+          if (commitAuthoring('添加快捷演出', next, changed.source, undefined, changed.mapOffset) === false) return false;
+          setQuickPerformance(undefined); setAuthoringMessage(`已为 ${plan.targets.length} 句台词添加演出，可一次撤销。`);
+        }} />}
     </div>
   );
 }

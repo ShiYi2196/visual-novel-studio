@@ -10,9 +10,12 @@ import { createTimelinePreset, isTimelineComponent, timelineWrapperCall } from '
 import { targetPerformance, type PerformanceTarget } from '../core/performance-workspace';
 import { BlueprintGraphEditor, type BlueprintFocus } from './BlueprintGraphEditor';
 import { TextPreview } from './StoryPreview';
+import { createTimelinePreviewClock } from '../core/timeline-preview-clock';
 import { PerformanceTimeline } from './PerformanceTimeline';
 import { performanceTimeline, timelinePreviewLayout } from '../core/performance-timeline';
 import { timelineCallPreviewProject, type TimelinePreviewParent } from '../core/timeline-call-preview';
+import type { TimelineRange } from '../core/timeline-review-range';
+import { TimelineRangeContext } from './TimelineRangeContext';
 import type { Commit } from './editor';
 import type { AssetUrl } from './StageEditor';
 import './performance-workspace.css';
@@ -39,7 +42,7 @@ export function PerformanceWorkspace({ entryRequest, navigation, onLocateUsage, 
     // Only a transient canvas rewrites its source performance. Named resources
     // must remain editable even when an interface change invalidates a text call.
     const apply = workspace.project === savedProject ? save : commitMaterialized;
-    apply(label, draft => { workspace.materialize(draft); edit(draft); }, options);
+    return apply(label, draft => { workspace.materialize(draft); edit(draft); }, options);
   }, [save, commitMaterialized, savedProject, workspace]);
   const linked = useMemo(() => target ? targetPerformance(project, target).find(action => action.kind === 'blueprint' && (!target.graphId || action.blueprintId === target.graphId)) : undefined, [project, target]);
   const graphs = useMemo(() => projectGraphs(project), [project]);
@@ -49,10 +52,10 @@ export function PerformanceWorkspace({ entryRequest, navigation, onLocateUsage, 
   const [parents, setParents] = useState<TimelinePreviewParent[]>([]);
   const parentId = parents.at(-1)?.graphId;
   const followGraph: OpenBlueprintGraph = (id, nodeId, origin) => onOpenGraph?.(id, nodeId, origin && performanceGraphOrigin(origin, savedProject, workspace, requestedTarget, parents));
-  const [time, setTime] = useState(0);
+  const clock = useMemo(createTimelinePreviewClock, [project.id, graphId]);
   const [dragPreview, setDragPreview] = useState<Project>();
-  const [seekRequest, setSeekRequest] = useState<{ graphId?: string; time: number; request: number }>();
   const [playbackRequest, setPlaybackRequest] = useState(0);
+  const [previewRange, setPreviewRange] = useState<TimelineRange>();
   const togglePlayback = () => setPlaybackRequest(value => value + 1);
   useEffect(() => {
     // Only a deliberate timeline entry opens a wrapper's timeline. Ordinary
@@ -69,21 +72,20 @@ export function PerformanceWorkspace({ entryRequest, navigation, onLocateUsage, 
     setNodeViewId(externalFocus.restore || externalFocus.nodeId || externalFocus.selection?.active() || target?.editorMode !== 'timeline' ? externalFocus.graphId : undefined);
   }, [externalFocus?.request, externalFocus?.graphId]);
   const graph = graphs.find(graph => graph.id === graphId);
-  const timeline = useMemo(() => isTimelineComponent(graph) && !!graph && !performanceTimeline(project, graph).reason, [project, graph]);
+  const model = useMemo(() => graph && isTimelineComponent(graph) ? performanceTimeline(project, graph) : undefined, [project, graph]);
+  const timeline = !!model && !model.reason;
   useEffect(() => () => onActiveSelection?.(undefined), [onActiveSelection]);
   const showTimeline = timeline && nodeViewId !== graph?.id;
   const timelineResource = isTimelineComponent(graph);
   // A timeline entered from the target's wrapper graph still previews as that
   // story line: its playback transition and dialogue stay in effect.
-  const wrapperBound = !!graph && !!target?.graphId && parents.length === 1 && parentId === target.graphId && timelineWrapperCall(project, projectGraphs(project).find(item => item.id === parentId))?.timelineId === graph.id;
+  const wrapperBound = useMemo(() => !!graph && !!target?.graphId && parents.length === 1 && parentId === target.graphId && timelineWrapperCall(project, graphs.find(item => item.id === parentId))?.timelineId === graph.id, [project, graphs, graph, parents.length, parentId, target?.graphId]);
   const boundNode = target?.graphId === graph?.id || wrapperBound || linked?.kind === 'blueprint' && linked.blueprintId === graph?.id ? project.nodes.find(node => node.id === target?.nodeId) : undefined;
   const boundLine = boundNode?.kind === 'passage' ? boundNode.lines.find(line => line.id === target?.lineId) ?? boundNode.lines[0] : undefined;
   // Preview what the game runs: a story line's transition wraps whatever it calls.
   const playback = boundLine?.playback ?? (boundNode?.kind === 'chapterTitle' ? boundNode.playback : undefined) ?? (timeline ? graph?.playback : undefined);
   const standalone = (!!timeline && !wrapperBound) || !!boundLine?.silent || boundNode?.kind === 'chapterTitle';
-  useEffect(() => { setTime(0); setSeekRequest(undefined); setDragPreview(undefined); }, [graph?.id]);
-  const seek = (value: number) => { setTime(value); setSeekRequest(previous => ({ graphId: graph?.id, time: value, request: (previous?.request ?? 0) + 1 })); };
-  const trackTime = useCallback((value: number) => setTime(value), []);
+  useEffect(() => { setDragPreview(undefined); }, [graph?.id]);
   const focus = useMemo(() => graph ? externalFocus?.graphId === graph.id ? externalFocus : { graphId: graph.id, request: 1 } : undefined, [graph?.id, externalFocus]);
   const selectGraph = useCallback((id: string, editorMode: 'graph' | 'timeline' = 'graph') => {
     setNodeViewId(editorMode === 'graph' ? id : undefined); setParents([]); setGraphId(id);
@@ -94,9 +96,11 @@ export function PerformanceWorkspace({ entryRequest, navigation, onLocateUsage, 
   // Graph authoring has no live preview, including its expensive projection.
   // Materialize preview data only while the dedicated timeline is open.
   const callPreview = useMemo(() => showTimeline && graph ? timelineCallPreviewProject(dragPreview ?? project, graph.id, parents, linked?.kind === 'blueprint' && linked.blueprintId === (parents[0]?.graphId ?? graph.id) ? linked.inputs : undefined) : project, [showTimeline, project, dragPreview, graph, parents, linked]);
-  const previewGraph = showTimeline ? projectGraphs(callPreview).find(item => item.id === graph?.id) : undefined;
-  const minimumDuration = useMemo(() => previewGraph && timeline ? Math.max(.1, performanceTimeline(callPreview, previewGraph).until) : 5, [callPreview, previewGraph, timeline]);
-  const previewProject = useMemo<Project>(() => previewGraph ? { ...timelinePreviewLayout(callPreview, previewGraph), nodes: [...project.nodes, { id: 'performance_preview', name: '演出预览', kind: 'passage', sceneId: boundNode?.sceneId ?? project.scenes[0]?.id ?? '', x: 0, y: 0, lines: [{ id: 'performance_preview_line', text: standalone ? '' : boundLine?.text ?? '', silent: standalone || !boundLine?.text, speakerId: standalone ? undefined : boundLine?.speakerId, playback, actions: [{ kind: 'blueprint', blueprintId: previewGraph.id }] }], next: boundNode && 'next' in boundNode ? boundNode.next : undefined }], entryId: 'performance_preview' } : project, [project, callPreview, previewGraph, boundLine, standalone, playback, boundNode]);
+  const previewGraph = useMemo(() => showTimeline && graph ? callPreview === project ? graph : projectGraphs(callPreview).find(item => item.id === graph.id) : undefined, [showTimeline, callPreview, project, graph]);
+  const previewModel = useMemo(() => previewGraph ? callPreview === project && previewGraph === graph ? model : performanceTimeline(callPreview, previewGraph) : undefined, [previewGraph, callPreview, project, graph, model]);
+  const minimumDuration = previewModel ? Math.max(.1, previewModel.until) : 5;
+  const previewProject = useMemo<Project>(() => previewGraph ? { ...timelinePreviewLayout(callPreview, previewGraph, previewModel), nodes: [...project.nodes, { id: 'performance_preview', name: '演出预览', kind: 'passage', sceneId: boundNode?.sceneId ?? project.scenes[0]?.id ?? '', x: 0, y: 0, lines: [{ id: 'performance_preview_line', text: standalone ? '' : boundLine?.text ?? '', silent: standalone || !boundLine?.text, speakerId: standalone ? undefined : boundLine?.speakerId, playback, actions: [{ kind: 'blueprint', blueprintId: previewGraph.id }] }], next: boundNode && 'next' in boundNode ? boundNode.next : undefined }], entryId: 'performance_preview' } : project, [project, callPreview, previewGraph, previewModel, boundLine, standalone, playback, boundNode]);
+  const graphOptions = useMemo(() => <GraphResourceOptions project={project} graphs={graphs.filter(item => isTimelineComponent(item) === timelineResource)} prefix="graph:" />, [project, graphs, timelineResource]);
   const create = () => {
     const created = createBlueprintGraph('effect', availableBlueprintName(project, '新的蓝图'));
     created.performanceKind = 'dialogue';
@@ -106,14 +110,14 @@ export function PerformanceWorkspace({ entryRequest, navigation, onLocateUsage, 
     const created = createTimelinePreset(project);
     save('新建时间轴预设', draft => addProjectGraphs(draft, created)); selectGraph(created.id, 'timeline');
   };
-  const preview = graph && showTimeline && <section className="performance-preview">
-    <TextPreview playbackRequest={playbackRequest} embeddedTimeline={timeline} minimumDuration={minimumDuration} seekRequest={seekRequest?.graphId === graph.id ? seekRequest : undefined} onTimeChange={trackTime} key={graph.id} project={previewProject} source="" sourceMap={[]} selection={{ nodeId: 'performance_preview', lineId: 'performance_preview_line' }} nodeSelection="performance_preview" assetUrl={assetUrl} suspended={suspended} onNotice={onNotice} />
-  </section>;
+  const preview = useMemo(() => graph && showTimeline && <section className="performance-preview">
+    <TextPreview clock={clock} playbackRequest={playbackRequest} playbackRange={previewRange} embeddedTimeline={timeline} minimumDuration={minimumDuration} key={graph.id} project={previewProject} source="" sourceMap={[]} selection={{ nodeId: 'performance_preview', lineId: 'performance_preview_line' }} nodeSelection="performance_preview" assetUrl={assetUrl} suspended={suspended} onNotice={onNotice} />
+  </section>, [graph, showTimeline, playbackRequest, previewRange, timeline, minimumDuration, clock, previewProject, assetUrl, suspended, onNotice]);
   return <div className="performance-workspace" role="region" aria-label={showTimeline ? '时间轴工作区' : '蓝图工作区'}>
     <div className="workspace-toolbar performance-context-toolbar">{navigation}{showTimeline ? <Clapperboard size={16} /> : <Workflow size={16} />}<strong>{showTimeline ? '时间轴预设' : '蓝图'}</strong>
       {parentId && <button className="small-button" onClick={back}><ArrowLeft size={14} />{isTimelineComponent(graphs.find(item => item.id === parentId)) ? "返回上层时间轴" : "返回蓝图"}</button>}
       <select className="performance-target" aria-label={timelineResource ? '时间轴预设' : '蓝图资源'} value={graph ? 'graph:' + graph.id : ''} onChange={event => selectGraph(event.target.value.slice(6), timelineResource ? 'timeline' : 'graph')}>
-        {!graph && <option value="">选择蓝图</option>}<GraphResourceOptions project={project} graphs={graphs.filter(item => isTimelineComponent(item) === timelineResource)} prefix="graph:" />
+      {!graph && <option value="">选择蓝图</option>}{graphOptions}
       </select>
       {timeline && graph && !showTimeline && <button className="small-button" onClick={() => setNodeViewId(undefined)}>返回时间轴编辑</button>}
       {graph && !showTimeline && <code className="performance-call-hint">@{blueprintCallName(graph)}</code>}
@@ -126,7 +130,7 @@ export function PerformanceWorkspace({ entryRequest, navigation, onLocateUsage, 
         </UiToolbarPopover>
       </> : <button className="small-button" disabled={graphs.length >= 256} onClick={create}><Plus size={14} />新建蓝图</button>}
     </div>
-    {graph ? showTimeline ? <div className="performance-workspace-timeline"><PerformanceTimeline onTogglePlayback={togglePlayback} focus={focus} onActiveSelection={onActiveSelection} project={project} graph={graph} commit={commit} assetUrl={assetUrl} time={time} onSeek={seek} onBlueprint={() => setNodeViewId(graph.id)} onOpenTimeline={(id, callNodeId) => openTimeline(id, graph.id, callNodeId)} onNotice={onNotice} onPreviewProject={setDragPreview} preview={preview} /></div>
+    {graph ? showTimeline ? <div className="performance-workspace-timeline"><TimelineRangeContext.Provider value={setPreviewRange}><PerformanceTimeline model={model} onTogglePlayback={togglePlayback} focus={focus} onActiveSelection={onActiveSelection} project={project} graph={graph} commit={commit} assetUrl={assetUrl} clock={clock} onBlueprint={() => setNodeViewId(graph.id)} onOpenTimeline={(id, callNodeId) => openTimeline(id, graph.id, callNodeId)} onNotice={onNotice} onPreviewProject={setDragPreview} preview={preview} /></TimelineRangeContext.Provider></div>
       : <div className="performance-workspace-body logic-only"><div className="performance-authoring graph"><BlueprintGraphEditor onLocateUsage={onLocateUsage} onOpenGraph={onOpenGraph ? followGraph : undefined} hideGraphPicker onActiveSelection={onActiveSelection} project={project} commit={commit} focus={focus} onGraphChange={selectGraph} onOpenTimeline={openTimeline} /></div></div>
       : <div className="performance-empty"><Workflow size={36} /><h3>在蓝图中组合事件与逻辑</h3><p>新建蓝图后，右键画布添加节点。时间轴预设在素材工作区单独管理。</p><button className="primary" onClick={create}>新建蓝图</button></div>}
   </div>;

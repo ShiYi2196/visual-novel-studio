@@ -6,6 +6,7 @@ import { createProject, projectSchema } from '../src/core/model';
 import { createVisualObject, visualInputFields } from '../src/core/visual-object';
 import { blueprintFromPerformance, exposePerformanceInputs, performanceInputs } from '../src/core/blueprint-authoring';
 import { launchDesktopFixture } from './lib/desktop-fixture';
+import { showTimelineLifetimeRows } from './lib/timeline-lifetime-rows';
 
 const root = path.resolve('.'), output = path.join(root, 'artifacts/property-clock', new Date().toISOString().replaceAll(':', '-'));
 await fs.mkdir(output, { recursive: true });
@@ -29,6 +30,7 @@ try {
   await page.locator('[data-workspace-tab="blueprint"]').click();
   await page.getByLabel('演出目标', { exact: true }).selectOption('graph:' + graph.id);
   await page.getByRole('button', { name: '时间轴', exact: true }).click();
+  await showTimelineLifetimeRows(page, group);
   const childRow = page.locator(`.lifetime-span[data-instance-id="${child.instanceId}"]`);
   await childRow.click();
   const marker = page.getByLabel('属性轨道 横向位置 %', { exact: true }).getByRole('button', { name: '横向位置 %时间轴帧 1', exact: true });

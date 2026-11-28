@@ -48,8 +48,13 @@ try {
   const idleSrc = await parentImage.getAttribute('src');
   await page!.screenshot({ path: path.join(output, '01-before.png') });
   phase = 'create-image';
-  await page!.getByRole('button', { name: '添加组件', exact: true }).click();
-  await page!.getByLabel('添加组件菜单', { exact: true }).getByRole('button', { name: '图片', exact: true }).click();
+  if (baseline) {
+    await page!.getByRole('button', { name: '添加组件', exact: true }).click();
+    await page!.getByLabel('添加组件菜单', { exact: true }).getByRole('button', { name: '图片', exact: true }).click();
+  } else {
+    await page!.getByRole('button', { name: '创建对象', exact: true }).click();
+    await page!.getByLabel('创建对象菜单', { exact: true }).locator('[data-ui-create-kind="image"]').click();
+  }
   const added = await page!.locator('.ui-hierarchy-row.selected').getAttribute('data-hierarchy-id');
   assert.ok(added);
   const childBefore = (await object(added).boundingBox())!;

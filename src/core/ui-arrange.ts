@@ -26,7 +26,8 @@ function ancestors(byId: ReadonlyMap<string, UiComponent>, id: string): UiCompon
 
 /** A selected child follows its selected ancestor; never apply the movement twice. */
 export function uiSelectionRoots(components: readonly UiComponent[], ids: readonly string[]): string[] {
-  const selected = new Set(ids), byId = new Map(components.map(c => [c.id, c]));
+  const byId = new Map(components.map(c => [c.id, c]));
+  const selected = new Set(ids.map(id => byId.get(id)?.objectId ?? id));
   return [...selected].filter(id => byId.has(id) && !ancestors(byId, id).some(c => selected.has(c.id)));
 }
 
@@ -121,6 +122,7 @@ export function uiRectChangeProblem(project: Project, scope: UiEditScope, change
   if (changes.some(change => !componentIds.has(change.id))) return '所选控件已不存在，请重新选择。';
   for (const change of changes) {
     const component = components.find(item => item.id === change.id)!;
+    if (component.objectId) return '组件共用所属对象的位置与大小，请调整所属对象。';
     const shown = uiPropertyControlDesignSnapshot(project, component).component;
     for (const property of ['x', 'y', 'width', 'height'] as const) {
       if (uiPropertyControlFor(project, component, property) && Math.abs(change.rect[property] - shown[property]) > 1e-9) {

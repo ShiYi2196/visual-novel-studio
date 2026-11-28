@@ -33,7 +33,7 @@ try{
  await click('目标时间轴 / '+clip.name);await expect(page.locator('.timeline-clip[data-node-id="'+clip.id+'"]')).toHaveClass(/selected/);await expect(assistant.locator('.ai-workspace-context')).toContainText(timeline.name);await expect(page.getByRole('slider',{name:'时间轴播放头',exact:true})).toHaveAttribute('aria-valuenow','3');
  await click('目标时间轴 / '+clip.name+' / 同名子对象');await expect(assistant.locator('.ai-workspace-context')).toContainText('子对象：同名子对象');await expect(page.getByLabel('对象文字',{exact:true})).toHaveValue(child.text);await expect(page.getByRole('slider',{name:'时间轴播放头',exact:true})).toHaveAttribute('aria-valuenow','4');await expect(assistant.locator('.ai-workspace-context')).toContainText('子对象：同名子对象');
  await click('目标控件');await expect(page.locator('.ui-component[data-component-id="control"]')).toHaveClass(/selected/);
- await page.getByRole('button',{name:'添加组件',exact:true}).click();await page.getByLabel('添加组件菜单',{exact:true}).getByRole('button',{name:'文字',exact:true}).click();
+ await createUiDesignObject(page,'text');
  await click('目标角色');const leave=page.getByRole('dialog',{name:'保存界面修改',exact:true});await expect(leave).toBeVisible();await leave.getByRole('button',{name:'取消',exact:true}).click();await expect(assistant.locator('.ai-editor-commands')).toContainText('已取消定位');await expect(page.locator('[data-workspace-tab="ui"]')).toHaveClass(/active/);
  await click('目标角色');await leave.getByRole('button',{name:'不保存',exact:true}).click();await expect(page.locator('[data-character-id="actor"]')).toHaveClass(/selected/);await expect(assistant.locator('.ai-editor-commands')).toContainText('已定位：目标角色');
  await page.getByLabel('搜索角色',{exact:true}).fill('不存在');await click('目标角色');await expect(page.locator('[data-character-id="actor"]')).toBeVisible();
@@ -48,3 +48,4 @@ try{
  await assistant.screenshot({path:path.join(output,'verified-assistant.png')});await page.screenshot({path:path.join(output,'verified-editor.png')});await fs.writeFile(path.join(output,'report.json'),JSON.stringify({status:'passed',externalApiCalled:false,checks:['蓝图片段、UI、角色、参数与参数集定位','内置游戏设置、空参数集、重复定位和切回具体参数','重复定位清除资源搜索遮挡','UI草稿取消定位保留、不保存后正确定位','同名组合子对象按实例ID定位与播放头4秒起点','定位结果回传独立助手','磁盘未改变']}));console.log(output);
 }catch(error){await page.screenshot({path:path.join(output,'failure.png')});await assistant?.screenshot({path:path.join(output,'failure-assistant.png')});throw error;}
 finally{await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().forEach(w=>w.destroy())).catch(()=>undefined);await app.close();await server.close();mock.closeAllConnections();mock.close();}
+import { createUiDesignObject } from './lib/ui-design-controls';

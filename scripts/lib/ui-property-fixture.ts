@@ -34,9 +34,9 @@ export function createUiPropertyFixture() {
   project.assets.push({ id: 'click_tone', name: '蓝图独占音效', kind: 'audio', path: 'assets/click.wav' }, { id: 'property_skin', name: '边框覆盖测试皮肤', kind: 'image', path: 'assets/property-skin.png', width: 8, height: 8 });
   const button = (id: string, text: string, x: number, y: number, width = .23, height = .095): UiComponent => ({ id, page: 'custom', kind: 'button', text, x, y, width, height });
   const page: CustomUiPage = { id: 'property_page', name: '普通控件属性', modal: true, background: '#121820', components: [
-    { id: 'frame', page: 'custom', kind: 'panel', text: '', x: .1, y: .2, width: .6, height: .5, style: { background: '#243040' } },
+    { id: 'frame', page: 'custom', kind: 'image', text: '', x: .1, y: .2, width: .6, height: .5, style: { background: '#243040' } },
     { id: 'caption', page: 'custom', kind: 'text', text: '层级 · 颜色 · 阴影', parentId: 'frame', x: .25, y: .2, width: .5, height: .5, style: { textColor: '#ddeeff', fontSize: 30 } },
-    { id: 'decoration', page: 'custom', kind: 'panel', text: '', parentId: 'frame', childLayer: 'background', x: 0, y: 0, width: 1, height: 1, style: { background: '#fa6040' } },
+    { id: 'decoration', page: 'custom', kind: 'image', text: '', parentId: 'frame', childLayer: 'background', x: 0, y: 0, width: 1, height: 1, style: { background: '#fa6040' } },
     { ...button('apply', '应用属性', .74, .1), layer: 200 },
     { ...button('reset', '单项重置', .74, .22), layer: 201 },
     { ...button('swap', '交换层级', .74, .34), layer: 202 },

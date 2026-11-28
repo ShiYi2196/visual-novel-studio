@@ -1,16 +1,42 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, promises as fs } from 'node:fs';
+import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { projectSchema, type UiComponent } from '../src/core/model';
+import { createProject, projectSchema, type Asset, type UiComponent } from '../src/core/model';
 import { loadProject, parseProject } from '../src/desktop/project-store';
 import { uiSkinAsset } from '../src/core/ui';
 import { uiSkinData } from '../src/runtime/ui-runtime';
 import { flowNodeAppearance } from '../src/core/flow-style';
 import { repairTemplateFlowDraft, templateFlowSoftShadow } from '../src/core/template-repairs';
 
-const fixture = () => projectSchema.parse(JSON.parse(readFileSync(new URL('../resources/templates/aihong/project.vns.json', import.meta.url), 'utf8')));
+const fixture = () => {
+  const project = createProject('历史流程图夹具');
+  const style: NonNullable<UiComponent['style']> = {
+    fontSize: 60, fontAssetId: 'ai_ui_3510f58115c3cc3c', textColor: '#ffffff', hoverTextColor: '#ffffff',
+    outlineWidth: 1, outlineColor: '#000000', outlineOpacity: .2, shadowX: 0, shadowY: 0,
+    shadowBlur: 14, shadowSpread: 4, shadowColor: '#000000', shadowOpacity: .9,
+    captionParts: [{ fontAssetId: 'ai_ui_e1048c68ae7d4eb5', fontSize: 30 }, {}],
+  };
+  const skin = (idle: string): NonNullable<UiComponent['skin']> => ({
+    idle, disabled: 'ai_ui_ae60f933b9c28da3', fit: 'stretch', hideText: false,
+    brightness: { hover: 118 / 255, pressed: 200 / 255, selected: 1 },
+  });
+  project.assets = ['ai_ui_3510f58115c3cc3c', 'ai_ui_e1048c68ae7d4eb5', 'ai_ui_37adb4cb2b67d83f',
+    'ai_ui_ae60f933b9c28da3', 'ai_ui_fd5ccd7009a7038d', 'ai_ui_469e3bdcacbe8fd1', 'ai_ui_b97c86336119f069', 'ai_ui_a441471ec430d257'].map<Asset>((id, index) => ({
+    id, name: id, kind: index < 2 ? 'font' : 'image', path: `assets/${id}.${index < 2 ? 'ttf' : 'png'}`,
+  }));
+  project.ui.components.push({
+    id: 'ai_flowchart_items', page: 'flowchart', kind: 'flowchart', text: '剧情流程图', x: 0, y: 0, width: 1, height: 1,
+    style, skin: skin('ai_ui_37adb4cb2b67d83f'),
+    list: { layout: 'flow', lockUnread: true, showProgress: false,
+      flowEndSkin: skin('ai_ui_469e3bdcacbe8fd1'), flowChapterSkin: skin('ai_ui_b97c86336119f069'),
+      flowScrollbar: { rect: { x: .3, y: .96, width: .38, height: .03 }, trackHeight: 5, thumbHeight: 31,
+        thumb: { idle: 'ai_ui_a441471ec430d257', fit: 'nineSlice', borders: { left: 24, top: 0, right: 24, bottom: 0 } } } },
+  });
+  project.ui.flowStyles = [['ai_flow_main', 'ai_ui_37adb4cb2b67d83f'], ['ai_flow_memory', 'ai_ui_b97c86336119f069'], ['ai_flow_ending', 'ai_ui_469e3bdcacbe8fd1']].map(([id, idle]) => ({ id, name: id, skin: skin(idle), style: structuredClone(style) }));
+  return projectSchema.parse(project);
+};
 test('legacy template flow repairs retain node type, locks, and source data', () => {
   const input = fixture(), flow = input.ui.components.find(item => item.id === 'ai_flowchart_items')!;
   for (const skin of [flow.skin!, flow.list!.flowEndSkin!, flow.list!.flowChapterSkin!]) {
@@ -136,13 +162,19 @@ test('opening an old template adds its font without rewriting the project or rep
     flow.style = {fontSize:28, textColor:'#242a26'}; flow.list!.showProgress = true;
     const file = path.join(directory, 'project.vns.json'), data = JSON.stringify(input);
     await fs.writeFile(file, data);
-    const template = path.resolve('resources/templates/aihong');
+    const template = path.join(directory, 'source'), source = createProject('旧字体兼容来源');
+    source.assets = [font];
+    await fs.mkdir(path.dirname(path.join(template, font.path)), { recursive: true });
+    await fs.writeFile(path.join(template, font.path), 'legacy font bytes');
+    await fs.writeFile(path.join(template, 'project.vns.json'), JSON.stringify(source));
     const loaded = await loadProject(file, template);
     assert.equal(loaded.project.ui.components.find(item => item.id === flow.id)!.style!.fontAssetId, font.id);
     assert.equal(await fs.readFile(file, 'utf8'), data);
     assert.deepEqual(await fs.readFile(path.join(directory, font.path)), await fs.readFile(path.join(template, font.path)));
     await fs.writeFile(path.join(directory, font.path), 'authored file');
-    await assert.rejects(loadProject(file, template), /字体路径/);
+    const conflicted = await loadProject(file, template);
+    assert.match(conflicted.compatibilityNotice!, /目标路径已被其他文件使用/);
+    assert.equal(conflicted.project.assets.some(asset => asset.id === font.id), false);
     assert.equal(await fs.readFile(path.join(directory, font.path), 'utf8'), 'authored file');
   } finally { await fs.rm(directory, {recursive:true, force:true}); }
 });

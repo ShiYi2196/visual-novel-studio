@@ -1,0 +1,533 @@
+{
+  "schemaVersion": 1,
+  "id": "pkg_1jze4m0",
+  "name": "属性检定",
+  "version": "1.0.0",
+  "resourceSettings": {
+    "importMode": "copy",
+    "syncFolders": true,
+    "directory": "assets"
+  },
+  "width": 1280,
+  "height": 720,
+  "assets": [],
+  "characters": [],
+  "variables": [],
+  "effects": [],
+  "blueprints": [
+    {
+      "localVariables": [
+        {
+          "id": "check_state_difference",
+          "name": "difference",
+          "type": "number",
+          "initial": 0
+        },
+        {
+          "id": "check_state_meets",
+          "name": "meets",
+          "type": "boolean",
+          "initial": false
+        }
+      ],
+      "id": "check",
+      "name": "属性检定",
+      "kind": "function",
+      "nodes": [
+        {
+          "id": "check_node_start",
+          "type": "event",
+          "name": "事件开始",
+          "x": 80,
+          "y": 80,
+          "pins": [
+            {
+              "id": "exec",
+              "name": "开始",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {},
+          "collapsed": false
+        },
+        {
+          "id": "check_node_input_score",
+          "type": "getInput",
+          "name": "读取输入",
+          "x": 80,
+          "y": 380,
+          "pins": [
+            {
+              "id": "value",
+              "name": "值",
+              "direction": "output",
+              "dataType": "number",
+              "required": false
+            }
+          ],
+          "properties": {
+            "inputId": "score"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "check_node_input_difficulty",
+          "type": "getInput",
+          "name": "读取输入",
+          "x": 80,
+          "y": 680,
+          "pins": [
+            {
+              "id": "value",
+              "name": "值",
+              "direction": "output",
+              "dataType": "number",
+              "required": false
+            }
+          ],
+          "properties": {
+            "inputId": "difficulty"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "check_node_step_difference",
+          "type": "math",
+          "name": "数学运算",
+          "x": 1235,
+          "y": 380,
+          "pins": [
+            {
+              "id": "a",
+              "name": "第一个数",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "b",
+              "name": "第二个数",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "result",
+              "name": "结果",
+              "direction": "output",
+              "dataType": "number",
+              "required": false
+            }
+          ],
+          "properties": {
+            "operation": "subtract"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "check_node_step_difference_store",
+          "type": "setVariable",
+          "name": "设置状态",
+          "x": 1620,
+          "y": 380,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "新值",
+              "direction": "input",
+              "dataType": "number",
+              "required": false
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "scope": "call",
+            "variableId": "check_state_difference"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "check_node_step_difference_result",
+          "type": "getVariable",
+          "name": "读取状态",
+          "x": 2005,
+          "y": 380,
+          "pins": [
+            {
+              "id": "value",
+              "name": "值",
+              "direction": "output",
+              "dataType": "number",
+              "required": false
+            }
+          ],
+          "properties": {
+            "scope": "call",
+            "variableId": "check_state_difference"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "check_node_step_meets",
+          "type": "compare",
+          "name": "比较",
+          "x": 1235,
+          "y": 680,
+          "pins": [
+            {
+              "id": "a",
+              "name": "第一个值",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "b",
+              "name": "第二个值",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "result",
+              "name": "是否满足",
+              "direction": "output",
+              "dataType": "boolean",
+              "required": false
+            }
+          ],
+          "properties": {
+            "operator": "gte"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "check_node_step_meets_store",
+          "type": "setVariable",
+          "name": "设置状态",
+          "x": 1620,
+          "y": 680,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "新值",
+              "direction": "input",
+              "dataType": "boolean",
+              "required": false
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "scope": "call",
+            "variableId": "check_state_meets"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "check_node_step_meets_result",
+          "type": "getVariable",
+          "name": "读取状态",
+          "x": 2005,
+          "y": 680,
+          "pins": [
+            {
+              "id": "value",
+              "name": "值",
+              "direction": "output",
+              "dataType": "boolean",
+              "required": false
+            }
+          ],
+          "properties": {
+            "scope": "call",
+            "variableId": "check_state_meets"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "check_node_output_margin",
+          "type": "setOutput",
+          "name": "写入输出",
+          "x": 2390,
+          "y": 380,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "输出值",
+              "direction": "input",
+              "dataType": "number",
+              "required": false
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "outputId": "margin"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "check_node_output_passed",
+          "type": "setOutput",
+          "name": "写入输出",
+          "x": 2390,
+          "y": 680,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "输出值",
+              "direction": "input",
+              "dataType": "boolean",
+              "required": false
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "outputId": "passed"
+          },
+          "collapsed": false
+        }
+      ],
+      "links": [
+        {
+          "id": "check_wire_1",
+          "fromNodeId": "check_node_input_score",
+          "fromPinId": "value",
+          "toNodeId": "check_node_step_difference",
+          "toPinId": "a"
+        },
+        {
+          "id": "check_wire_2",
+          "fromNodeId": "check_node_input_difficulty",
+          "fromPinId": "value",
+          "toNodeId": "check_node_step_difference",
+          "toPinId": "b"
+        },
+        {
+          "id": "check_wire_3",
+          "fromNodeId": "check_node_step_difference",
+          "fromPinId": "result",
+          "toNodeId": "check_node_step_difference_store",
+          "toPinId": "value"
+        },
+        {
+          "id": "check_wire_4",
+          "fromNodeId": "check_node_start",
+          "fromPinId": "exec",
+          "toNodeId": "check_node_step_difference_store",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "check_wire_5",
+          "fromNodeId": "check_node_input_score",
+          "fromPinId": "value",
+          "toNodeId": "check_node_step_meets",
+          "toPinId": "a"
+        },
+        {
+          "id": "check_wire_6",
+          "fromNodeId": "check_node_input_difficulty",
+          "fromPinId": "value",
+          "toNodeId": "check_node_step_meets",
+          "toPinId": "b"
+        },
+        {
+          "id": "check_wire_7",
+          "fromNodeId": "check_node_step_meets",
+          "fromPinId": "result",
+          "toNodeId": "check_node_step_meets_store",
+          "toPinId": "value"
+        },
+        {
+          "id": "check_wire_8",
+          "fromNodeId": "check_node_step_difference_store",
+          "fromPinId": "exec_out",
+          "toNodeId": "check_node_step_meets_store",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "check_wire_9",
+          "fromNodeId": "check_node_step_difference_result",
+          "fromPinId": "value",
+          "toNodeId": "check_node_output_margin",
+          "toPinId": "value"
+        },
+        {
+          "id": "check_wire_10",
+          "fromNodeId": "check_node_step_meets_store",
+          "fromPinId": "exec_out",
+          "toNodeId": "check_node_output_margin",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "check_wire_11",
+          "fromNodeId": "check_node_step_meets_result",
+          "fromPinId": "value",
+          "toNodeId": "check_node_output_passed",
+          "toPinId": "value"
+        },
+        {
+          "id": "check_wire_12",
+          "fromNodeId": "check_node_output_margin",
+          "fromPinId": "exec_out",
+          "toNodeId": "check_node_output_passed",
+          "toPinId": "exec_in"
+        }
+      ],
+      "exposedInputs": [
+        {
+          "id": "score",
+          "name": "属性值",
+          "direction": "input",
+          "dataType": "number",
+          "required": false,
+          "defaultValue": 0
+        },
+        {
+          "id": "difficulty",
+          "name": "难度",
+          "direction": "input",
+          "dataType": "number",
+          "required": false,
+          "defaultValue": 5
+        }
+      ],
+      "exposedOutputs": [
+        {
+          "id": "margin",
+          "name": "差值",
+          "direction": "output",
+          "dataType": "number",
+          "required": false,
+          "defaultValue": 0
+        },
+        {
+          "id": "passed",
+          "name": "通过",
+          "direction": "output",
+          "dataType": "boolean",
+          "required": false,
+          "defaultValue": false
+        }
+      ]
+    }
+  ],
+  "timelinePresets": [],
+  "minigames": [],
+  "chapters": [
+    {
+      "id": "pkg_chapter_1jze4m0",
+      "name": "第一章"
+    }
+  ],
+  "scenes": [
+    {
+      "id": "pkg_scene_1jze4m0",
+      "name": "开场",
+      "chapterId": "pkg_chapter_1jze4m0"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "pkg_start_1jze4m0",
+      "name": "开始",
+      "sceneId": "pkg_scene_1jze4m0",
+      "x": 40,
+      "y": 120,
+      "kind": "start",
+      "next": "pkg_passage_1jze4m0"
+    },
+    {
+      "id": "pkg_passage_1jze4m0",
+      "name": "第一段",
+      "sceneId": "pkg_scene_1jze4m0",
+      "x": 300,
+      "y": 120,
+      "kind": "passage",
+      "lines": [
+        {
+          "id": "pkg_line_1jze4m0",
+          "text": "",
+          "actions": []
+        }
+      ],
+      "next": "pkg_end_1jze4m0"
+    },
+    {
+      "id": "pkg_end_1jze4m0",
+      "name": "返回标题界面",
+      "sceneId": "pkg_scene_1jze4m0",
+      "x": 580,
+      "y": 120,
+      "kind": "end"
+    }
+  ],
+  "entryId": "pkg_start_1jze4m0",
+  "ui": {
+    "accent": "#1b8a78",
+    "background": "#141819",
+    "textColor": "#f5f7f7",
+    "fontSize": 28,
+    "dialogueHeight": 0.27,
+    "dialogueOpacity": 0.88,
+    "components": [],
+    "customPages": []
+  }
+}

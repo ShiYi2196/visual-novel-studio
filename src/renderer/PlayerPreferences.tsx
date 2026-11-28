@@ -1,24 +1,25 @@
 import { uiComponentTheme } from '../core/ui-page-settings';
+import { setUiObjectSliderSlot, uiSliderSlotProblem, uiVolumeChannels, type UiVolumeChannel } from '../core/ui-component-templates';
 import { UiControlRangeFields } from './UiControlRangeFields';
 import { uiControlDefinition, uiControlEffectiveValue, uiControlPrimaryProperty, uiControlRatio } from '../core/ui-control-properties';
 import { changeUiControlBinding, uiControlBindingName, uiControlKindName } from '../core/ui-control-authoring';
 import { uiPropertyDefault } from '../core/ui-properties';
 import { uiPropertyControlFor } from '../core/ui-property-control';
+import { requireProjectFormat, uiControllerProjectFormat } from '../core/project-format';
 import { parameterSets } from '../core/parameter-sets';
 import { NumberInput } from './NumberInput';
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import type { Project, UiButtonState, UiComponent, VariableValue } from '../core/model';
-import { formatNumber, playerPreferenceKeys, playerPreferenceOptions, playerPreferences, preferenceInfo, sliderPreferences, type PlayerPreference } from '../core/preferences';
-import { uiStateNames } from '../core/ui';
+import { formatNumber, playerPreferenceKeys, playerPreferenceOptions, playerPreferences, preferenceInfo, replacesPreferenceSlider, showsSliderPercentage, sliderPreferences, volumeReadoutFraction, volumeReadoutLayout, type PlayerPreference } from '../core/preferences';
+import { uiComponentFontSize, uiStateNames } from '../core/ui';
 import { Field } from './components';
 import { UiAssetSelect, UiSkinImage } from './UiAppearance';
 import { UiDesignColorField } from './UiDesignColorField';
 import { UiPropertyGroup } from './UiPropertyGroup';
-import type { Commit } from './editor';
+import type { Commit, EditUiComponent as EditComponent } from './editor';
 import type { AssetUrl } from './StageEditor';
 import './ui-control-authoring.css';
-
-type EditComponent = (change: (component: UiComponent) => void, options?: { separate?: boolean }) => void;
+import './compact-parameters.css';
 
 export function PreferenceValueInput({ project, preference, value, onChange, label = '设置值' }: {
   project?: Project; preference: PlayerPreference; value?: VariableValue; onChange: (value: VariableValue) => void; label?: string;
@@ -35,9 +36,20 @@ export function PreferenceValueInput({ project, preference, value, onChange, lab
   }} />;
 }
 
-export function UiPreferenceFields({ project, component, edit, assetUrl, section = 'all', onParameter }: {
+function UiObjectVolumeSlot({ project, component, edit }: { project: Project; component: UiComponent; edit: EditComponent }) {
+  const [error, setError] = useState('');
+  const options = useMemo(() => uiVolumeChannels.map(key => ({ key, label: preferenceInfo(project, key).name, problem: uiSliderSlotProblem(project, 'ui:preferences', component.id, key) })), [project, component.id]);
+  const occupied = uiVolumeChannels.find(key => replacesPreferenceSlider(component, key));
+  return <><Field label="系统音量行" hint="只决定要隐藏哪条系统滑条，不会改变本组件读写的音量。"><select aria-label="系统音量行" value={occupied ?? ''} onChange={event => {
+    const channel = event.currentTarget.value as UiVolumeChannel | '';
+    try { edit((target, draft) => setUiObjectSliderSlot(draft, target.id, channel || undefined), { separate: true }); setError(''); }
+    catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)); }
+  }}><option value="">保留系统音量行</option>{options.map(({ key, label, problem }) => <option key={key} value={key} disabled={!!problem} title={problem}>替换{label}{problem ? '（不可用）' : ''}</option>)}</select></Field>{error && <p role="alert">{error}</p>}</>;
+}
+
+export function UiPreferenceFields({ project, component, edit, assetUrl, section = 'all', onParameter, controllerDriven = false }: {
   project: Project; component: UiComponent; edit: EditComponent; assetUrl: AssetUrl;
-  section?: 'content' | 'appearance' | 'interaction' | 'all'; onParameter?: (id: string) => void;
+  section?: 'content' | 'appearance' | 'interaction' | 'all'; onParameter?: (id: string) => void; controllerDriven?: boolean;
 }) {
   const settingAction = component.action === 'setPlayerPreference';
   if (!['preference', 'preferenceChoice'].includes(component.kind) && !settingAction) return null;
@@ -50,20 +62,32 @@ export function UiPreferenceFields({ project, component, edit, assetUrl, section
   const currentControl = currentProperty && uiPropertyControlFor(project, component, currentProperty);
   const options = component.selector?.options ?? (preference && info ? playerPreferenceOptions(preference, project) : []);
   const nativeChoice = !!control?.choice && !component.parameterId;
-  const builtins = settingAction || ['preferences', 'voiceSettings'].includes(component.page) ? component.kind === 'preference' ? sliderPreferences : playerPreferenceKeys : [];
+  const builtins = component.templatePart === 'parameterControl' ? [] : settingAction || ['preferences', 'voiceSettings'].includes(component.page) ? component.kind === 'preference' ? sliderPreferences : playerPreferenceKeys : [];
   const bindingValue = component.parameterId ? 'parameter:' + component.parameterId : preference ?? '';
+  const unlinked = !settingAction && !bindingValue;
   const badParameter = !!component.parameterId && (!bound || bound.type === 'asset' || settingAction);
   const setOptions = (next: typeof options, separate = false) => edit(target => { target.selector = { ...target.selector, options: next }; }, { separate });
   return <>
-    {bindingVisible && <>
-      <Field label={currentControl ? '默认设置或参数' : '绑定设置或参数'} hint={currentControl ? '决定控件类型和默认范围；当前值使用下方单独指定的参数。' : undefined}><select aria-label="玩家设置" value={bindingValue} onChange={event => edit(target => changeUiControlBinding(project, target, event.target.value), { separate: true })}>
-        <option value="" disabled>选择设置或参数</option>
+    {content && component.objectId && component.page === 'preferences' && component.kind === 'preference' && !controllerDriven && (uiVolumeChannels.some(key => key === preference || replacesPreferenceSlider(component, key))) &&
+      <UiObjectVolumeSlot project={project} component={component} edit={edit} />}
+    {bindingVisible && !controllerDriven && <>
+      <Field label={currentControl ? '默认设置或参数' : '直接绑定（可选）'} hint={currentControl ? '决定控件类型和默认范围；当前值使用下方单独指定的参数。' : undefined}><select aria-label="玩家设置" value={bindingValue} onChange={event => {
+        const source = event.currentTarget.value;
+        edit((target, draft) => {
+          if (source) changeUiControlBinding(draft, target, source);
+          else if (!settingAction && target.objectId) {
+            delete target.parameterId; delete target.preference; delete target.preferenceValue; delete target.preferenceCharacterId; delete target.nativeSlot;
+            requireProjectFormat(draft, uiControllerProjectFormat);
+          }
+        }, { separate: true });
+      }}>
+        <option value="" disabled={settingAction || !component.objectId}>{settingAction || !component.objectId ? '选择设置或参数' : '未设置直接绑定'}</option>
         {badParameter && <option value={bindingValue} disabled>{uiControlBindingName(project, component)}{settingAction && bound ? '（此动作只支持内置设置）' : ''}</option>}
         {!!preference && !component.parameterId && !builtins.includes(preference) && <option value={preference} disabled>{info?.name ?? '设置已失效'}（不适用于当前控件）</option>}
         {!!builtins.length && <optgroup label="内置游戏设置">{builtins.map(key => <option key={key} value={key}>{preferenceInfo(project, key).name}</option>)}</optgroup>}
-        {!settingAction && parameterSets(project).map(set => <optgroup key={set.id} label={set.name}>{project.variables.filter(variable => variable.type !== 'asset' && (variable.parameterSetId ?? 'parameters_story') === set.id).map(variable => <option key={variable.id} value={'parameter:' + variable.id}>{variable.name}</option>)}</optgroup>)}
+        {!settingAction && parameterSets(project).map(set => <optgroup key={set.id} label={set.name}>{project.variables.filter(variable => variable.type !== 'asset' && !variable.source && (variable.parameterSetId ?? 'parameters_story') === set.id).map(variable => <option key={variable.id} value={'parameter:' + variable.id}>{variable.name}</option>)}</optgroup>)}
       </select></Field>
-      {!settingAction && <p className="ui-control-binding-summary" role={!control ? 'status' : undefined}>{control ? <strong>{uiControlKindName(project, component)}</strong> : '绑定失效；请重新选择来源。'}</p>}
+      {!settingAction && <p className="ui-control-binding-summary" role={!control ? 'status' : undefined}>{control ? <strong>{uiControlKindName(project, component)}</strong> : bindingValue ? '绑定失效；请重新选择来源。' : '尚未关联。可在页面控制器中接入，也可在这里直接指定来源。'}</p>}
       {!settingAction && control && <Field label="当前值" uiProperty={currentProperty} hint="默认读取上方的设置或参数；右键可指定单向跟随或双向同步。"><span>初始值：{typeof control.initial === 'boolean' ? control.initial ? '开启' : '关闭' : typeof control.initial === 'number' ? formatNumber(control.initial, info) : String(control.initial) || '空文字'}</span></Field>}
       {bound && !badParameter && <div className="ui-control-source"><span className="muted ui-field-help">{currentControl ? `默认来源${control?.choice ? '和选项' : ''}已保留；恢复当前值的默认设置后，继续读写此参数。` : `初始值${control?.choice ? '和选项' : ''}来自参数集，修改控件会读写同一参数。`}</span>{onParameter && <button type="button" className="text-button" onClick={() => onParameter(bound.id)}>{currentControl ? '查看默认来源参数' : '在参数集中查看'}</button>}</div>}
       {!component.parameterId && preference === 'characterVolume' && <Field label="配音角色" hint="留空时调节旁白及未指定角色的配音。"><select aria-label="配音角色" value={component.preferenceCharacterId ?? ''} onChange={event => edit(target => { target.preferenceCharacterId = event.target.value || undefined; })}>
@@ -93,7 +117,7 @@ export function UiPreferenceFields({ project, component, edit, assetUrl, section
       <Field label="禁止用户改值" uiProperty="readOnly" hint="只限制玩家输入；蓝图能否赋值由“当前值”的控制方式决定，不改变关联参数。"><input aria-label="禁止用户改值" type="checkbox" disabled={!control} checked={component.readOnly ?? false} onChange={event => edit(target => { target.readOnly = event.target.checked; })} /></Field>
       {control?.slider && <Field label="反向滑条" uiProperty="sliderReverse" hint="向右拖动时数值减小。"><input aria-label="反向滑条" type="checkbox" checked={component.slider?.reverse ?? false} onChange={event => edit(target => { target.slider = { ...target.slider, reverse: event.target.checked }; })} /></Field>}
     </>}
-    {appearance && control?.slider && <UiSliderAppearance project={project} component={component} edit={edit} assetUrl={assetUrl} />}
+    {appearance && (control?.slider || unlinked && component.kind === 'preference') && <UiSliderAppearance project={project} component={component} edit={edit} assetUrl={assetUrl} />}
     {appearance && nativeChoice && <>
       <Field label="选项行高" hint="画面像素；最小 5，包含文字上下各 2 像素的留白。"><NumberInput aria-label="选项行高" min={5} value={component.selector?.itemHeight ?? 40} onChange={event => edit(target => { target.selector = { ...target.selector, options, itemHeight: event.target.valueAsNumber }; })} /></Field>
       <Field label="下拉箭头图片"><UiAssetSelect assetUrl={assetUrl} project={project} kind="image" label="下拉箭头图片" value={component.selector?.arrowId} empty="使用默认箭头" onChange={value => edit(target => { target.selector = { ...target.selector, options, arrowId: value }; })} /></Field>
@@ -102,8 +126,8 @@ export function UiPreferenceFields({ project, component, edit, assetUrl, section
         <UiChoiceStateImages project={project} component={component} edit={edit} assetUrl={assetUrl} options={options} />
       </> : <p className="muted ui-field-help">分辨率列表使用系统底色和文字色。{(component.selector?.popupBackgroundId || component.selector?.itemSkin) && '已保存的面板图片和选项皮肤保留，当前设置不使用它们。'}</p>}
     </>}
-    {appearance && !control?.slider && component.slider && <p className="muted ui-field-help">已保存滑条外观；当前绑定类型不使用，切换回滑条时继续使用。</p>}
-    {appearance && !nativeChoice && component.selector && <p className="muted ui-field-help">已保存下拉外观；当前绑定使用{control?.choice ? '横向选项组' : '其他输入方式'}，不使用下拉图片。</p>}
+    {appearance && !unlinked && !control?.slider && component.slider && <p className="muted ui-field-help">已保存滑条外观；当前绑定类型不使用，切换回滑条时继续使用。</p>}
+    {appearance && !unlinked && !nativeChoice && component.selector && <p className="muted ui-field-help">已保存下拉外观；当前绑定使用{control?.choice ? '横向选项组' : '其他输入方式'}，不使用下拉图片。</p>}
   </>;
 }
 
@@ -150,17 +174,19 @@ function UiChoiceStateImages({ project, component, edit, assetUrl, options }: { 
 }
 
 export function PlayerDefaultsFields({ project, commit }: { project: Project; commit: Commit }) {
-  return <details className="ui-property-group"><summary>玩家初始设置</summary>
+  return <details className="ui-property-group compact-parameters"><summary>玩家初始设置</summary>
     <p className="muted ui-field-help">用于第一次启动和“恢复初始设置”。玩家以后调整的设置会保留，读取剧情存档不会覆盖它们。</p>
-    {playerPreferenceKeys.map(key => <Field key={key} label={`初始${preferenceInfo(project, key).name}`} hint={key === 'textSpeed' ? '每秒字数，0 表示立即显示。' : key === 'characterVolume' ? '所有角色的初始音量。' : undefined}>
+    <div className="compact-parameter-grid player-default-parameters">
+    {playerPreferenceKeys.map(key => <Field key={key} label={`初始${preferenceInfo(project, key).name}`} layout="inline" hint={key === 'textSpeed' ? '每秒字数，0 表示立即显示。' : key === 'characterVolume' ? '所有角色的初始音量。' : undefined}>
       <PreferenceValueInput project={project} label={`初始${preferenceInfo(project, key).name}`} preference={key} value={project.playerDefaults?.[key]} onChange={value => commit('玩家初始设置', draft => { draft.playerDefaults = { ...draft.playerDefaults, [key]: value }; })} />
     </Field>)}
+    </div>
     <button className="text-button" disabled={!project.playerDefaults} onClick={() => commit('恢复玩家初始设置', draft => { draft.playerDefaults = undefined; })}>恢复默认初始值</button>
   </details>;
 }
 
-export function AuthoredPreferencePreview({ project, component, assetUrl, scale, state, value: controlledValue }: {
-  project: Project; component: UiComponent; assetUrl: AssetUrl; scale: number; state: UiButtonState; value?: VariableValue;
+export function AuthoredPreferencePreview({ project, component, assetUrl, scale, state, value: controlledValue, sliderInput }: {
+  project: Project; component: UiComponent; assetUrl: AssetUrl; scale: number; state: UiButtonState; value?: VariableValue; sliderInput?: ReactNode;
 }) {
   const theme = uiComponentTheme(project, component);
   const parameter = project.variables.find(variable => variable.id === component.parameterId);
@@ -170,23 +196,35 @@ export function AuthoredPreferencePreview({ project, component, assetUrl, scale,
   if (parameter && control.type !== 'number') return <div className="ui-authored-preference"><span className="ui-preference-label">{component.text || parameter.name}</span>{control.choice ? <span className="ui-preference-option-preview">{control.options.map((option, index) => <span key={index} data-selected={option.value === value || undefined}>{option.label}</span>)}</span> : <span>{control.type === 'boolean' ? value ? '☑ 开启' : '☐ 关闭' : String(value) || component.input?.placeholder || '输入内容…'}</span>}</div>;
   if (control.choice) {
     const caption = control.options.find(option => option.value === value)?.label ?? String(value);
-    return <><UiSkinImage skin={component.skin} state={state} assetUrl={assetUrl} scale={scale} /><span className="ui-preference-caption">{caption}</span><span className="ui-preference-arrow" style={{ width: component.height * project.height * scale * 0.55, height: component.height * project.height * scale * 0.55 }}>{component.selector?.arrowId ? <UiSkinImage skin={{ idle: component.selector.arrowId }} state="idle" assetUrl={assetUrl} scale={scale} /> : '▾'}</span></>;
+    return <><UiSkinImage skin={component.skin} state={state} assetUrl={assetUrl} scale={scale} /><span className="ui-preference-caption" style={{ margin: `0 ${18 * scale}px 0 ${8 * scale}px` }}>{caption}</span><span className="ui-preference-arrow" style={{ width: component.height * project.height * scale * 0.55, height: component.height * project.height * scale * 0.55 }}>{component.selector?.arrowId ? <UiSkinImage skin={{ idle: component.selector.arrowId }} state="idle" assetUrl={assetUrl} scale={scale} /> : '▾'}</span></>;
   }
   const slider = component.slider;
-  const rawRatio = control?.range ? uiControlRatio(control, value) : 0;
+  const rawRatio = control.range ? uiControlRatio(control, value) : 0;
   const ratio = slider?.reverse ? 1 - rawRatio : rawRatio;
-  const thumbWidth = Math.min(component.width * project.width, slider?.thumbWidth ?? 26) * scale;
-  const height = component.height * project.height * scale;
-  const titleHeight = slider?.showLabel === false ? 0 : Math.min(height * 0.45, 32 * scale);
+  const width = Math.max(1, Math.round(component.width * project.width));
+  const readout = showsSliderPercentage(component) ? formatNumber(Number(value), { display: 'percent' }) : undefined;
+  const readoutWidth = readout ? Math.floor(width * volumeReadoutFraction) : 0;
+  const readoutGap = readoutWidth ? Math.min(volumeReadoutLayout.gap, Math.max(0, width - readoutWidth - volumeReadoutLayout.minTrack)) : 0;
+  const trackWidth = width - readoutWidth - readoutGap;
+  const thumbWidth = Math.min(trackWidth, slider?.thumbWidth ?? 26) * scale;
+  const height = Math.max(1, Math.round(component.height * project.height)) * scale;
+  const titleHeight = slider?.showLabel === false ? 0 : Math.min(Math.floor(height / scale * .45), 32) * scale;
   const thumbHeight = Math.min(height - titleHeight, (slider?.thumbHeight ?? 26) * scale);
   const trackHeight = Math.min(thumbHeight, (slider?.trackHeight ?? 12) * scale);
+  const readoutSize = readout ? Math.max(1, Math.min(
+    uiComponentFontSize(component, theme, project.width, project.height),
+    Math.floor((height - titleHeight) / scale * .7),
+    Math.floor((readoutWidth - 2) / Math.max(1, readout.length * .7)),
+  )) : 0;
   const picture = (assetId?: string) => assetId && <UiSkinImage skin={{ idle: assetId, fit: 'stretch' }} state="idle" assetUrl={assetUrl} scale={scale} />;
   return <div className="ui-authored-preference" style={{ '--preference-thumb-width': `${thumbWidth}px` } as CSSProperties}>
     {slider?.showLabel !== false && <span className="ui-preference-label" style={{ height: titleHeight }}>{component.text || parameter?.name || uiControlBindingName(project, component)}</span>}
-    <div className="ui-preference-track-area" style={{ height: height - titleHeight }}>
+    <div className="ui-preference-track-area" style={{ height: height - titleHeight, width: readout ? trackWidth * scale : undefined }}>
       <div className="ui-preference-track" style={{ height: trackHeight, background: slider?.trackId ? undefined : slider?.trackColor ?? '#515c60' }}>{picture(slider?.trackId)}</div>
       <div className="ui-preference-fill" style={{ height: trackHeight, width: `calc(${ratio * 100}% + ${thumbWidth * (0.5 - ratio)}px)`, background: slider?.fillId ? undefined : slider?.fillColor ?? (slider?.trackId ? 'transparent' : theme.accent) }}>{picture(slider?.fillId)}</div>
       <div className="ui-preference-thumb" style={{ width: thumbWidth, height: thumbHeight, left: `calc(${ratio * 100}% - ${ratio * thumbWidth}px)`, background: slider?.thumb?.idle ? undefined : slider?.thumbColor ?? '#eef1ef', borderRadius: slider?.thumb?.idle ? 0 : 3 * scale }}><UiSkinImage skin={slider?.thumb} state={state === 'selected' ? 'pressed' : state} assetUrl={assetUrl} scale={scale} /></div>
+      {sliderInput}
     </div>
+    {readout && readoutWidth > 0 && <span data-ui-volume-percentage className="ui-volume-readout" style={{ width: readoutWidth * scale, top: titleHeight, fontSize: readoutSize * scale }}>{readout}</span>}
   </div>;
 }

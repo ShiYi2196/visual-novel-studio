@@ -1,11 +1,14 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import type { Project } from '../core/model';
 import { mutateProject } from '../core/project-mutation';
-import { shareProjectBranches, singleProjectChange } from '../core/project-history';
+import { sameProjectValue, shareProjectBranches, singleProjectChange } from '../core/project-history';
 import { applyUiDraft, uiDraftChanged, type UiDraft } from '../core/ui-draft';
+import type { ExtensionEditGuard, ExtensionEditOptions } from '../core/extension-edit-guard';
+import { useExtensionEditGuard } from './useExtensionEditGuard';
 
 /** UI edits remain a separate, discardable draft until the author saves it. */
-export function useUiDraftHistory(project: Project) {
+export function useUiDraftHistory(project: Project, permissionGuard?: ExtensionEditGuard) {
+  const extensionEditGuard = useExtensionEditGuard(permissionGuard);
   const [draft, setDraft] = useState<UiDraft>();
   const current = useRef<UiDraft | undefined>(undefined);
   const latestProject = useRef(project); latestProject.current = project;
@@ -28,11 +31,22 @@ export function useUiDraftHistory(project: Project) {
       update(gesture.before); past.current = gesture.past; future.current = gesture.future;
     }
   }, [update]);
-  const commit = useCallback((label: string, edit: (draft: Project, before: Project) => void, options?: { separate?: boolean }) => {
+  const rebase = useCallback((next: UiDraft, options?: ExtensionEditOptions) => {
+    const before = applyUiDraft(latestProject.current, current.current), prepared = applyUiDraft(latestProject.current, next);
+    if (!sameProjectValue(before, prepared) && !options?.bypassExtensionEditGuard && !extensionEditGuard.allow(before, prepared)) return false;
+    numeric.current = undefined;
+    if (current.current) past.current.push(current.current);
+    if (past.current.length > 100) past.current.shift();
+    future.current = []; lastEdit.current = { label: '', field: undefined, time: 0 };
+    current.current = next; setDraft(next);
+    return prepared;
+  }, [extensionEditGuard]);
+  const commit = useCallback((label: string, edit: (draft: Project, before: Project) => void, options?: { separate?: boolean } & ExtensionEditOptions) => {
     const project = latestProject.current;
     const before = applyUiDraft(project, current.current);
     const next = shareProjectBranches(before, mutateProject(before, edit));
     if (next === before || !uiDraftChanged({ base: before, value: next })) return before;
+    if (!options?.bypassExtensionEditGuard && !extensionEditGuard.allow(before, next)) return false;
     const now = Date.now(), field = singleProjectChange(before, next);
     if (options?.separate) finish();
     const gesture = numeric.current;
@@ -46,7 +60,7 @@ export function useUiDraftHistory(project: Project) {
     lastEdit.current = { label: options?.separate ? '' : label, field, time: now };
     update({ base: current.current?.base ?? project, value: next });
     return next;
-  }, [update, finish]);
+  }, [update, finish, extensionEditGuard]);
   const undo = useCallback(() => {
     finish();
     const previous = past.current.pop();
@@ -62,5 +76,5 @@ export function useUiDraftHistory(project: Project) {
     lastEdit.current = { label: '', field: undefined, time: 0 }; update(next);
   }, [update, finish]);
   const numericEdit = useMemo(() => ({ begin, finish }), [begin, finish]);
-  return { draft, current, update, commit, undo, redo, numericEdit, canUndo: past.current.length > 0, canRedo: future.current.length > 0 };
+  return { draft, current, update, rebase, commit, undo, redo, numericEdit, canUndo: past.current.length > 0, canRedo: future.current.length > 0 };
 }

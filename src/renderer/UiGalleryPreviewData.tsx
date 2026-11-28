@@ -3,8 +3,8 @@ import { galleryEntries } from '../core/gallery';
 import { UiAssetSelect } from './AssetPicker';
 import type { AssetUrl } from './StageEditor';
 
-export function UiGalleryPreviewData({ project, components, assetUrl, unlocks, onChange }: { project: Project; components: UiComponent[]; assetUrl: AssetUrl; unlocks?: string[]; onChange: (value: string[] | undefined) => void }) {
-  const ids = new Set(components.filter(c => c.kind === 'galleryGrid').flatMap(c => galleryEntries(project, c).flatMap(group => group.assetIds)));
+export function UiGalleryPreviewData({ project, components, assetUrl, unlocks, onChange }: { project: Project; components: UiComponent[]; assetUrl: AssetUrl; unlocks?: readonly string[]; onChange: (value: string[] | undefined) => void }) {
+  const ids = new Set(components.filter(c => c.kind === 'galleryGrid' || c.repeat?.source === 'galleryEntries').flatMap(c => galleryEntries(project, c).flatMap(group => group.assetIds)));
   const images = project.assets.filter(asset => ids.has(asset.id));
   return <details className="ui-gallery-preview-data"><summary>图鉴测试数据</summary>
     <label><input type="checkbox" checked={unlocks === undefined} onChange={event => onChange(event.target.checked ? undefined : [])} />全部图片已解锁</label>

@@ -1,5 +1,6 @@
 import { projectGraphs, withProjectGraphs, setProjectGraphs } from './project-resources';
-import type { BlueprintGraph, Project, StageAction, VariableValue } from './model';
+import type { BlueprintGraph, BlueprintValue, Project, StageAction } from './model';
+import { equalBlueprintValues } from './ui-transform-value';
 import { expandPreviewActions, previewActionContext } from './preview-actions';
 import { actionText, textCommandAction } from './text-script';
 import { renameBlueprint } from './blueprint-names';
@@ -43,12 +44,12 @@ export function consolidateChapterPresets(project: Project): boolean {
     if (duplicate.exposedOutputs.length || duplicate.nodes.some(n => !['event', 'getInput', 'callFunction'].includes(n.type))) continue;
     if (projectGraphs(project).some(g => g !== duplicate && graphReferences(g, duplicate.id)) || hasHook(withProjectGraphs({ ...project }, []), duplicate.id)) continue;
     const replace = (action: Extract<StageAction, { kind: 'blueprint' }>) => {
-      const inputs: Record<string, VariableValue> = {};
+      const inputs: Record<string, BlueprintValue> = {};
       for (const pin of duplicate.exposedInputs) {
         const target = primary.exposedInputs.find(p => p.name === pin.name);
         if (!target) continue;
         const value = action.inputs?.[pin.id] ?? pin.defaultValue;
-        if (value !== undefined && value !== target.defaultValue) inputs[target.id] = value;
+        if (value !== undefined && !equalBlueprintValues(value, target.defaultValue)) inputs[target.id] = value;
       }
       return { ...action, blueprintId: primary.id, inputs: Object.keys(inputs).length ? inputs : undefined };
     };

@@ -52,5 +52,5 @@ test('save upgrade is explicit, preserves legacy recovery and is registered befo
   assert.match(uiSaveMigrationRuntime, /recovery\["legacy0"\]/); assert.match(uiSaveMigrationRuntime, /didShow=True/);
   assert.match(uiSaveMigrationRuntime, /migrating=True/); assert.match(uiSaveMigrationRuntime, /config.interact_callbacks.insert\(0, vn_ui_upgrade_saved_pages\)/);
   const runtime = createUiRuntime(createProject());
-  assert.ok(runtime.lastIndexOf('config.after_load_callbacks.insert(0, vn_ui_upgrade_saved_pages)') > runtime.lastIndexOf('config.after_load_callbacks.insert(0, vn_ui_images_after_load)'));
+  assert.ok(runtime.lastIndexOf('config.after_load_callbacks.insert(0, vn_ui_saved_pages_after_load)') > runtime.lastIndexOf('config.after_load_callbacks.insert(0, vn_ui_images_after_load)'));
 });

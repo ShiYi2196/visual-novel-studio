@@ -2,8 +2,8 @@ import { uiSpineEvents, type UiSpineEvent } from './ui-spine';
 import { uiVideoEvents, type UiVideoEvent } from './ui-video';
 import { uiImageEvents, type UiImageEvent } from './ui-image';
 import { projectGraphs, addProjectGraphs } from './project-resources';
-import { uiControlValueType, uiTextInput } from './ui-control-events';
-import { effectiveUiComponents, sortUiComponents, uiPageSchema, variableAssetKind, type BlueprintGraph, type BlueprintNode, type ParameterDefaults, type Project, type Variable, type VariableValue } from './model';
+import { uiControlValueType, uiInputEventComponent, uiTextInput } from './ui-control-events';
+import { effectiveUiComponents, inheritanceReaches, sortUiComponents, uiPageSchema, variableAssetKind, type BlueprintGraph, type BlueprintNode, type ParameterDefaults, type Project, type UiComponent, type Variable, type VariableValue } from './model';
 import { addParameter, parameterNameProblem } from './parameter-sets';
 import { blueprintNodeDefaults, connectBlueprintPins, createBlueprintGraph, synchronizeBlueprintSignatures, synchronizeBlueprintNodeValuePins } from './blueprint';
 import { availableBlueprintName } from './blueprint-names';
@@ -13,6 +13,7 @@ import { uiControlPropertyAssignmentProblem } from './ui-control-authoring';
 import { findUiParameterBinding, isUiParameterBindingGraph, markUiParameterBindingGraph } from './ui-parameter-links';
 import { uiButtonEvents, type UiButtonEvent } from './ui-button-events';
 import { uiPageLifecyclePhases, type UiPageLifecyclePhase } from './ui-page-interface';
+import { resolveUiControllerPage } from './ui-controller-routes';
 export const standardUiEventPages = uiPageSchema.options.filter(page=>page!=='custom').map(page=>({id:'ui:'+page,name:page}));
 export function createUiGraphVariable(project:Project,name:string,type:Variable['type'],initial:VariableValue,setId:string,options?:Partial<ParameterDefaults>) {
  name=name.trim();
@@ -23,6 +24,27 @@ export function createUiGraphVariable(project:Project,name:string,type:Variable[
 }
 export function uiPageComponents(project:Project,pageId:string) {
  return pageId.startsWith('ui:')?effectiveUiComponents(project.ui).filter(c=>'ui:'+c.page===pageId):project.ui.customPages.find(p=>p.id===pageId)?.components??[];
+}
+
+export function uiPageControllerProjection(project: Project, pageId: string) {
+  return resolveUiControllerPage(project, uiPageComponents(project, pageId));
+}
+
+export const uiControllerActionEditProblem = '此按钮的主操作由页面控制器管理。请在控制器中修改或解除联动。';
+
+export function uiButtonPrimaryActionEditProblem(project: Project, pageId: string, componentId: string): string | undefined {
+  const components = uiPageComponents(project, pageId);
+  if (resolveUiControllerPage(project, components).actionTargets?.has(componentId)) return uiControllerActionEditProblem;
+  if (!pageId.startsWith('ui:')) return;
+  const button = components.find(component => component.id === componentId);
+  if (!button) return;
+  const instances = project.ui.instances ?? [], activeId = project.ui.activeInstanceId;
+  for (const instance of instances) {
+    if (instance.id === activeId || activeId && !inheritanceReaches(instances, instance.id, activeId, current => current.baseUiId)) continue;
+    const scoped = { ...project, ui: { ...project.ui, activeInstanceId: instance.id } };
+    const inherited = uiPageComponents(scoped, pageId);
+    if (inherited.includes(button) && resolveUiControllerPage(scoped, inherited).actionTargets?.has(componentId)) return `界面方案“${instance.name}”：${uiControllerActionEditProblem}`;
+  }
 }
 /** Owned event graphs execute only on their page and active UI scheme. Legacy graphs retain their existing bindings. */
 export function uiGraphOnPage(project:Project,graph:BlueprintGraph,pageId:string):boolean {
@@ -41,8 +63,8 @@ export function uiPageShowGraphIds(project: Project, pageId: string): string[] {
 }
 export interface UiClickHandler { graphId:string; nodeId?:string; source:'beforeClick'|'event'|'callback'|'action' }
 /** A connected page runs before the existing click roots, callback and primary action. */
-export function uiClickHandlers(project:Project,pageId:string,componentId:string):UiClickHandler[] {
- const component=uiPageComponents(project,pageId).find(c=>c.id===componentId&&c.kind==='button');
+export function uiClickHandlers(project:Project,pageId:string,componentId:string,components:readonly UiComponent[]=uiPageControllerProjection(project,pageId).components):UiClickHandler[] {
+ const component=components.find(c=>c.id===componentId&&c.kind==='button');
  if(!component)return [];
  const handlers:UiClickHandler[]=component.clickMode==='replace'?[]:projectGraphs(project).flatMap(graph=>uiGraphOnPage(project,graph,pageId)?graph.nodes.filter(n=>n.type==='eventClick'&&n.properties.componentId===componentId&&uiEventInActiveInstance(project,n)).map(node=>({graphId:graph.id,nodeId:node.id,source:'event' as const})):[]);
  if(component.events?.beforeClick)handlers.unshift({graphId:component.events.beforeClick,source:'beforeClick'});
@@ -51,7 +73,7 @@ export function uiClickHandlers(project:Project,pageId:string,componentId:string
  return handlers;
 }
 export function uiPageGraphs(project:Project,pageId:string,graphs:readonly BlueprintGraph[]=projectGraphs(project)) {
- const components=uiPageComponents(project,pageId), ids=new Set(components.map(c=>c.id));
+ const components=uiPageControllerProjection(project,pageId).components, ids=new Set(components.map(c=>c.id));
  const bound=new Set([project.ui.customPages.find(p=>p.id===pageId)?.onShowBlueprintId,...components.flatMap(c=>[c.action==='blueprint'?c.blueprintId:undefined,c.events?.beforeClick,c.events?.onClick,c.events?.onShow]),...(pageId.startsWith('ui:')?[project.ui.instances?.find(i=>i.id===project.ui.activeInstanceId)?.blueprintId]:[])]);
  return graphs.filter(graph=>bound.has(graph.id)||(graph.uiPageId?uiGraphOnPage(project,graph,pageId):graph.nodes.some(node=>['eventKey','eventTimer','eventPage'].includes(node.type)?node.properties.pageId===pageId&&uiEventInActiveInstance(project,node):['eventClick','eventButton','eventValueChanged','eventTextCommitted','eventImage', 'eventVideo', 'eventSpine'].includes(node.type)&&ids.has(String(node.properties.componentId))&&uiEventInActiveInstance(project,node))));
 }
@@ -145,7 +167,7 @@ export function uiEventInActiveInstance(project:Project,node:Pick<BlueprintNode,
 }
 
 export function ensureUiValueChangedEvent(project:Project,graph:BlueprintGraph,componentId:string,pageId:string) {
- const component=uiPageComponents(project,pageId).find(c=>c.id===componentId);
+ const component=uiInputEventComponent(project,componentId,pageId,graph.uiInstanceId);
  if(!uiControlValueType(project,component)||!uiGraphOnPage(project,graph,pageId))throw new Error('请选择当前页面已绑定参数的滑块、选项或输入控件。');
  const existing=graph.nodes.find(n=>n.type==='eventValueChanged'&&n.properties.componentId===componentId&&uiEventInActiveInstance(project,n));if(existing)return existing;
  if(graph.nodes.length>=512)throw new Error('节点数量已达到上限。');
@@ -154,7 +176,7 @@ export function ensureUiValueChangedEvent(project:Project,graph:BlueprintGraph,c
 }
 
 export function ensureUiTextCommittedEvent(project:Project,graph:BlueprintGraph,componentId:string,pageId:string) {
- const component=uiPageComponents(project,pageId).find(c=>c.id===componentId);
+ const component=uiInputEventComponent(project,componentId,pageId,graph.uiInstanceId);
  if(!uiTextInput(project,component)||!uiGraphOnPage(project,graph,pageId))throw new Error('请选择当前页面绑定自由文字参数的输入控件。');
  const existing=graph.nodes.find(n=>n.type==='eventTextCommitted'&&n.properties.componentId===componentId&&uiEventInActiveInstance(project,n));if(existing)return existing;
  if(graph.nodes.length>=512)throw new Error('节点数量已达到上限。');

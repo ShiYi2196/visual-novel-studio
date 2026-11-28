@@ -1,4 +1,5 @@
 import { expect, type ElectronApplication, type Page } from '@playwright/test';
+import { defaultPageParts } from './lib/default-page-parts';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { createProject, type BlueprintGraph, type BlueprintNode } from '../src/core/model';
@@ -34,7 +35,7 @@ wire(helper, helper.nodes[0], currentCharacter); wire(helper, currentCharacter, 
 const call = node(eventGraph, 'callFunction', { graphId: helper.id }); wire(eventGraph, eventGraph.nodes[0], call);
 const timer = node(eventGraph, 'eventTimer', { pageId: pageWithIssues.id }), dialogue = node(eventGraph, 'startDialogue'); wire(eventGraph, timer, dialogue);
 const pageStep = addGameFlowStep(p, 'beforeTitle', { kind: 'page', pageId: pageWithIssues.id });
-const controls = createCustomUiPage(p, '按钮操作检查'), badButton = controls.components[1];
+const controls = createCustomUiPage(p, '按钮操作检查'), badButton = defaultPageParts(controls).closeInput;
 badButton.name = '不应跳转的开始按钮'; badButton.clickMode = 'replace'; badButton.action = 'start';
 addGameFlowStep(p, 'beforeNewGame', { kind: 'page', pageId: controls.id });
 synchronizeBlueprintSignatures(p);

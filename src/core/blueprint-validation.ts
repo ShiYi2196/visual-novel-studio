@@ -1,4 +1,10 @@
 import { uiSpineEvents, uiSpineSkinProblem, uiSpineSpeedProblem } from './ui-spine';
+import { validMusicTrack } from './music-tracks';
+import { behaviorScriptProblem, behaviorScriptUsesPage, compileBehaviorScript } from './behavior-script';
+import { nativeBlueprintProblem } from './runtime-extensions';
+import { projectUiBehaviorProblems } from './ui-script-behaviors';
+import { uiBehaviorDefinitionProblem } from './ui-behavior-definition';
+import { uiRepeatRow } from './ui-repeat';
 import { uiVideoEvents } from './ui-video';
 import { uiLayoutProblem, uiLayoutPropertyFields, isUiLayoutObservation } from './ui-layout';
 import { uiImageEvents } from './ui-image';
@@ -22,8 +28,9 @@ import { projectGraphs } from './project-resources';
 import { isBlueprintLogicType } from './blueprint-logic';
 import { uiAnimationPlayModes } from './ui-animation-clips';
 import { parseActorTransitions } from './actor-transitions';
+import { parseActorMotionSelection, resolveActorMotion } from './actor-motion';
 import { actorInstanceProblem } from './actor-instance-identity';
-import { uiControlValueType, uiTextInput } from './ui-control-events';
+import { uiControlValueType, uiInputEventComponent, uiTextInput } from './ui-control-events';
 import { isUiButtonEvent } from './ui-button-events';
 import { isUiAnimationProperty, uiAnimationEasings } from './ui-animation';
 import { timelineInterleaveDiagnostics } from './timeline-interleave';
@@ -43,12 +50,19 @@ import { savedBlueprintAction } from './blueprint-authoring';
 import { createBlueprintUiPropertyControlAnalysis, blueprintUiPropertyWriteWarning } from './blueprint-ui-property-control';
 import { blueprintUiPropertyDefinition, blueprintUiPropertyPins } from './blueprint-ui-property-batch';
 import { uiPropertyControlKey } from './ui-property-control';
+import { isUiTransform, uiTransformFieldNames } from './ui-transform-value';
+import { blueprintTransformFields, blueprintTransformPins } from './blueprint-ui-transform';
+import { confirmationPageProblem, defaultConfirmationPageId } from './ui-confirmation';
 
 export function validateBlueprints(project: Project): Diagnostic[] {
   const diagnostics: Diagnostic[] = [];
   const add = (message: string, nodeId?: string) => diagnostics.push({ severity: 'error', message, nodeId } as Diagnostic);
   const graphs = projectGraphs(project) ?? [];
   const components = declaredUiComponents(project);
+  for (const { page, customPageId, instanceId, componentId, message } of projectUiBehaviorProblems(project)) {
+    const name = components.find(item => item.id === componentId)?.name || componentId;
+    diagnostics.push({ severity: 'error', message: `对象“${name}”上的组件：${message}`, ui: { page, customPageId, instanceId, componentId } });
+  }
   const propertyControls = createBlueprintUiPropertyControlAnalysis(project);
   const valueValid = (type: BlueprintPin['dataType'], value: unknown): boolean => {
     if (value === undefined) return true;
@@ -56,6 +70,7 @@ export function validateBlueprints(project: Project): Diagnostic[] {
     if (type === 'any') return true;
     if (type === 'number') return typeof value === 'number' && Number.isFinite(value);
     if (type === 'boolean') return typeof value === 'boolean';
+    if (type === 'uiTransform') return isUiTransform(value);
     if (type === 'string') return typeof value === 'string';
     if (type === 'asset') return project.assets.some(item => item.id === value);
     if (type === 'scene') return project.scenes.some(item => item.id === value);
@@ -66,7 +81,7 @@ export function validateBlueprints(project: Project): Diagnostic[] {
   };
   const actualType = (graph: BlueprintGraph, node: BlueprintNode, pin: BlueprintPin): BlueprintPin['dataType'] => {
     if (pin.dataType === 'exec') return 'exec';
-    if (node.type === 'literal' && pin.dataType === 'any' && node.properties.value !== undefined) return typeof node.properties.value as 'string' | 'number' | 'boolean';
+    if (node.type === 'literal' && pin.dataType === 'any' && node.properties.value !== undefined) return isUiTransform(node.properties.value) ? 'uiTransform' : typeof node.properties.value as 'string' | 'number' | 'boolean';
     if (node.type === 'getVariable') return blueprintStateVariable(project, graph, node)?.type ?? pin.dataType;
     if (node.type === 'getInput') return graph.exposedInputs.find(item => item.id === node.properties.inputId)?.dataType ?? pin.dataType;
     return pin.dataType;
@@ -106,10 +121,16 @@ export function validateBlueprints(project: Project): Diagnostic[] {
     const closure = visitBlueprintOperationClosure(project, owner, event, (_, node) => {
       const reason = uiPageClosedOperationProblem(node);
       if (reason && !reported.has(node.id)) { reported.add(node.id); add('关闭通知「' + event.name + '」：' + reason, node.id); }
-    });
+    }, { onGraph: graph => { if (graph.native) add('关闭通知不能调用高级代码入口“' + graph.name + '”；请在页面关闭前执行。', event.id); if (graph.script) { try { if (behaviorScriptUsesPage(compileBehaviorScript(graph.script.source))) add('关闭通知不能调用读写页面组件的文本行为“' + graph.name + '”。', event.id); } catch {} } } });
     for (const issue of closure) if (issue.kind === 'recursion' || issue.kind === 'limit') add('关闭通知的同步模块检查遇到' + (issue.kind === 'recursion' ? '递归调用' : '上下文上限') + '；请拆分并结束通知路线。', issue.nodeId ?? event.id);
   }
   for (const graph of graphs) {
+    const nativeProblem = nativeBlueprintProblem(project, graph);
+    if (nativeProblem) add('高级代码入口“' + graph.name + '”：' + nativeProblem);
+    const scriptProblem = behaviorScriptProblem(graph);
+    if (scriptProblem) add('文本行为“' + graph.name + '”：' + scriptProblem);
+    const definitionProblem = uiBehaviorDefinitionProblem(graph);
+    if (definitionProblem && definitionProblem !== scriptProblem) add('组件定义“' + graph.name + '”：' + definitionProblem);
     const localIds = new Set<string>(), localNames = new Set<string>();
     for (const variable of graph.localVariables ?? []) {
       if (localIds.has(variable.id) || localNames.has(variable.name)) add('蓝图“' + graph.name + '”的局部状态标识或名称重复：' + variable.name + '。', graph.nodes[0]?.id);
@@ -177,6 +198,16 @@ export function validateBlueprints(project: Project): Diagnostic[] {
           if (!result.ok) problem(node, result.message);
         }
       }
+      if (node.type === 'makeUiTransform') {
+        const fields = blueprintTransformFields(node), raw = node.properties.fields;
+        if (raw !== undefined && (typeof raw !== 'string' || raw.split(',').filter(Boolean).length !== fields.length)) problem(node, '界面变换包含不支持或重复的覆盖项。');
+        const pins = blueprintTransformPins(node);
+        if (pins.length !== node.pins.length || pins.some(expected => !node.pins.some(pin => pin.id === expected.id && pin.dataType === expected.dataType && pin.direction === expected.direction))) problem(node, '界面变换引脚与勾选的覆盖项不一致。');
+        for (const field of fields) {
+          const value = blueprintStaticInput(staticValues, node, field);
+          if (value !== undefined && value !== unknownBlueprintValue && !isUiTransform({ [field]: value })) problem(node, `变换的「${uiTransformFieldNames[field]}」类型错误或超出范围。`);
+        }
+      }
       if (isBlueprintLogicType(node.type)) {
         const inputs = node.type === 'not' ? ['a'] : ['a', 'b'];
         for (const id of [...inputs, 'result']) {
@@ -206,10 +237,14 @@ export function validateBlueprints(project: Project): Diagnostic[] {
       };
       if (isUiPageInterfaceNode(node.type)) {
         const contractId = uiPageNodeContractId(graph, node), definition = uiPageInterface(project, contractId);
+        if (node.type === 'confirmMessage') {
+          const reason = confirmationPageProblem(project, contractId);
+          if (reason) problem(node, reason);
+        }
         if (!uiPage(project, contractId)) problem(node, '请选择有效的页面接口声明。');
         if (!uiPageInterfaceKnown(definition)) problem(node, '页面接口版本不受支持，旧连接点保留；请明确恢复。');
         const expected = uiPageNodePins(project, graph, node);
-        if (expected?.some(pin => !node.pins.some(actual => actual.id === pin.id && actual.direction === pin.direction && actual.dataType === pin.dataType))) problem(node, '页面连接点与接口定义不同步，请重新选择页面或参数。');
+        if (expected?.some(pin => !(node.type === 'confirmMessage' && !node.properties.pageId && pin.id === 'out_confirmed') && !node.pins.some(actual => actual.id === pin.id && actual.direction === pin.direction && actual.dataType === pin.dataType))) problem(node, '页面连接点与接口定义不同步，请重新选择页面或参数。');
         if (node.type === 'eventPage') {
           if (!Object.hasOwn(uiPageLifecyclePhases, String(node.properties.phase))) problem(node, '请选择有效的页面生命周期时机。');
           if (graph.uiPageId && uiPageNodePageId(graph, node) !== graph.uiPageId) problem(node, '页面生命周期事件必须属于当前事件图的页面。');
@@ -243,15 +278,22 @@ export function validateBlueprints(project: Project): Diagnostic[] {
       }
       if (node.type === 'closeUiPage' && !linked(node, 'pageId')) {
         const page = uiPage(project, String(blueprintInputValue(node, 'pageId') ?? ''));
-        if (page?.template && !page.menuScreen) problem(node, '此模板的生命周期由系统操作管理，不能直接关闭。');
+        if (page?.template && !page.menuScreen && page.id !== defaultConfirmationPageId) problem(node, '此模板的生命周期由系统操作管理，不能直接关闭。');
       }
       if (node.type === 'showUiPage' && node.properties.pageId === 'ui:save' && !linked(node, 'saveMode') && !['save', 'load'].includes(String(blueprintInputValue(node, 'saveMode') ?? 'load'))) problem(node, '请选择保存或读取作为页面用途。');
       if (node.type === 'closeUiPage' && !linked(node, 'reason') && !['completed', 'cancelled'].includes(String(blueprintInputValue(node, 'reason') ?? 'completed'))) problem(node, '请选择完成或取消作为关闭原因。');
       if (node.type === 'eventTimer' && (typeof node.properties.interval !== 'number' || !Number.isFinite(node.properties.interval) || node.properties.interval <= 0)) problem(node, '定时间隔需要大于 0 秒。');
       if (['eventTimer','eventKey','eventPage'].includes(node.type) && node.properties.uiInstanceId && node.properties.uiInstanceId !== 'base' && !project.ui.instances?.some(instance => instance.id === node.properties.uiInstanceId)) problem(node, '界面事件引用的方案不存在，请重新选择作用范围。');
       if (['eventClick','eventButton'].includes(node.type) && !components.some(component => component.id === node.properties.componentId && component.kind === 'button')) problem(node, '请选择一个按钮作为点击事件来源。');
-      if(node.type==='eventTextCommitted'&&!uiTextInput(project,components.find(c=>c.id===node.properties.componentId)))problem(node,'请选择绑定自由文字参数的输入控件。');
-      if(node.type==='eventValueChanged'&&!uiControlValueType(project,components.find(c=>c.id===node.properties.componentId)))problem(node,'请选择已绑定参数的滑块、选项或输入控件。');
+      if (['eventClick', 'eventButton', 'eventImage'].includes(node.type)) {
+        const source = components.find(component => component.id === node.properties.componentId);
+        if (source && uiRepeatRow(components, source)) problem(node, '重复列表的每一行有独立记录，请使用行内按钮的“本行操作”；页面事件不能绑定到共享的行模板。');
+      }
+      if (node.type === 'eventTextCommitted' || node.type === 'eventValueChanged') {
+        const source = uiInputEventComponent(project, node.properties.componentId, graph.uiPageId, node.properties.uiInstanceId || graph.uiInstanceId);
+        if (node.type === 'eventTextCommitted' && !uiTextInput(project, source)) problem(node, '请选择绑定自由文字参数的输入控件。');
+        if (node.type === 'eventValueChanged' && !uiControlValueType(project, source)) problem(node, '请选择已绑定参数的滑块、选项或输入控件。');
+      }
       if (node.type === 'eventImage' && (!components.some(c => c.id === node.properties.componentId && c.kind === 'image') || !Object.hasOwn(uiImageEvents, String(node.properties.trigger)))) problem(node, '请选择当前页面的图片和有效的加载成功/失败事件。');
       if (node.type === 'eventSpine' && (!components.some(c => c.id === node.properties.componentId && c.kind === 'spine') || !Object.hasOwn(uiSpineEvents, String(node.properties.trigger)))) problem(node, '请选择当前页面的骨骼和有效的动画完成或失败事件。');
       if (node.type === 'eventVideo' && (!components.some(c => c.id === node.properties.componentId && c.kind === 'video') || !Object.hasOwn(uiVideoEvents, String(node.properties.trigger)))) problem(node, '请选择当前页面的视频和有效的播放结束/失败事件。');
@@ -346,6 +388,15 @@ export function validateBlueprints(project: Project): Diagnostic[] {
         const instanceProblem = actorInstanceProblem(instance);
         if (!linked(node, 'instanceId') && instanceProblem) problem(node, instanceProblem);
         if (lifetime && !linked(node, 'lifetime') && !['line', 'persistent'].includes(String(lifetime))) problem(node, '显示范围请选择仅本句或持续显示。');
+        const keys = node.type === 'showCharacter' ? [['actorMotion', 'enter'], ['actorExitMotion', 'exit']] as const : [['actorMotion', 'exit']] as const;
+        for (const [key, phase] of keys) {
+          if (node.properties[key] === undefined || node.properties[key] === '') continue;
+          try {
+            const motion = parseActorMotionSelection(node.properties[key]);
+            const actual = blueprintActorInputs(project, graph, node).characterId;
+            if (motion && actual) resolveActorMotion(project, actual, phase, motion);
+          } catch (error) { problem(node, error instanceof Error && !error.message.startsWith('[') ? error.message : '角色动画配置无效，请重新选择。'); }
+        }
       }
       if (node.type === 'showCharacter') {
         for (const issue of blueprintActorInputs(project, graph, node).problems) {
@@ -369,6 +420,8 @@ export function validateBlueprints(project: Project): Diagnostic[] {
       }
       if (['showBackground', 'showCharacter', 'hideCharacter'].includes(node.type) && node.properties.transition !== undefined && !['none', 'dissolve', 'fade', 'move'].includes(String(node.properties.transition))) problem(node, '请选择有效的出现或离开方式。');
       if (node.type === 'playMusic' || node.type === 'stopMusic') number('fade', '淡入淡出秒数', 0);
+      if ((node.type === 'playMusic' || node.type === 'stopMusic' || node.type === 'setMusicVolume') && node.properties.track !== undefined && !validMusicTrack(node.properties.track)) problem(node, '背景音乐轨道需要填写从 1 开始的整数。');
+      if (node.type === 'setMusicVolume') { number('volume', '背景音乐音量', 0, 1); number('fade', '音量渐变秒数', 0); }
       if (['playMusic', 'playSound'].includes(node.type) && !linked(node, 'loop') && node.properties.loop !== undefined && typeof node.properties.loop !== 'boolean') problem(node, '循环播放需要选择是或否。');
       if (node.type === 'uiAction') resource('screen', '游戏界面', 'ui');
       if (node.type === 'playSound' && node.properties.channel !== undefined && !['sound', 'ambient'].includes(String(node.properties.channel))) problem(node, '请选择音效或环境音通道。');
@@ -434,16 +487,16 @@ export function validateBlueprints(project: Project): Diagnostic[] {
           else if (!linked(node, 'componentId') && component && uiLayoutProblem(component) && (Object.hasOwn(uiLayoutPropertyFields, String(node.properties.property)) || isUiLayoutObservation(String(node.properties.property)))) problem(node, uiLayoutProblem(component)!);
           else if (!linked(node, 'componentId') && component && !uiPropertyApplies(component, node.properties.property as UiProperty, project)) problem(node, '所选属性不适用于此组件；文字用于固定文字与按钮，启用和选中用于按钮。');
           else if (['setUiProperty','animateUiProperty'].includes(node.type) && !linked(node, 'value')) {
-            if (!valueValid(property.type, blueprintInputValue(node, 'value'))) problem(node, `“${property.name}”需要${blueprintTypeNames[property.type]}。`);
-            const valueProblem = uiPropertyValueProblem(project, String(node.properties.property), blueprintInputValue(node, 'value'));
+            const value = blueprintInputValue(node, 'value');
+            if (!valueValid(property.type, value)) problem(node, `“${property.name}”需要${blueprintTypeNames[property.type]}。`);
+            const valueProblem = uiPropertyValueProblem(project, String(node.properties.property), value);
             if (valueProblem) problem(node, valueProblem);
-            else if (!linked(node, 'componentId') && component && isUiControlValueProperty(String(node.properties.property))) {
+            else if (value !== undefined && typeof value !== 'object' && !linked(node, 'componentId') && component && isUiControlValueProperty(String(node.properties.property))) {
               const control = uiControlDefinition(project, component);
               if (node.properties.property === 'optionIndex') {
-                const index = blueprintInputValue(node, 'value');
-                if (!Number.isSafeInteger(index) || Number(index) < 0) problem(node, '选项索引必须是非负安全整数；是否存在由运行时有效列表判断。');
+                if (!Number.isSafeInteger(value) || Number(value) < 0) problem(node, '选项索引必须是非负安全整数；是否存在由运行时有效列表判断。');
               } else if (control) try {
-                const assigned = uiControlAssignedValue(control, String(node.properties.property), blueprintInputValue(node, 'value')!);
+                const assigned = uiControlAssignedValue(control, String(node.properties.property), value);
                 const controlProblem = uiControlValueProblem({ ...control, choice: false, range: control.preference ? control.sourceRange : undefined }, assigned, Infinity); // The effective range and length may change earlier in the graph.
                 if (controlProblem) problem(node, controlProblem);
               } catch (error) { problem(node, error instanceof Error ? error.message : String(error)); }
@@ -477,9 +530,9 @@ export function validateBlueprints(project: Project): Diagnostic[] {
               const issue = uiPropertyValueProblem(project, row.property, value);
               if (issue) rowProblem(issue);
               else if (row.property === 'optionIndex' && (!Number.isSafeInteger(value) || Number(value) < 0)) rowProblem('选项索引必须是非负安全整数；是否存在由运行时有效列表判断。');
-              else if (batchControl && isUiControlValueProperty(row.property) && row.property !== 'optionIndex' && row.property !== 'normalizedValue') {
+              else if (value !== undefined && typeof value !== 'object' && batchControl && isUiControlValueProperty(row.property) && row.property !== 'optionIndex' && row.property !== 'normalizedValue') {
                 const issue = batchControl.preference && !validPlayerPreference(batchControl.preference, value) ? '控件值超出玩家设置的引擎边界。'
-                  : uiControlValueProblem({ ...batchControl, choice: false, range: undefined }, value!, Infinity);
+                  : uiControlValueProblem({ ...batchControl, choice: false, range: undefined }, value, Infinity);
                 if (issue) rowProblem(issue);
               }
               if (isUiControlRangeProperty(row.property) && typeof value === 'number' && Number.isFinite(value)) {

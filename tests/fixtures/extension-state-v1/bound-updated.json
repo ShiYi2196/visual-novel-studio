@@ -1,0 +1,2960 @@
+{
+  "schemaVersion": 4,
+  "id": "project_fixture",
+  "name": "绑定与更新",
+  "version": "1.0.0",
+  "resourceSettings": {
+    "importMode": "copy",
+    "syncFolders": true,
+    "directory": "assets"
+  },
+  "width": 1280,
+  "height": 720,
+  "assets": [
+    {
+      "id": "ext_3jdl5y",
+      "name": "边框",
+      "kind": "image",
+      "path": "vns-extension-media/abababababababababababababababababababababababababababababababab.png",
+      "category": "ui"
+    }
+  ],
+  "characters": [],
+  "variables": [
+    {
+      "id": "courage_value",
+      "name": "胆识",
+      "type": "number",
+      "initial": 3,
+      "persistent": false
+    }
+  ],
+  "effects": [],
+  "blueprints": [
+    {
+      "localVariables": [
+        {
+          "id": "ext_peirpx",
+          "name": "difference",
+          "type": "number",
+          "initial": 0
+        },
+        {
+          "id": "ext_107koqy",
+          "name": "meets",
+          "type": "boolean",
+          "initial": false
+        }
+      ],
+      "id": "ext_a3wfjr",
+      "name": "属性检定",
+      "kind": "function",
+      "nodes": [
+        {
+          "id": "ext_ssu4mr",
+          "type": "event",
+          "name": "事件开始",
+          "x": 80,
+          "y": 80,
+          "pins": [
+            {
+              "id": "exec",
+              "name": "开始",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {},
+          "collapsed": false
+        },
+        {
+          "id": "ext_1jmwa7u",
+          "type": "getInput",
+          "name": "读取输入",
+          "x": 80,
+          "y": 380,
+          "pins": [
+            {
+              "id": "value",
+              "name": "值",
+              "direction": "output",
+              "dataType": "number",
+              "required": false
+            }
+          ],
+          "properties": {
+            "inputId": "score"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "ext_30e0rt",
+          "type": "getInput",
+          "name": "读取输入",
+          "x": 80,
+          "y": 680,
+          "pins": [
+            {
+              "id": "value",
+              "name": "值",
+              "direction": "output",
+              "dataType": "number",
+              "required": false
+            }
+          ],
+          "properties": {
+            "inputId": "difficulty"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "ext_9srpfr",
+          "type": "math",
+          "name": "数学运算",
+          "x": 1235,
+          "y": 380,
+          "pins": [
+            {
+              "id": "a",
+              "name": "第一个数",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "b",
+              "name": "第二个数",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "result",
+              "name": "结果",
+              "direction": "output",
+              "dataType": "number",
+              "required": false
+            }
+          ],
+          "properties": {
+            "operation": "subtract"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "ext_15uqp6h",
+          "type": "setVariable",
+          "name": "设置状态",
+          "x": 1620,
+          "y": 380,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "新值",
+              "direction": "input",
+              "dataType": "number",
+              "required": false
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "scope": "call",
+            "variableId": "ext_peirpx"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "ext_4mnu01",
+          "type": "getVariable",
+          "name": "读取状态",
+          "x": 2005,
+          "y": 380,
+          "pins": [
+            {
+              "id": "value",
+              "name": "值",
+              "direction": "output",
+              "dataType": "number",
+              "required": false
+            }
+          ],
+          "properties": {
+            "scope": "call",
+            "variableId": "ext_peirpx"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "ext_1izhcfk",
+          "type": "compare",
+          "name": "比较",
+          "x": 1235,
+          "y": 680,
+          "pins": [
+            {
+              "id": "a",
+              "name": "第一个值",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "b",
+              "name": "第二个值",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "result",
+              "name": "是否满足",
+              "direction": "output",
+              "dataType": "boolean",
+              "required": false
+            }
+          ],
+          "properties": {
+            "operator": "gte"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "ext_xej71y",
+          "type": "setVariable",
+          "name": "设置状态",
+          "x": 1620,
+          "y": 680,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "新值",
+              "direction": "input",
+              "dataType": "boolean",
+              "required": false
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "scope": "call",
+            "variableId": "ext_107koqy"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "ext_p16erg",
+          "type": "getVariable",
+          "name": "读取状态",
+          "x": 2005,
+          "y": 680,
+          "pins": [
+            {
+              "id": "value",
+              "name": "值",
+              "direction": "output",
+              "dataType": "boolean",
+              "required": false
+            }
+          ],
+          "properties": {
+            "scope": "call",
+            "variableId": "ext_107koqy"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "ext_fuubmj",
+          "type": "setOutput",
+          "name": "写入输出",
+          "x": 2390,
+          "y": 380,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "输出值",
+              "direction": "input",
+              "dataType": "number",
+              "required": false
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "outputId": "margin"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "ext_ucswop",
+          "type": "setOutput",
+          "name": "写入输出",
+          "x": 2390,
+          "y": 680,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "输出值",
+              "direction": "input",
+              "dataType": "boolean",
+              "required": false
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "outputId": "passed"
+          },
+          "collapsed": false
+        }
+      ],
+      "links": [
+        {
+          "id": "ext_1g1xr44",
+          "fromNodeId": "ext_1jmwa7u",
+          "fromPinId": "value",
+          "toNodeId": "ext_9srpfr",
+          "toPinId": "a"
+        },
+        {
+          "id": "ext_1gvwk71",
+          "fromNodeId": "ext_30e0rt",
+          "fromPinId": "value",
+          "toNodeId": "ext_9srpfr",
+          "toPinId": "b"
+        },
+        {
+          "id": "ext_11udyhm",
+          "fromNodeId": "ext_9srpfr",
+          "fromPinId": "result",
+          "toNodeId": "ext_15uqp6h",
+          "toPinId": "value"
+        },
+        {
+          "id": "ext_1v68xu2",
+          "fromNodeId": "ext_ssu4mr",
+          "fromPinId": "exec",
+          "toNodeId": "ext_15uqp6h",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "ext_1btyp3g",
+          "fromNodeId": "ext_1jmwa7u",
+          "fromPinId": "value",
+          "toNodeId": "ext_1izhcfk",
+          "toPinId": "a"
+        },
+        {
+          "id": "ext_1cnxi6d",
+          "fromNodeId": "ext_30e0rt",
+          "fromPinId": "value",
+          "toNodeId": "ext_1izhcfk",
+          "toPinId": "b"
+        },
+        {
+          "id": "ext_1duw2qu",
+          "fromNodeId": "ext_1izhcfk",
+          "fromPinId": "result",
+          "toNodeId": "ext_xej71y",
+          "toPinId": "value"
+        },
+        {
+          "id": "ext_113xss6",
+          "fromNodeId": "ext_15uqp6h",
+          "fromPinId": "exec_out",
+          "toNodeId": "ext_xej71y",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "ext_l5xp1x",
+          "fromNodeId": "ext_4mnu01",
+          "fromPinId": "value",
+          "toNodeId": "ext_fuubmj",
+          "toPinId": "value"
+        },
+        {
+          "id": "ext_1dc9v7l",
+          "fromNodeId": "ext_xej71y",
+          "fromPinId": "exec_out",
+          "toNodeId": "ext_fuubmj",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "ext_2c3lld",
+          "fromNodeId": "ext_p16erg",
+          "fromPinId": "value",
+          "toNodeId": "ext_ucswop",
+          "toPinId": "value"
+        },
+        {
+          "id": "ext_1dp697h",
+          "fromNodeId": "ext_fuubmj",
+          "fromPinId": "exec_out",
+          "toNodeId": "ext_ucswop",
+          "toPinId": "exec_in"
+        }
+      ],
+      "exposedInputs": [
+        {
+          "id": "score",
+          "name": "属性值",
+          "direction": "input",
+          "dataType": "number",
+          "required": false,
+          "defaultValue": 0
+        },
+        {
+          "id": "difficulty",
+          "name": "难度",
+          "direction": "input",
+          "dataType": "number",
+          "required": false,
+          "defaultValue": 5
+        }
+      ],
+      "exposedOutputs": [
+        {
+          "id": "margin",
+          "name": "差值",
+          "direction": "output",
+          "dataType": "number",
+          "required": false,
+          "defaultValue": 0
+        },
+        {
+          "id": "passed",
+          "name": "通过",
+          "direction": "output",
+          "dataType": "boolean",
+          "required": false,
+          "defaultValue": false
+        }
+      ]
+    },
+    {
+      "localVariables": [
+        {
+          "id": "ext_1q9wmir",
+          "name": "die",
+          "type": "number",
+          "initial": 0
+        },
+        {
+          "id": "ext_jxdty",
+          "name": "sum",
+          "type": "number",
+          "initial": 0
+        },
+        {
+          "id": "ext_g605bn",
+          "name": "total",
+          "type": "number",
+          "initial": 0
+        },
+        {
+          "id": "ext_bbusi5",
+          "name": "ok",
+          "type": "boolean",
+          "initial": false
+        }
+      ],
+      "id": "ext_n2n8s0",
+      "name": "运气检定",
+      "kind": "function",
+      "nodes": [
+        {
+          "id": "ext_10tf9z2",
+          "type": "event",
+          "name": "事件开始",
+          "x": 80,
+          "y": 80,
+          "pins": [
+            {
+              "id": "exec",
+              "name": "开始",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {},
+          "collapsed": false
+        },
+        {
+          "id": "ext_g99zwq",
+          "type": "getInput",
+          "name": "读取输入",
+          "x": 80,
+          "y": 380,
+          "pins": [
+            {
+              "id": "value",
+              "name": "值",
+              "direction": "output",
+              "dataType": "number",
+              "required": false
+            }
+          ],
+          "properties": {
+            "inputId": "bonus"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "ext_14s5hw4",
+          "type": "getVariable",
+          "name": "读取状态",
+          "x": 465,
+          "y": 380,
+          "pins": [
+            {
+              "id": "value",
+              "name": "值",
+              "direction": "output",
+              "dataType": "number",
+              "required": false
+            }
+          ],
+          "properties": {
+            "scope": "project",
+            "variableId": "courage_value"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "ext_17frd80",
+          "type": "random",
+          "name": "随机数",
+          "x": 465,
+          "y": 680,
+          "pins": [
+            {
+              "id": "min",
+              "name": "起点",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "max",
+              "name": "终点",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 1
+            },
+            {
+              "id": "value",
+              "name": "随机值",
+              "direction": "output",
+              "dataType": "number",
+              "required": false
+            }
+          ],
+          "properties": {
+            "min": 1,
+            "max": 7
+          },
+          "collapsed": false
+        },
+        {
+          "id": "ext_1o9srmg",
+          "type": "round",
+          "name": "取整（Round）",
+          "x": 850,
+          "y": 680,
+          "pins": [
+            {
+              "id": "value",
+              "name": "数值",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "result",
+              "name": "结果",
+              "direction": "output",
+              "dataType": "number",
+              "required": false
+            }
+          ],
+          "properties": {
+            "mode": "floor"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "ext_19nrv59",
+          "type": "clamp",
+          "name": "限制范围（Clamp）",
+          "x": 1235,
+          "y": 680,
+          "pins": [
+            {
+              "id": "value",
+              "name": "数值",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "min",
+              "name": "最小值",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "max",
+              "name": "最大值",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 1
+            },
+            {
+              "id": "result",
+              "name": "结果",
+              "direction": "output",
+              "dataType": "number",
+              "required": false
+            }
+          ],
+          "properties": {
+            "min": 1,
+            "max": 6
+          },
+          "collapsed": false
+        },
+        {
+          "id": "ext_9ip96f",
+          "type": "setVariable",
+          "name": "设置状态",
+          "x": 1620,
+          "y": 680,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "新值",
+              "direction": "input",
+              "dataType": "number",
+              "required": false
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "scope": "call",
+            "variableId": "ext_1q9wmir"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "ext_1xbfsmn",
+          "type": "getVariable",
+          "name": "读取状态",
+          "x": 2005,
+          "y": 680,
+          "pins": [
+            {
+              "id": "value",
+              "name": "值",
+              "direction": "output",
+              "dataType": "number",
+              "required": false
+            }
+          ],
+          "properties": {
+            "scope": "call",
+            "variableId": "ext_1q9wmir"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "ext_3bc9w",
+          "type": "math",
+          "name": "数学运算",
+          "x": 1235,
+          "y": 980,
+          "pins": [
+            {
+              "id": "a",
+              "name": "第一个数",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "b",
+              "name": "第二个数",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "result",
+              "name": "结果",
+              "direction": "output",
+              "dataType": "number",
+              "required": false
+            }
+          ],
+          "properties": {
+            "operation": "add"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "ext_1rj01uy",
+          "type": "setVariable",
+          "name": "设置状态",
+          "x": 1620,
+          "y": 980,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "新值",
+              "direction": "input",
+              "dataType": "number",
+              "required": false
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "scope": "call",
+            "variableId": "ext_jxdty"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "ext_ibdhq8",
+          "type": "getVariable",
+          "name": "读取状态",
+          "x": 2005,
+          "y": 980,
+          "pins": [
+            {
+              "id": "value",
+              "name": "值",
+              "direction": "output",
+              "dataType": "number",
+              "required": false
+            }
+          ],
+          "properties": {
+            "scope": "call",
+            "variableId": "ext_jxdty"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "ext_14pzp55",
+          "type": "math",
+          "name": "数学运算",
+          "x": 1235,
+          "y": 1280,
+          "pins": [
+            {
+              "id": "a",
+              "name": "第一个数",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "b",
+              "name": "第二个数",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "result",
+              "name": "结果",
+              "direction": "output",
+              "dataType": "number",
+              "required": false
+            }
+          ],
+          "properties": {
+            "operation": "add"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "ext_1grhhtf",
+          "type": "setVariable",
+          "name": "设置状态",
+          "x": 1620,
+          "y": 1280,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "新值",
+              "direction": "input",
+              "dataType": "number",
+              "required": false
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "scope": "call",
+            "variableId": "ext_g605bn"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "ext_3v22yz",
+          "type": "getVariable",
+          "name": "读取状态",
+          "x": 2005,
+          "y": 1280,
+          "pins": [
+            {
+              "id": "value",
+              "name": "值",
+              "direction": "output",
+              "dataType": "number",
+              "required": false
+            }
+          ],
+          "properties": {
+            "scope": "call",
+            "variableId": "ext_g605bn"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "ext_1m4mpq3",
+          "type": "compare",
+          "name": "比较",
+          "x": 1235,
+          "y": 1580,
+          "pins": [
+            {
+              "id": "a",
+              "name": "第一个值",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "b",
+              "name": "第二个值",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "result",
+              "name": "是否满足",
+              "direction": "output",
+              "dataType": "boolean",
+              "required": false
+            }
+          ],
+          "properties": {
+            "operator": "gte"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "ext_15tmq4t",
+          "type": "setVariable",
+          "name": "设置状态",
+          "x": 1620,
+          "y": 1580,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "新值",
+              "direction": "input",
+              "dataType": "boolean",
+              "required": false
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "scope": "call",
+            "variableId": "ext_bbusi5"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "ext_1p3v2zp",
+          "type": "getVariable",
+          "name": "读取状态",
+          "x": 2005,
+          "y": 1580,
+          "pins": [
+            {
+              "id": "value",
+              "name": "值",
+              "direction": "output",
+              "dataType": "boolean",
+              "required": false
+            }
+          ],
+          "properties": {
+            "scope": "call",
+            "variableId": "ext_bbusi5"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "ext_19rj8ix",
+          "type": "setOutput",
+          "name": "写入输出",
+          "x": 2390,
+          "y": 380,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "输出值",
+              "direction": "input",
+              "dataType": "number",
+              "required": false
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "outputId": "value"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "ext_8e7rfs",
+          "type": "setOutput",
+          "name": "写入输出",
+          "x": 2390,
+          "y": 680,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "输出值",
+              "direction": "input",
+              "dataType": "boolean",
+              "required": false
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "outputId": "passed"
+          },
+          "collapsed": false
+        }
+      ],
+      "links": [
+        {
+          "id": "ext_j6my6f",
+          "fromNodeId": "ext_17frd80",
+          "fromPinId": "value",
+          "toNodeId": "ext_1o9srmg",
+          "toPinId": "value"
+        },
+        {
+          "id": "ext_6e854r",
+          "fromNodeId": "ext_1o9srmg",
+          "fromPinId": "result",
+          "toNodeId": "ext_19nrv59",
+          "toPinId": "value"
+        },
+        {
+          "id": "ext_3rrawe",
+          "fromNodeId": "ext_19nrv59",
+          "fromPinId": "result",
+          "toNodeId": "ext_9ip96f",
+          "toPinId": "value"
+        },
+        {
+          "id": "ext_sdv1q",
+          "fromNodeId": "ext_10tf9z2",
+          "fromPinId": "exec",
+          "toNodeId": "ext_9ip96f",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "ext_pgww9",
+          "fromNodeId": "ext_14s5hw4",
+          "fromPinId": "value",
+          "toNodeId": "ext_3bc9w",
+          "toPinId": "a"
+        },
+        {
+          "id": "ext_1ywm5sg",
+          "fromNodeId": "ext_1xbfsmn",
+          "fromPinId": "value",
+          "toNodeId": "ext_3bc9w",
+          "toPinId": "b"
+        },
+        {
+          "id": "ext_vhgubz",
+          "fromNodeId": "ext_3bc9w",
+          "fromPinId": "result",
+          "toNodeId": "ext_1rj01uy",
+          "toPinId": "value"
+        },
+        {
+          "id": "ext_33x6oj",
+          "fromNodeId": "ext_9ip96f",
+          "fromPinId": "exec_out",
+          "toNodeId": "ext_1rj01uy",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "ext_1al7km8",
+          "fromNodeId": "ext_ibdhq8",
+          "fromPinId": "value",
+          "toNodeId": "ext_14pzp55",
+          "toPinId": "a"
+        },
+        {
+          "id": "ext_1bf6dp5",
+          "fromNodeId": "ext_g99zwq",
+          "fromPinId": "value",
+          "toNodeId": "ext_14pzp55",
+          "toPinId": "b"
+        },
+        {
+          "id": "ext_lv3j0x",
+          "fromNodeId": "ext_14pzp55",
+          "fromPinId": "result",
+          "toNodeId": "ext_1grhhtf",
+          "toPinId": "value"
+        },
+        {
+          "id": "ext_1wobndp",
+          "fromNodeId": "ext_1rj01uy",
+          "fromPinId": "exec_out",
+          "toNodeId": "ext_1grhhtf",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "ext_18vz7rc",
+          "fromNodeId": "ext_3v22yz",
+          "fromPinId": "value",
+          "toNodeId": "ext_1m4mpq3",
+          "toPinId": "a"
+        },
+        {
+          "id": "ext_19py0u9",
+          "fromNodeId": "ext_g99zwq",
+          "fromPinId": "value",
+          "toNodeId": "ext_1m4mpq3",
+          "toPinId": "b"
+        },
+        {
+          "id": "ext_6zgxi1",
+          "fromNodeId": "ext_1m4mpq3",
+          "fromPinId": "result",
+          "toNodeId": "ext_15tmq4t",
+          "toPinId": "value"
+        },
+        {
+          "id": "ext_1dgapcl",
+          "fromNodeId": "ext_1grhhtf",
+          "fromPinId": "exec_out",
+          "toNodeId": "ext_15tmq4t",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "ext_sape62",
+          "fromNodeId": "ext_3v22yz",
+          "fromPinId": "value",
+          "toNodeId": "ext_19rj8ix",
+          "toPinId": "value"
+        },
+        {
+          "id": "ext_123zwru",
+          "fromNodeId": "ext_15tmq4t",
+          "fromPinId": "exec_out",
+          "toNodeId": "ext_19rj8ix",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "ext_1p4dkpu",
+          "fromNodeId": "ext_1p3v2zp",
+          "fromPinId": "value",
+          "toNodeId": "ext_8e7rfs",
+          "toPinId": "value"
+        },
+        {
+          "id": "ext_186kkbm",
+          "fromNodeId": "ext_19rj8ix",
+          "fromPinId": "exec_out",
+          "toNodeId": "ext_8e7rfs",
+          "toPinId": "exec_in"
+        }
+      ],
+      "exposedInputs": [
+        {
+          "id": "bonus",
+          "name": "加值",
+          "direction": "input",
+          "dataType": "number",
+          "required": false,
+          "defaultValue": 0
+        }
+      ],
+      "exposedOutputs": [
+        {
+          "id": "value",
+          "name": "结果",
+          "direction": "output",
+          "dataType": "number",
+          "required": false,
+          "defaultValue": 0
+        },
+        {
+          "id": "passed",
+          "name": "通过",
+          "direction": "output",
+          "dataType": "boolean",
+          "required": false,
+          "defaultValue": false
+        }
+      ]
+    }
+  ],
+  "timelinePresets": [],
+  "minigames": [],
+  "chapters": [
+    {
+      "id": "chapter_one",
+      "name": "第一章"
+    }
+  ],
+  "scenes": [
+    {
+      "id": "scene_one",
+      "name": "开场",
+      "chapterId": "chapter_one"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "node_start",
+      "name": "开始",
+      "sceneId": "scene_one",
+      "x": 40,
+      "y": 120,
+      "kind": "start",
+      "next": "node_passage"
+    },
+    {
+      "id": "node_passage",
+      "name": "第一段",
+      "sceneId": "scene_one",
+      "x": 300,
+      "y": 120,
+      "kind": "passage",
+      "lines": [
+        {
+          "id": "line_one",
+          "text": "",
+          "actions": []
+        }
+      ],
+      "next": "node_end"
+    },
+    {
+      "id": "node_end",
+      "name": "返回标题界面",
+      "sceneId": "scene_one",
+      "x": 580,
+      "y": 120,
+      "kind": "end"
+    }
+  ],
+  "entryId": "node_start",
+  "ui": {
+    "accent": "#1b8a78",
+    "background": "#141819",
+    "textColor": "#f5f7f7",
+    "fontSize": 28,
+    "dialogueHeight": 0.27,
+    "dialogueOpacity": 0.88,
+    "components": [
+      {
+        "id": "ext_1kpz3xr",
+        "page": "say",
+        "name": "边框图",
+        "kind": "image",
+        "text": "",
+        "assetId": "ext_3jdl5y",
+        "x": 0,
+        "y": 0.6,
+        "width": 1,
+        "height": 0.4
+      },
+      {
+        "id": "ext_1f9chsq",
+        "page": "say",
+        "name": "页脚",
+        "kind": "text",
+        "text": "作者改过的页脚",
+        "x": 0.1,
+        "y": 0.92,
+        "width": 0.8,
+        "height": 0.05
+      },
+      {
+        "id": "ext_l6r3zm",
+        "page": "say",
+        "name": "正文",
+        "kind": "text",
+        "text": "",
+        "binding": "dialogue",
+        "x": 0.1,
+        "y": 0.7,
+        "width": 0.8,
+        "height": 0.2
+      }
+    ],
+    "customPages": [],
+    "pages": {
+      "say": {
+        "layout": "custom"
+      }
+    }
+  },
+  "extensions": {
+    "formatVersion": 1,
+    "installed": [
+      {
+        "id": "studio.attribute-check",
+        "name": "属性检定",
+        "version": "1.0.0",
+        "manifest": {
+          "format": "vns-extension",
+          "formatVersion": 1,
+          "id": "studio.attribute-check",
+          "name": "属性检定",
+          "version": "1.0.0",
+          "author": "叙事工坊",
+          "license": "本示例蓝图可在作品中使用、修改和分享；不含第三方素材。",
+          "description": "比较属性值和难度，返回是否通过及相差多少。可用于胆识、好感、物资等数值，不改作品变量。",
+          "dependencies": [],
+          "bindings": [],
+          "resources": [
+            {
+              "id": "check",
+              "name": "属性检定",
+              "kind": "blueprint",
+              "inputs": [
+                {
+                  "id": "score",
+                  "name": "属性值",
+                  "default": 0
+                },
+                {
+                  "id": "difficulty",
+                  "name": "难度",
+                  "default": 5
+                }
+              ],
+              "steps": [
+                {
+                  "id": "difference",
+                  "left": "score",
+                  "right": "difficulty",
+                  "op": "subtract"
+                },
+                {
+                  "id": "meets",
+                  "left": "score",
+                  "right": "difficulty",
+                  "op": "compare",
+                  "operator": "gte"
+                }
+              ],
+              "outputs": [
+                {
+                  "id": "margin",
+                  "name": "差值",
+                  "source": "difference"
+                },
+                {
+                  "id": "passed",
+                  "name": "通过",
+                  "source": "meets"
+                }
+              ]
+            }
+          ]
+        },
+        "bindings": {},
+        "idMap": {
+          "check": "ext_a3wfjr",
+          "check/node/start": "ext_ssu4mr",
+          "check/node/input/score": "ext_1jmwa7u",
+          "check/node/input/difficulty": "ext_30e0rt",
+          "check/node/step/difference": "ext_9srpfr",
+          "check/wire/ext_9srpfr/a": "ext_1g1xr44",
+          "check/wire/ext_9srpfr/b": "ext_1gvwk71",
+          "check/state/difference": "ext_peirpx",
+          "check/node/step/difference/store": "ext_15uqp6h",
+          "check/node/step/difference/result": "ext_4mnu01",
+          "check/wire/ext_15uqp6h/value": "ext_11udyhm",
+          "check/wire/ext_15uqp6h/exec_in": "ext_1v68xu2",
+          "check/node/step/meets": "ext_1izhcfk",
+          "check/wire/ext_1izhcfk/a": "ext_1btyp3g",
+          "check/wire/ext_1izhcfk/b": "ext_1cnxi6d",
+          "check/state/meets": "ext_107koqy",
+          "check/node/step/meets/store": "ext_xej71y",
+          "check/node/step/meets/result": "ext_p16erg",
+          "check/wire/ext_xej71y/value": "ext_1duw2qu",
+          "check/wire/ext_xej71y/exec_in": "ext_113xss6",
+          "check/node/output/margin": "ext_fuubmj",
+          "check/wire/ext_fuubmj/value": "ext_l5xp1x",
+          "check/wire/ext_fuubmj/exec_in": "ext_1dc9v7l",
+          "check/node/output/passed": "ext_ucswop",
+          "check/wire/ext_ucswop/value": "ext_2c3lld",
+          "check/wire/ext_ucswop/exec_in": "ext_1dp697h"
+        },
+        "resources": [
+          {
+            "id": "check",
+            "projectId": "ext_a3wfjr",
+            "baselineVersion": "1.0.0",
+            "kind": "blueprint",
+            "baseline": {
+              "localVariables": [
+                {
+                  "id": "ext_peirpx",
+                  "name": "difference",
+                  "type": "number",
+                  "initial": 0
+                },
+                {
+                  "id": "ext_107koqy",
+                  "name": "meets",
+                  "type": "boolean",
+                  "initial": false
+                }
+              ],
+              "id": "ext_a3wfjr",
+              "name": "属性检定",
+              "kind": "function",
+              "nodes": [
+                {
+                  "id": "ext_ssu4mr",
+                  "type": "event",
+                  "name": "事件开始",
+                  "x": 80,
+                  "y": 80,
+                  "pins": [
+                    {
+                      "id": "exec",
+                      "name": "开始",
+                      "direction": "output",
+                      "dataType": "exec",
+                      "required": false
+                    }
+                  ],
+                  "properties": {},
+                  "collapsed": false
+                },
+                {
+                  "id": "ext_1jmwa7u",
+                  "type": "getInput",
+                  "name": "读取输入",
+                  "x": 80,
+                  "y": 380,
+                  "pins": [
+                    {
+                      "id": "value",
+                      "name": "值",
+                      "direction": "output",
+                      "dataType": "number",
+                      "required": false
+                    }
+                  ],
+                  "properties": {
+                    "inputId": "score"
+                  },
+                  "collapsed": false
+                },
+                {
+                  "id": "ext_30e0rt",
+                  "type": "getInput",
+                  "name": "读取输入",
+                  "x": 80,
+                  "y": 680,
+                  "pins": [
+                    {
+                      "id": "value",
+                      "name": "值",
+                      "direction": "output",
+                      "dataType": "number",
+                      "required": false
+                    }
+                  ],
+                  "properties": {
+                    "inputId": "difficulty"
+                  },
+                  "collapsed": false
+                },
+                {
+                  "id": "ext_9srpfr",
+                  "type": "math",
+                  "name": "数学运算",
+                  "x": 1235,
+                  "y": 380,
+                  "pins": [
+                    {
+                      "id": "a",
+                      "name": "第一个数",
+                      "direction": "input",
+                      "dataType": "number",
+                      "required": false,
+                      "defaultValue": 0
+                    },
+                    {
+                      "id": "b",
+                      "name": "第二个数",
+                      "direction": "input",
+                      "dataType": "number",
+                      "required": false,
+                      "defaultValue": 0
+                    },
+                    {
+                      "id": "result",
+                      "name": "结果",
+                      "direction": "output",
+                      "dataType": "number",
+                      "required": false
+                    }
+                  ],
+                  "properties": {
+                    "operation": "subtract"
+                  },
+                  "collapsed": false
+                },
+                {
+                  "id": "ext_15uqp6h",
+                  "type": "setVariable",
+                  "name": "设置状态",
+                  "x": 1620,
+                  "y": 380,
+                  "pins": [
+                    {
+                      "id": "exec_in",
+                      "name": "执行",
+                      "direction": "input",
+                      "dataType": "exec",
+                      "required": false
+                    },
+                    {
+                      "id": "value",
+                      "name": "新值",
+                      "direction": "input",
+                      "dataType": "number",
+                      "required": false
+                    },
+                    {
+                      "id": "exec_out",
+                      "name": "完成",
+                      "direction": "output",
+                      "dataType": "exec",
+                      "required": false
+                    }
+                  ],
+                  "properties": {
+                    "scope": "call",
+                    "variableId": "ext_peirpx"
+                  },
+                  "collapsed": false
+                },
+                {
+                  "id": "ext_4mnu01",
+                  "type": "getVariable",
+                  "name": "读取状态",
+                  "x": 2005,
+                  "y": 380,
+                  "pins": [
+                    {
+                      "id": "value",
+                      "name": "值",
+                      "direction": "output",
+                      "dataType": "number",
+                      "required": false
+                    }
+                  ],
+                  "properties": {
+                    "scope": "call",
+                    "variableId": "ext_peirpx"
+                  },
+                  "collapsed": false
+                },
+                {
+                  "id": "ext_1izhcfk",
+                  "type": "compare",
+                  "name": "比较",
+                  "x": 1235,
+                  "y": 680,
+                  "pins": [
+                    {
+                      "id": "a",
+                      "name": "第一个值",
+                      "direction": "input",
+                      "dataType": "number",
+                      "required": false,
+                      "defaultValue": 0
+                    },
+                    {
+                      "id": "b",
+                      "name": "第二个值",
+                      "direction": "input",
+                      "dataType": "number",
+                      "required": false,
+                      "defaultValue": 0
+                    },
+                    {
+                      "id": "result",
+                      "name": "是否满足",
+                      "direction": "output",
+                      "dataType": "boolean",
+                      "required": false
+                    }
+                  ],
+                  "properties": {
+                    "operator": "gte"
+                  },
+                  "collapsed": false
+                },
+                {
+                  "id": "ext_xej71y",
+                  "type": "setVariable",
+                  "name": "设置状态",
+                  "x": 1620,
+                  "y": 680,
+                  "pins": [
+                    {
+                      "id": "exec_in",
+                      "name": "执行",
+                      "direction": "input",
+                      "dataType": "exec",
+                      "required": false
+                    },
+                    {
+                      "id": "value",
+                      "name": "新值",
+                      "direction": "input",
+                      "dataType": "boolean",
+                      "required": false
+                    },
+                    {
+                      "id": "exec_out",
+                      "name": "完成",
+                      "direction": "output",
+                      "dataType": "exec",
+                      "required": false
+                    }
+                  ],
+                  "properties": {
+                    "scope": "call",
+                    "variableId": "ext_107koqy"
+                  },
+                  "collapsed": false
+                },
+                {
+                  "id": "ext_p16erg",
+                  "type": "getVariable",
+                  "name": "读取状态",
+                  "x": 2005,
+                  "y": 680,
+                  "pins": [
+                    {
+                      "id": "value",
+                      "name": "值",
+                      "direction": "output",
+                      "dataType": "boolean",
+                      "required": false
+                    }
+                  ],
+                  "properties": {
+                    "scope": "call",
+                    "variableId": "ext_107koqy"
+                  },
+                  "collapsed": false
+                },
+                {
+                  "id": "ext_fuubmj",
+                  "type": "setOutput",
+                  "name": "写入输出",
+                  "x": 2390,
+                  "y": 380,
+                  "pins": [
+                    {
+                      "id": "exec_in",
+                      "name": "执行",
+                      "direction": "input",
+                      "dataType": "exec",
+                      "required": false
+                    },
+                    {
+                      "id": "value",
+                      "name": "输出值",
+                      "direction": "input",
+                      "dataType": "number",
+                      "required": false
+                    },
+                    {
+                      "id": "exec_out",
+                      "name": "完成",
+                      "direction": "output",
+                      "dataType": "exec",
+                      "required": false
+                    }
+                  ],
+                  "properties": {
+                    "outputId": "margin"
+                  },
+                  "collapsed": false
+                },
+                {
+                  "id": "ext_ucswop",
+                  "type": "setOutput",
+                  "name": "写入输出",
+                  "x": 2390,
+                  "y": 680,
+                  "pins": [
+                    {
+                      "id": "exec_in",
+                      "name": "执行",
+                      "direction": "input",
+                      "dataType": "exec",
+                      "required": false
+                    },
+                    {
+                      "id": "value",
+                      "name": "输出值",
+                      "direction": "input",
+                      "dataType": "boolean",
+                      "required": false
+                    },
+                    {
+                      "id": "exec_out",
+                      "name": "完成",
+                      "direction": "output",
+                      "dataType": "exec",
+                      "required": false
+                    }
+                  ],
+                  "properties": {
+                    "outputId": "passed"
+                  },
+                  "collapsed": false
+                }
+              ],
+              "links": [
+                {
+                  "id": "ext_1g1xr44",
+                  "fromNodeId": "ext_1jmwa7u",
+                  "fromPinId": "value",
+                  "toNodeId": "ext_9srpfr",
+                  "toPinId": "a"
+                },
+                {
+                  "id": "ext_1gvwk71",
+                  "fromNodeId": "ext_30e0rt",
+                  "fromPinId": "value",
+                  "toNodeId": "ext_9srpfr",
+                  "toPinId": "b"
+                },
+                {
+                  "id": "ext_11udyhm",
+                  "fromNodeId": "ext_9srpfr",
+                  "fromPinId": "result",
+                  "toNodeId": "ext_15uqp6h",
+                  "toPinId": "value"
+                },
+                {
+                  "id": "ext_1v68xu2",
+                  "fromNodeId": "ext_ssu4mr",
+                  "fromPinId": "exec",
+                  "toNodeId": "ext_15uqp6h",
+                  "toPinId": "exec_in"
+                },
+                {
+                  "id": "ext_1btyp3g",
+                  "fromNodeId": "ext_1jmwa7u",
+                  "fromPinId": "value",
+                  "toNodeId": "ext_1izhcfk",
+                  "toPinId": "a"
+                },
+                {
+                  "id": "ext_1cnxi6d",
+                  "fromNodeId": "ext_30e0rt",
+                  "fromPinId": "value",
+                  "toNodeId": "ext_1izhcfk",
+                  "toPinId": "b"
+                },
+                {
+                  "id": "ext_1duw2qu",
+                  "fromNodeId": "ext_1izhcfk",
+                  "fromPinId": "result",
+                  "toNodeId": "ext_xej71y",
+                  "toPinId": "value"
+                },
+                {
+                  "id": "ext_113xss6",
+                  "fromNodeId": "ext_15uqp6h",
+                  "fromPinId": "exec_out",
+                  "toNodeId": "ext_xej71y",
+                  "toPinId": "exec_in"
+                },
+                {
+                  "id": "ext_l5xp1x",
+                  "fromNodeId": "ext_4mnu01",
+                  "fromPinId": "value",
+                  "toNodeId": "ext_fuubmj",
+                  "toPinId": "value"
+                },
+                {
+                  "id": "ext_1dc9v7l",
+                  "fromNodeId": "ext_xej71y",
+                  "fromPinId": "exec_out",
+                  "toNodeId": "ext_fuubmj",
+                  "toPinId": "exec_in"
+                },
+                {
+                  "id": "ext_2c3lld",
+                  "fromNodeId": "ext_p16erg",
+                  "fromPinId": "value",
+                  "toNodeId": "ext_ucswop",
+                  "toPinId": "value"
+                },
+                {
+                  "id": "ext_1dp697h",
+                  "fromNodeId": "ext_fuubmj",
+                  "fromPinId": "exec_out",
+                  "toNodeId": "ext_ucswop",
+                  "toPinId": "exec_in"
+                }
+              ],
+              "exposedInputs": [
+                {
+                  "id": "score",
+                  "name": "属性值",
+                  "direction": "input",
+                  "dataType": "number",
+                  "required": false,
+                  "defaultValue": 0
+                },
+                {
+                  "id": "difficulty",
+                  "name": "难度",
+                  "direction": "input",
+                  "dataType": "number",
+                  "required": false,
+                  "defaultValue": 5
+                }
+              ],
+              "exposedOutputs": [
+                {
+                  "id": "margin",
+                  "name": "差值",
+                  "direction": "output",
+                  "dataType": "number",
+                  "required": false,
+                  "defaultValue": 0
+                },
+                {
+                  "id": "passed",
+                  "name": "通过",
+                  "direction": "output",
+                  "dataType": "boolean",
+                  "required": false,
+                  "defaultValue": false
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "fixture.kit",
+        "name": "样例套件",
+        "version": "2.0.0",
+        "manifest": {
+          "format": "vns-extension",
+          "formatVersion": 1,
+          "id": "fixture.kit",
+          "name": "样例套件",
+          "version": "2.0.0",
+          "author": "测试作者",
+          "license": "仅供测试",
+          "description": "",
+          "dependencies": [
+            {
+              "id": "studio.attribute-check",
+              "version": "1.0.0"
+            }
+          ],
+          "bindings": [
+            {
+              "id": "courage",
+              "name": "胆识",
+              "type": "number",
+              "access": "read"
+            }
+          ],
+          "resources": [
+            {
+              "id": "frame",
+              "name": "边框",
+              "kind": "image",
+              "file": "images/frame.png",
+              "sha256": "abababababababababababababababababababababababababababababababab"
+            },
+            {
+              "id": "talk",
+              "name": "带图对话",
+              "kind": "page",
+              "slot": "say",
+              "components": [
+                {
+                  "id": "frame",
+                  "name": "边框图",
+                  "kind": "image",
+                  "imageId": "frame",
+                  "x": 0,
+                  "y": 0.6,
+                  "width": 1,
+                  "height": 0.4
+                },
+                {
+                  "id": "note",
+                  "name": "页脚",
+                  "kind": "text",
+                  "text": "第二版",
+                  "x": 0.1,
+                  "y": 0.92,
+                  "width": 0.8,
+                  "height": 0.05
+                },
+                {
+                  "id": "body",
+                  "name": "正文",
+                  "kind": "dialogue",
+                  "x": 0.1,
+                  "y": 0.7,
+                  "width": 0.8,
+                  "height": 0.2
+                }
+              ]
+            },
+            {
+              "id": "luck",
+              "name": "运气检定",
+              "kind": "blueprint",
+              "inputs": [
+                {
+                  "id": "bonus",
+                  "name": "加值",
+                  "default": 0
+                }
+              ],
+              "steps": [
+                {
+                  "id": "base",
+                  "op": "read",
+                  "interfaceId": "courage"
+                },
+                {
+                  "id": "die",
+                  "op": "roll",
+                  "sides": 6
+                },
+                {
+                  "id": "sum",
+                  "left": "base",
+                  "right": "die",
+                  "op": "add"
+                },
+                {
+                  "id": "total",
+                  "left": "sum",
+                  "right": "bonus",
+                  "op": "add"
+                },
+                {
+                  "id": "ok",
+                  "left": "total",
+                  "right": "bonus",
+                  "op": "compare",
+                  "operator": "gte"
+                }
+              ],
+              "outputs": [
+                {
+                  "id": "value",
+                  "name": "结果",
+                  "source": "total"
+                },
+                {
+                  "id": "passed",
+                  "name": "通过",
+                  "source": "ok"
+                }
+              ]
+            }
+          ]
+        },
+        "bindings": {
+          "courage": "courage_value"
+        },
+        "idMap": {
+          "frame": "ext_3jdl5y",
+          "talk": "ext_v5g4cv",
+          "talk/control/frame": "ext_1kpz3xr",
+          "talk/control/note": "ext_1f9chsq",
+          "talk/control/body": "ext_l6r3zm",
+          "luck": "ext_n2n8s0",
+          "luck/node/start": "ext_10tf9z2",
+          "luck/node/input/bonus": "ext_g99zwq",
+          "luck/node/step/base": "ext_14s5hw4",
+          "luck/node/step/die/draw": "ext_17frd80",
+          "luck/node/step/die/floor": "ext_1o9srmg",
+          "luck/node/step/die": "ext_19nrv59",
+          "luck/wire/ext_1o9srmg/value": "ext_j6my6f",
+          "luck/wire/ext_19nrv59/value": "ext_6e854r",
+          "luck/state/die": "ext_1q9wmir",
+          "luck/node/step/die/store": "ext_9ip96f",
+          "luck/node/step/die/result": "ext_1xbfsmn",
+          "luck/wire/ext_9ip96f/value": "ext_3rrawe",
+          "luck/wire/ext_9ip96f/exec_in": "ext_sdv1q",
+          "luck/node/step/sum": "ext_3bc9w",
+          "luck/wire/ext_3bc9w/a": "ext_pgww9",
+          "luck/wire/ext_3bc9w/b": "ext_1ywm5sg",
+          "luck/state/sum": "ext_jxdty",
+          "luck/node/step/sum/store": "ext_1rj01uy",
+          "luck/node/step/sum/result": "ext_ibdhq8",
+          "luck/wire/ext_1rj01uy/value": "ext_vhgubz",
+          "luck/wire/ext_1rj01uy/exec_in": "ext_33x6oj",
+          "luck/node/step/total": "ext_14pzp55",
+          "luck/wire/ext_14pzp55/a": "ext_1al7km8",
+          "luck/wire/ext_14pzp55/b": "ext_1bf6dp5",
+          "luck/state/total": "ext_g605bn",
+          "luck/node/step/total/store": "ext_1grhhtf",
+          "luck/node/step/total/result": "ext_3v22yz",
+          "luck/wire/ext_1grhhtf/value": "ext_lv3j0x",
+          "luck/wire/ext_1grhhtf/exec_in": "ext_1wobndp",
+          "luck/node/step/ok": "ext_1m4mpq3",
+          "luck/wire/ext_1m4mpq3/a": "ext_18vz7rc",
+          "luck/wire/ext_1m4mpq3/b": "ext_19py0u9",
+          "luck/state/ok": "ext_bbusi5",
+          "luck/node/step/ok/store": "ext_15tmq4t",
+          "luck/node/step/ok/result": "ext_1p3v2zp",
+          "luck/wire/ext_15tmq4t/value": "ext_6zgxi1",
+          "luck/wire/ext_15tmq4t/exec_in": "ext_1dgapcl",
+          "luck/node/output/value": "ext_19rj8ix",
+          "luck/wire/ext_19rj8ix/value": "ext_sape62",
+          "luck/wire/ext_19rj8ix/exec_in": "ext_123zwru",
+          "luck/node/output/passed": "ext_8e7rfs",
+          "luck/wire/ext_8e7rfs/value": "ext_1p4dkpu",
+          "luck/wire/ext_8e7rfs/exec_in": "ext_186kkbm"
+        },
+        "resources": [
+          {
+            "id": "frame",
+            "projectId": "ext_3jdl5y",
+            "baselineVersion": "2.0.0",
+            "kind": "image",
+            "baseline": {
+              "id": "ext_3jdl5y",
+              "name": "边框",
+              "kind": "image",
+              "path": "vns-extension-media/abababababababababababababababababababababababababababababababab.png",
+              "category": "ui"
+            },
+            "sha256": "abababababababababababababababababababababababababababababababab"
+          },
+          {
+            "id": "talk",
+            "projectId": "ext_v5g4cv",
+            "baselineVersion": "1.0.0",
+            "kind": "page",
+            "slot": "say",
+            "baseline": [
+              {
+                "id": "ext_1kpz3xr",
+                "page": "say",
+                "name": "边框图",
+                "kind": "image",
+                "text": "",
+                "assetId": "ext_3jdl5y",
+                "x": 0,
+                "y": 0.6,
+                "width": 1,
+                "height": 0.4
+              },
+              {
+                "id": "ext_1f9chsq",
+                "page": "say",
+                "name": "页脚",
+                "kind": "text",
+                "text": "第一版",
+                "x": 0.1,
+                "y": 0.92,
+                "width": 0.8,
+                "height": 0.05
+              },
+              {
+                "id": "ext_l6r3zm",
+                "page": "say",
+                "name": "正文",
+                "kind": "text",
+                "text": "",
+                "binding": "dialogue",
+                "x": 0.1,
+                "y": 0.7,
+                "width": 0.8,
+                "height": 0.2
+              }
+            ],
+            "attribution": {
+              "name": "样例套件",
+              "author": "测试作者",
+              "license": "仅供测试"
+            }
+          },
+          {
+            "id": "luck",
+            "projectId": "ext_n2n8s0",
+            "baselineVersion": "2.0.0",
+            "kind": "blueprint",
+            "baseline": {
+              "localVariables": [
+                {
+                  "id": "ext_1q9wmir",
+                  "name": "die",
+                  "type": "number",
+                  "initial": 0
+                },
+                {
+                  "id": "ext_jxdty",
+                  "name": "sum",
+                  "type": "number",
+                  "initial": 0
+                },
+                {
+                  "id": "ext_g605bn",
+                  "name": "total",
+                  "type": "number",
+                  "initial": 0
+                },
+                {
+                  "id": "ext_bbusi5",
+                  "name": "ok",
+                  "type": "boolean",
+                  "initial": false
+                }
+              ],
+              "id": "ext_n2n8s0",
+              "name": "运气检定",
+              "kind": "function",
+              "nodes": [
+                {
+                  "id": "ext_10tf9z2",
+                  "type": "event",
+                  "name": "事件开始",
+                  "x": 80,
+                  "y": 80,
+                  "pins": [
+                    {
+                      "id": "exec",
+                      "name": "开始",
+                      "direction": "output",
+                      "dataType": "exec",
+                      "required": false
+                    }
+                  ],
+                  "properties": {},
+                  "collapsed": false
+                },
+                {
+                  "id": "ext_g99zwq",
+                  "type": "getInput",
+                  "name": "读取输入",
+                  "x": 80,
+                  "y": 380,
+                  "pins": [
+                    {
+                      "id": "value",
+                      "name": "值",
+                      "direction": "output",
+                      "dataType": "number",
+                      "required": false
+                    }
+                  ],
+                  "properties": {
+                    "inputId": "bonus"
+                  },
+                  "collapsed": false
+                },
+                {
+                  "id": "ext_14s5hw4",
+                  "type": "getVariable",
+                  "name": "读取状态",
+                  "x": 465,
+                  "y": 380,
+                  "pins": [
+                    {
+                      "id": "value",
+                      "name": "值",
+                      "direction": "output",
+                      "dataType": "number",
+                      "required": false
+                    }
+                  ],
+                  "properties": {
+                    "scope": "project",
+                    "variableId": "courage_value"
+                  },
+                  "collapsed": false
+                },
+                {
+                  "id": "ext_17frd80",
+                  "type": "random",
+                  "name": "随机数",
+                  "x": 465,
+                  "y": 680,
+                  "pins": [
+                    {
+                      "id": "min",
+                      "name": "起点",
+                      "direction": "input",
+                      "dataType": "number",
+                      "required": false,
+                      "defaultValue": 0
+                    },
+                    {
+                      "id": "max",
+                      "name": "终点",
+                      "direction": "input",
+                      "dataType": "number",
+                      "required": false,
+                      "defaultValue": 1
+                    },
+                    {
+                      "id": "value",
+                      "name": "随机值",
+                      "direction": "output",
+                      "dataType": "number",
+                      "required": false
+                    }
+                  ],
+                  "properties": {
+                    "min": 1,
+                    "max": 7
+                  },
+                  "collapsed": false
+                },
+                {
+                  "id": "ext_1o9srmg",
+                  "type": "round",
+                  "name": "取整（Round）",
+                  "x": 850,
+                  "y": 680,
+                  "pins": [
+                    {
+                      "id": "value",
+                      "name": "数值",
+                      "direction": "input",
+                      "dataType": "number",
+                      "required": false,
+                      "defaultValue": 0
+                    },
+                    {
+                      "id": "result",
+                      "name": "结果",
+                      "direction": "output",
+                      "dataType": "number",
+                      "required": false
+                    }
+                  ],
+                  "properties": {
+                    "mode": "floor"
+                  },
+                  "collapsed": false
+                },
+                {
+                  "id": "ext_19nrv59",
+                  "type": "clamp",
+                  "name": "限制范围（Clamp）",
+                  "x": 1235,
+                  "y": 680,
+                  "pins": [
+                    {
+                      "id": "value",
+                      "name": "数值",
+                      "direction": "input",
+                      "dataType": "number",
+                      "required": false,
+                      "defaultValue": 0
+                    },
+                    {
+                      "id": "min",
+                      "name": "最小值",
+                      "direction": "input",
+                      "dataType": "number",
+                      "required": false,
+                      "defaultValue": 0
+                    },
+                    {
+                      "id": "max",
+                      "name": "最大值",
+                      "direction": "input",
+                      "dataType": "number",
+                      "required": false,
+                      "defaultValue": 1
+                    },
+                    {
+                      "id": "result",
+                      "name": "结果",
+                      "direction": "output",
+                      "dataType": "number",
+                      "required": false
+                    }
+                  ],
+                  "properties": {
+                    "min": 1,
+                    "max": 6
+                  },
+                  "collapsed": false
+                },
+                {
+                  "id": "ext_9ip96f",
+                  "type": "setVariable",
+                  "name": "设置状态",
+                  "x": 1620,
+                  "y": 680,
+                  "pins": [
+                    {
+                      "id": "exec_in",
+                      "name": "执行",
+                      "direction": "input",
+                      "dataType": "exec",
+                      "required": false
+                    },
+                    {
+                      "id": "value",
+                      "name": "新值",
+                      "direction": "input",
+                      "dataType": "number",
+                      "required": false
+                    },
+                    {
+                      "id": "exec_out",
+                      "name": "完成",
+                      "direction": "output",
+                      "dataType": "exec",
+                      "required": false
+                    }
+                  ],
+                  "properties": {
+                    "scope": "call",
+                    "variableId": "ext_1q9wmir"
+                  },
+                  "collapsed": false
+                },
+                {
+                  "id": "ext_1xbfsmn",
+                  "type": "getVariable",
+                  "name": "读取状态",
+                  "x": 2005,
+                  "y": 680,
+                  "pins": [
+                    {
+                      "id": "value",
+                      "name": "值",
+                      "direction": "output",
+                      "dataType": "number",
+                      "required": false
+                    }
+                  ],
+                  "properties": {
+                    "scope": "call",
+                    "variableId": "ext_1q9wmir"
+                  },
+                  "collapsed": false
+                },
+                {
+                  "id": "ext_3bc9w",
+                  "type": "math",
+                  "name": "数学运算",
+                  "x": 1235,
+                  "y": 980,
+                  "pins": [
+                    {
+                      "id": "a",
+                      "name": "第一个数",
+                      "direction": "input",
+                      "dataType": "number",
+                      "required": false,
+                      "defaultValue": 0
+                    },
+                    {
+                      "id": "b",
+                      "name": "第二个数",
+                      "direction": "input",
+                      "dataType": "number",
+                      "required": false,
+                      "defaultValue": 0
+                    },
+                    {
+                      "id": "result",
+                      "name": "结果",
+                      "direction": "output",
+                      "dataType": "number",
+                      "required": false
+                    }
+                  ],
+                  "properties": {
+                    "operation": "add"
+                  },
+                  "collapsed": false
+                },
+                {
+                  "id": "ext_1rj01uy",
+                  "type": "setVariable",
+                  "name": "设置状态",
+                  "x": 1620,
+                  "y": 980,
+                  "pins": [
+                    {
+                      "id": "exec_in",
+                      "name": "执行",
+                      "direction": "input",
+                      "dataType": "exec",
+                      "required": false
+                    },
+                    {
+                      "id": "value",
+                      "name": "新值",
+                      "direction": "input",
+                      "dataType": "number",
+                      "required": false
+                    },
+                    {
+                      "id": "exec_out",
+                      "name": "完成",
+                      "direction": "output",
+                      "dataType": "exec",
+                      "required": false
+                    }
+                  ],
+                  "properties": {
+                    "scope": "call",
+                    "variableId": "ext_jxdty"
+                  },
+                  "collapsed": false
+                },
+                {
+                  "id": "ext_ibdhq8",
+                  "type": "getVariable",
+                  "name": "读取状态",
+                  "x": 2005,
+                  "y": 980,
+                  "pins": [
+                    {
+                      "id": "value",
+                      "name": "值",
+                      "direction": "output",
+                      "dataType": "number",
+                      "required": false
+                    }
+                  ],
+                  "properties": {
+                    "scope": "call",
+                    "variableId": "ext_jxdty"
+                  },
+                  "collapsed": false
+                },
+                {
+                  "id": "ext_14pzp55",
+                  "type": "math",
+                  "name": "数学运算",
+                  "x": 1235,
+                  "y": 1280,
+                  "pins": [
+                    {
+                      "id": "a",
+                      "name": "第一个数",
+                      "direction": "input",
+                      "dataType": "number",
+                      "required": false,
+                      "defaultValue": 0
+                    },
+                    {
+                      "id": "b",
+                      "name": "第二个数",
+                      "direction": "input",
+                      "dataType": "number",
+                      "required": false,
+                      "defaultValue": 0
+                    },
+                    {
+                      "id": "result",
+                      "name": "结果",
+                      "direction": "output",
+                      "dataType": "number",
+                      "required": false
+                    }
+                  ],
+                  "properties": {
+                    "operation": "add"
+                  },
+                  "collapsed": false
+                },
+                {
+                  "id": "ext_1grhhtf",
+                  "type": "setVariable",
+                  "name": "设置状态",
+                  "x": 1620,
+                  "y": 1280,
+                  "pins": [
+                    {
+                      "id": "exec_in",
+                      "name": "执行",
+                      "direction": "input",
+                      "dataType": "exec",
+                      "required": false
+                    },
+                    {
+                      "id": "value",
+                      "name": "新值",
+                      "direction": "input",
+                      "dataType": "number",
+                      "required": false
+                    },
+                    {
+                      "id": "exec_out",
+                      "name": "完成",
+                      "direction": "output",
+                      "dataType": "exec",
+                      "required": false
+                    }
+                  ],
+                  "properties": {
+                    "scope": "call",
+                    "variableId": "ext_g605bn"
+                  },
+                  "collapsed": false
+                },
+                {
+                  "id": "ext_3v22yz",
+                  "type": "getVariable",
+                  "name": "读取状态",
+                  "x": 2005,
+                  "y": 1280,
+                  "pins": [
+                    {
+                      "id": "value",
+                      "name": "值",
+                      "direction": "output",
+                      "dataType": "number",
+                      "required": false
+                    }
+                  ],
+                  "properties": {
+                    "scope": "call",
+                    "variableId": "ext_g605bn"
+                  },
+                  "collapsed": false
+                },
+                {
+                  "id": "ext_1m4mpq3",
+                  "type": "compare",
+                  "name": "比较",
+                  "x": 1235,
+                  "y": 1580,
+                  "pins": [
+                    {
+                      "id": "a",
+                      "name": "第一个值",
+                      "direction": "input",
+                      "dataType": "number",
+                      "required": false,
+                      "defaultValue": 0
+                    },
+                    {
+                      "id": "b",
+                      "name": "第二个值",
+                      "direction": "input",
+                      "dataType": "number",
+                      "required": false,
+                      "defaultValue": 0
+                    },
+                    {
+                      "id": "result",
+                      "name": "是否满足",
+                      "direction": "output",
+                      "dataType": "boolean",
+                      "required": false
+                    }
+                  ],
+                  "properties": {
+                    "operator": "gte"
+                  },
+                  "collapsed": false
+                },
+                {
+                  "id": "ext_15tmq4t",
+                  "type": "setVariable",
+                  "name": "设置状态",
+                  "x": 1620,
+                  "y": 1580,
+                  "pins": [
+                    {
+                      "id": "exec_in",
+                      "name": "执行",
+                      "direction": "input",
+                      "dataType": "exec",
+                      "required": false
+                    },
+                    {
+                      "id": "value",
+                      "name": "新值",
+                      "direction": "input",
+                      "dataType": "boolean",
+                      "required": false
+                    },
+                    {
+                      "id": "exec_out",
+                      "name": "完成",
+                      "direction": "output",
+                      "dataType": "exec",
+                      "required": false
+                    }
+                  ],
+                  "properties": {
+                    "scope": "call",
+                    "variableId": "ext_bbusi5"
+                  },
+                  "collapsed": false
+                },
+                {
+                  "id": "ext_1p3v2zp",
+                  "type": "getVariable",
+                  "name": "读取状态",
+                  "x": 2005,
+                  "y": 1580,
+                  "pins": [
+                    {
+                      "id": "value",
+                      "name": "值",
+                      "direction": "output",
+                      "dataType": "boolean",
+                      "required": false
+                    }
+                  ],
+                  "properties": {
+                    "scope": "call",
+                    "variableId": "ext_bbusi5"
+                  },
+                  "collapsed": false
+                },
+                {
+                  "id": "ext_19rj8ix",
+                  "type": "setOutput",
+                  "name": "写入输出",
+                  "x": 2390,
+                  "y": 380,
+                  "pins": [
+                    {
+                      "id": "exec_in",
+                      "name": "执行",
+                      "direction": "input",
+                      "dataType": "exec",
+                      "required": false
+                    },
+                    {
+                      "id": "value",
+                      "name": "输出值",
+                      "direction": "input",
+                      "dataType": "number",
+                      "required": false
+                    },
+                    {
+                      "id": "exec_out",
+                      "name": "完成",
+                      "direction": "output",
+                      "dataType": "exec",
+                      "required": false
+                    }
+                  ],
+                  "properties": {
+                    "outputId": "value"
+                  },
+                  "collapsed": false
+                },
+                {
+                  "id": "ext_8e7rfs",
+                  "type": "setOutput",
+                  "name": "写入输出",
+                  "x": 2390,
+                  "y": 680,
+                  "pins": [
+                    {
+                      "id": "exec_in",
+                      "name": "执行",
+                      "direction": "input",
+                      "dataType": "exec",
+                      "required": false
+                    },
+                    {
+                      "id": "value",
+                      "name": "输出值",
+                      "direction": "input",
+                      "dataType": "boolean",
+                      "required": false
+                    },
+                    {
+                      "id": "exec_out",
+                      "name": "完成",
+                      "direction": "output",
+                      "dataType": "exec",
+                      "required": false
+                    }
+                  ],
+                  "properties": {
+                    "outputId": "passed"
+                  },
+                  "collapsed": false
+                }
+              ],
+              "links": [
+                {
+                  "id": "ext_j6my6f",
+                  "fromNodeId": "ext_17frd80",
+                  "fromPinId": "value",
+                  "toNodeId": "ext_1o9srmg",
+                  "toPinId": "value"
+                },
+                {
+                  "id": "ext_6e854r",
+                  "fromNodeId": "ext_1o9srmg",
+                  "fromPinId": "result",
+                  "toNodeId": "ext_19nrv59",
+                  "toPinId": "value"
+                },
+                {
+                  "id": "ext_3rrawe",
+                  "fromNodeId": "ext_19nrv59",
+                  "fromPinId": "result",
+                  "toNodeId": "ext_9ip96f",
+                  "toPinId": "value"
+                },
+                {
+                  "id": "ext_sdv1q",
+                  "fromNodeId": "ext_10tf9z2",
+                  "fromPinId": "exec",
+                  "toNodeId": "ext_9ip96f",
+                  "toPinId": "exec_in"
+                },
+                {
+                  "id": "ext_pgww9",
+                  "fromNodeId": "ext_14s5hw4",
+                  "fromPinId": "value",
+                  "toNodeId": "ext_3bc9w",
+                  "toPinId": "a"
+                },
+                {
+                  "id": "ext_1ywm5sg",
+                  "fromNodeId": "ext_1xbfsmn",
+                  "fromPinId": "value",
+                  "toNodeId": "ext_3bc9w",
+                  "toPinId": "b"
+                },
+                {
+                  "id": "ext_vhgubz",
+                  "fromNodeId": "ext_3bc9w",
+                  "fromPinId": "result",
+                  "toNodeId": "ext_1rj01uy",
+                  "toPinId": "value"
+                },
+                {
+                  "id": "ext_33x6oj",
+                  "fromNodeId": "ext_9ip96f",
+                  "fromPinId": "exec_out",
+                  "toNodeId": "ext_1rj01uy",
+                  "toPinId": "exec_in"
+                },
+                {
+                  "id": "ext_1al7km8",
+                  "fromNodeId": "ext_ibdhq8",
+                  "fromPinId": "value",
+                  "toNodeId": "ext_14pzp55",
+                  "toPinId": "a"
+                },
+                {
+                  "id": "ext_1bf6dp5",
+                  "fromNodeId": "ext_g99zwq",
+                  "fromPinId": "value",
+                  "toNodeId": "ext_14pzp55",
+                  "toPinId": "b"
+                },
+                {
+                  "id": "ext_lv3j0x",
+                  "fromNodeId": "ext_14pzp55",
+                  "fromPinId": "result",
+                  "toNodeId": "ext_1grhhtf",
+                  "toPinId": "value"
+                },
+                {
+                  "id": "ext_1wobndp",
+                  "fromNodeId": "ext_1rj01uy",
+                  "fromPinId": "exec_out",
+                  "toNodeId": "ext_1grhhtf",
+                  "toPinId": "exec_in"
+                },
+                {
+                  "id": "ext_18vz7rc",
+                  "fromNodeId": "ext_3v22yz",
+                  "fromPinId": "value",
+                  "toNodeId": "ext_1m4mpq3",
+                  "toPinId": "a"
+                },
+                {
+                  "id": "ext_19py0u9",
+                  "fromNodeId": "ext_g99zwq",
+                  "fromPinId": "value",
+                  "toNodeId": "ext_1m4mpq3",
+                  "toPinId": "b"
+                },
+                {
+                  "id": "ext_6zgxi1",
+                  "fromNodeId": "ext_1m4mpq3",
+                  "fromPinId": "result",
+                  "toNodeId": "ext_15tmq4t",
+                  "toPinId": "value"
+                },
+                {
+                  "id": "ext_1dgapcl",
+                  "fromNodeId": "ext_1grhhtf",
+                  "fromPinId": "exec_out",
+                  "toNodeId": "ext_15tmq4t",
+                  "toPinId": "exec_in"
+                },
+                {
+                  "id": "ext_sape62",
+                  "fromNodeId": "ext_3v22yz",
+                  "fromPinId": "value",
+                  "toNodeId": "ext_19rj8ix",
+                  "toPinId": "value"
+                },
+                {
+                  "id": "ext_123zwru",
+                  "fromNodeId": "ext_15tmq4t",
+                  "fromPinId": "exec_out",
+                  "toNodeId": "ext_19rj8ix",
+                  "toPinId": "exec_in"
+                },
+                {
+                  "id": "ext_1p4dkpu",
+                  "fromNodeId": "ext_1p3v2zp",
+                  "fromPinId": "value",
+                  "toNodeId": "ext_8e7rfs",
+                  "toPinId": "value"
+                },
+                {
+                  "id": "ext_186kkbm",
+                  "fromNodeId": "ext_19rj8ix",
+                  "fromPinId": "exec_out",
+                  "toNodeId": "ext_8e7rfs",
+                  "toPinId": "exec_in"
+                }
+              ],
+              "exposedInputs": [
+                {
+                  "id": "bonus",
+                  "name": "加值",
+                  "direction": "input",
+                  "dataType": "number",
+                  "required": false,
+                  "defaultValue": 0
+                }
+              ],
+              "exposedOutputs": [
+                {
+                  "id": "value",
+                  "name": "结果",
+                  "direction": "output",
+                  "dataType": "number",
+                  "required": false,
+                  "defaultValue": 0
+                },
+                {
+                  "id": "passed",
+                  "name": "通过",
+                  "direction": "output",
+                  "dataType": "boolean",
+                  "required": false,
+                  "defaultValue": false
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "adoptions": [
+      {
+        "packageId": "fixture.kit",
+        "resourceId": "talk",
+        "schemeId": "base",
+        "slot": "say",
+        "previous": {
+          "components": [],
+          "positions": [],
+          "maskedIds": []
+        }
+      }
+    ]
+  }
+}

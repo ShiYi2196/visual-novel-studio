@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { defaultPageParts } from '../scripts/lib/default-page-parts';
 import assert from 'node:assert/strict';
 import { blueprintCatalog, blueprintNodeDefaults, blueprintPin, synchronizeBlueprintSignatures } from '../src/core/blueprint';
 import { blueprintTaskFinished, blueprintTaskProblems, transitionBlueprintThrottle } from '../src/core/blueprint-tasks';
@@ -92,7 +93,7 @@ test('ignore and call ownership never create orphan work after a callback return
 });
 
 test('closing a page cancels queued and active tasks without later writes', () => {
-  const f = createBlueprintTaskFixture(), close = click(f.page.components[1].id);
+  const f = createBlueprintTaskFixture(), close = click(defaultPageParts(f.page).closeInput.id);
   const { result } = sample([click('task_slow'), advance(.1), click('task_debounce'), close, advance(2)], f);
   assert.equal(result.closed, true); assert.equal(result.variables.started, 1); assert.equal(result.variables.finished, 0);
   assert.ok(result.tasks.every(task => task.status === 'cancelled')); assert.equal(result.stageWaiting, 0);
@@ -154,7 +155,7 @@ test('nested task calls preserve typed output slots in the parent task frame', (
 test('cancelling an animation task stops its resource and never executes completion writes', () => {
   const events = [click('task_animation'), advance(.3), click('task_cancel')];
   const before = sample(events), after = sample([...events, advance(1.5)], before.f);
-  const opacity = (result: typeof before.result) => result.components.find(row => row.component.id === before.f.page.components[0].id)!.component.style?.opacity ?? 1;
+  const opacity = (result: typeof before.result) => result.components.find(row => row.component.id === defaultPageParts(before.f.page).titleText.id)!.component.style?.opacity ?? 1;
   assert.ok(opacity(before.result) > 0 && opacity(before.result) < 1);
   assert.equal(opacity(after.result), opacity(before.result)); assert.equal(after.result.variables.finished, 0);
   assert.equal(after.result.tasks[0].status, 'cancelled');

@@ -1,8 +1,9 @@
-import { cloneData } from "../core/project-mutation";
+import { previewTimelineDrag } from '../core/timeline-drag-preview';
 import { projectGraphs } from '../core/project-resources';
 import { editTimelineProject } from '../core/timeline-edit-validation';
 import type { BlueprintSelection } from '../core/ai-selection';
-import { patchAudioClipNode, createAudioClip, syncAudioClipPins } from '../core/audio-clip';
+import { audioClipFields, patchAudioClipNode, createAudioClip, syncAudioClipPins, type AudioClip } from '../core/audio-clip';
+import { assertTimelineParticleDefault } from '../core/particle-variable-values';
 import { readAudioDuration, readVideoDuration } from './audio-metadata';
 import { TimelineAudioClipEditor } from './TimelineAudioClipEditor';
 import { replaceChapterWithTimeline } from '../core/chapter-timeline';
@@ -14,41 +15,88 @@ import { timelineForNode, useTimelineDefault } from '../core/timeline-component'
 import { visualInstancePath } from '../core/visual-selection';
 import { PropertyFrameTimeline } from './PropertyFrameTimeline';
 import { LifetimeSpan } from './LifetimeSpan';
+import { TimelineLifetimeHead } from './TimelineLifetimeHead';
+import { timelineLifetimeLanes, toggleLifetimeLane, visibleLifetimeLanes, type TimelineLifetimeLane } from '../core/timeline-lifetime-lanes';
 import { actorAnimationDuration, actorCurveProperties } from '../core/actor-animation';
-import { actorKey } from '../core/actor-instance';
+import { timelinePreviewFilter } from '../core/timeline-preview-filter';
 import { cameraAnimationDuration } from '../core/camera-animation';
 import { createCharacterVisualObject, createVisualObject, syncVisualPins, patchVisualClipNode, visualCurveFields, visualKeyframeTimes, type VisualCurveProperty } from '../core/visual-object';
 import { TimelineKeyframes } from './TimelineKeyframes';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type PointerEvent, type KeyboardEvent, type CSSProperties } from 'react';
-import { ArrowUp, ArrowDown, GripVertical, Plus, Trash2, Workflow, Music2 } from 'lucide-react';
-import { makeId, effectiveCharacter, actionSchema, type BlueprintGraph, type BlueprintNode, type Project, type VisualObject, type VariableValue } from '../core/model';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type PointerEvent, type KeyboardEvent, type CSSProperties } from 'react';
+import { ArrowUp, ArrowDown, GripVertical, Layers, ListPlus, ListTree, Magnet, Scissors, Settings2, Trash2, Workflow } from 'lucide-react';
+import { makeId, effectiveCharacter, actionSchema, type BlueprintGraph, type BlueprintNode, type BlueprintValue, type Project, type VisualObject } from '../core/model';
 import { blueprintNodeDefaults, blueprintCatalog, callablePins, connectBlueprintPins } from '../core/blueprint';
-import { blueprintFromPerformance, exposePerformanceInputs, performanceInputs, savedBlueprintAction, rawSavedBlueprintAction } from '../core/blueprint-authoring';
+import { validBlueprintTaskValue } from '../core/blueprint-tasks';
+import { blueprintFromPerformance, savedBlueprintAction, rawSavedBlueprintAction } from '../core/blueprint-authoring';
 import { chapterCompositionBlueprint } from '../core/chapter-composition-blueprint';
 import { timelineNodeActions, insertTimelineAction, addTimelineActorAnimation, arrangePerformanceTimeline, performanceTimeline, performanceLifetimes, setTimelineActorEnd, moveTimelineActorLifetime, editTimelineVisualLifetime, timelinePropertyObject, timelineNodeTypes, type TimelineClip } from '../core/performance-timeline';
-import { BlueprintInlineValue, BlueprintNodeFields } from './BlueprintNodeFields';
-import { BlueprintParameterValue } from './BlueprintCallFields';
+import { BlueprintNodeFields } from './BlueprintNodeFields';
+import { TimelineNodeParameters, TimelinePublicParameters } from './TimelineNodeParameters';
 import { BlueprintNameField } from './BlueprintNaming';
 import { NumberInput } from './NumberInput';
 import type { Commit } from './editor';
 import type { AssetUrl } from './StageEditor';
-import { PerformanceLibrary } from './PerformanceLibrary';
+import { PerformanceLibrary, type PerformanceLibraryActions } from './PerformanceLibrary';
 import { PerformanceDock } from './PerformanceDock';
 import { moveTimelineSelection, placeTimelineClip, trimTimelineClip, trimTimelineClipLeft } from '../core/timeline-editing';
+import { splitTimelineMedia, timelineMediaSplitReason } from '../core/timeline-media-split';
 import { CompositionWorkspace } from './CompositionWorkspace';
 import { AudioWaveform } from './AudioWaveform';
 import { CompositionEditingContext } from './CompositionEditingContext';
-import { compositionObject, editCompositionEffects, patchCompositionObject, setCompositionField, setCompositionPose, toggleCompositionKeyframe } from '../core/composition-timeline';
-import { addCompositionGlyphParticles, detachCompositionResource, duplicateTimelineSelection, exposeCompositionProperty, groupTimelineSelection, insertCompositionResource, removeCompositionParameter, renameCompositionParameter, saveCompositionResource } from '../core/composition-authoring';
-import { VisualClipInspector } from './VisualClipInspector';
+import type { VisualEditing } from './VisualObjectPreview';
+import { useStableCallbacks } from './useStableCallbacks';
+import { compositionObject, editCompositionEffects, patchCompositionObject, setCompositionCurve, setCompositionField, setCompositionParticleRegion, setCompositionPose, toggleCompositionKeyframe } from '../core/composition-timeline';
+import { addCompositionGlyphParticles, detachCompositionResource, duplicateTimelineSelection, groupTimelineSelection, insertCompositionResource, removeCompositionParameter, renameCompositionParameter, saveCompositionResource } from '../core/composition-authoring';
+import { VisualClipInspector, useClipParticleRegion, useVisualClipVariableControls } from './VisualClipInspector';
+import { TimelineVariableTarget } from './TimelineVariableLabel';
+import { exposeTimelineVariable, exposeVisualClipVariable } from './timeline-variable-authoring';
+import { timelineVariableActions } from '../core/timeline-parameter-browser';
 import { ClipMenuItems, TimelineContextMenu, TimelineCreateMenu } from './TimelineCreateMenu';
 import { TrackPreviewControls } from './TrackPreviewControls';
 import { TimelineVideoThumbnail } from './TimelineVideoThumbnail';
+import { LaneClipCaption, LaneDensityButton, TimelineToolToggle, laneClipSize, laneTypes, timelineLaneKind, useLaneDensity, visualLaneKind } from './TimelineLaneVisuals';
+import { TimelineInspectorHeading, type TimelineInspectorKind } from './TimelineInspectorHeading';
 import { releaseTimelinePointer, useTimelineGestureCancellation, type TimelinePointerCapture } from './useTimelineGestureCancellation';
+import { TimelineReviewMarkers, TimelineReviewTools } from './TimelineReviewTools';
+import { TimelinePlayhead, TimelinePlayheadLine, useTimelineScrub, type TimelineScrubCapture } from './TimelinePlayhead';
+import type { TimelinePreviewClock } from '../core/timeline-preview-clock';
+import { TimelineTimeOutput, useTimelineValue } from './TimelineClock';
+import { TimelineRulerTicks } from './TimelineRulerTicks';
+import { TimelineZoomTools } from './TimelineZoomTools';
+import { timelineRulerScale } from '../core/timeline-ruler';
+import { useTimelineReviewRange } from './useTimelineReviewRange';
+import { useTimelineDragFrame } from './TimelineDragFrame';
+import { timelineContextShortcut, timelineSpaceShortcut } from './TimelineKeyboard';
 
 type TimelineDragMode = 'move' | 'left' | 'right' | 'fadeIn' | 'fadeOut';
-type TimelinePosition = { at: number; duration: number; trackId: string; offset?: number; fadeIn?: number; fadeOut?: number; clips?: TimelineClip[] };
+type TimelinePosition = { at: number; duration: number; trackId: string; offset?: number; fadeIn?: number; fadeOut?: number; clips?: TimelineClip[]; laneTops?: ReadonlyMap<string, number> };
 type TimelineCapture = TimelinePointerCapture;
+type PropertyLaneOwner = { nodeId: string; instanceId?: string };
+type LaneAnchor = TimelineCapture & { project: Project; graphId: string; keptOwner?: PropertyLaneOwner; deferredNodeId?: string };
+const propertyKey = (owner: PropertyLaneOwner) => `${owner.nodeId}/${owner.instanceId ?? ''}`;
+
+function rowsByTrack<Row>(rows: readonly Row[], getTrack: (row: Row) => string | undefined) {
+  const groups = new Map<string, Row[]>();
+  for (const row of rows) {
+    const id = getTrack(row); if (!id) continue;
+    const group = groups.get(id);
+    if (group) group.push(row); else groups.set(id, [row]);
+  }
+  return groups;
+}
+
+function readLaneTops(surface: HTMLElement | null) {
+  return new Map(Array.from(surface?.querySelectorAll<HTMLElement>('.timeline-track[data-track-id]') ?? [], row => [row.dataset.trackId!, row.getBoundingClientRect().top] as const));
+}
+
+function laneAtPointer(laneTops: ReadonlyMap<string, number>, clientY: number) {
+  let target: string | undefined;
+  for (const [id, top] of laneTops) {
+    if (clientY < top) return target ?? id;
+    target = id;
+  }
+  return target;
+}
 
 function patchMediaFade(graph: BlueprintGraph, node: BlueprintNode, key: 'fadeIn' | 'fadeOut', value: number) {
   const action = savedBlueprintAction(node);
@@ -63,27 +111,54 @@ function patchMediaFade(graph: BlueprintGraph, node: BlueprintNode, key: 'fadeIn
   else if (action?.kind === 'visual' && action.content === 'video') patchVisualClipNode(node, { [key]: value });
 }
 
-export function PerformanceTimeline({ project, graph, commit, assetUrl, time, onSeek, onBlueprint, onOpenTimeline, onNotice, preview, onActiveSelection, focus, onPreviewProject, onTogglePlayback }: {
+function TimelineSplitButton({ clock, reasonAt, busy, onSplit }: { clock: TimelinePreviewClock; reasonAt: (time: number) => string | undefined; busy: boolean; onSplit: () => void }) {
+  const reason = useTimelineValue(clock, reasonAt);
+  return <span title={reason ?? '在播放头处分割（Ctrl+B）'}><button type="button" className="small-button" aria-label="在播放头处分割" aria-description={reason} aria-keyshortcuts="Control+B Meta+B" disabled={!!reason || busy} onClick={onSplit}><Scissors size={14} aria-hidden="true" /></button></span>;
+}
+
+function TimelineFilteredPreview({ clock, filter, editing, children }: { clock: TimelinePreviewClock; filter: ReturnType<typeof timelinePreviewFilter>; editing: VisualEditing; children: ReactNode }) {
+  const boundary = useTimelineValue(clock, time => filter?.boundary(time) ?? 0);
+  const value = useMemo(() => filter ? { ...editing, ...filter.scene(boundary) } : editing, [filter, boundary, editing]);
+  return <CompositionEditingContext.Provider value={value}>{children}</CompositionEditingContext.Provider>;
+}
+
+export function PerformanceTimeline({ project, graph, model, commit, assetUrl, clock, onBlueprint, onOpenTimeline, onNotice, preview, onActiveSelection, focus, onPreviewProject, onTogglePlayback }: {
+  model: ReturnType<typeof performanceTimeline>;
   onTogglePlayback?: () => void;
   onPreviewProject?: (project?: Project) => void;
   focus?: {graphId:string;nodeId?:string;objectInstanceId?:string;request:number};
   onActiveSelection?: (selection?:BlueprintSelection)=>void;
-  project: Project; graph: BlueprintGraph; commit: Commit; assetUrl: AssetUrl; time: number;
-  onSeek: (time: number) => void; onBlueprint: () => void; onOpenTimeline?: (id: string, callNodeId?: string) => void; onNotice: (text: string) => void; preview?: ReactNode;
+  project: Project; graph: BlueprintGraph; commit: Commit; assetUrl: AssetUrl; clock: TimelinePreviewClock;
+  onBlueprint: () => void; onOpenTimeline?: (id: string, callNodeId?: string) => void; onNotice: (text: string) => void; preview?: ReactNode;
 }) {
-  const model = useMemo(() => performanceTimeline(project, graph), [project, graph]);
-  const lifetimes = useMemo(() => performanceLifetimes(project, graph), [project, graph]);
+  const { getTime, seek: onSeek } = clock;
+  const laneDensity = useLaneDensity();
+  const clipsByTrack = useMemo(() => rowsByTrack(model.clips, clip => clip.trackId), [model]);
+  const nodesById = useMemo(() => new Map(graph.nodes.map(node => [node.id, node])), [graph.nodes]);
+  const graphsById = useMemo(() => new Map(projectGraphs(project).map(item => [item.id, item])), [project]);
   const [showLifetimes, setShowLifetimes] = useState(false);
-  const [composition, setComposition] = useState<{ graphId: string; nodeId: string; groupId: string; selectedId?: string }>();
+  const [expandedLifetimes, setExpandedLifetimes] = useState<ReadonlySet<string>>(() => new Set());
+  const lifetimes = useMemo(() => showLifetimes ? performanceLifetimes(project, graph, model) : [], [showLifetimes, project, graph, model]);
+  const lifetimeLanes = useMemo(() => timelineLifetimeLanes(lifetimes, new Set(graph.nodes.filter(node => node.type === 'callFunction').map(node => node.id))), [lifetimes, graph.nodes]);
+  const lifetimesByTrack = useMemo(() => {
+    const owners = new Map(model.clips.map(clip => [clip.nodeId, clip.trackId]));
+    return rowsByTrack(visibleLifetimeLanes(lifetimeLanes, expandedLifetimes), lane => owners.get(lane.row.nodeId));
+  }, [model, lifetimeLanes, expandedLifetimes]);
+  const [composition, setComposition] = useState<{ projectId: string; graphId: string; nodeId: string; groupId: string; selectedId?: string }>();
+  const activeComposition = composition?.projectId === project.id && composition.graphId === graph.id ? composition : undefined;
   const [selected, setSelected] = useState<string>();
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const selectionIds = () => model.clips.filter(clip => selectedIds.length ? selectedIds.includes(clip.nodeId) : clip.nodeId === selected).map(clip => clip.nodeId);
   const [hiddenTracks, setHiddenTracks] = useState<string[]>([]);
   const [soloTracks, setSoloTracks] = useState<string[]>([]);
-  useEffect(() => { setSelectedIds([]); setHiddenTracks([]); setSoloTracks([]); }, [graph.id]);
+  const [hideEmptyTracks, setHideEmptyTracks] = useState(false);
+  const emptyTrackCount = model.tracks.length - clipsByTrack.size;
+  const emptyTracksCollapsed = hideEmptyTracks && emptyTrackCount > 0 && clipsByTrack.size > 0;
+  useEffect(() => { setSelectedIds([]); setHiddenTracks([]); setSoloTracks([]); setHideEmptyTracks(false); }, [project.id, graph.id]);
   const trackVisible = (id: string) => !hiddenTracks.includes(id) && (!soloTracks.length || soloTracks.includes(id));
   const [nestedSelection, setNestedSelection] = useState<{ nodeId: string; instanceId: string }>();
-  const [pinnedProperties, setPinnedProperties] = useState<{ nodeId: string; instanceId?: string }[]>([]);
+  const [pinnedProperties, setPinnedProperties] = useState<PropertyLaneOwner[]>([]);
+  const [laneAnchor, setLaneAnchor] = useState<LaneAnchor>();
   const pendingSelectionSeek = useRef<{ graphId: string; nodeId: string; model: typeof model } | undefined>(undefined);
   const selectObject = (id: string | undefined, instanceId?: string) => {
     pendingSelectionSeek.current = undefined;
@@ -94,7 +169,7 @@ export function PerformanceTimeline({ project, graph, commit, assetUrl, time, on
     selectObject(id);
     const clip = model.clips.find(item => item.nodeId === id);
     if (id && !clip) pendingSelectionSeek.current = { graphId: graph.id, nodeId: id, model };
-    else if (clip && clip.duration > 0 && (time < clip.at || time >= clip.at + clip.duration)) onSeek(clip.at + Math.min(.01, clip.duration / 2));
+    else if (clip && clip.duration > 0 && (getTime() < clip.at || getTime() >= clip.at + clip.duration)) onSeek(clip.at + Math.min(.01, clip.duration / 2));
   };
   const selectMultiple = (id: string) => { pendingSelectionSeek.current = undefined; const next = selectedIds.includes(id) ? selectedIds.filter(item => item !== id) : [...selectedIds, id]; setSelectedIds(next); setSelected(next.at(-1)); setNestedSelection(undefined); setParameters(false); };
   useEffect(() => {
@@ -117,6 +192,7 @@ export function PerformanceTimeline({ project, graph, commit, assetUrl, time, on
     setSoloTracks(items => items.some(id => !tracks.has(id)) ? items.filter(id => tracks.has(id)) : items);
   }, [model, selected, selectedIds]);
   const [zoom, setZoom] = useState(100);
+  const rulerScale = useMemo(() => timelineRulerScale(zoom), [zoom]);
   const [autoFit, setAutoFit] = useState(true);
   const viewExtent = useRef({ graphId: graph.id, end: 5 });
   const [parameters, setParameters] = useState(false);
@@ -125,6 +201,11 @@ export function PerformanceTimeline({ project, graph, commit, assetUrl, time, on
     setComposition(undefined);
     selectObject(id, instanceId); setContext(undefined);
     setDetailRequest(request => request + 1);
+  };
+  const selectLifetime = (row: TimelineLifetimeLane['row'], details: boolean, afterEdit = false) => {
+    const childId = row.objectPath?.length ? row.instanceId : undefined;
+    (details ? openDetails : selectObject)(row.nodeId, childId);
+    if (childId && !afterEdit && row.until > row.at && (getTime() < row.at || getTime() >= row.until)) onSeek(row.at + Math.min(.01, (row.until - row.at) / 2));
   };
   const openComposition = (id: string, instanceId?: string) => {
     const source = graph.nodes.find(item => item.id === id), root = source && rawSavedBlueprintAction(source);
@@ -136,13 +217,12 @@ export function PerformanceTimeline({ project, graph, commit, assetUrl, time, on
     const group = object.content === 'group' ? object : parent;
     if (group.compositionId) { onOpenTimeline?.(group.compositionId); return; }
     selectObject(id, instanceId); setContext(undefined);
-    setComposition({ graphId: graph.id, nodeId: id, groupId: group.instanceId, selectedId: object.content === 'group' ? undefined : object.instanceId });
+    setComposition({ projectId: project.id, graphId: graph.id, nodeId: id, groupId: group.instanceId, selectedId: object.content === 'group' ? undefined : object.instanceId });
     const clip = model.clips.find(item => item.nodeId === id);
     const resolved = clip && timelinePropertyObject(project, graph, id, path, clip.at);
-    if (resolved?.action.kind === 'visual' && (time < resolved.at || time >= resolved.at + resolved.action.duration)) onSeek(resolved.at + Math.min(.05, resolved.action.duration / 2));
+    if (resolved?.action.kind === 'visual' && (getTime() < resolved.at || getTime() >= resolved.at + resolved.action.duration)) onSeek(resolved.at + Math.min(.05, resolved.action.duration / 2));
   };
-  const [renamingParameter, setRenamingParameter] = useState<string>();
-  const [context, setContext] = useState<{ x: number; y: number; trackId: string; nodeId?: string }>();
+  const [context, setContext] = useState<{ x: number; y: number; trackId: string; nodeId?: string; focusTarget?: HTMLElement }>();
   useEffect(() => {
     if (!context) return;
     const close = (event: MouseEvent) => { if (!(event.target as Element).closest('.timeline-context-menu')) setContext(undefined); };
@@ -175,9 +255,10 @@ export function PerformanceTimeline({ project, graph, commit, assetUrl, time, on
     } catch (error) { onNotice(error instanceof Error ? error.message : String(error)); }
     finally { setGeneratingChapter(false); }
   };
-  const [drag, setDrag] = useState<TimelineCapture & { id: string; ids: string[]; clips: TimelineClip[]; project: Project; x: number; y: number; scrollLeft: number; at: number; duration: number; trackId: string; mode: TimelineDragMode; offset?: number; sourceDuration?: number; fadeIn?: number; fadeOut?: number; moved?: boolean }>();
+  const [drag, setDrag] = useState<TimelineCapture & { id: string; ids: string[]; clips: TimelineClip[]; project: Project; x: number; y: number; scrollLeft: number; at: number; duration: number; trackId: string; mode: TimelineDragMode; offset?: number; sourceDuration?: number; fadeIn?: number; fadeOut?: number; moved?: boolean; placement?: { delta: number; trackDelta: number } }>();
   const [position, setPosition] = useState<TimelinePosition>();
-  const [trackDrag, setTrackDrag] = useState<TimelineCapture & { id: string; index: number; project: Project }>();
+  const clipPositions = useMemo(() => position?.clips && new Map(position.clips.map(clip => [clip.nodeId, clip])), [position?.clips]);
+  const [trackDrag, setTrackDrag] = useState<TimelineCapture & { id: string; index: number; project: Project; laneTops: ReadonlyMap<string, number>; scrollTop: number }>();
   const trackDragRef = useRef<typeof trackDrag>(undefined);
   const displayedTracks = useMemo(() => {
     if (!trackDrag) return model.tracks;
@@ -188,39 +269,69 @@ export function PerformanceTimeline({ project, graph, commit, assetUrl, time, on
   useEffect(() => {
     if (composition) return;
     if (!onPreviewProject) return;
-    if ((!trackDrag || model.tracks[trackDrag.index]?.id === trackDrag.id) && (!drag?.moved || !position)) { onPreviewProject(undefined); return; }
+    const origin = drag?.project ?? trackDrag?.project;
+    const movedTrack = trackDrag && model.tracks[trackDrag.index]?.id !== trackDrag.id;
+    const movedClip = drag?.moved && position;
+    if (!origin || origin !== project || (!movedTrack && !movedClip)) { onPreviewProject(undefined); return; }
     try {
-      const draft = cloneData(project), target = projectGraphs(draft).find(item => item.id === graph.id)!;
       const clips = position?.clips ?? model.clips.map(clip => drag?.id === clip.nodeId && position ? { ...clip, ...position } : clip);
-      if (drag && position && drag.mode !== 'move') {
-        const source = target.nodes.find(node => node.id === drag.id)!;
-        const action = savedBlueprintAction(source);
-        if (drag.mode === 'fadeIn' || drag.mode === 'fadeOut') {
-          patchMediaFade(target, source, drag.mode, position[drag.mode] ?? 0);
-        } else if (action?.kind === 'visual') {
-          source.properties.object_duration = position.duration;
-          if (action.content === 'video') {
-            patchVisualClipNode(source, { mediaOffset: position.offset, fadeIn: position.fadeIn, fadeOut: position.fadeOut });
-          }
-        } else if (action?.kind === 'audioClip') patchAudioClipNode(source, { duration: position.duration, offset: position.offset, fadeIn: position.fadeIn, fadeOut: position.fadeOut });
-      }
-      arrangePerformanceTimeline(draft, target, clips, displayedTracks);
-      onPreviewProject(draft);
+      onPreviewProject(previewTimelineDrag(origin, graph.id, (draft, target) => {
+        if (drag && position && drag.mode !== 'move') {
+          const source = target.nodes.find(node => node.id === drag.id)!;
+          const action = savedBlueprintAction(source);
+          if (drag.mode === 'fadeIn' || drag.mode === 'fadeOut') {
+            patchMediaFade(target, source, drag.mode, position[drag.mode] ?? 0);
+          } else if (action?.kind === 'visual') {
+            source.properties.object_duration = position.duration;
+            if (action.content === 'video') {
+              patchVisualClipNode(source, { mediaOffset: position.offset, fadeIn: position.fadeIn, fadeOut: position.fadeOut });
+            }
+          } else if (action?.kind === 'audioClip') patchAudioClipNode(source, { duration: position.duration, offset: position.offset, fadeIn: position.fadeIn, fadeOut: position.fadeOut });
+        }
+        arrangePerformanceTimeline(draft, target, clips, displayedTracks);
+      }));
     } catch { onPreviewProject(undefined); }
   }, [project, graph, drag?.id, drag?.mode, position, trackDrag?.id, trackDrag?.index, onPreviewProject, !!composition]);
   useEffect(() => () => onPreviewProject?.(undefined), [onPreviewProject, graph.id]);
   const [snapping, setSnapping] = useState(true);
-  const [scrubbing, setScrubbing] = useState(false);
   const dragRef = useRef<typeof drag>(undefined), positionRef = useRef<typeof position>(undefined);
   const pointer = useRef({ x: 0, y: 0, shift: false });
   const pan = useRef<(TimelineCapture & { x: number; y: number; left: number; top: number }) | undefined>(undefined);
-  const scrubCapture = useRef<TimelineCapture | undefined>(undefined);
+  const scrubCapture = useRef<TimelineScrubCapture | undefined>(undefined);
   const surface = useRef<HTMLDivElement>(null);
-  const gestureActive = () => !!(dragRef.current || trackDragRef.current || pan.current || scrubCapture.current);
-  const cancelGestures = () => {
-    const captures = [dragRef.current, trackDragRef.current, pan.current, scrubCapture.current];
-    dragRef.current = undefined; positionRef.current = undefined; trackDragRef.current = undefined; pan.current = undefined; scrubCapture.current = undefined;
-    setDrag(undefined); setPosition(undefined); setTrackDrag(undefined); setScrubbing(false); onPreviewProject?.(undefined);
+  const otherGesture = () => !!(dragRef.current || trackDragRef.current || pan.current);
+  const gestureActive = () => otherGesture() || !!scrubCapture.current;
+  const activeAnchor = !activeComposition && laneAnchor?.project === project && laneAnchor.graphId === graph.id ? laneAnchor : undefined;
+  useLayoutEffect(() => {
+    if (!laneAnchor) return;
+    const release = () => setLaneAnchor(current => current === laneAnchor ? undefined : current);
+    const { element, pointerId } = laneAnchor;
+    if (!activeAnchor || !element.isConnected) { release(); return; }
+    const leave = (event: globalThis.PointerEvent) => {
+      if (event.pointerId === pointerId && !gestureActive() && !element.contains(document.elementFromPoint(event.clientX, event.clientY))) release();
+    };
+    const cancel = (event: globalThis.PointerEvent) => { if (event.pointerId === pointerId) release(); };
+    const outside = (event: Event) => { if (event.target instanceof Node && !element.contains(event.target)) release(); };
+    const key = (event: globalThis.KeyboardEvent) => { if (event.key === 'Escape' || !gestureActive() && !['Control', 'Shift', 'Alt', 'Meta'].includes(event.key)) release(); };
+    element.addEventListener('pointerleave', leave);
+    window.addEventListener('pointercancel', cancel, true); window.addEventListener('pointerdown', outside, true); window.addEventListener('focusin', outside, true);
+    window.addEventListener('keydown', key, true); window.addEventListener('blur', release);
+    return () => {
+      element.removeEventListener('pointerleave', leave);
+      window.removeEventListener('pointercancel', cancel, true); window.removeEventListener('pointerdown', outside, true); window.removeEventListener('focusin', outside, true);
+      window.removeEventListener('keydown', key, true); window.removeEventListener('blur', release);
+    };
+  }, [laneAnchor, activeAnchor]);
+  const reviewScope = JSON.stringify([project.id, graph.id]);
+  const reviewClips = useMemo(() => model.clips.map(clip => ({ id: clip.nodeId, at: clip.at, duration: clip.duration })), [model.clips]);
+  const reviewSelection = useMemo(() => selectedIds.length ? selectedIds : selected ? [selected] : [], [selectedIds, selected]);
+  const review = useTimelineReviewRange({ scope: reviewScope, active: !activeComposition && !model.reason, clock, limit: model.until, clips: reviewClips, selectedIds: reviewSelection, onSeek, gestureActive });
+  const scrub = useTimelineScrub({ surface, capture: scrubCapture, labelWidth: 130, clock, zoom, extent: () => viewExtent.current.end, points: review.points, snapping, busy: otherGesture, onSeek });
+  const cancelGestures = (keepClickTarget = false): void => {
+    const captures = [dragRef.current, trackDragRef.current, pan.current];
+    dragRef.current = undefined; positionRef.current = undefined; trackDragRef.current = undefined; pan.current = undefined; scrub.cancel(); dragFrame.cancel();
+    if (!keepClickTarget) setLaneAnchor(undefined);
+    setDrag(undefined); setPosition(undefined); setTrackDrag(undefined); onPreviewProject?.(undefined);
     captures.forEach(releaseTimelinePointer);
   };
   const cancelLatest = useRef(cancelGestures); cancelLatest.current = cancelGestures;
@@ -229,7 +340,7 @@ export function PerformanceTimeline({ project, graph, commit, assetUrl, time, on
     const element = surface.current;
     if (!element) return;
     const bounds = element.getBoundingClientRect();
-    const playhead = 130 + time * zoom - element.scrollLeft;
+    const playhead = 130 + getTime() * zoom - element.scrollLeft;
     const anchor = clientX === undefined
       ? (playhead >= 130 && playhead <= element.clientWidth ? playhead : (130 + element.clientWidth) / 2)
       : clientX - bounds.left;
@@ -253,72 +364,114 @@ export function PerformanceTimeline({ project, graph, commit, assetUrl, time, on
       inspector.scrollTo({ top: inspector.scrollTop + target.getBoundingClientRect().top - inspector.getBoundingClientRect().top - headerHeight - 12 });
     }
   }, [detailRequest]);
-  const node = graph.nodes.find(node => node.id === selected);
+  const node = selected ? nodesById.get(selected) : undefined;
   const clip = model.clips.find(clip => clip.nodeId === selected);
   const selectedAction = useMemo(() => node && savedBlueprintAction(node), [node]);
   const resolvedAudio = node && selectedAction?.kind === 'audioClip' ? model.actionsByNode.get(node.id)?.find(a=>a.kind==='audioClip') : undefined;
   const authoredVisual = useMemo(() => node && rawSavedBlueprintAction(node), [node]);
   const isNested = !!nestedSelection && nestedSelection.nodeId === selected;
-  const resolvedPath = isNested && authoredVisual?.kind === 'visual' ? visualInstancePath(authoredVisual, nestedSelection.instanceId) : undefined;
+  const resolvedPath = useMemo(() => isNested && authoredVisual?.kind === 'visual' ? visualInstancePath(authoredVisual, nestedSelection.instanceId) : undefined, [isNested, authoredVisual, nestedSelection]);
   const nestedPath = resolvedPath ?? [];
   const missingNested = isNested && !resolvedPath;
   let editedObject = authoredVisual?.kind === 'visual' && !missingNested ? authoredVisual : undefined;
   let editedObjectStart = clip?.at ?? 0;
   for (const index of nestedPath) { editedObject = editedObject?.children?.[index]; editedObjectStart += editedObject?.startAt ?? 0; }
-  const propertyObject = useMemo(() => selected && clip && !missingNested ? timelinePropertyObject(project, graph, selected, nestedPath, clip.at) : undefined, [project, graph, selected, nestedSelection, clip?.at]);
+  const propertyObject = useMemo(() => selected && clip && node?.type !== 'callFunction' && !missingNested ? timelinePropertyObject(project, graph, selected, nestedPath, clip.at) : undefined, [project, graph, selected, nestedSelection, clip?.at]);
   const propertyAction = propertyObject?.action;
-  const propertyLifetime = propertyAction?.kind === 'visual' ? lifetimes.find(row => row.nodeId === selected && row.instanceId === propertyAction.instanceId) : undefined;
-  const visualView = useMemo(() => { try { return selected && editedObject ? compositionObject(project, graph, selected, editedObject.instanceId) : undefined; } catch { return undefined; } }, [project, graph, selected, editedObject?.instanceId]);
+  const groupSelected = propertyAction?.kind === 'visual' && propertyAction.content === 'group';
+  const setLifetimeVisibility = (show: boolean) => {
+    setShowLifetimes(show); setExpandedLifetimes(new Set());
+    if (!show && isNested) selectObject(selected);
+  };
+  const toggleLifetime = (lane: TimelineLifetimeLane) => {
+    setExpandedLifetimes(current => toggleLifetimeLane(current, lane));
+    const parentPath = lane.row.objectPath ?? [];
+    if (expandedLifetimes.has(lane.key) && selected === lane.row.nodeId && resolvedPath && parentPath.length < resolvedPath.length && parentPath.every((index, depth) => resolvedPath[depth] === index)) {
+      selectObject(lane.row.nodeId, parentPath.length ? lane.row.instanceId : undefined);
+    }
+  };
+  const visualView = useMemo(() => { try { return selected && clip && editedObject ? compositionObject(project, graph, selected, editedObject.instanceId, clip) : undefined; } catch { return undefined; } }, [project, graph, selected, clip, editedObject?.instanceId]);
   useEffect(() => { if (!composition) onActiveSelection?.({graphId:graph.id,nodeId:!missingNested ? node?.id : undefined,objectInstanceId:isNested && !missingNested ? nestedSelection?.instanceId : undefined}); }, [graph.id, node?.id, isNested, missingNested, nestedSelection?.instanceId, onActiveSelection, !!composition]);
   useEffect(() => () => onActiveSelection?.(undefined), [onActiveSelection]);
   const propertyIdentity = selected ? { nodeId: selected, instanceId: isNested ? nestedSelection?.instanceId : undefined } : undefined;
   const singleSelection = selectionIds().length === 1;
-  const propertyKey = (item: { nodeId: string; instanceId?: string }) => `${item.nodeId}/${item.instanceId ?? ''}`;
-  const propertyTargets = useMemo(() => [...pinnedProperties, ...(singleSelection && propertyIdentity && propertyAction ? [propertyIdentity] : [])]
-    .filter((item, index, all) => all.findIndex(other => propertyKey(other) === propertyKey(item)) === index)
-    .flatMap(identity => {
+  const laneOwners = useMemo(() => {
+    const owners = [...pinnedProperties];
+    if (activeAnchor?.keptOwner) owners.push(activeAnchor.keptOwner);
+    if (singleSelection && selected && !groupSelected && selected !== activeAnchor?.deferredNodeId) owners.push({ nodeId: selected, instanceId: isNested ? nestedSelection?.instanceId : undefined });
+    return [...new Map(owners.map(owner => [propertyKey(owner), owner])).values()];
+  }, [pinnedProperties, activeAnchor, selected, isNested, nestedSelection, singleSelection, groupSelected]);
+  const propertyTargets = useMemo(() => laneOwners.flatMap(identity => {
       const source = graph.nodes.find(node => node.id === identity.nodeId), targetClip = model.clips.find(clip => clip.nodeId === identity.nodeId);
       const root = source && savedBlueprintAction(source);
       const path = identity.instanceId ? root?.kind === 'visual' ? visualInstancePath(root, identity.instanceId) : undefined : [];
-      if (!source || !targetClip || !path) return [];
-      const resolved = timelinePropertyObject(project, graph, identity.nodeId, path, targetClip.at);
+      if (!source || source.type === 'callFunction' || !targetClip || !path) return [];
+      const resolved = identity.nodeId === selected && identity.instanceId === (isNested ? nestedSelection?.instanceId : undefined) ? propertyObject : timelinePropertyObject(project, graph, identity.nodeId, path, targetClip.at);
       return resolved ? [{ identity, path, clip: targetClip, resolved, name: resolved.action.kind === 'visual' ? resolved.action.name : source.name }] : [];
-    }), [project, graph, model, pinnedProperties, selected, isNested, nestedSelection, propertyAction, singleSelection]);
-  const entranceSelected = singleSelection && !isNested && node && supportsEntranceOffsets(node);
-  const entranceTargets = [...pinnedProperties, ...(entranceSelected && propertyIdentity ? [propertyIdentity] : [])]
-    .filter((item, index, all) => !item.instanceId && all.findIndex(other => propertyKey(other) === propertyKey(item)) === index)
+    }), [project, graph, model, laneOwners, selected, isNested, nestedSelection, propertyObject]);
+  const entranceSelected = singleSelection && !isNested && (node?.type === 'showCharacter' || authoredVisual?.kind === 'show');
+  const entranceTargets = useMemo(() => laneOwners.filter(item => !item.instanceId)
     .flatMap(identity => {
       const source = graph.nodes.find(node => node.id === identity.nodeId), clip = model.clips.find(clip => clip.nodeId === identity.nodeId);
       if (!source || !clip || (clip.entranceDuration ?? clip.duration) <= 0 || !supportsEntranceOffsets(source)) return [];
       try { return actorCurveProperties.flatMap(key => { const frames = moveOffsetTimelineFrames(source, key, clip.entranceDuration ?? clip.duration); return frames?.length ? [{ identity, source, clip, key, frames }] : []; }); } catch { return []; }
-    });
-  const afterTargets = [...pinnedProperties, ...(entranceSelected && propertyIdentity ? [propertyIdentity] : [])]
-    .filter((item,index,all)=>!item.instanceId && all.findIndex(other=>propertyKey(other)===propertyKey(item))===index)
+    }), [laneOwners, graph, model]);
+  const afterTargets = useMemo(() => laneOwners.filter(item => !item.instanceId)
     .flatMap(identity=>{
       const source=graph.nodes.find(node=>node.id===identity.nodeId),clip=model.clips.find(clip=>clip.nodeId===identity.nodeId);
       if(!source||!clip||!supportsEntranceOffsets(source))return [];
-      try { const curves=nodeAfterOffsets(source);return actorCurveProperties.flatMap(key=>curves?.[key]?.length?[{identity,source,clip,key,frames:curves[key]!}]:[]); } catch {return [];}
-    });
+      try { const curves=nodeAfterOffsets(source), duration=afterOffsetDuration(curves);return actorCurveProperties.flatMap(key=>curves?.[key]?.length?[{identity,source,clip,key,frames:curves[key]!,duration}]:[]); } catch {return [];}
+    }), [laneOwners, graph, model]);
   const propertyEnd = Math.max(0, ...propertyTargets.map(target => target.resolved.at + Math.max(0, ...Object.values(target.resolved.action.curves ?? {}).flatMap(frames => frames.map(frame => frame.at)))));
+
+  const anchorPointerSelection = (event: PointerEvent<HTMLDivElement>) => {
+    const target = (event.target as Element).closest<HTMLElement>('.timeline-clip, .lifetime-span, .timeline-lifetime-name');
+    if (!target || activeAnchor?.element === target && activeAnchor.pointerId === event.pointerId) return;
+    const canvas = event.currentTarget;
+    const owner = singleSelection && propertyIdentity && !pinnedProperties.some(pin => propertyKey(pin) === propertyKey(propertyIdentity)) ? propertyIdentity : undefined;
+    const keptOwner = owner && Array.from(canvas.querySelectorAll<HTMLElement>('[data-property-owner]')).some(row => row.dataset.propertyOwner === propertyKey(owner) && (row.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING)) ? owner : undefined;
+    const toggling = event.ctrlKey || event.metaKey || event.shiftKey;
+    const remaining = toggling && selectedIds.length === 2 && selectedIds.includes(target.dataset.nodeId ?? '') ? selectedIds.find(id => id !== target.dataset.nodeId) : undefined;
+    const sibling = remaining && Array.from(canvas.querySelectorAll<HTMLElement>('.timeline-clip[data-node-id]')).find(element => element.dataset.nodeId === remaining);
+    const deferredNodeId = sibling && sibling.parentElement !== target.parentElement && (sibling.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING) ? remaining : undefined;
+    setLaneAnchor(keptOwner || deferredNodeId ? { project, graphId: graph.id, element: target, pointerId: event.pointerId, keptOwner, deferredNodeId } : undefined);
+  };
 
   const run = <T,>(label: string, edit: (draft: Project, graph: BlueprintGraph) => T, separate = false): { value: T } | undefined => {
     let result: { value: T } | undefined, failure: unknown;
     try {
-      commit(label, draft => {
+      if (commit(label, draft => {
         try { result = { value: editTimelineProject(draft, graph.id, edit) }; }
         catch (error) { failure = error; throw error; }
-      }, { separate });
+      }, { separate }) === false) return;
     } catch (error) { failure = error; }
     if (failure) { onNotice(failure instanceof Error ? failure.message : String(failure)); return; }
     return result;
+  };
+  const visualVariables = useVisualClipVariableControls(graph, visualView, (view, field, existingId) => {
+    const label = existingId ? '关联已有组合变量' : timelineVariableActions[view.path.length ? 'composition' : 'timeline'];
+    run(label, (draft, target) => exposeVisualClipVariable(draft, target, view.node.id, view.object.instanceId, field, existingId), true);
+  });
+  const { particleRegion, onRegionTabChange, onRegionChange } = useClipParticleRegion(visualView, visualVariables?.parameterIndex.computed, singleSelection && !parameters && !drag && !trackDrag && !activeComposition, (view, patch, separate) => {
+    run('调整粒子发射区域', (draft, target) => setCompositionParticleRegion(draft, target, view.node.id, view.object.instanceId, patch), separate);
+  });
+  const exposeNodeVariable = (pinId: string) => {
+    if (node) run(timelineVariableActions.timeline, (_, target) => {
+      const current = target.nodes.find(item => item.id === node.id);
+      if (current && !current.pins.some(pin => pin.id === pinId)) {
+        const clip = rawSavedBlueprintAction(current);
+        if (clip?.kind === 'audioClip' && audioClipFields(clip).some(field => 'clip_' + field.key === pinId)) syncAudioClipPins(current, clip);
+      }
+      exposeTimelineVariable(target, node.id, pinId);
+    }, true);
   };
   const trackOperations = useRef({ run, model }); trackOperations.current = { run, model };
   useEffect(() => {
     if (!trackDrag) return;
     const move = (event: globalThis.PointerEvent) => {
       const current = trackDragRef.current; if (!current || current.pointerId !== event.pointerId) return;
-      const rows = Array.from(surface.current?.querySelectorAll<HTMLElement>('.timeline-track[data-track-id]') ?? []);
-      const index = rows.findIndex(row => { const rect = row.getBoundingClientRect(); return event.clientY >= rect.top && event.clientY < rect.bottom; });
+      const target = laneAtPointer(current.laneTops, event.clientY + current.element.scrollTop - current.scrollTop);
+      const index = trackOperations.current.model.tracks.findIndex(track => track.id === target);
       if (index >= 0 && index !== current.index) { trackDragRef.current = { ...current, index }; setTrackDrag(trackDragRef.current); }
     };
     const cancel = () => cancelLatest.current();
@@ -353,11 +506,19 @@ export function PerformanceTimeline({ project, graph, commit, assetUrl, time, on
     const durations = performanceTimeline(draft, target);
     arrangePerformanceTimeline(draft, target, model.clips.map(clip => ({ ...clip, duration: durations.clips.find(item => item.nodeId === clip.nodeId)?.duration ?? clip.duration })), model.tracks);
   }, separate);
-  const setInputDefault = (id: string, value: VariableValue) => run('参数默认值', (draft, target) => {
-    target.exposedInputs.find(pin => pin.id === id)!.defaultValue = value;
+  const setInputDefault = (id: string, value: BlueprintValue) => run('时间轴变量默认值', (draft, target) => {
+    const input = target.exposedInputs.find(pin => pin.id === id);
+    if (!input) return;
+    if (!validBlueprintTaskValue(input.dataType, value)) throw new Error(`时间轴变量「${input.name}」的默认值与其类型不匹配。`);
+    assertTimelineParticleDefault(target, id, value);
+    input.defaultValue = value;
     const durations = performanceTimeline(draft, target);
     arrangePerformanceTimeline(draft, target, model.clips.map(clip => ({ ...clip, duration: durations.clips.find(item => item.nodeId === clip.nodeId)?.duration ?? clip.duration })), model.tracks);
   });
+  const renameInput = (id: string, name: string) => run('重命名时间轴变量', (_, target) => {
+    const input = target.exposedInputs.find(item => item.id === id);
+    if (input) input.name = name;
+  }, true);
   const moveTrack = (id: string, direction: number) => run('调整轨道上下顺序', (draft, target) => {
     const tracks = [...model.tracks], index = tracks.findIndex(track => track.id === id), next = index + direction;
     if (index < 0 || next < 0 || next >= tracks.length) return;
@@ -390,7 +551,7 @@ export function PerformanceTimeline({ project, graph, commit, assetUrl, time, on
         for (const frames of Object.values(action.curves ?? {})) frames.forEach(frame => { frame.at = old ? frame.at * duration / old : 0; });
         changed.properties.action = JSON.stringify(action);
       }
-    } else changed.properties[changed.type === 'playMusic' || changed.type === 'stopMusic' ? 'fade' : 'duration'] = duration;
+    } else changed.properties[['playMusic', 'stopMusic', 'setMusicVolume'].includes(changed.type) ? 'fade' : 'duration'] = duration;
     if (mediaPatch.offset !== undefined && actionBefore && (actionBefore.kind === 'audioClip' || actionBefore.kind === 'visual' && actionBefore.content === 'video')) {
       const pinId = actionBefore.kind === 'audioClip' ? 'clip_offset' : 'object_mediaOffset';
       const mediaLink = target.links.find(item => item.toNodeId === changed.id && item.toPinId === pinId);
@@ -404,14 +565,14 @@ export function PerformanceTimeline({ project, graph, commit, assetUrl, time, on
     const durations = performanceTimeline(draft, target);
     arrangePerformanceTimeline(draft, target, clips.map(clip => ({ ...clip, duration: durations.clips.find(item => item.nodeId === clip.nodeId)?.duration ?? clip.duration })), model.tracks);
   }, separate);
-  const addCharacter = (characterId: string | undefined, at = time, trackId?: string) => {
+  const addCharacter = (characterId: string | undefined, at = getTime(), trackId?: string) => {
     const character = effectiveCharacter(project, characterId ?? project.characters[0]?.id ?? '');
     if (!character?.expressions.length) { onNotice('先为角色添加至少一个表情图片。'); return; }
     const expression = character.expressions.find(item => item.id === character.defaultExpressionId) ?? character.expressions[0];
     const added = run('添加角色图片片段', (draft, target) => insertTimelineAction(draft, target, createCharacterVisualObject(draft, character.id, expression.id), at, trackId));
     if (added) { selectRoot(added.value); setParameters(false); }
   };
-  const addVisual = (content: 'image' | 'text' | 'particles' | 'solid' | 'group', assetId?: string, at = time, trackId = clip?.trackId ?? model.tracks[0]?.id) => {
+  const addVisual = (content: 'image' | 'text' | 'particles' | 'solid' | 'group', assetId?: string, at = getTime(), trackId = clip?.trackId ?? model.tracks[0]?.id) => {
     const added = run('添加素材片段', (draft, target) => {
       const object = createVisualObject(content, assetId);
       if (content === 'image') { object.name = draft.assets.find(asset => asset.id === assetId)?.name ?? '图片'; object.imageFit = 'contain'; }
@@ -443,7 +604,7 @@ export function PerformanceTimeline({ project, graph, commit, assetUrl, time, on
       if (added) { selectRoot(added.value); setParameters(false); onNotice(''); }
     } catch (error) { if (!controller.signal.aborted) onNotice(error instanceof Error ? error.message : String(error)); }
   };
-  const add = (type: (typeof timelineNodeTypes)[number] | 'image' | 'audio' | 'video', assetId?: string, at = time, trackId?: string, characterId?: string) => {
+  const add = (type: (typeof timelineNodeTypes)[number] | 'image' | 'audio' | 'video', assetId?: string, at = getTime(), trackId?: string, characterId?: string) => {
     if (type === 'audio') { void addAudio(assetId, at, trackId); return; }
     if (type === 'video') { void addVideo(assetId, at, trackId); return; }
     if (type === 'image') { addVisual('image', assetId, at, trackId); return; }
@@ -475,12 +636,28 @@ export function PerformanceTimeline({ project, graph, commit, assetUrl, time, on
     if (ids.length && run('删除演出片段', (draft, target) => arrangePerformanceTimeline(draft, target, model.clips.filter(item => !ids.includes(item.nodeId)), model.tracks), true)) { selectRoot(undefined); focusSelection(); }
   };
   const duplicate = () => { const ids = selectionIds(); if (!ids.length) return; const result = run('复制演出片段', (draft, target) => duplicateTimelineSelection(draft, target, ids), true); if (result) { selectRoot(result.value.at(-1)); setSelectedIds(result.value); setContext(undefined); focusSelection(result.value.at(-1)); } };
+  const splitReasonAt = (time: number) => isNested ? '不能分割组合里的子片段。' : !singleSelection ? '请先选中一个音频或视频片段。' : timelineMediaSplitReason(project, graph, model, selected, time, authoredVisual);
+  const splitMedia = () => {
+    if (gestureActive()) return;
+    const time = getTime(), splitReason = splitReasonAt(time);
+    if (splitReason || !selected) { if (splitReason) onNotice(splitReason); return; }
+    const result = run('在播放头处分割', (draft, target) => splitTimelineMedia(draft, target, selected, time), true);
+    if (result) { selectObject(result.value); setContext(undefined); focusSelection(result.value); }
+  };
+  const splitKey = (event: KeyboardEvent<HTMLElement>) => {
+    if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'b' || event.nativeEvent.isComposing || (event.target as Element).closest('input, textarea, select, [contenteditable]:not([contenteditable=false]), [role=textbox]')) return false;
+    event.preventDefault(); event.stopPropagation();
+    if (!event.repeat) splitMedia();
+    return true;
+  };
   const selectionKey = (event: KeyboardEvent<HTMLElement>) => {
-    if (event.nativeEvent.isComposing || (event.target as Element).closest('input, textarea, select, [contenteditable=true], [role=textbox], .timeline-keyframe-marker, .property-frame-marker, .lifetime-span, [role=slider], .timeline-ruler')) return;
+    if (event.defaultPrevented || event.nativeEvent.isComposing || (event.target as Element).closest('button, summary, input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role=textbox], [role=slider], .timeline-ruler')) return;
     if (dragRef.current || trackDragRef.current || pan.current || scrubCapture.current) return;
+    const focused = (event.target as Element).closest<HTMLElement>('.timeline-clip')?.dataset.nodeId;
+    if (focused && !selectedIds.includes(focused)) return;
     if (event.key === 'Delete' || event.key === 'Backspace') { event.preventDefault(); event.stopPropagation(); remove(); }
     else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'd') { event.preventDefault(); event.stopPropagation(); duplicate(); }
-    else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+    else if (!event.ctrlKey && !event.metaKey && !event.altKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
       event.preventDefault(); event.stopPropagation();
       const ids = selectionIds(); if (!ids.length) return;
       try { arrangeSelection(moveTimelineSelection(model.clips, ids, model.tracks, (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 1 : .1), 0, false)); }
@@ -489,10 +666,10 @@ export function PerformanceTimeline({ project, graph, commit, assetUrl, time, on
   };
   const makeGroup = () => { const grouped = run('制作演出组合', (draft, target) => groupTimelineSelection(draft, target, selectedIds.length ? selectedIds : selected ? [selected] : [])); if (grouped) { selectRoot(grouped.value); setContext(undefined); } };
   const saveGroup = (nodeId = selected, instanceId = editedObject?.instanceId) => { if (!nodeId || !instanceId) return; const result = run('保存组合资源', (draft, target) => saveCompositionResource(draft, target, nodeId, instanceId)); if (result) { onNotice('已保存到素材库的“组合”和资源管理器。'); setContext(undefined); } };
-  const addResource = (id: string, at = time, trackId?: string) => { const result = run('添加演出资源', (draft, target) => insertCompositionResource(draft, target, id, at, trackId)); if (result) selectRoot(result.value); };
+  const addResource = (id: string, at = getTime(), trackId?: string) => { const result = run('添加演出资源', (draft, target) => insertCompositionResource(draft, target, id, at, trackId)); if (result) selectRoot(result.value); };
   const snap = (value: number, free = false, exclude: string[] = []) => {
     if (!snapping || free) return Math.max(0, Math.round(value * 1000) / 1000);
-    const points = [0, time, ...model.clips.filter(clip => !exclude.includes(clip.nodeId)).flatMap(clip => [clip.at, clip.at + clip.duration])];
+    const points = [0, getTime(), ...model.clips.filter(clip => !exclude.includes(clip.nodeId)).flatMap(clip => [clip.at, clip.at + clip.duration])];
     const nearest = points.reduce((best, point) => Math.abs(point - value) < Math.abs(best - value) ? point : best, Infinity);
     return Math.max(0, Math.abs(nearest - value) * zoom <= 7 ? nearest : Math.round(value * 20) / 20);
   };
@@ -504,24 +681,30 @@ export function PerformanceTimeline({ project, graph, commit, assetUrl, time, on
     if (Math.hypot(pointer.current.x - current.x, pointer.current.y - current.y) > 3) current.moved = true;
     if (!current.moved) return;
     const delta = (pointer.current.x - current.x + (surface.current?.scrollLeft ?? 0) - current.scrollLeft) / zoom;
-    const rows = Array.from(surface.current?.querySelectorAll<HTMLElement>('.timeline-track[data-track-id]') ?? []);
-    const hovered = rows.find(row => { const bounds = row.getBoundingClientRect(); return pointer.current.y >= bounds.top && pointer.current.y < bounds.bottom; });
-    const index = hovered ? model.tracks.findIndex(track => track.id === hovered.dataset.trackId) : pointer.current.y < (rows[0]?.getBoundingClientRect().top ?? 0) ? 0 : model.tracks.length - 1;
-    const targetTrackId = model.tracks[index]?.id ?? current.trackId;
     const base: TimelinePosition = { at: current.at, duration: current.duration, trackId: current.trackId, offset: current.offset, fadeIn: current.fadeIn, fadeOut: current.fadeOut };
+    const present = (next: TimelinePosition) => {
+      const previous = positionRef.current;
+      if (previous && !next.clips && !previous.clips && next.at === previous.at && next.duration === previous.duration && next.trackId === previous.trackId && next.offset === previous.offset && next.fadeIn === previous.fadeIn && next.fadeOut === previous.fadeOut) return;
+      positionRef.current = next; setPosition(next);
+    };
     if (current.mode === 'fadeIn' || current.mode === 'fadeOut') {
       const key = current.mode === 'fadeIn' ? 'fadeIn' : 'fadeOut';
       const value = Math.max(0, Math.min(current.duration, Math.round(((current[key] ?? 0) + (key === 'fadeOut' ? -delta : delta)) * 1000) / 1000));
       base[key] = value;
-      positionRef.current = base; setPosition(base); return;
+      present(base); return;
     }
     if (current.mode === 'move') {
-      const trackDelta = model.tracks.findIndex(track => track.id === targetTrackId) - model.tracks.findIndex(track => track.id === current.trackId);
+      const laneTops = readLaneTops(surface.current);
+      const targetTrackId = laneAtPointer(laneTops, pointer.current.y) ?? current.trackId;
+      const trackDelta = emptyTracksCollapsed ? 0 : model.tracks.findIndex(track => track.id === targetTrackId) - model.tracks.findIndex(track => track.id === current.trackId);
+      const snappedDelta = snap(current.at + delta, pointer.current.shift, current.ids) - current.at;
+      if (current.placement?.delta === snappedDelta && current.placement.trackDelta === trackDelta) return;
+      current.placement = { delta: snappedDelta, trackDelta };
       try {
-        const clips = moveTimelineSelection(current.clips, current.ids, model.tracks, snap(current.at + delta, pointer.current.shift, current.ids) - current.at, trackDelta);
+        const clips = moveTimelineSelection(current.clips, current.ids, model.tracks, snappedDelta, trackDelta);
         const moved = clips.find(clip => clip.nodeId === current.id)!;
-        const next = { ...base, at: moved.at, trackId: moved.trackId, clips };
-        positionRef.current = next; setPosition(next);
+        const next = { ...base, at: moved.at, trackId: moved.trackId, clips, laneTops };
+        present(next);
       } catch { /* Keep the last valid placement while the pointer is between valid targets. */ }
       return;
     }
@@ -541,24 +724,24 @@ export function PerformanceTimeline({ project, graph, commit, assetUrl, time, on
       base.duration = clipped.duration;
       if (current.sourceDuration !== undefined && current.offset !== undefined) base.duration = Math.min(base.duration, Math.max(.05, current.sourceDuration - current.offset));
     }
-    positionRef.current = base; setPosition(base);
+    present(base);
   };
-  const latest = useRef({ updateDrag, seek: onSeek, fromPointer }); latest.current = { updateDrag, seek: onSeek, fromPointer };
+  const dragFrame = useTimelineDragFrame(updateDrag);
   useEffect(() => {
-    if (!drag && !scrubbing) return;
+    if (!drag) return;
     let frame = 0;
     const tick = () => {
       const element = surface.current;
-      if (element) {
+      if (element && dragRef.current?.moved) {
         const bounds = element.getBoundingClientRect(), x = pointer.current.x;
         const delta = x > bounds.right - 34 ? Math.min(22, (x - bounds.right + 34) / 3) : x < bounds.left + 152 ? -Math.min(22, (bounds.left + 152 - x) / 3) : 0;
-        const before = element.scrollLeft; if (!dragRef.current || dragRef.current.moved) element.scrollLeft += delta;
-        if (element.scrollLeft !== before) { if (dragRef.current) latest.current.updateDrag(); else latest.current.seek(latest.current.fromPointer(x)); }
+        const before = element.scrollLeft; element.scrollLeft += delta;
+        if (element.scrollLeft !== before) dragFrame.schedule();
       }
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick); return () => cancelAnimationFrame(frame);
-  }, [!!drag, scrubbing]);
+  }, [!!drag, dragFrame.schedule]);
   useEffect(() => {
     const element = surface.current; if (!element) return;
     const wheel = (event: WheelEvent) => {
@@ -570,7 +753,7 @@ export function PerformanceTimeline({ project, graph, commit, assetUrl, time, on
     element.addEventListener('wheel', wheel, { passive: false });
     return () => { element.removeEventListener('wheel', wheel); };
   }, [zoom, model.reason, !!composition]);
-  useEffect(() => { setComposition(undefined); selectRoot(undefined); setPinnedProperties([]); setParameters(false); setAutoFit(true); setShowLifetimes(!!graph.chapterVariant || graph.nodes.some(node => { const action = rawSavedBlueprintAction(node); return action?.kind === 'visual' && action.chapterPresentation; })); }, [graph.id]);
+  useLayoutEffect(() => { setComposition(undefined); setContext(undefined); selectRoot(undefined); setPinnedProperties([]); setParameters(false); setAutoFit(true); setShowLifetimes(false); setExpandedLifetimes(new Set()); }, [graph.id, project.id]);
   useEffect(()=>{
     if(focus?.graphId!==graph.id||!focus.nodeId)return;
     setComposition(undefined);
@@ -580,17 +763,24 @@ export function PerformanceTimeline({ project, graph, commit, assetUrl, time, on
       const source=graph.nodes.find(n=>n.id===target.nodeId),action=source&&savedBlueprintAction(source);
       const path=action?.kind==='visual'?visualInstancePath(action,focus.objectInstanceId):undefined;
       if(!path||action?.kind!=='visual')return;
-      selectObject(target.nodeId,path.length?focus.objectInstanceId:undefined);setShowLifetimes(true);
+      selectObject(target.nodeId,path.length?focus.objectInstanceId:undefined);
       if(action.content==='group')openComposition(target.nodeId,focus.objectInstanceId);
-      const row=lifetimes.find(row=>row.nodeId===target.nodeId&&row.instanceId===focus.objectInstanceId);
+      const rows = showLifetimes ? lifetimes : performanceLifetimes(project, graph, model);
+      const row=rows.find(row=>row.nodeId===target.nodeId&&row.instanceId===focus.objectInstanceId);
       if(row)seekAt=row.at;else{let object=action;for(const index of path){object=object.children![index];seekAt+=object.startAt??0;}}
     }else selectRoot(target.nodeId);
     setParameters(false);
-    const frame=requestAnimationFrame(()=>{onSeek(seekAt);const element=focus.objectInstanceId?Array.from(surface.current?.querySelectorAll<HTMLElement>('.lifetime-span')??[]).find(el=>el.dataset.instanceId===focus.objectInstanceId):Array.from(surface.current?.querySelectorAll<HTMLElement>('.timeline-clip')??[]).find(el=>el.dataset.nodeId===target.nodeId);element?.scrollIntoView({block:'nearest',inline:'nearest'});});
+    const frame = requestAnimationFrame(() => {
+      onSeek(seekAt);
+      const span = focus.objectInstanceId && Array.from(surface.current?.querySelectorAll<HTMLElement>('.lifetime-span') ?? []).find(el => el.closest<HTMLElement>('.lifetime-track')?.dataset.nodeId === target.nodeId && el.dataset.instanceId === focus.objectInstanceId);
+      const element = span || Array.from(surface.current?.querySelectorAll<HTMLElement>('.timeline-clip') ?? []).find(el => el.dataset.nodeId === target.nodeId);
+      element?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    });
     return ()=>cancelAnimationFrame(frame);
   },[focus?.request, focus?.graphId, graph.id]);
 
-  const requiredEnd = Math.max(5, Math.ceil(propertyEnd + 1), Math.ceil(model.until + 2), Math.ceil(time + 1), Math.ceil((position?.at ?? 0) + (position?.duration ?? 0) + 2), ...(position?.clips ?? []).map(clip => Math.ceil(clip.at + clip.duration + 2)));
+  const contentEnd = Math.max(5, Math.ceil(propertyEnd + 1), Math.ceil(model.until + 2), Math.ceil((position?.at ?? 0) + (position?.duration ?? 0) + 2), ...(position?.clips ?? []).map(clip => Math.ceil(clip.at + clip.duration + 2)));
+  const requiredEnd = useTimelineValue(clock, time => Math.max(contentEnd, Math.ceil(time + 1)));
   if (viewExtent.current.graphId !== graph.id) viewExtent.current = { graphId: graph.id, end: requiredEnd };
   // A shorter clip or collapsed property row must not shrink the scroll surface.
   viewExtent.current.end = Math.max(viewExtent.current.end, requiredEnd);
@@ -616,57 +806,91 @@ export function PerformanceTimeline({ project, graph, commit, assetUrl, time, on
     return () => observer.disconnect();
   }, [autoFit, graph.id, model.reason, !!composition]);
   const scrubKey = (event: KeyboardEvent<HTMLElement>) => {
-    if (event.code !== 'Space' || event.ctrlKey || event.metaKey || event.altKey || event.nativeEvent.isComposing || (event.target as Element).closest('input, textarea, select, [contenteditable=true], [role=textbox]')) return;
+    if (!onTogglePlayback || !timelineSpaceShortcut(event)) return;
     event.preventDefault(); event.stopPropagation();
     if (!event.repeat && !dragRef.current && !trackDragRef.current && !pan.current && !scrubCapture.current) onTogglePlayback?.();
   };
-  const scrubEvents = {
-    onPointerDown: (event: PointerEvent<HTMLElement>) => { if (event.button !== 0 || gestureActive()) return; event.preventDefault(); event.stopPropagation(); event.currentTarget.focus({ preventScroll: true }); event.currentTarget.setPointerCapture(event.pointerId); scrubCapture.current = { element: event.currentTarget, pointerId: event.pointerId }; pointer.current = { x: event.clientX, y: event.clientY, shift: event.shiftKey }; setScrubbing(true); onSeek(fromPointer(event.clientX)); },
-    onPointerMove: (event: PointerEvent<HTMLElement>) => { if (scrubCapture.current?.pointerId !== event.pointerId) return; pointer.current = { x: event.clientX, y: event.clientY, shift: event.shiftKey }; onSeek(fromPointer(event.clientX)); },
-    onPointerUp: (event: PointerEvent<HTMLElement>) => { if (scrubCapture.current?.pointerId !== event.pointerId) return; onSeek(fromPointer(event.clientX)); cancelGestures(); },
-  };
-  if (composition?.graphId === graph.id) return <CompositionWorkspace key={graph.id + '/' + composition.nodeId} project={project} graph={graph} nodeId={composition.nodeId} groupId={composition.groupId} initialSelection={composition.selectedId} commit={commit} assetUrl={assetUrl} time={time} onSeek={onSeek} preview={preview} onPreviewProject={onPreviewProject} onNotice={onNotice} onActiveSelection={onActiveSelection} onTogglePlayback={onTogglePlayback}
-    onNavigate={(groupId, selectedId) => setComposition({ ...composition, groupId, selectedId })}
-    onExit={() => { setComposition(undefined); selectRoot(composition.nodeId); }}
+  const libraryActions = useStableCallbacks<Required<PerformanceLibraryActions>>({
+    resourceAdd: addResource,
+    compositionAdd: (content, assetId) => content === 'video' ? void addVideo(assetId ?? project.assets.find(asset => asset.kind === 'video')?.id, getTime()) : addVisual(content, assetId ?? (content === 'image' ? project.assets.find(asset => asset.kind === 'image')?.id : undefined)),
+    add: (type, assetId, characterId) => add(type, assetId, getTime(), undefined, characterId),
+  });
+  const previewRoots = useMemo(() => {
+    const clips = new Map<string, TimelineClip>();
+    for (const clip of model.clips) for (const action of model.actionsByNode.get(clip.nodeId) ?? []) {
+      if (action.kind === 'visual') clips.set(action.instanceId, clip);
+    }
+    const selectable = new Map<string, boolean>();
+    const canSelect = (root: string, id: string) => {
+      const clip = clips.get(root);
+      if (root !== id || !clip) return false;
+      if (!selectable.has(clip.nodeId)) {
+        const source = nodesById.get(clip.nodeId);
+        selectable.set(clip.nodeId, !!source && rawSavedBlueprintAction(source)?.kind === 'visual');
+      }
+      return selectable.get(clip.nodeId)!;
+    };
+    return { clips, canSelect };
+  }, [model, nodesById]);
+  const previewHandlers = useStableCallbacks<Required<Pick<VisualEditing, 'select' | 'open' | 'move' | 'transform'>>>({
+    select: root => { const clip = previewRoots.clips.get(root); if (clip) selectRoot(clip.nodeId); },
+    open: root => { const clip = previewRoots.clips.get(root); if (clip) openComposition(clip.nodeId); },
+    move: (root, id, patch) => { const clip = previewRoots.clips.get(root); if (clip) run('拖动画面', (draft, target) => setCompositionPose(draft, target, clip.nodeId, id, getTime(), patch)); },
+    transform: (root, id, patch) => { const clip = previewRoots.clips.get(root); if (clip) run('变换画面', (draft, target) => setCompositionPose(draft, target, clip.nodeId, id, getTime(), patch)); },
+  });
+  const previewFilter = useMemo(() => timelinePreviewFilter(model, hiddenTracks, soloTracks), [model, hiddenTracks, soloTracks]);
+  const previewEditing = useMemo<VisualEditing>(() => ({
+    ...previewHandlers, particleRegion, canSelect: previewRoots.canSelect,
+    selected: (root, id) => {
+      const nodeId = previewRoots.clips.get(root)?.nodeId;
+      if (!nodeId || !selectedIds.includes(nodeId)) return false;
+      return nestedSelection?.nodeId === nodeId ? !missingNested && nestedSelection.instanceId === id : root === id;
+    },
+    visible: root => { const clip = previewRoots.clips.get(root); return !previewFilter || (clip ? previewFilter.trackVisible(clip.trackId) : !previewFilter.isolated); },
+    isolate: !!previewFilter?.isolated, audioEnabled: previewFilter?.audioEnabled,
+  }), [previewHandlers, previewRoots, selectedIds, nestedSelection, missingNested, previewFilter, particleRegion]);
+  if (activeComposition) return <CompositionWorkspace key={graph.id + '/' + activeComposition.nodeId} laneDensity={laneDensity} project={project} graph={graph} nodeId={activeComposition.nodeId} groupId={activeComposition.groupId} sourceClip={model.clips.find(item => item.nodeId === activeComposition.nodeId)} initialSelection={activeComposition.selectedId} commit={commit} assetUrl={assetUrl} clock={clock} preview={preview} onPreviewProject={onPreviewProject} onNotice={onNotice} onActiveSelection={onActiveSelection} onTogglePlayback={onTogglePlayback}
+    onNavigate={(groupId, selectedId) => setComposition({ ...activeComposition, groupId, selectedId })}
+    onExit={() => { setComposition(undefined); selectRoot(activeComposition.nodeId); }}
     onOpenResource={id => onOpenTimeline?.(id)} />;
   if (model.reason) return <div className="performance-empty"><p>{model.reason}</p><button onClick={onBlueprint}><Workflow size={14} />打开蓝图</button></div>;
   const end = viewExtent.current.end;
-  const tickBase = Math.pow(10, Math.floor(Math.log10(Math.max(1, 60 / zoom))));
-  const tickStep = [1, 2, 5, 10].map(value => value * tickBase).find(value => value * zoom >= 60) ?? tickBase * 10;
   const toolbar = <div className="timeline-toolbar">
       <div className="timeline-tool-group" role="group" aria-label="添加内容">
-      <TimelineCreateMenu onCreate={content => content === 'video' ? void addVideo(project.assets.find(asset => asset.kind === 'video')?.id, time) : addVisual(content, content === 'image' ? project.assets.find(asset => asset.kind === 'image')?.id : undefined)} onAudio={() => void addAudio(project.assets.find(asset => asset.kind === 'audio')?.id, time)} onCommand={add} />
-      <button className="small-button" onClick={() => run('添加演出轨道', (draft, target) => arrangePerformanceTimeline(draft, target, model.clips, [...model.tracks, { id: makeId('track'), name: '轨道 ' + (model.tracks.length + 1) }]))}><Plus size={14} />轨道</button>
+      <TimelineCreateMenu onCreate={content => content === 'video' ? void addVideo(project.assets.find(asset => asset.kind === 'video')?.id, getTime()) : addVisual(content, content === 'image' ? project.assets.find(asset => asset.kind === 'image')?.id : undefined)} onAudio={() => void addAudio(project.assets.find(asset => asset.kind === 'audio')?.id, getTime())} onCommand={add} />
+      <button type="button" className="small-button" aria-label="轨道" title="添加空轨道" onClick={() => { setHideEmptyTracks(false); run('添加演出轨道', (draft, target) => arrangePerformanceTimeline(draft, target, model.clips, [...model.tracks, { id: makeId('track'), name: '轨道 ' + (model.tracks.length + 1) }])); }}><ListPlus size={17} aria-hidden="true" />轨道</button>
       </div><div className="timeline-tool-group" role="group" aria-label="编辑辅助">
-      <label><input type="checkbox" aria-label="时间轴吸附" checked={snapping} onChange={event => setSnapping(event.target.checked)} />吸附</label>
-      <label title="辅助查看旧角色指令及组合子元素的显示区间"><input type="checkbox" aria-label="显示实例生命周期" checked={showLifetimes} onChange={event => setShowLifetimes(event.target.checked)} />显示区间</label>
-      {!!selectedIds.length && <button className="small-button" onClick={makeGroup}>制作组合{selectedIds.length > 1 ? `（${selectedIds.length}）` : ''}</button>}
+      <TimelineSplitButton clock={clock} reasonAt={splitReasonAt} busy={gestureActive()} onSplit={splitMedia} />
+      {!!selectedIds.length && <button className="small-button" onClick={makeGroup}><Layers size={14} aria-hidden="true" />制作组合{selectedIds.length > 1 ? `（${selectedIds.length}）` : ''}</button>}
+      <TimelineToolToggle icon={Magnet} label="吸附" name="时间轴吸附" checked={snapping} onChange={setSnapping} title="播放头和片段靠近剪辑点时吸附；按住 Shift 暂时关闭" />
+      <TimelineToolToggle icon={ListTree} label="显示区间" name="显示实例生命周期" checked={showLifetimes} onChange={setLifetimeVisibility} title="查看角色和对象的显示区间；通过组合旁的箭头逐层展开" />
+      <LaneDensityButton {...laneDensity} />
+      {emptyTracksCollapsed && <button type="button" className="small-button" title="恢复空轨道，也可重新上下拖动片段和轨道" onClick={() => setHideEmptyTracks(false)}>显示 {emptyTrackCount} 条空轨道</button>}
       {(hiddenTracks.length > 0 || soloTracks.length > 0) && <button className="small-button" onClick={() => { setHiddenTracks([]); setSoloTracks([]); }}>恢复全部预览</button>}
-      </div><div className="timeline-tool-group timeline-view-tools" role="group" aria-label="时间轴视图"><output className="timeline-time" aria-label="当前时间">{time.toFixed(2)} 秒</output><output className="timeline-until" aria-label="时间轴完成时间" title="按所有轨道中最晚片段的结束时间自动完成">完成 {model.until.toFixed(2)} 秒</output><button className="small-button" aria-pressed={autoFit} onClick={() => { setAutoFit(true); fitTimeline(); }}>适合窗口</button><label>缩放<select aria-label="轨道缩放" value={[40, 60, 100, 160, 240].includes(zoom) ? zoom : 'custom'} onChange={event => changeZoom(Number(event.target.value))}>{![40, 60, 100, 160, 240].includes(zoom) && <option value="custom">{zoom < 1 ? zoom.toPrecision(2) : Math.round(zoom)}%</option>}{[40, 60, 100, 160, 240].map(value => <option key={value} value={value}>{value}%</option>)}</select></label></div>
+      </div><TimelineReviewTools key={reviewScope} review={review} /><div className="timeline-tool-group timeline-view-tools" role="group" aria-label="时间轴视图"><TimelineTimeOutput clock={clock} /><output className="timeline-until" aria-label="时间轴完成时间" title="按所有轨道中最晚片段的结束时间自动完成">完成 {model.until.toFixed(2)} 秒</output><TimelineZoomTools scope="root" zoom={zoom} autoFit={autoFit} onFit={() => { setAutoFit(true); fitTimeline(); }} onZoom={changeZoom} /></div>
     </div>;
-    const publicInputs = parameters || !node ? <div id="timeline-component-properties" className="timeline-public-inputs" role="region" aria-label="时间轴设置">
-      <div className="timeline-settings-heading"><strong>时间轴设置</strong>{node && <button type="button" className="small-button" onClick={() => setParameters(false)}>返回片段属性</button>}</div>
+    const publicInputs = parameters || !node ? <div id="timeline-component-properties" className="timeline-public-inputs" data-inspector-kind="timeline" role="region" aria-label="时间轴设置">
+      <TimelineInspectorHeading kind="timeline" title="时间轴概览">{node && <button type="button" className="small-button" onClick={() => setParameters(false)}>返回片段属性</button>}</TimelineInspectorHeading>
       <div className="timeline-call-names">
         <BlueprintNameField project={project} graph={graph} mode="name" commit={commit} message={onNotice} />
 
       </div>
-      <div className="timeline-duration-summary" aria-label="时间轴完成时间"><div><span>总时长</span><output>{model.until.toFixed(2)} 秒</output></div><p>最后一个片段结束时，演出自动完成。</p></div>
-      <p className="timeline-editing-hint">从左侧添加内容，再选中下方片段编辑。上方轨道显示在前面；同轨片段不能重叠。</p>
-      <details className="timeline-resource-parameters"><summary>可替换参数{graph.exposedInputs.length ? ` · ${graph.exposedInputs.length}` : ''}</summary><p className="muted">重复使用这段演出时，可替换指定的图片、文字或声音。</p>
-      {!!graph.exposedInputs.length && <div className="timeline-parameter-head"><span>参数名称</span><span>默认内容</span><span /></div>}
-      {graph.exposedInputs.length ? graph.exposedInputs.map(pin => <div key={pin.id} className="timeline-public-parameter"><input aria-label={'参数名称 ' + pin.name} value={pin.name} onChange={event => run('参数名称', (_, graph) => { graph.exposedInputs.find(item => item.id === pin.id)!.name = event.target.value; })} /><div className="timeline-parameter-default"><BlueprintParameterValue project={project} graph={graph} pin={pin} value={pin.defaultValue ?? ''} assetUrl={assetUrl} onChange={value => setInputDefault(pin.id, value)} /></div><button className="small-button danger-text" title={'移除参数 ' + pin.name} aria-label={'移除参数 ' + pin.name} onClick={() => run('取消时间轴参数', (_, target) => {
-        const inputs = target.nodes.filter(n => n.type === 'getInput' && n.properties.inputId === pin.id).map(n => n.id);
-        const links = target.links.filter(l => inputs.includes(l.fromNodeId));
-        for (const link of links) useTimelineDefault(target, link.toNodeId, link.toPinId);
-        target.nodes = target.nodes.filter(n => !inputs.includes(n.id)); target.exposedInputs = target.exposedInputs.filter(p => p.id !== pin.id);
-      })}><Trash2 size={15} /></button></div>) : <p>选中片段，在“可替换参数”中选择需要公开的内容。</p>}
-      </details>
+      <dl className="timeline-inspector-stats"><div title="按最后一个片段的结束时间计算"><dt>总时长</dt><dd><output aria-label="时间轴完成时间">{model.until.toFixed(2)} 秒</output></dd></div><div><dt>轨道</dt><dd>{model.tracks.length}</dd></div><div><dt>片段</dt><dd>{model.clips.length}</dd></div></dl>
+      <p className="timeline-editing-hint">{node ? `当前片段：${editedObject?.name ?? resolvedAudio?.name ?? node.name}` : '未选择片段'}</p>
+      <TimelinePublicParameters key={graph.id} project={project} graph={graph} assetUrl={assetUrl} onDefault={setInputDefault} onRename={renameInput} onRemove={id => run('移除时间轴变量', (_, target) => {
+        const readers = new Set(target.nodes.filter(item => item.type === 'getInput' && item.properties.inputId === id).map(item => item.id));
+        for (const link of target.links.filter(item => readers.has(item.fromNodeId))) useTimelineDefault(target, link.toNodeId, link.toPinId);
+        target.nodes = target.nodes.filter(item => !readers.has(item.id)); target.exposedInputs = target.exposedInputs.filter(item => item.id !== id);
+      }, true)} />
     </div> : null;
-    const tracks = <div className="timeline-scroll" ref={surface} tabIndex={0} aria-label="时间轴画布" data-zoom={zoom} onKeyDownCapture={scrubKey} onKeyDown={selectionKey}
+    const tracks = <div className="timeline-scroll" ref={surface} tabIndex={0} aria-label="时间轴画布" data-lane-density={laneDensity.compact ? 'compact' : 'standard'} data-zoom={zoom} onKeyDownCapture={event => { if (!splitKey(event)) scrubKey(event); }} onKeyDown={event => { if (!review.onKeyDown(event)) selectionKey(event); }}
       onScroll={event => { if (autoFit && event.currentTarget.scrollLeft > 0) setAutoFit(false); }}
       onDragOver={event => { if (['application/vns-asset', 'application/vns-character', 'application/vns-timeline-action', 'application/vnd.vns-composition-object', 'application/vns-blueprint', 'application/vns-timeline'].some(type => event.dataTransfer.types.includes(type))) { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; } }}
       onDrop={event => {
-        const trackId = (event.target as Element).closest<HTMLElement>('[data-track-id]')?.dataset.trackId ?? Array.from(surface.current?.querySelectorAll<HTMLElement>('[data-track-id]') ?? []).find(row => { const bounds = row.getBoundingClientRect(); return event.clientY >= bounds.top && event.clientY < bounds.bottom; })?.dataset.trackId;
+        const lane = (event.target as Element).closest<HTMLElement>('[data-track-id], [data-lane-owner]') ?? Array.from(event.currentTarget.querySelectorAll<HTMLElement>('.timeline-track')).find(row => {
+          const { top, bottom } = row.getBoundingClientRect(); return event.clientY >= top && event.clientY < bottom;
+        });
+        const trackId = lane?.dataset.trackId ?? lane?.dataset.laneOwner;
         const at = snap(fromPointer(event.clientX));
         const asset = project.assets.find(asset => asset.id === event.dataTransfer.getData('application/vns-asset'));
         const character = project.characters.find(character => character.id === event.dataTransfer.getData('application/vns-character'));
@@ -679,36 +903,57 @@ export function PerformanceTimeline({ project, graph, commit, assetUrl, time, on
         else if (projectGraphs(project).some(item => item.id === resourceId && (item.visualComposition || item.compositionContainer || item.timeline))) { event.preventDefault(); addResource(resourceId, at, trackId); }
         else if (['image', 'video', 'text', 'solid', 'group', 'particles'].includes(content)) { event.preventDefault(); if (content === 'video') void addVideo(project.assets.find(asset => asset.kind === 'video')?.id, at, trackId); else addVisual(content as 'image' | 'text' | 'particles' | 'solid' | 'group', content === 'image' ? project.assets.find(asset => asset.kind === 'image')?.id : undefined, at, trackId); }
       }}
-      onPointerDownCapture={event => { if (event.button !== 1 || gestureActive()) return; event.preventDefault(); event.stopPropagation(); event.currentTarget.focus({ preventScroll: true }); pan.current = { element: event.currentTarget, pointerId: event.pointerId, x: event.clientX, y: event.clientY, left: event.currentTarget.scrollLeft, top: event.currentTarget.scrollTop }; event.currentTarget.setPointerCapture(event.pointerId); }}
+      onPointerDownCapture={event => { if (gestureActive()) return; if (event.button === 0) { anchorPointerSelection(event); return; } if (event.button !== 1) return; event.preventDefault(); event.stopPropagation(); event.currentTarget.focus({ preventScroll: true }); pan.current = { element: event.currentTarget, pointerId: event.pointerId, x: event.clientX, y: event.clientY, left: event.currentTarget.scrollLeft, top: event.currentTarget.scrollTop }; event.currentTarget.setPointerCapture(event.pointerId); }}
       onPointerMoveCapture={event => { if (pan.current?.pointerId !== event.pointerId) return; event.stopPropagation(); event.currentTarget.scrollLeft = pan.current.left + pan.current.x - event.clientX; event.currentTarget.scrollTop = pan.current.top + pan.current.y - event.clientY; }}
       onPointerUpCapture={event => { if (pan.current?.pointerId === event.pointerId) { event.stopPropagation(); cancelGestures(); } }}>
-      <div className="timeline-grid" style={{ width: Math.max(320, 130 + end * zoom), '--timeline-second': zoom * tickStep + 'px' } as CSSProperties}>
-        <div className="timeline-ruler" tabIndex={0} onKeyDown={scrubKey} aria-label="时间标尺" {...scrubEvents}><span>秒</span>{Array.from({ length: Math.min(1000, Math.floor(end / tickStep) + 1) }, (_, index) => <i key={index} style={{ left: 130 + index * tickStep * zoom }}>{index * tickStep}</i>)}</div>
-        {displayedTracks.map((track, trackIndex) => <div className={'timeline-track' + (trackDrag?.id === track.id ? ' dragging-track' : '') + (!trackVisible(track.id) ? ' preview-hidden' : '')} key={track.id} data-track-id={track.id} onContextMenu={event => { event.preventDefault(); setContext({ x: event.clientX, y: event.clientY, trackId: track.id }); }} onDoubleClick={event => { if (event.target === event.currentTarget) onSeek(snap(fromPointer(event.clientX))); }}>
-          <div className="timeline-track-name"><button type="button" className="timeline-track-grip" aria-label={'拖动轨道 ' + track.name} title="拖动调整前后顺序" onPointerDown={event => {
+      <div className="timeline-grid" style={{ width: Math.max(320, 130 + end * zoom), '--timeline-second': rulerScale.spacing + 'px' } as CSSProperties}>
+        <div className="timeline-ruler" tabIndex={-1} aria-label="时间标尺" {...scrub.events}><span>轨道</span><TimelineReviewMarkers review={review} labelWidth={130} zoom={zoom} /><TimelineRulerTicks labelWidth={130} end={end} scale={rulerScale} /><TimelinePlayhead controller={scrub} label="时间轴播放头" labelWidth={130} clock={clock} zoom={zoom} extent={end} end={model.until} onSeek={onSeek} /></div>
+        {displayedTracks.map((track, trackIndex) => emptyTracksCollapsed && !clipsByTrack.has(track.id) ? null : <Fragment key={track.id}><div className={'timeline-track' + (trackDrag?.id === track.id ? ' dragging-track' : '') + (!trackVisible(track.id) ? ' preview-hidden' : '')} data-track-id={track.id} data-lane-selected={clipsByTrack.get(track.id)?.some(clip => selectedIds.includes(clip.nodeId))} onContextMenu={event => { event.preventDefault(); setContext({ x: event.clientX, y: event.clientY, trackId: track.id }); }} onDoubleClick={event => { if (event.target === event.currentTarget) onSeek(snap(fromPointer(event.clientX))); }}>
+          <div className="timeline-track-name"><button type="button" className="timeline-track-grip" disabled={emptyTracksCollapsed} aria-label={'拖动轨道 ' + track.name} title={emptyTracksCollapsed ? '显示空轨道后可调整顺序' : '拖动调整前后顺序'} onPointerDown={event => {
             if (event.button !== 0 || gestureActive()) return; event.preventDefault();
             event.currentTarget.focus({ preventScroll: true });
             // The row moves in the DOM while reordering; capture its stable scroll surface.
             const element = surface.current!; element.setPointerCapture(event.pointerId);
-            trackDragRef.current = { id: track.id, index: trackIndex, element, pointerId: event.pointerId, project }; setTrackDrag(trackDragRef.current);
-          }}><GripVertical size={14} /></button><input aria-label={'轨道名称 ' + track.name} title={track.name} value={track.name} onChange={event => run('轨道名称', (draft, graph) => arrangePerformanceTimeline(draft, graph, model.clips, model.tracks.map(item => item.id === track.id ? { ...item, name: event.target.value || '轨道' } : item)))} /><TrackPreviewControls name={track.name} hidden={hiddenTracks.includes(track.id)} solo={soloTracks.includes(track.id)} onHidden={() => setHiddenTracks(items => items.includes(track.id) ? items.filter(id => id !== track.id) : [...items, track.id])} onSolo={() => setSoloTracks(items => items.includes(track.id) ? items.filter(id => id !== track.id) : [...items, track.id])} /><span className="timeline-track-order"><button aria-label={'上移轨道 ' + track.name} title="上移：显示在前面" disabled={track.id === model.tracks[0]?.id} onClick={() => moveTrack(track.id, -1)}><ArrowUp size={12} /></button><button aria-label={'下移轨道 ' + track.name} title="下移：显示在后面" disabled={track.id === model.tracks.at(-1)?.id} onClick={() => moveTrack(track.id, 1)}><ArrowDown size={12} /></button></span></div>
-          {model.clips.filter(clip => clip.trackId === track.id).map(clip => {
-            const item = graph.nodes.find(node => node.id === clip.nodeId)!;
-            const actual = position?.clips?.find(item => item.nodeId === clip.nodeId) ?? (drag?.id === clip.nodeId && position ? { ...clip, ...position } : clip);
-            const animation = model.actionsByNode.get(item.id)?.find(a=>a.kind==='visual'||a.kind==='audioClip'||a.kind==='animate'||a.kind==='show'||a.kind==='background') ?? savedBlueprintAction(item);
-            const clipTitle = item.type === 'callFunction' ? projectGraphs(project).find(graph => graph.id === item.properties.graphId)?.name ?? item.name : animation?.kind === 'visual' || animation?.kind === 'audioClip' ? animation.name : animation?.kind === 'show' ? `${effectiveCharacter(project, animation.characterId)?.name ?? '角色'} · ${effectiveCharacter(project, animation.characterId)?.expressions.find(expression => expression.id === animation.expressionId)?.name ?? '表情'}` : animation?.kind === 'background' ? '背景 · ' + (project.assets.find(asset => asset.id === animation.assetId)?.name ?? item.name) : item.name;
+            trackDragRef.current = { id: track.id, index: trackIndex, element, pointerId: event.pointerId, project, laneTops: readLaneTops(element), scrollTop: element.scrollTop }; setTrackDrag(trackDragRef.current);
+          }}><span className="lane-index" aria-hidden="true">{String(trackIndex + 1).padStart(2, '0')}</span><GripVertical size={14} /></button>
+            <input aria-label={'轨道名称 ' + track.name} title={`${track.name} · ${clipsByTrack.get(track.id)?.length ?? 0} 个片段`} value={track.name} onChange={event => run('轨道名称', (draft, graph) => arrangePerformanceTimeline(draft, graph, model.clips, model.tracks.map(item => item.id === track.id ? { ...item, name: event.target.value || '轨道' } : item)))} />
+            <TrackPreviewControls name={track.name} hidden={hiddenTracks.includes(track.id)} solo={soloTracks.includes(track.id)} onHidden={() => setHiddenTracks(items => items.includes(track.id) ? items.filter(id => id !== track.id) : [...items, track.id])} onSolo={() => setSoloTracks(items => items.includes(track.id) ? items.filter(id => id !== track.id) : [...items, track.id])} />
+            <span className="timeline-track-order"><button aria-label={'上移轨道 ' + track.name} title="上移：显示在前面" disabled={emptyTracksCollapsed || track.id === model.tracks[0]?.id} onClick={() => moveTrack(track.id, -1)}><ArrowUp size={12} /></button><button aria-label={'下移轨道 ' + track.name} title="下移：显示在后面" disabled={emptyTracksCollapsed || track.id === model.tracks.at(-1)?.id} onClick={() => moveTrack(track.id, 1)}><ArrowDown size={12} /></button></span>
+          </div>
+          {clipsByTrack.get(track.id)?.map(clip => {
+            const item = nodesById.get(clip.nodeId)!;
+            const actual = clipPositions?.get(clip.nodeId) ?? (drag?.id === clip.nodeId && position ? { ...clip, ...position } : clip);
+            const animation = item.type === 'callFunction' ? undefined : model.actionsByNode.get(item.id)?.find(a=>a.kind==='visual'||a.kind==='audioClip'||a.kind==='animate'||a.kind==='show'||a.kind==='background') ?? savedBlueprintAction(item);
+            const called = item.type === 'callFunction' && typeof item.properties.graphId === 'string' ? graphsById.get(item.properties.graphId) : undefined;
+            const clipTitle = item.type === 'callFunction' ? called?.name ?? item.name : animation?.kind === 'visual' || animation?.kind === 'audioClip' ? animation.name : animation?.kind === 'show' ? `${effectiveCharacter(project, animation.characterId)?.name ?? '角色'} · ${effectiveCharacter(project, animation.characterId)?.expressions.find(expression => expression.id === animation.expressionId)?.name ?? '表情'}` : animation?.kind === 'background' ? '背景 · ' + (project.assets.find(asset => asset.id === animation.assetId)?.name ?? item.name) : item.name;
             const thumbnailAssetId = animation?.kind === 'visual' && animation.content === 'image' || animation?.kind === 'background' ? animation.assetId : animation?.kind === 'show' ? effectiveCharacter(project, animation.characterId)?.expressions.find(expression => expression.id === animation.expressionId)?.assetId : undefined;
-             const videoAssetId = animation?.kind === 'visual' && animation.content === 'video' ? animation.assetId : undefined;
+            const videoAssetId = animation?.kind === 'visual' && animation.content === 'video' ? animation.assetId : undefined;
             const audio = animation?.kind === 'audioClip' ? animation : undefined;
             const audioAssetId = audio?.assetId;
             const thumbnailSource = thumbnailAssetId ? assetUrl(thumbnailAssetId) : undefined;
             const keyframeTimes = animation?.kind === 'visual' ? visualKeyframeTimes(animation) : animation?.kind === 'animate' ? (() => { let at = 0; return animation.keyframes.map(frame => at += frame.duration); })() : [];
             const mediaClass = animation?.kind === 'audioClip' ? 'timeline-audio-clip ' : animation?.kind === 'visual' && animation.content === 'video' ? 'timeline-video-clip ' : '';
-            return <div key={clip.nodeId} className={'timeline-clip ' + mediaClass + (selectedIds.includes(clip.nodeId) ? 'selected' : '')} role="button" tabIndex={0} title={clipTitle + ' · ' + actual.at.toFixed(2) + '–' + (actual.at + actual.duration).toFixed(2) + ' 秒'} aria-label={clipTitle + '，开始 ' + actual.at.toFixed(2) + ' 秒'} aria-pressed={selectedIds.includes(clip.nodeId)} data-node-id={clip.nodeId} data-start={actual.at} data-duration={actual.duration} style={{ left: 130 + actual.at * zoom, width: actual.duration > 0 ? Math.max(1, actual.duration * zoom - 2) : 12, paddingInline: actual.duration * zoom < 35 ? 0 : undefined, transform: 'translateY(' + (model.tracks.findIndex(track => track.id === actual.trackId) - model.tracks.findIndex(track => track.id === clip.trackId)) * 54 + 'px)', zIndex: drag?.ids.includes(clip.nodeId) ? 5 : undefined }}
-              onKeyDown={event => { if (event.key === 'Enter' && !dragRef.current && !trackDragRef.current && !pan.current && !scrubCapture.current) { event.preventDefault(); event.stopPropagation(); void openClipEditor(item); } }}
+            const kind = called?.compositionContainer ? 'group' : timelineLaneKind(item, animation), width = actual.duration > 0 ? Math.max(1, actual.duration * zoom - 2) : 12, size = laneClipSize(width);
+            const members = called?.compositionContainer ? called.timeline?.tracks.length : animation?.kind === 'visual' && animation.content === 'group' ? animation.children?.length ?? 0 : undefined;
+            const groupHint = members === undefined ? '' : ` · ${members} 层 · 双击进入组合`;
+            const shift = (position?.laneTops?.get(actual.trackId) ?? 0) - (position?.laneTops?.get(clip.trackId) ?? 0);
+            return <div key={clip.nodeId} className={'timeline-clip ' + mediaClass + (selectedIds.includes(clip.nodeId) ? 'selected' : '')} role="button" tabIndex={0} title={clipTitle + ' · ' + actual.at.toFixed(2) + '–' + (actual.at + actual.duration).toFixed(2) + ' 秒' + groupHint} aria-label={clipTitle + '，开始 ' + actual.at.toFixed(2) + ' 秒'} aria-description={members === undefined ? undefined : `${members} 层，双击或按回车进入组合`} aria-pressed={selectedIds.includes(clip.nodeId)} data-clip-kind={kind} data-clip-size={size} data-node-id={clip.nodeId} data-start={actual.at} data-duration={actual.duration} style={{ left: 130 + actual.at * zoom, width, transform: shift ? `translateY(${shift}px)` : undefined, zIndex: drag?.ids.includes(clip.nodeId) ? 5 : undefined }}
+              onKeyDown={event => {
+                if (event.target !== event.currentTarget || event.nativeEvent.isComposing || gestureActive()) return;
+                if (timelineContextShortcut(event)) {
+                  event.preventDefault(); event.stopPropagation();
+                  const bounds = event.currentTarget.getBoundingClientRect();
+                  if (!selectedIds.includes(clip.nodeId)) selectRoot(clip.nodeId);
+                  setParameters(false); setContext({ x: bounds.left, y: bounds.bottom, trackId: track.id, nodeId: clip.nodeId, focusTarget: event.currentTarget });
+                } else if (event.key === 'Enter' || event.code === 'Space') {
+                  event.preventDefault(); event.stopPropagation(); if (event.repeat) return;
+                  if (event.code === 'Space') (event.shiftKey || event.ctrlKey || event.metaKey ? selectMultiple : selectRoot)(clip.nodeId);
+                  else void openClipEditor(item);
+                }
+              }}
               data-multiselected={selectedIds.includes(clip.nodeId)}
               onDoubleClick={event => { event.stopPropagation(); void openClipEditor(item); }}
-              onContextMenu={event => { event.preventDefault(); event.stopPropagation(); if (!selectedIds.includes(clip.nodeId)) selectRoot(clip.nodeId); setParameters(false); setContext({ x: event.clientX, y: event.clientY, trackId: track.id, nodeId: clip.nodeId }); }}
+              onContextMenu={event => { event.preventDefault(); event.stopPropagation(); if (gestureActive()) return; if (!selectedIds.includes(clip.nodeId)) selectRoot(clip.nodeId); setParameters(false); setContext({ x: event.clientX, y: event.clientY, trackId: track.id, nodeId: clip.nodeId, focusTarget: event.currentTarget }); }}
               onPointerDown={event => {
                 if (event.button !== 0 || gestureActive()) return;
                 event.preventDefault(); event.stopPropagation(); setContext(undefined); event.currentTarget.focus({ preventScroll: true });
@@ -725,12 +970,12 @@ export function PerformanceTimeline({ project, graph, commit, assetUrl, time, on
                 dragRef.current = { id: clip.nodeId, ids, clips: model.clips, project, element: event.currentTarget, pointerId: event.pointerId, x: event.clientX, y: event.clientY, scrollLeft: surface.current?.scrollLeft ?? 0, ...initial, mode, sourceDuration: media?.sourceDuration };
                 positionRef.current = initial; setDrag(dragRef.current); setPosition(initial);
               }}
-              onPointerMove={event => { if (dragRef.current?.id !== clip.nodeId || dragRef.current.pointerId !== event.pointerId) return; pointer.current = { x: event.clientX, y: event.clientY, shift: event.shiftKey }; updateDrag(); }}
+              onPointerMove={event => { if (dragRef.current?.id !== clip.nodeId || dragRef.current.pointerId !== event.pointerId) return; pointer.current = { x: event.clientX, y: event.clientY, shift: event.shiftKey }; dragFrame.schedule(); }}
               onPointerUp={event => {
                 const current = dragRef.current; if (current?.id !== clip.nodeId || current.pointerId !== event.pointerId) return;
-                pointer.current = { x: event.clientX, y: event.clientY, shift: event.shiftKey }; updateDrag();
+                pointer.current = { x: event.clientX, y: event.clientY, shift: event.shiftKey }; dragFrame.flush();
                 const next = positionRef.current; if (!next) return;
-                cancelGestures();
+                cancelGestures(!current.moved);
                 if (!current.moved) return;
                 const clips = next.clips ?? model.clips.map(item => item.nodeId === clip.nodeId ? { ...item, at: next.at, duration: next.duration, trackId: next.trackId } : item);
                 if (current.mode === 'move') arrangeSelection(clips);
@@ -738,10 +983,9 @@ export function PerformanceTimeline({ project, graph, commit, assetUrl, time, on
                 else if (current.mode === 'fadeIn' || current.mode === 'fadeOut') { const key = current.mode; if (next[key] !== current[key]) editNode((target, _, targetGraph) => patchMediaFade(targetGraph, target, key, next[key] ?? 0), clip.nodeId, true); }
               }}>
               {audioAssetId && <AudioWaveform url={assetUrl(audioAssetId)} offset={drag?.id === clip.nodeId ? position?.offset ?? audio.offset : audio.offset} duration={actual.duration} start={actual.at} />}
-              {audioAssetId && actual.duration * zoom > 55 && <Music2 className="timeline-audio-icon" size={14} />}
-              {videoAssetId && <TimelineVideoThumbnail src={assetUrl(videoAssetId)} offset={(drag?.id === clip.nodeId ? position?.offset : undefined) ?? (animation?.kind === 'visual' ? animation.mediaOffset : 0)} />}
+              {videoAssetId && <TimelineVideoThumbnail src={assetUrl(videoAssetId)} offset={(drag?.id === clip.nodeId ? position?.offset : undefined) ?? (animation?.kind === 'visual' ? animation.mediaOffset : 0)} duration={actual.duration} loop={animation?.kind === 'visual' && animation.loop} start={actual.at} />}
               {thumbnailSource && <span className="timeline-clip-thumbnails" aria-hidden="true" data-thumbnail-asset={thumbnailAssetId} style={{ backgroundImage: `url(${JSON.stringify(thumbnailSource)})` }} />}
-               <span>{clipTitle}</span><small>{actual.duration ? actual.duration.toFixed(2) + 's' : '触发'}</small>{(() => {
+              <LaneClipCaption kind={kind} name={clipTitle} duration={actual.duration} size={size} members={members} />{(() => {
                 const media = animation?.kind === 'audioClip' || animation?.kind === 'visual' && animation.content === 'video';
                 const fadeIn = Math.min(actual.duration, (drag?.id === clip.nodeId ? position?.fadeIn : undefined) ?? (media ? animation.fadeIn ?? 0 : 0));
                 const fadeOut = Math.min(actual.duration, (drag?.id === clip.nodeId ? position?.fadeOut : undefined) ?? (media ? animation.fadeOut ?? 0 : 0));
@@ -767,10 +1011,10 @@ export function PerformanceTimeline({ project, graph, commit, assetUrl, time, on
               })}
             </div>;
           })}
-        </div>)}
-        {showLifetimes && lifetimes.map((row, index) => <div className="timeline-track lifetime-track" key={`${row.nodeId}-${index}`} aria-label={`实例生命周期 ${row.name}`}>
-          <button type="button" className="lifetime-label" title={row.name + ' · 点击详细编辑'} aria-label={'详细编辑 ' + row.name} style={{ paddingLeft: 6 + (row.depth ?? 0) * 10 }} onClick={() => openDetails(row.nodeId, row.objectPath?.length ? row.instanceId : undefined)}>{row.depth ? '↳ ' : row.kind === 'actor' ? '角色 · ' : '对象 · '}{row.name}</button>
-          <LifetimeSpan context={project} row={row} zoom={zoom} onSelect={() => selectObject(row.nodeId, row.objectPath?.length ? row.instanceId : undefined)} onOpen={() => openComposition(row.nodeId, row.objectPath?.length ? row.instanceId : undefined)} onEdit={row.objectPath?.length && !graph.links.some(link => link.toNodeId === row.nodeId && link.toPinId.startsWith('object_')) ? (delta, resizing) => run('调整子对象显示区间', (draft, target) => {
+        </div>
+        {showLifetimes && lifetimesByTrack.get(track.id)?.map(lane => { const { row } = lane; return <div className="timeline-track lifetime-track" data-lane-owner={track.id} data-node-id={row.nodeId} key={lane.key} aria-label={`实例生命周期 ${row.name}`}>
+          <TimelineLifetimeHead lane={lane} expanded={expandedLifetimes.has(lane.key)} onToggle={() => toggleLifetime(lane)} onOpenDetails={() => selectLifetime(row, true)} />
+          <LifetimeSpan context={project} row={row} zoom={zoom} onSelect={afterEdit => selectLifetime(row, false, afterEdit)} onOpen={() => openComposition(row.nodeId, row.objectPath?.length ? row.instanceId : undefined)} onEdit={row.objectPath?.length && !graph.links.some(link => link.toNodeId === row.nodeId && link.toPinId.startsWith('object_')) ? (delta, resizing) => run('调整子对象显示区间', (draft, target) => {
             editTimelineVisualLifetime(draft, target, row.nodeId, row.instanceId, delta, resizing);
           }) : row.kind === 'visual' && !row.objectPath?.length ? (delta, resizing) => {
             const duration = Math.max(.05, row.until - row.at + delta);
@@ -780,111 +1024,95 @@ export function PerformanceTimeline({ project, graph, commit, assetUrl, time, on
             if (resizing) run('调整角色结束时间', (draft, target) => { setTimelineActorEnd(draft, target, row.nodeId, Math.max(row.at, row.until + delta)); });
             else run('移动角色生命周期', (draft, target) => { moveTimelineActorLifetime(draft, target, row.nodeId, Math.max(0, row.at + delta)); });
           } : undefined} />
-        </div>)}
-        {propertyTargets.flatMap(target => Object.entries(target.resolved.action.curves ?? {}).map(([key, frames]) => frames?.length ? <div key={`${propertyKey(target.identity)}/${key}`} data-property-owner={propertyKey(target.identity)} className="timeline-track property-curve-track" aria-label={`属性轨道 ${visualCurveFields[key as VisualCurveProperty][0]}`}>
+        </div>; })}
+        {propertyTargets.filter(target => target.clip.trackId === track.id).flatMap(target => Object.entries(target.resolved.action.curves ?? {}).map(([key, frames]) => frames?.length ? <div key={`${propertyKey(target.identity)}/${key}`} data-lane-owner={track.id} data-property-owner={propertyKey(target.identity)} className="timeline-track property-curve-track" aria-label={`属性轨道 ${visualCurveFields[key as VisualCurveProperty][0]}`}>
           <span className="lifetime-label" title={`${target.name} · ${visualCurveFields[key as VisualCurveProperty][0]}`}>{target.name} · {visualCurveFields[key as VisualCurveProperty][0]}</span>
-          <PropertyFrameTimeline context={project} frames={frames} duration={target.clip.duration} label={visualCurveFields[key as VisualCurveProperty][0]} start={target.resolved.at} zoom={zoom} onSeek={onSeek} onChange={frames => editNode(source => {
+          <PropertyFrameTimeline context={project} frames={frames} duration={target.clip.duration} label={visualCurveFields[key as VisualCurveProperty][0]} start={target.resolved.at} zoom={zoom} onSeek={onSeek} onChange={frames => editNode((source, draft, graph) => {
             const action = actionSchema.parse(JSON.parse(String(source.properties.action)));
             if (action.kind !== 'visual' && action.kind !== 'animate') return;
             if (action.kind === 'visual') {
               let object = action; for (const index of target.path) object = object.children![index];
-              object.curves = { ...object.curves };
-              if (frames.length) object.curves[key as VisualCurveProperty] = frames.map(frame => ({ ...frame, at: frame.at / target.resolved.scale, value: key === 'rippleSpeed' ? frame.value * target.resolved.scale : frame.value }));
-              else delete object.curves[key as VisualCurveProperty];
+              setCompositionCurve(draft, graph, source.id, object.instanceId, key as VisualCurveProperty, frames);
+              return;
             } else { action.curves = { ...action.curves }; if (frames.length) action.curves[key as keyof typeof action.curves] = frames; else delete action.curves[key as keyof typeof action.curves]; }
             source.properties.action = JSON.stringify(action);
           }, target.identity.nodeId)} />
         </div> : null))}
-        {entranceTargets.map(target => <div key={propertyKey(target.identity) + '/entrance/' + target.key} data-property-owner={propertyKey(target.identity)} className="timeline-track property-curve-track entrance-offset-track" aria-label={'入场偏移轨道 ' + entranceOffsetFields[target.key][0]}>
+        {entranceTargets.filter(target => target.clip.trackId === track.id).map(target => <div key={propertyKey(target.identity) + '/entrance/' + target.key} data-lane-owner={track.id} data-property-owner={propertyKey(target.identity)} className="timeline-track property-curve-track entrance-offset-track" aria-label={'入场偏移轨道 ' + entranceOffsetFields[target.key][0]}>
           <span className="lifetime-label" title={target.source.name + ' · ' + entranceOffsetFields[target.key][0]}>{target.source.name} · {entranceOffsetFields[target.key][0]}</span>
           <PropertyFrameTimeline context={project} frames={target.frames} duration={target.clip.entranceDuration ?? target.clip.duration} label={entranceOffsetFields[target.key][0]} start={target.clip.at} zoom={zoom} onSeek={onSeek} onChange={frames => editNode(source => setMoveOffsetTimelineFrames(source, target.key, target.clip.entranceDuration ?? target.clip.duration, frames), target.identity.nodeId)} />
         </div>)}
-        {afterTargets.map(target=><div key={propertyKey(target.identity)+'/after/'+target.key} data-property-owner={propertyKey(target.identity)} className="timeline-track property-curve-track after-offset-track" aria-label={'入场后轨道 '+entranceOffsetFields[target.key][0]}>
+        {afterTargets.filter(target => target.clip.trackId === track.id).map(target=><div key={propertyKey(target.identity)+'/after/'+target.key} data-lane-owner={track.id} data-property-owner={propertyKey(target.identity)} className="timeline-track property-curve-track after-offset-track" aria-label={'入场后轨道 '+entranceOffsetFields[target.key][0]}>
           <span className="lifetime-label">{target.source.name} · 入场后{entranceOffsetFields[target.key][0]}</span>
-          <PropertyFrameTimeline context={project} frames={target.frames} duration={afterOffsetDuration(nodeAfterOffsets(target.source))} label={'入场后'+entranceOffsetFields[target.key][0]} start={target.clip.at+(target.clip.entranceDuration ?? target.clip.duration)} zoom={zoom} onSeek={onSeek} onChange={frames=>editNode(source=>{const moved=frames.findIndex((frame,i)=>frame.at!==target.frames[i].at);setAfterOffsetCurve(source,target.key,moved<0?frames:[...frames.filter((_,i)=>i!==moved),frames[moved]]);},target.identity.nodeId)} />
+          <PropertyFrameTimeline context={project} frames={target.frames} duration={target.duration} label={'入场后'+entranceOffsetFields[target.key][0]} start={target.clip.at+(target.clip.entranceDuration ?? target.clip.duration)} zoom={zoom} onSeek={onSeek} onChange={frames=>editNode(source=>{const moved=frames.findIndex((frame,i)=>frame.at!==target.frames[i].at);setAfterOffsetCurve(source,target.key,moved<0?frames:[...frames.filter((_,i)=>i!==moved),frames[moved]]);},target.identity.nodeId)} />
         </div>)}
-        <div className="timeline-playhead" style={{ left: 130 + time * zoom }} role="slider" tabIndex={0} aria-label="时间轴播放头" aria-valuemin={0} aria-valuemax={end} aria-valuenow={Number(time.toFixed(3))} {...scrubEvents} onKeyDown={event => { scrubKey(event); if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) { event.preventDefault(); onSeek(event.key === 'Home' ? 0 : event.key === 'End' ? model.until : Math.max(0, time + (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 1 : .05))); } }}><span className="timeline-playhead-grip" aria-hidden="true" /></div>
+        </Fragment>)}
+        <TimelinePlayheadLine className="timeline-playhead" labelWidth={130} clock={clock} zoom={zoom} />
+        <div key={reviewScope} ref={scrub.hoverRef} className="timeline-scrub-guide" aria-hidden="true" hidden />
       </div>
     </div>;
     const trackPlacement = node && clip && !isNested && <details className="timeline-clip-placement"><summary>所在轨道：{model.tracks.find(track => track.id === clip.trackId)?.name}</summary><label>移动到轨道<select aria-label="片段所在轨道" value={clip.trackId} onChange={event => arrange(model.clips.map(item => item.nodeId === node.id ? { ...item, trackId: event.target.value } : item))}>{model.tracks.map(track => <option key={track.id} value={track.id}>{track.name}</option>)}</select></label></details>;
     const contextNode = graph.nodes.find(item => item.id === context?.nodeId);
     const contextAction = contextNode && rawSavedBlueprintAction(contextNode);
     const contextGroup = contextAction?.kind === 'visual' && contextAction.content === 'group' ? contextAction : undefined;
-    const inspector = <>{context && <TimelineContextMenu point={context} label={context.nodeId ? '片段右键菜单' : '轨道右键菜单'}>
+    const inspectorKind: TimelineInspectorKind = selectedIds.length > 1 ? 'multiple' : editedObject ? visualLaneKind(editedObject) : isNested ? 'unavailable' : node ? timelineLaneKind(node, selectedAction) : 'timeline';
+    const editAudio = (patch: Partial<AudioClip>) => {
+      if (!clip) return;
+      editNode((target, draft, targetGraph) => {
+        patchAudioClipNode(target, patch);
+        const resolved = timelineNodeActions(draft, targetGraph, target).find(action => action.kind === 'audioClip');
+        if (resolved && !targetGraph.links.some(link => link.toNodeId === target.id && link.toPinId === 'clip_duration')) {
+          const duration = trimTimelineClip({ ...clip, duration: resolved.duration }, model.clips).duration;
+          if (duration < resolved.duration) patchAudioClipNode(target, { duration });
+        }
+      });
+    };
+    const inspectorTitle = inspectorKind === 'multiple' ? `已选择 ${selectedIds.length} 个片段` : inspectorKind === 'unavailable' ? '子对象不可用' : inspectorKind === 'timeline' ? '时间轴概览' : editedObject || resolvedAudio ? laneTypes[inspectorKind][0] + '片段' : node?.name ?? '';
+    const inspector = <>{context && <TimelineContextMenu point={context} onClose={() => setContext(undefined)} label={context.nodeId ? '片段右键菜单' : '轨道右键菜单'}>
       {context.nodeId ? <ClipMenuItems onSeek={() => { const target = model.clips.find(c => c.nodeId === context.nodeId); if (target) onSeek(target.at); setContext(undefined); }} onProperties={() => openDetails(context.nodeId!)} onDuplicate={duplicate} onGroup={makeGroup} onEnter={contextNode && (contextGroup || timelineForNode(project, contextNode)) ? () => { void openClipEditor(contextNode); setContext(undefined); } : undefined} onSave={contextNode && contextGroup ? () => saveGroup(contextNode.id, contextGroup.instanceId) : undefined} onRemove={() => { remove(); setContext(undefined); }} /> : <>
         <button role="menuitem" autoFocus onClick={() => { const input = Array.from(surface.current?.querySelectorAll<HTMLInputElement>('.timeline-track-name input') ?? []).find(input => input.closest<HTMLElement>('[data-track-id]')?.dataset.trackId === context.trackId); setContext(undefined); input?.focus(); input?.select(); }}>重命名轨道</button>
+        {emptyTrackCount > 0 && clipsByTrack.size > 0 && <button role="menuitem" onClick={() => { setHideEmptyTracks(!emptyTracksCollapsed); setContext(undefined); }}>{emptyTracksCollapsed ? '显示全部空轨道' : '暂时隐藏空轨道'}</button>}
         <button role="menuitem" disabled={!model.clips.some(c => c.trackId === context.trackId)} onClick={() => { if (arrange(model.clips.filter(c => c.trackId !== context.trackId))) selectRoot(undefined); setContext(undefined); }}>清空轨道片段</button>
         <button role="menuitem" disabled={model.tracks.length <= 1} className="danger-text" onClick={() => { if (run('删除轨道及片段', (draft, target) => arrangePerformanceTimeline(draft, target, model.clips.filter(c => c.trackId !== context.trackId), model.tracks.filter(t => t.id !== context.trackId)))) selectRoot(undefined); setContext(undefined); }}>删除轨道及其片段</button>
       </>}
     </TimelineContextMenu>}{publicInputs}
-     {node && clip && !parameters && <section id="timeline-clip-properties" ref={inspectorElement} tabIndex={-1} className="timeline-inspector" role="region" aria-label="演出片段参数">
-      <header><strong>{selectedIds.length > 1 ? `已选择 ${selectedIds.length} 个片段` : editedObject ? ({ image: editedObject.characterId ? '角色' : '图片', video: '视频', text: '文字', group: '组合', solid: '色块', particles: '粒子' }[editedObject.content]) + '片段' : resolvedAudio ? '音频片段' : isNested ? '子对象不可用' : node.name}</strong><div className="spacer" />{!isNested && selectedIds.length <= 1 && <button className="icon-button danger-text" aria-label="删除片段" title="删除片段" onClick={remove}><Trash2 size={15} /></button>}</header>
-      {selectedIds.length > 1 ? <div className="timeline-selection-summary"><p>拖动任一已选片段可一起移动。要改内容或动画，请先单选片段。</p><div><button type="button" className="small-button" onClick={duplicate}>复制所选片段</button><button type="button" className="small-button" onClick={makeGroup}>制作组合</button><button type="button" className="small-button danger-text" onClick={remove}>删除所选片段</button><button type="button" className="small-button" onClick={() => selectRoot(node.id)}>只选当前片段</button></div></div> : <>
+     {node && clip && !parameters && <section id="timeline-clip-properties" ref={inspectorElement} tabIndex={-1} className="timeline-inspector" data-inspector-kind={inspectorKind} role="region" aria-label="演出片段参数">
+      <TimelineInspectorHeading kind={inspectorKind} title={inspectorTitle} name={selectedIds.length > 1 || isNested ? undefined : editedObject ? { label: '片段名称', value: editedObject.name, maxLength: 120, onChange: name => editNode(target => patchVisualClipNode(target, { name })) } : resolvedAudio ? { label: '音频片段名称', value: resolvedAudio.name, onChange: name => editAudio({ name }) } : undefined}>
+        {!isNested && selectedIds.length <= 1 && <button className="icon-button danger-text" aria-label="删除片段" title="删除片段" onClick={remove}><Trash2 size={15} /></button>}
+      </TimelineInspectorHeading>
+      {selectedIds.length > 1 ? <div className="timeline-selection-summary" role="group" aria-label="多选片段操作"><div><button type="button" className="small-button" onClick={duplicate}>复制所选片段</button><button type="button" className="small-button" onClick={makeGroup}>制作组合</button><button type="button" className="small-button danger-text" onClick={remove}>删除所选片段</button><button type="button" className="small-button" onClick={() => selectRoot(node.id)}>只选当前片段</button></div></div> : <>
       {propertyIdentity && (Object.keys(propertyAction?.curves ?? {}).length > 0 || entranceSelected) && <button aria-pressed={pinnedProperties.some(item => propertyKey(item) === propertyKey(propertyIdentity))} onClick={() => setPinnedProperties(items => items.some(item => propertyKey(item) === propertyKey(propertyIdentity)) ? items.filter(item => propertyKey(item) !== propertyKey(propertyIdentity)) : [...items, propertyIdentity])}>保留属性轨道</button>}
       {!!pinnedProperties.length && <button onClick={() => setPinnedProperties([])}>取消保留所有属性轨道</button>}
-      {editedObject && !isNested && <label className="timeline-clip-identity">名称<input aria-label="片段名称" value={editedObject.name} onChange={event => editNode(target => patchVisualClipNode(target, { name: event.target.value }))} /></label>}
-      {!isNested && !resolvedAudio && <div className="timeline-timing-fields"><label>开始（秒）<NumberInput aria-label="片段开始秒数" min={0} value={clip.at} step={.05} onChange={event => arrange(model.clips.map(item => item.nodeId === node.id ? { ...item, at: Number(event.target.value) } : item))} /></label>{editedObject && <label>时长（秒）<NumberInput aria-label="片段显示时长" min={.05} step={.1} value={clip.duration} onChange={event => { const next = trimTimelineClip({ ...clip, duration: Math.max(.05, Number(event.target.value)) }, model.clips); resize(next.duration, model.clips.map(item => item.nodeId === node.id ? next : item)); }} /></label>}</div>}
+      {!isNested && !resolvedAudio && <div className="timeline-timing-fields"><label>开始（秒）<NumberInput aria-label="片段开始秒数" min={0} value={clip.at} step={.05} onChange={event => arrange(model.clips.map(item => item.nodeId === node.id ? { ...item, at: Number(event.target.value) } : item))} /></label>{editedObject && <TimelineVariableTarget key={node.id} fieldKey="duration" action={visualVariables?.variableAction('duration')}><label><span>时长（秒）</span><NumberInput aria-label="片段显示时长" disabled={visualVariables?.parameterIndex.computed.has('object_duration')} min={.05} step={.1} value={clip.duration} onChange={event => { const next = trimTimelineClip({ ...clip, duration: Math.max(.05, Number(event.target.value)) }, model.clips); resize(next.duration, model.clips.map(item => item.nodeId === node.id ? next : item)); }} /></label></TimelineVariableTarget>}</div>}
       {!resolvedAudio && trackPlacement}
       {node.type === 'showCharacter' && <button className="small-button" onClick={() => { const added = run('添加实例关键帧', (draft, target) => addTimelineActorAnimation(draft, target, node.id)); if (added) selectRoot(added.value); }}>添加实例关键帧</button>}
       {(node.type === 'showChapter' || timelineForNode(project, node)) && <button className="small-button" disabled={generatingChapter} onClick={() => void openClipEditor(node)}>编辑内部时间轴</button>}
       {selectedAction?.kind === "show" && <ActionEditor project={project} action={selectedAction} entranceOffsets={false} onChange={action => editNode(target => { target.properties.action = JSON.stringify(action); })} />}
-      {!isNested && <EntranceOffsetsEditor node={node} edit={editNode} start={clip.at} duration={clip.entranceDuration ?? clip.duration} onSeek={onSeek} />}
-      {resolvedAudio && <TimelineAudioClipEditor key={node.id} project={project} clip={resolvedAudio} assetUrl={assetUrl} timelinePlacement={{ at: clip.at, onStartChange: at => arrange(model.clips.map(item => item.nodeId === node.id ? { ...item, at } : item)), trackControl: trackPlacement }} linked={new Set(graph.links.filter(l => l.toNodeId === node.id).map(l => l.toPinId))} onChange={patch => editNode((target,draft,targetGraph) => {
-        patchAudioClipNode(target,patch);
-        const resolved = timelineNodeActions(draft,targetGraph,target).find(a=>a.kind==='audioClip');
-        if (resolved && !targetGraph.links.some(l=>l.toNodeId===target.id&&l.toPinId==='clip_duration')) {
-          const duration = trimTimelineClip({ ...clip, duration: resolved.duration }, model.clips).duration;
-          if (duration < resolved.duration) patchAudioClipNode(target,{duration});
-        }
-      })} />}
+      {entranceSelected && <EntranceOffsetsEditor node={node} edit={editNode} start={clip.at} duration={clip.entranceDuration ?? clip.duration} onSeek={onSeek} />}
+      {resolvedAudio && <TimelineAudioClipEditor key={node.id} project={project} clip={resolvedAudio} assetUrl={assetUrl} timelinePlacement={{ at: clip.at, onStartChange: at => arrange(model.clips.map(item => item.nodeId === node.id ? { ...item, at } : item)), trackControl: trackPlacement }} linked={new Set(graph.links.filter(link => link.toNodeId === node.id).map(link => link.toPinId))} onExpose={exposeNodeVariable} onChange={editAudio} />}
       {selectedAction?.kind === 'animate' && <TimelineKeyframes project={project} action={selectedAction} start={clip.at} onSeek={onSeek} onChange={action => editNode(node => { node.properties.action = JSON.stringify(action); })} />}
       {isNested && <div className="field-row"><strong>子对象：{editedObject?.name ?? '已移除或标识重复'}</strong><button onClick={() => openDetails(node.id)}>返回外层组合</button></div>}
-      {visualView && <VisualClipInspector key={node.id + '/' + visualView.object.instanceId} project={project} graph={graph} view={visualView} assetUrl={assetUrl} time={time} onSeek={onSeek}
+      {visualView && visualVariables && <VisualClipInspector key={node.id + '/' + visualView.object.instanceId} project={project} graph={graph} view={visualView} {...visualVariables} assetUrl={assetUrl} clock={clock} onSeek={onSeek}
+        onRegionTabChange={onRegionTabChange} onRegionChange={onRegionChange}
         onChange={patch => run('编辑片段属性', (draft, target) => patchCompositionObject(draft, target, node.id, visualView.object.instanceId, patch))}
-        onPose={(key, value) => run('编辑画面变换', (draft, target) => setCompositionPose(draft, target, node.id, visualView.object.instanceId, time, { [key]: value }))}
-        onKeyframe={key => run('切换属性关键帧', (draft, target) => toggleCompositionKeyframe(draft, target, node.id, visualView.object.instanceId, time, key))}
+        onPose={(key, value) => run('编辑画面变换', (draft, target) => setCompositionPose(draft, target, node.id, visualView.object.instanceId, getTime(), { [key]: value }))}
+        onKeyframe={key => run('切换属性关键帧', (draft, target) => toggleCompositionKeyframe(draft, target, node.id, visualView.object.instanceId, getTime(), key))}
         onEffects={next => run('编辑片段动画与效果', (draft, target) => editCompositionEffects(draft, target, node.id, visualView.object.instanceId, next))}
-        onParameterValue={(field, value) => run('编辑片段参数', (draft, target) => setCompositionField(draft, target, node.id, visualView.object.instanceId, field.path, value))}
-        onExpose={(field, existingId) => run('公开片段参数', (draft, target) => { if (visualView.path.length) { exposeCompositionProperty(draft, target, node.id, visualView.trail.at(-2)!.instanceId, visualView.object.instanceId, field.path, field.name, field.type as 'number' | 'string' | 'boolean' | 'asset', field.value, existingId); } else { const input = performanceInputs(target).find(input => input.nodeId === node.id && input.pinId === 'object_' + field.key)!; let name = field.name, index = 2; while (target.exposedInputs.some(pin => pin.name === name)) name = field.name + ' ' + index++; exposePerformanceInputs(target, [{ ...input, name }]); } })}
-        onRemoveParameter={id => run('移除组合参数', (draft, target) => removeCompositionParameter(draft, target, node.id, visualView.object.instanceId, id))}
-        onRenameParameter={(id, name) => run('组合参数名称', (draft, target) => renameCompositionParameter(draft, target, node.id, visualView.object.instanceId, id, name))}
+        onParameterValue={(field, value) => run('编辑片段属性', (draft, target) => setCompositionField(draft, target, node.id, visualView.object.instanceId, field.path, value))}
+        onRemoveParameter={id => run('移除组合变量', (draft, target) => removeCompositionParameter(draft, target, node.id, visualView.object.instanceId, id))}
+        onRenameParameter={(id, name) => run('重命名组合变量', (draft, target) => renameCompositionParameter(draft, target, node.id, visualView.object.instanceId, id, name))}
         onOpen={() => visualView.object.compositionId ? onOpenTimeline?.(visualView.object.compositionId) : openComposition(node.id, visualView.object.instanceId)} onSave={() => saveGroup()}
         onResource={() => onOpenTimeline?.(visualView.object.compositionId!)} onDetach={() => run('转为本地组合', (draft, target) => detachCompositionResource(draft, target, node.id, visualView.object.instanceId))}
-        onGlyphParticles={() => { const result = run('生成字形粒子', (draft, target) => { const groupedId = groupTimelineSelection(draft, target, [node.id]); const root = rawSavedBlueprintAction(target.nodes.find(item => item.id === groupedId)!) as VisualObject; const id = addCompositionGlyphParticles(draft, target, groupedId, root.instanceId, visualView.object.instanceId); return { groupedId, groupId: root.instanceId, id }; }); if (result) setComposition({ graphId: graph.id, nodeId: result.value.groupedId, groupId: result.value.groupId, selectedId: result.value.id }); }} />}
+        onGlyphParticles={() => { const result = run('生成字形粒子', (draft, target) => { const groupedId = groupTimelineSelection(draft, target, [node.id]); const root = rawSavedBlueprintAction(target.nodes.find(item => item.id === groupedId)!) as VisualObject; const id = addCompositionGlyphParticles(draft, target, groupedId, root.instanceId, visualView.object.instanceId); return { groupedId, groupId: root.instanceId, id }; }); if (result) setComposition({ projectId: project.id, graphId: graph.id, nodeId: result.value.groupedId, groupId: result.value.groupId, selectedId: result.value.id }); }} />}
       {!isNested && !editedObject && !resolvedAudio && <BlueprintNodeFields project={project} graph={graph} node={node} edit={editNode} />}
-      {!isNested && !editedObject && <details className="timeline-clip-parameters"><summary>可替换参数</summary><p className="muted">需要重复使用这段演出时，再把指定内容设为参数。</p>{node.pins.filter(pin => pin.direction === 'input' && pin.dataType !== 'exec' && !['wait', 'layer'].includes(pin.id)).map(pin => {
-        const link = graph.links.find(link => link.toNodeId === node.id && link.toPinId === pin.id);
-        const input = graph.nodes.find(item => item.id === link?.fromNodeId), exposed = input?.type === 'getInput' ? graph.exposedInputs.find(pin => pin.id === input.properties.inputId) : undefined;
-        return <div key={pin.id} className="timeline-parameter"><span>{pin.name}</span>{exposed ? <BlueprintParameterValue project={project} graph={graph} pin={exposed} value={exposed.defaultValue ?? ''} assetUrl={assetUrl} onChange={value => setInputDefault(exposed.id, value)} /> : link ? <button onClick={onBlueprint}>由蓝图连线控制</button> : <BlueprintInlineValue project={project} graph={graph} node={node} pin={pin} edit={editNode} />}
-          <button className={'small-button ' + (pin.dataType === 'asset' ? 'timeline-asset-parameter-button' : '')} disabled={!!link && !exposed} onContextMenu={event => { if (exposed) { event.preventDefault(); setRenamingParameter(exposed.id); } }} title={exposed ? '点击取消参数；右键重命名：' + exposed.name : '把此项作为时间轴组件的输入；调用时可以传入本次需要的素材'} onClick={() => exposed ? run('取消时间轴参数', (_, graph) => useTimelineDefault(graph, node.id, pin.id)) : run('公开演出参数', (_, graph) => {
-            const field = performanceInputs(graph).find(field => field.nodeId === node.id && field.pinId === pin.id)!;
-            let name = field.name, index = 2; while (graph.exposedInputs.some(pin => pin.name === name)) name = field.name + ' ' + index++;
-            exposePerformanceInputs(graph, [{ ...field, name }]);
-          })}>{exposed ? exposed.name : pin.dataType === 'asset' ? '设为素材参数' : '设为参数'}</button>{exposed && renamingParameter === exposed.id && <input autoFocus aria-label="重命名时间轴参数" defaultValue={exposed.name} onBlur={event => { const name = event.target.value.trim(); if (name) run('重命名时间轴参数', (_, target) => { target.exposedInputs.find(p => p.id === exposed.id)!.name = name; }); setRenamingParameter(undefined); }} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); if (event.key === 'Escape') { event.currentTarget.value = exposed.name; event.currentTarget.blur(); } }} />} 
-        </div>;
-      })}</details>}
+      {!isNested && !editedObject && <TimelineNodeParameters key={'parameters:' + node.id} project={project} graph={graph} node={node} assetUrl={assetUrl} edit={editNode} onDefault={setInputDefault} onRename={renameInput} onBlueprint={onBlueprint}
+        onDisconnect={pinId => run('解除时间轴变量关联', (_, target) => useTimelineDefault(target, node.id, pinId), true)} onExpose={exposeNodeVariable} />}
       </>}
     </section>}
   </>;
-  const rootNodes = new Map(model.clips.flatMap(clip => (model.actionsByNode.get(clip.nodeId) ?? []).flatMap(action => action.kind === 'visual' ? [[action.instanceId, clip] as const] : [])));
-  const hiddenActions = model.clips.filter(clip => !trackVisible(clip.trackId)).flatMap(clip => model.actionsByNode.get(clip.nodeId) ?? []);
-  const previewActions = [...model.clips].filter(clip => clip.at <= time).sort((a, b) => a.at - b.at).flatMap(clip => (model.actionsByNode.get(clip.nodeId) ?? []).map(action => ({ action, visible: trackVisible(clip.trackId) })));
-  const backgroundTrack = previewActions.filter(item => item.action.kind === 'background').at(-1);
-  return preview ? <CompositionEditingContext.Provider value={{
-    canSelect: (root, id) => root === id && !!rootNodes.get(root) && rawSavedBlueprintAction(graph.nodes.find(node => node.id === rootNodes.get(root)!.nodeId)!)?.kind === 'visual',
-    selected: (root, id) => root === id && selectedIds.includes(rootNodes.get(root)?.nodeId ?? ''),
-    select: root => { const clip = rootNodes.get(root); if (clip) selectRoot(clip.nodeId); },
-    open: root => { const clip = rootNodes.get(root); if (clip) openComposition(clip.nodeId); },
-    move: (root, id, patch) => { const clip = rootNodes.get(root); if (clip) run('拖动画面', (draft, target) => setCompositionPose(draft, target, clip.nodeId, id, time, patch)); },
-    transform: (root, id, patch) => { const clip = rootNodes.get(root); if (clip) run('变换画面', (draft, target) => setCompositionPose(draft, target, clip.nodeId, id, time, patch)); },
-    visible: root => { const clip = rootNodes.get(root); return clip ? trackVisible(clip.trackId) : !soloTracks.length; },
-    isolate: !!soloTracks.length,
-    backgroundVisible: backgroundTrack?.visible ?? !soloTracks.length,
-    actorVisible: (characterId, instanceId) => previewActions.filter(item => item.action.kind === 'show' && actorKey(item.action) === actorKey({ characterId, instanceId })).at(-1)?.visible ?? !soloTracks.length,
-    audioEnabled: (key, assetId) => !hiddenActions.some(action => action.kind === 'audioClip' ? key.startsWith('clip:' + action.instanceId) : (action.kind === 'music' || action.kind === 'sound') && action.assetId === assetId) && (!soloTracks.length || model.clips.filter(clip => trackVisible(clip.trackId)).some(clip => (model.actionsByNode.get(clip.nodeId) ?? []).some(action => action.kind === 'audioClip' ? key.startsWith('clip:' + action.instanceId) : (action.kind === 'music' || action.kind === 'sound') && action.assetId === assetId))),
-  }}><PerformanceDock panelActions={{ inspector: <button type="button" className="small-button" aria-label="时间轴设置" aria-pressed={parameters || !node} onClick={() => setParameters(current => !current)}>时间轴设置</button> }} panels={{
-    library: <PerformanceLibrary commit={commit} project={project} assetUrl={assetUrl} currentGraphId={graph.id} resourceAdd={addResource} compositionAdd={(content, assetId) => content === 'video' ? void addVideo(assetId ?? project.assets.find(asset => asset.kind === 'video')?.id, time) : addVisual(content, assetId ?? (content === 'image' ? project.assets.find(asset => asset.kind === 'image')?.id : undefined))} add={(type, assetId, characterId) => add(type, assetId, time, undefined, characterId)} />,
-    preview: <div className="timeline-preview">{preview}</div>,
+  return preview ? <PerformanceDock previewTitle={graph.name} panelActions={{ inspector: <button type="button" className="icon-button" aria-label="时间轴设置" title={parameters && node ? '返回片段属性' : '时间轴设置：名称、总时长与时间轴变量'} aria-pressed={parameters || !node} disabled={!node} onClick={() => setParameters(current => !current)}><Settings2 size={15} /></button> }} panels={{
+    library: <PerformanceLibrary commit={commit} project={project} assetUrl={assetUrl} currentGraphId={graph.id} {...libraryActions} />,
+    preview: <div className="timeline-preview"><TimelineFilteredPreview clock={clock} filter={previewFilter} editing={previewEditing}>{preview}</TimelineFilteredPreview></div>,
     timeline: <>{toolbar}{tracks}</>, inspector,
-  }} /></CompositionEditingContext.Provider> : <div className="performance-timeline" aria-label="演出轨道编辑器">{toolbar}{tracks}{inspector}</div>;
+  }} /> : <div className="performance-timeline" aria-label="演出轨道编辑器">{toolbar}{tracks}{inspector}</div>;
 }

@@ -2,6 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { defaultDockLayout, defaultUiEventLayout, editorLayoutDescription, editorLayoutSchema, updateEditorLayout, editorLayoutKeys, readBlueprintLayout, readDockLayout, readEditorLayouts, readUiEventLayout, editorLayoutStateSchema, uiEventWorkspaceWidths, writeBlueprintLayout, writeDockLayout, writeUiEventLayout } from '../src/core/editor-layout';
 function memory(){const data=new Map<string,string>();return {data,getItem:(key:string)=>data.get(key)??null,setItem:(key:string,value:string)=>{data.set(key,value);}};}
+test('时间轴属性通高仅是本机布局，换位和改宽度不清除偏好，重置后恢复通栏',()=>{
+ const storage=memory(),layout=defaultDockLayout('timeline');
+ writeDockLayout(storage,'timeline',{...layout,inspectorFullHeight:true});
+ updateEditorLayout(storage,{workspace:'timeline',swap:['left','right'],sizes:{right:28}});
+ const changed=readEditorLayouts(storage);
+ assert.equal(changed.timeline.inspectorFullHeight,true);assert.equal(changed.timeline.panels.left,'inspector');
+ assert.equal(changed.timeline.right,28);assert.equal('inspectorFullHeight' in changed.ui,false);
+ updateEditorLayout(storage,{workspace:'timeline',reset:true});assert.deepEqual(readEditorLayouts(storage).timeline,layout);
+ storage.setItem(editorLayoutKeys.timeline,JSON.stringify({...layout,inspectorFullHeight:'yes'}));
+ assert.deepEqual(readDockLayout(storage,'timeline'),layout);
+});
 test('layout changes retain other dimensions, swap panels and recover defaults without touching unrelated preferences',()=>{
  const storage=memory();storage.setItem('unrelated','kept');updateEditorLayout(storage,{workspace:'timeline',sizes:{left:25,top:80}});updateEditorLayout(storage,{workspace:'timeline',swap:['left','right']});let layout=JSON.parse(storage.getItem(editorLayoutKeys.timeline)!);assert.equal(layout.left,25);assert.equal(layout.right,24);assert.equal(layout.panels.right,'library');assert.equal(layout.top,80);
  updateEditorLayout(storage,{workspace:'timeline',reset:true});layout=JSON.parse(storage.getItem(editorLayoutKeys.timeline)!);assert.equal(layout.left,18);assert.equal(layout.panels.left,'library');assert.equal(storage.getItem('unrelated'),'kept');

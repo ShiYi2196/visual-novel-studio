@@ -1,6 +1,11 @@
 import type { UiVideoOperation } from './ui-video';
+import { blueprintTransformFields } from './blueprint-ui-transform';
+import { confirmationInputPinId, confirmationPageInterface, confirmationPageProblem, defaultConfirmationPageId } from './ui-confirmation';
+import { isUiTransform, type BlueprintValue } from './ui-transform-value';
+import { behaviorScriptProblem, behaviorScriptWriteBatch, compileBehaviorScript, evaluateBehaviorScript } from './behavior-script';
 import { uiControlOptionExecutionPin, uiControlOptionEditInputs, uiControlOptionsKnown, type UiControlOptionEdit, type UiControlOptionResult } from './ui-control-options';
 import type { UiControlRange } from './ui-control-properties';
+import { uiAnimationPlayModes } from './ui-animation-clips';
 import { uiPageClosedOperationProblem, uiPageContractProblem, uiPageInputValues, uiPageInterface, uiPageNodeContractId, uiPageNodePageId, validUiPageParameterValue } from './ui-page-interface';
 import type { BlueprintTaskPreviewHost } from './blueprint-task-preview';
 import { blueprintTaskVersion, blueprintTaskScope, blueprintTaskPageId, blueprintTaskFinished, blueprintTaskProblems, transitionBlueprintThrottle, validBlueprintTaskValue } from './blueprint-tasks';
@@ -12,6 +17,7 @@ import { createBlueprintPlaybackOrigins } from './blueprint-playback-origins';
 import { blueprintStateScope, blueprintStateVariable, blueprintStatePageId, validBlueprintStateValue } from './blueprint-state';
 import { uiPage, uiPageOpenProblem } from './ui-pages';
 import { projectGraphs } from './project-resources';
+import { parseActorMotionSelection, resolvePreviewActorMotions } from './actor-motion';
 import { evaluateBlueprintLogic } from './blueprint-logic';
 import { parseActorTransitions, resolveActorTransitions } from './actor-transitions';
 import { timelinePlaybackLayout } from './performance-timeline';
@@ -33,18 +39,26 @@ import { actorKey, actorReference, parseActorInstance, type ShowActor } from './
 import { uiPageReason, type UiPageCompletion, type UiPageReason } from './ui-page-session';
 import { openingInputFromModal, resolveUiPageOpening, uiPageOpeningProblem, type UiPageOpening } from './ui-page-opening';
 import { blueprintUiPropertyDefinition, type BlueprintUiPropertyAssignment } from './blueprint-ui-property-batch';
+import { uiPageComponents } from './ui-logic';
+import { uiRepeatRow, uiRepeatSiblings } from './ui-repeat';
 
 export interface PreviewActionOrigin { nodeId: string; lineId: string; actionIndex: number; direct: boolean; sceneId?: string; blueprintId?: string; blueprintNodeId?: string; visualTimeScales?: Record<string, number> }
 export interface PreviewActionContext {
+  executionAlive?: () => boolean;
+  setPreference?: (key: PlayerPreference, value: VariableValue, character?: string) => boolean;
+  componentTargetAllowed?: (id: unknown) => boolean;
   /** Duration sampling may prepare only fixed call dependencies; resources remain available. */
   samplingGraphIds?: ReadonlySet<string>;
   /** Explicit global writes let an interactive host transfer parameter animation ownership. */
   setParameter?: (parameterId: string, value: VariableValue) => boolean;
-  pageInterface?: { phase: () => string | undefined; get: (pageId: string, direction: 'inputs' | 'outputs', parameterId: string) => VariableValue | undefined; setOutput: (pageId: string, parameterId: string, value: VariableValue) => boolean; preventClose: (pageId: string) => boolean }; tasks?: BlueprintTaskPreviewHost; time?: () => number; trace?: BlueprintTraceRecorder; pageState?: { throttle?: (pageId: string, graphId: string, nodeId: string, entry: string, seconds: unknown) => ReturnType<typeof transitionBlueprintThrottle>; control?: (pageId: string, graphId: string, node: BlueprintNode, entry: string) => ReturnType<typeof transitionBlueprintFlowControl>; instance?: (pageId: string) => number | undefined; get: (pageId: string, variableId: string) => VariableValue | undefined; set: (pageId: string, variableId: string, value: VariableValue) => boolean }; /** Resolve one authored call before expanding its child. */ captureBlueprintCall?: { graphId: string; nodeId: string; inputs?: Record<string, VariableValue> }; /** Internal duration sampling, before row layout exists. */ samplingTimelineNode?: boolean; yieldStageActions?:boolean; preferences?: Partial<Record<PlayerPreference,VariableValue>>; characterVolumes?: Record<string,number>; ui?: {playSpine?:(id:string,animation:unknown,loop:unknown,restart:unknown)=>boolean;pauseSpine?:(id:string,paused:unknown)=>boolean;video?:(id:string,operation:UiVideoOperation,value?:boolean)=>boolean;getOption?:(id:string,index:unknown,valueType:unknown)=>UiControlOptionResult|undefined;editOptions?:(id:string,operation:unknown,input:UiControlOptionEdit)=>boolean;requestFocus?:(id:string,focused:boolean)=>boolean|undefined;setRange?:(id:string,range:UiControlRange)=>boolean;resetRange?:(id:string)=>boolean;get:(id:string,property:string)=>VariableValue|undefined;getDefault?:(id:string,property:string)=>VariableValue|undefined;resetProperty?:(id:string,property:string)=>boolean;set:(id:string,property:string,value:VariableValue|undefined,writeMode?:string)=>boolean;setMany?:(id:string,assignments:readonly BlueprintUiPropertyAssignment[])=>boolean;reset:(id:string)=>boolean;stopAnimation?:(id:string,property:string,finish:boolean)=>boolean;stopPlayback?:(id:string,finish:boolean)=>boolean}; actionOrigins?: Map<StageAction, PreviewActionOrigin>; visualTimeScales?: Map<string, number>; variables: Record<string, VariableValue>; incomplete: boolean; speakerId?: string; actors: Map<string, ShowActor> }
+  pageInterface?: { phase: () => string | undefined; get: (pageId: string, direction: 'inputs' | 'outputs', parameterId: string) => BlueprintValue | undefined; setOutput: (pageId: string, parameterId: string, value: BlueprintValue) => boolean; preventClose: (pageId: string) => boolean }; tasks?: BlueprintTaskPreviewHost; time?: () => number; trace?: BlueprintTraceRecorder; pageState?: { throttle?: (pageId: string, graphId: string, nodeId: string, entry: string, seconds: unknown) => ReturnType<typeof transitionBlueprintThrottle>; control?: (pageId: string, graphId: string, node: BlueprintNode, entry: string) => ReturnType<typeof transitionBlueprintFlowControl>; instance?: (pageId: string) => number | undefined; get: (pageId: string, variableId: string) => VariableValue | undefined; set: (pageId: string, variableId: string, value: VariableValue) => boolean };
+  /** Resolve one authored call before expanding its child. */
+  captureBlueprintCall?: { graphId: string; nodeId: string; inputs?: Record<string, BlueprintValue> };
+  /** Internal duration sampling, before row layout exists. */ samplingTimelineNode?: boolean; yieldStageActions?:boolean; preferences?: Partial<Record<PlayerPreference,VariableValue>>; characterVolumes?: Record<string,number>; ui?: {playSpine?:(id:string,animation:unknown,loop:unknown,restart:unknown)=>boolean;pauseSpine?:(id:string,paused:unknown)=>boolean;video?:(id:string,operation:UiVideoOperation,value?:boolean)=>boolean;getOption?:(id:string,index:unknown,valueType:unknown)=>UiControlOptionResult|undefined;editOptions?:(id:string,operation:unknown,input:UiControlOptionEdit)=>boolean;requestFocus?:(id:string,focused:boolean)=>boolean|undefined;setRange?:(id:string,range:UiControlRange)=>boolean;resetRange?:(id:string)=>boolean;get:(id:string,property:string)=>VariableValue|undefined;getDefault?:(id:string,property:string)=>VariableValue|undefined;resetProperty?:(id:string,property:string)=>boolean;set:(id:string,property:string,value:VariableValue|undefined,writeMode?:string)=>boolean;setMany?:(id:string,assignments:readonly BlueprintUiPropertyAssignment[])=>boolean;reset:(id:string)=>boolean;stopAnimation?:(id:string,property:string,finish:boolean)=>boolean;stopPlayback?:(id:string,finish:boolean)=>boolean}; actionOrigins?: Map<StageAction, PreviewActionOrigin>; visualTimeScales?: Map<string, number>; variables: Record<string, VariableValue>; incomplete: boolean; speakerId?: string; actors: Map<string, ShowActor> }
 export const previewActionContext = (project: Project): PreviewActionContext => ({ variables: Object.fromEntries(project.variables.map(v => [v.id, v.initial])), incomplete: false, actors: new Map() });
 
 export type PreviewUiAnimationRequest = { kind:'animateUi'; componentId:string; property:string; value:VariableValue|undefined; duration:VariableValue|undefined; easing:string; wait:VariableValue|undefined };
-export type PreviewUiRequest = {kind:'taskCheckpoint'} | {kind:'awaitTask';handle:string;graphId?:string} | {kind:"stage";action:StageAction} | PreviewUiAnimationRequest | {kind:'playUiClip';animationId:string;playMode:VariableValue|undefined;loops:VariableValue|undefined;speed:VariableValue|undefined;fromCurrent:VariableValue|undefined;wait:VariableValue|undefined} | { kind: 'openPage'; pageId: string; wait: boolean; modal?: boolean; opening?: UiPageOpening; inputs?: Record<string, VariableValue>; saveMode?: 'save' | 'load' } | { kind: 'closePage'; pageId: string; result: string; reason: UiPageReason; outputs?: Record<string, VariableValue> } | { kind: 'confirm'; message: string } | { kind: 'menu'; screen: string };
+export type PreviewUiRequest = {kind:'taskCheckpoint'} | {kind:'awaitTask';handle:string;graphId?:string} | {kind:"stage";action:StageAction} | PreviewUiAnimationRequest | {kind:'playUiClip';animationId:string;playMode:VariableValue|undefined;loops:VariableValue|undefined;speed:VariableValue|undefined;fromCurrent:VariableValue|undefined;wait:VariableValue|undefined} | { kind: 'openPage'; pageId: string; wait: boolean; modal?: boolean; opening?: UiPageOpening; inputs?: Record<string, BlueprintValue>; saveMode?: 'save' | 'load' } | { kind: 'closePage'; pageId: string; result: string; reason: UiPageReason; outputs?: Record<string, BlueprintValue> } | { kind: 'confirm'; pageId: string; message: string; inputs: Record<string, BlueprintValue> } | { kind: 'menu'; screen: string };
 export type PreviewUiResult = string | boolean | UiPageCompletion | undefined;
 export type PreviewActionIterator = Generator<PreviewUiRequest, void, PreviewUiResult>;
 
@@ -85,7 +99,7 @@ function collectPreviewActions(runner: ReturnType<typeof previewActionRunner>, c
 }
 
 /** Shared interpreter; UI callers retain the iterator while waiting for a page result. */
-export function previewActionRunner(project: Project, source: StageAction[], context: PreviewActionContext, origins?: (Omit<PreviewActionOrigin, 'direct'> | undefined)[], eventData?:{graphId:string;nodeId:string}&Record<string,VariableValue>, playback?: PreviewPlayback, traceOrigin?: BlueprintTraceLocation & { parentStack?: BlueprintTraceFrame[] }, taskOptions?: { cooperative: boolean }) {
+export function previewActionRunner(project: Project, source: StageAction[], context: PreviewActionContext, origins?: (Omit<PreviewActionOrigin, 'direct'> | undefined)[], eventData?:{graphId:string;nodeId:string}&Record<string,BlueprintValue>, playback?: PreviewPlayback, traceOrigin?: BlueprintTraceLocation & { parentStack?: BlueprintTraceFrame[] }, taskOptions?: { cooperative: boolean }) {
   const authoredProject = project;
   const unsupportedTimelines = playback?.unsupportedTimelines ?? new Set<string>();
   if (playback) project = playback.project;
@@ -107,11 +121,12 @@ export function previewActionRunner(project: Project, source: StageAction[], con
   // its native exception. Existing single-property failures keep their behavior.
   const rejectPropertyBatch = (reason: string, nodeId: string) => { propertyBatchFailed = true; fail(reason, nodeId); };
   const actions: StageAction[] = [];
-  const rootOutputs: Record<string, Record<string, VariableValue>> = {};
+  const rootOutputs: Record<string, Record<string, BlueprintValue>> = {};
   const actorOverrides: NonNullable<Extract<StageAction, { kind: 'show' }>['actorTransitions']>[] = [];
   const activeGraphs = new Set<string>();
   let budget = taskOptions?.cooperative ? 100000 : 1024;
   const checkpoint = function* (nodeId: string): Generator<PreviewUiRequest, boolean, PreviewUiResult> {
+    if (context.executionAlive?.() === false) return false;
     if (taskOptions?.cooperative) yield { kind: 'taskCheckpoint' };
     if (--budget < 0) { fail(taskOptions?.cooperative ? '任务达到 100000 个执行步骤的上限，已失败；未执行剩余节点。' : '当前静态预演达到执行步数上限；请使用按时间预演或实际游戏。', nodeId, 'stepLimit'); return false; }
     return true;
@@ -136,7 +151,8 @@ export function previewActionRunner(project: Project, source: StageAction[], con
     try {
       const action = parsed.data.kind === 'show' ? resolveShowAction(project, parsed.data) : parsed.data;
       if (action.kind === 'show' && !action.lifetime) action.lifetime = context.actors.get(actorKey(action))?.lifetime;
-      if (action.kind === 'show') { const rules = resolveActorTransitions(project, action.characterId, action, actorOverrides.length ? Object.assign({}, ...actorOverrides) : undefined); if (rules) action.actorTransitions = rules; }
+      const motions = action.kind === 'show' || action.kind === 'hide' ? resolvePreviewActorMotions(project, action) : undefined;
+      if (action.kind === 'show') { const rules = resolveActorTransitions(project, action.characterId, action, actorOverrides.length ? Object.assign({}, ...actorOverrides) : undefined, !!(motions?.motion || motions?.exit)); if (rules) action.actorTransitions = rules; }
       actions.push(action);
       if (timelineActions) timelineWaitActions.set(action, timelineActions);
       if (origin) context.actionOrigins?.set(action, { ...origin, direct: activeGraphs.size === 0 && originalKind === action.kind });
@@ -159,8 +175,8 @@ export function previewActionRunner(project: Project, source: StageAction[], con
       }
     }
   };
-  const run = function* (id: string, args: Record<string, VariableValue> = {}, launch = false, layerBase = 10, callNodeId?: string): Generator<PreviewUiRequest, Record<string, VariableValue>, PreviewUiResult> {
-    const output: Record<string, VariableValue> = {};
+  const run = function* (id: string, args: Record<string, BlueprintValue> = {}, launch = false, layerBase = 10, callNodeId?: string): Generator<PreviewUiRequest, Record<string, BlueprintValue>, PreviewUiResult> {
+    const output: Record<string, BlueprintValue> = {};
     const graph = projectGraphs(project)?.find(g => g.id === id);
     if (!graph || unsupportedTimelines.has(id) || activeGraphs.has(id) || activeGraphs.size >= 16 || budget <= 0) {
       fail(!graph ? '调用的蓝图已不存在。' : unsupportedTimelines.has(id) ? '该时间轴尚不能在当前预览中执行，请使用实际试玩。' : activeGraphs.has(id) ? '递归调用已停止，避免无限执行。' : budget <= 0 ? '任务或静态预演达到执行步数上限，未进入后续模块。' : '已达到预演调用深度上限。', callNodeId, budget <= 0 ? 'stepLimit' : 'executionFailed');
@@ -175,19 +191,50 @@ export function previewActionRunner(project: Project, source: StageAction[], con
     let completed = false;
     const failureStart = failures;
     try {
+    if (graph.native) {
+      propertyBatchFailed = true;
+      fail('高级代码入口“' + graph.name + '”仅支持 Windows 真实试玩；编辑器预演不能执行，后续路线已停止。', callNodeId);
+      return output;
+    }
+    if (graph.script) {
+      try {
+        const problem = behaviorScriptProblem(graph);
+        if (problem) throw new Error(problem);
+        const permitted = (componentId: string) => { const peers = traceOrigin?.pageId ? uiPageComponents(project, traceOrigin.pageId) : uiRepeatSiblings(project, componentId); return context.pageInterface?.phase() !== 'closed' && peers.some(component => component.id === componentId && !uiRepeatRow(peers, component)); };
+        const argumentsById = { ...Object.fromEntries(graph.exposedInputs.filter(pin => pin.defaultValue !== undefined).map(pin => [pin.id, pin.defaultValue!])), ...args };
+        if (Object.values(argumentsById).some(value => typeof value === 'object')) throw new Error('文本行为不接受界面变换类型的输入。');
+        const inputs = argumentsById as Record<string, VariableValue>;
+        const result = evaluateBehaviorScript(compileBehaviorScript(graph.script.source), inputs, { get: (componentId, property) => permitted(componentId) ? context.ui?.get(componentId, property) : undefined, step: () => --budget >= 0, instance: traceOrigin?.pageInstance === undefined ? undefined : String(traceOrigin.pageInstance) });
+        const batch = behaviorScriptWriteBatch(result.writes);
+        if (batch && (!permitted(batch.componentId) || !context.ui?.setMany?.(batch.componentId, batch.assignments))) throw new Error('文本行为的目标组件或属性不可写，所有写入已取消。');
+        if (result.value !== undefined) output.result = result.value;
+        completed = true;
+      } catch (error) { propertyBatchFailed = true; fail('文本行为“' + graph.name + '”：' + (error instanceof Error ? error.message : String(error)), callNodeId); }
+      return output;
+    }
     const actionStart = actions.length;
     const nodes = new Map(graph.nodes.map(n => [n.id, n]));
-    const results = new Map<string, Record<string, VariableValue>>();
+    const results = new Map<string, Record<string, BlueprintValue>>();
     const locals: Record<string, VariableValue> = Object.fromEntries((graph.localVariables ?? []).map(variable => [variable.id, variable.initial]));
     const controls = new Map<string, boolean>();
     const cooldowns = new Map<string, number>();
     const loopIndices = new Map<string, number>();
     const reading = new Set<string>();
+    const permittedInput = (node: BlueprintNode, pin: string, result: BlueprintValue | undefined) => {
+      if (pin !== 'componentId' || !context.componentTargetAllowed || context.componentTargetAllowed(result)) return result;
+      rejectPropertyBatch('自定义组件不能访问其他页面或重复记录行的控件。', node.id);
+      return undefined;
+    };
     const value = (node: BlueprintNode, pin: string): VariableValue | undefined => {
+      const input = dataValue(node, pin);
+      if (typeof input !== 'object') return input;
+      fail('界面变换只能连接到界面变换引脚。', node.id);
+    };
+    const dataValue = (node: BlueprintNode, pin: string): BlueprintValue | undefined => {
       const link = graph.links.find(l => l.toNodeId === node.id && l.toPinId === pin);
       if (!link) {
-        const result = blueprintInputValue(node, pin);
-        observe({ kind: 'input', nodeId: node.id, pinId: pin, value: result, available: result !== undefined });
+        const result = permittedInput(node, pin, blueprintInputValue(node, pin));
+        observe({ kind: 'input', nodeId: node.id, pinId: pin, value: typeof result === 'object' ? JSON.stringify(result) : result, available: result !== undefined });
         return result;
       }
       const key = `${link.fromNodeId}/${link.fromPinId}`;
@@ -195,7 +242,7 @@ export function previewActionRunner(project: Project, source: StageAction[], con
       if (!from || reading.has(key)) { fail('该节点的输入、目标或预览能力不可用。'); return undefined; }
       if (context.pageInterface?.phase() === 'closed') { const problem = uiPageClosedOperationProblem(from); if (problem) { fail(problem, from.id); return undefined; } }
       reading.add(key);
-      let resolved: VariableValue | undefined;
+      let resolved: BlueprintValue | undefined;
       let state: Partial<BlueprintTraceData> = {};
       const a = () => value(from, 'a'), b = () => value(from, 'b');
       switch (from.type) {
@@ -221,7 +268,13 @@ export function previewActionRunner(project: Project, source: StageAction[], con
         }
         case 'getInput': resolved = args[String(from.properties.inputId)] ?? graph.exposedInputs.find(p => p.id === from.properties.inputId)?.defaultValue; break;
         case 'forLoop': resolved = loopIndices.get(from.id); break;
-        case 'showUiPage': resolved = results.get(from.id)?.[link.fromPinId] ?? from.pins.find(pin => pin.id === link.fromPinId)?.defaultValue ?? ''; break;
+        case 'showUiPage': case 'confirmMessage': resolved = results.get(from.id)?.[link.fromPinId] ?? from.pins.find(pin => pin.id === link.fromPinId)?.defaultValue ?? (from.type === 'showUiPage' && link.fromPinId === 'result' ? '' : undefined); break;
+        case 'makeUiTransform': {
+          const fields = blueprintTransformFields(from).map(field => [field, value(from, field)] as const);
+          const candidate = Object.fromEntries(fields.filter(([, field]) => field !== undefined));
+          if (isUiTransform(candidate)) resolved = candidate; else fail('界面变换字段超出有效范围。', from.id);
+          break;
+        }
         case 'startTask': case 'debounce': resolved = results.get(from.id)?.handle ?? ''; break;
         case 'cancelTask': resolved = results.get(from.id)?.cancelled ?? false; break;
         case 'focusUiComponent': resolved = results.get(from.id)?.accepted ?? false; break;
@@ -234,6 +287,11 @@ export function previewActionRunner(project: Project, source: StageAction[], con
           break;
         }
         case 'select': { const condition = value(from, 'condition'); resolved = typeof condition === 'boolean' ? value(from, condition ? 'true_value' : 'false_value') : undefined; break; }
+        case 'random': {
+          const min = value(from, 'min'), max = value(from, 'max');
+          if (typeof min === 'number' && typeof max === 'number' && Number.isFinite(min) && Number.isFinite(max)) resolved = min === max ? min : min + (max - min) * Math.random();
+          break;
+        }
         case 'not': case 'and': case 'or': case 'xor': {
           resolved = evaluateBlueprintLogic(from.type, pin => value(from, pin));
           if (resolved === undefined) fail('该节点的输入、目标或预览能力不可用。');
@@ -272,8 +330,10 @@ export function previewActionRunner(project: Project, source: StageAction[], con
         case 'getPlayerPreference': { const preference = String(from.properties.preference) as PlayerPreference; const character=String(value(from,'characterId')??''); if(preference==='characterVolume'&&character&&!project.characters.some(c=>c.id===character)){fail('该节点的输入、目标或预览能力不可用。');break;} resolved = (preference==='characterVolume'?context.characterVolumes?.[character]:context.preferences?.[preference]) ?? project.playerDefaults?.[preference] ?? playerPreferences[preference]?.initial; break; }
       }
       reading.delete(key);
-      observe({ kind: 'output', nodeId: from.id, pinId: link.fromPinId, value: resolved, available: resolved !== undefined, ...state });
-      observe({ kind: 'input', nodeId: node.id, pinId: pin, value: resolved, available: resolved !== undefined, sourceNodeId: from.id, sourcePinId: link.fromPinId });
+      resolved = permittedInput(node, pin, resolved);
+      const traced = typeof resolved === 'object' ? JSON.stringify(resolved) : resolved;
+      observe({ kind: 'output', nodeId: from.id, pinId: link.fromPinId, value: traced, available: resolved !== undefined, ...state });
+      observe({ kind: 'input', nodeId: node.id, pinId: pin, value: traced, available: resolved !== undefined, sourceNodeId: from.id, sourcePinId: link.fromPinId });
       if (resolved === undefined) fail('数据输入没有可用结果：目标缺失、来源尚未执行或该数据节点尚不支持预演。', from.id);
       return resolved;
     };
@@ -315,8 +375,8 @@ export function previewActionRunner(project: Project, source: StageAction[], con
           const seconds = value(node, 'seconds'), target = projectGraphs(project).find(item => item.id === node.properties.graphId);
           const conflict = node.type === 'debounce' ? 'replace' : node.properties.conflict;
           if (node.properties.taskVersion !== blueprintTaskVersion || !['call','page'].includes(String(node.properties.scope)) || !['parallel','replace','ignore'].includes(String(conflict)) || typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds < 0 || !target || blueprintTaskProblems(project, target.id).length || !context.tasks || !callLease) { fail('任务模块、输入或生命周期无效；后台任务需要按时间预演。', node.id); return true; }
-          const inputs: Record<string, VariableValue> = {};
-          for (const pin of target.exposedInputs) { const input = v('arg_' + pin.id, pin.defaultValue); if (input !== undefined) inputs[pin.id] = input; }
+          const inputs: Record<string, BlueprintValue> = {};
+          for (const pin of target.exposedInputs) { const input = dataValue(node, 'arg_' + pin.id) ?? pin.defaultValue; if (input !== undefined) inputs[pin.id] = input; }
           const scope = blueprintTaskScope(node), pageId = scope === 'page' ? pageTarget(node, blueprintTaskPageId(graph, node)) : undefined;
           const submitted = context.tasks.start({ scope, pageId, sourceGraphId: graph.id, nodeId: node.id, graphId: target.id, inputs, seconds, conflict: conflict as 'parallel' | 'replace' | 'ignore', call: callLease });
           if (!submitted) { fail('任务所属页面实例已失效，未启动任务。', node.id); return true; }
@@ -332,7 +392,7 @@ export function previewActionRunner(project: Project, source: StageAction[], con
           if (typeof handle !== 'string' || !context.tasks) { fail('等待任务需要文字标识和按时间预演。', node.id); return true; }
           let result = context.tasks.result(handle, graphId);
           while (!blueprintTaskFinished(result.status)) { yield { kind: 'awaitTask', handle, graphId }; result = context.tasks.result(handle, graphId); }
-          const output: Record<string, VariableValue> = { reason: result.reason };
+          const output: Record<string, BlueprintValue> = { reason: result.reason };
           for (const pin of projectGraphs(project).find(item => item.id === graphId)?.exposedOutputs ?? []) { const value = result.status === 'completed' ? result.outputs[pin.id] ?? pin.defaultValue : pin.defaultValue; if (value !== undefined) output[pin.id] = value; }
           results.set(node.id, output); observe({ kind: 'branch', nodeId: node.id, pinId: result.status, reason: result.reason });
           return yield* walk(next(result.status));
@@ -371,7 +431,13 @@ export function previewActionRunner(project: Project, source: StageAction[], con
           }
           return yield* walk(next('completed'));
         }
-        case 'setPlayerPreference': { const key=String(node.properties.preference) as PlayerPreference,result=value(node,'value'); const character=String(value(node,'characterId')??'');if(context.preferences&&result!==undefined&&validPlayerPreference(key,result)&&!(key==='characterVolume'&&character&&!project.characters.some(c=>c.id===character))){if(key==='characterVolume'&&context.characterVolumes)context.characterVolumes[character]=Number(result);else context.preferences[key]=result;}else fail('该节点的输入、目标或预览能力不可用。');break; }
+        case 'setPlayerPreference': {
+          const key=String(node.properties.preference) as PlayerPreference,result=value(node,'value'),character=String(value(node,'characterId')??'');
+          if(context.preferences&&result!==undefined&&validPlayerPreference(key,result)&&!(key==='characterVolume'&&character&&!project.characters.some(c=>c.id===character))){
+            if(context.setPreference){ if(!context.setPreference(key,result,character)) fail('此设置值不可用。'); }
+            else if(key==='characterVolume'&&context.characterVolumes)context.characterVolumes[character]=Number(result);else context.preferences[key]=result;
+          }else fail('该节点的输入、目标或预览能力不可用。');break;
+        }
         case 'setUiProperty': {
           const definition = blueprintUiPropertyDefinition(node);
           if (definition.legacy) {
@@ -387,7 +453,12 @@ export function previewActionRunner(project: Project, source: StageAction[], con
           if (!context.ui?.setMany?.(componentId, resolved as BlueprintUiPropertyAssignment[])) { rejectPropertyBatch('组件属性列表的目标、来源或数值无效，未修改任何属性。', node.id); return true; }
           break;
         }
-        case 'playUiAnimation': yield {kind:'playUiClip',animationId:String(node.properties.animationId??''),playMode:node.properties.playMode??'forward',loops:v('loops',1),speed:v('speed',1),fromCurrent:v('fromCurrent',false),wait:v('wait',true)};break;
+        case 'playUiAnimation': {
+          const playMode = node.properties.playMode ?? 'forward';
+          if (typeof playMode !== 'string' || !Object.hasOwn(uiAnimationPlayModes, playMode)) { fail('界面动画播放方向无效。', node.id); return true; }
+          yield {kind:'playUiClip',animationId:String(node.properties.animationId??''),playMode,loops:v('loops',1),speed:v('speed',1),fromCurrent:v('fromCurrent',false),wait:v('wait',true)};
+          break;
+        }
         case 'stopUiAnimationPlayback': {const finish=v('finish',false);if(typeof finish!=='boolean'||!context.ui?.stopPlayback?.(String(node.properties.animationId??''),finish))fail('该节点的输入、目标或预览能力不可用。');break;}
         case 'animateUiProperty': yield {kind:'animateUi',componentId:String(v('componentId','')),property:String(node.properties.property??'opacity'),value:value(node,'value'),duration:v('duration',.3),easing:String(node.properties.easing??'ease'),wait:v('wait',true)}; break;
         case 'stopUiAnimation': { const finish=v('finish',false);if(typeof finish!=='boolean'||!context.ui?.stopAnimation?.(String(v('componentId','')),String(node.properties.property??'all'),finish))fail('该节点的输入、目标或预览能力不可用。');break; }
@@ -438,12 +509,12 @@ export function previewActionRunner(project: Project, source: StageAction[], con
           observe({ kind: 'write', nodeId: node.id, variableId: variable.id, scope, value: result, available: true, targetPageId, targetPageInstance: targetPageId ? context.pageState?.instance?.(targetPageId) : undefined });
           break;
         }
-        case 'setOutput': { const result = value(node, 'value'); const definition = graph.exposedOutputs.find(pin => pin.id === node.properties.outputId); if (taskOptions?.cooperative && (!definition || !validBlueprintTaskValue(definition.dataType, result))) { fail('任务模块的输出类型与接口不匹配。', node.id); return true; } if (result !== undefined) output[String(node.properties.outputId)] = result; observe({ kind: 'output', nodeId: node.id, pinId: String(node.properties.outputId), value: result, available: result !== undefined }); break; }
+        case 'setOutput': { const result = dataValue(node, 'value'); const definition = graph.exposedOutputs.find(pin => pin.id === node.properties.outputId); if (taskOptions?.cooperative && (!definition || !validBlueprintTaskValue(definition.dataType, result))) { fail('任务模块的输出类型与接口不匹配。', node.id); return true; } if (result !== undefined) output[String(node.properties.outputId)] = result; observe({ kind: 'output', nodeId: node.id, pinId: String(node.properties.outputId), value: typeof result === 'object' ? JSON.stringify(result) : result, available: result !== undefined }); break; }
         case 'callFunction': case 'callMacro': {
           const target = projectGraphs(project)?.find(g => g.id === node.properties.graphId);
           if (!target) { fail('该节点的输入、目标或预览能力不可用。'); break; }
-          const input: Record<string, VariableValue> = {};
-          for (const pin of target.exposedInputs) { const argument = v(`arg_${pin.id}`, pin.defaultValue); if (argument !== undefined) input[pin.id] = argument; }
+          const input: Record<string, BlueprintValue> = {};
+          for (const pin of target.exposedInputs) { const argument = dataValue(node, `arg_${pin.id}`) ?? pin.defaultValue; if (argument !== undefined) input[pin.id] = argument; }
           if (context.captureBlueprintCall?.graphId === graph.id && context.captureBlueprintCall.nodeId === node.id) {
             context.captureBlueprintCall.inputs = input;
             return true;
@@ -455,9 +526,10 @@ export function previewActionRunner(project: Project, source: StageAction[], con
           break;
         }
         case 'startDialogue': yield* emit({ kind: 'startDialogue' }); break;
-        case 'playMusic': yield* emit({ kind: 'music', assetId: v('assetId'), loop: v('loop', true), fade: n('fade', 0.3) }); break;
+        case 'playMusic': if (v('assetId')) yield* emit({ kind: 'music', assetId: v('assetId'), loop: v('loop', true), fade: n('fade', 0.3), ...(node.properties.track !== undefined ? { track: node.properties.track } : {}) }); break;
         case 'playSound': if (v('assetId') && v('channel', 'sound') === 'sound') yield* emit({ kind: 'sound', assetId: v('assetId') }); break;
-        case 'stopMusic': if (v('channel', 'music') === 'music') yield* emit({ kind: 'stopMusic', fade: n('fade', 0.3) }); break;
+        case 'stopMusic': if (v('channel', 'music') === 'music') yield* emit({ kind: 'stopMusic', fade: n('fade', 0.3), ...(node.properties.track !== undefined ? { track: node.properties.track } : {}) }); break;
+        case 'setMusicVolume': yield* emit({ kind: 'musicVolume', volume: n('volume', 1), fade: n('fade', 0), ...(node.properties.track !== undefined ? { track: node.properties.track } : {}) }); break;
         case 'showBackground': yield* emit({ kind: 'background', assetId: v('assetId'), transition: v('transition', 'dissolve'), duration: n('duration', v('transition') === 'fade' ? 1 : .5), wait: v('wait', true) }); break;
         case 'showCharacter': {
           const first = actions.length;
@@ -467,7 +539,7 @@ export function previewActionRunner(project: Project, source: StageAction[], con
           catch (error) { fail(error instanceof Error ? error.message : String(error), node.id); break; }
           const existing = context.actors.get(actorKey({ characterId, instanceId }));
           const expression = speakerExpression(project, characterId, v('expressionId'));
-          if (expression) yield* emit({ kind: 'show', actorTransitions: parseActorTransitions(node.properties.actorTransitions), ...(node.properties.moveOffsets ? { moveOffsets: nodeMoveOffsets(node) } : {}), ...(node.properties.afterOffsets ? { afterOffsets: nodeAfterOffsets(node) } : {}), characterId, expressionId: expression.id, instanceId, lifetime: !v('characterId') && existing?.lifetime === 'persistent' ? 'persistent' : v('lifetime', '') || undefined, x: n('x', 0.5), y: n('y', 1), scale: n('scale', 1), presetId: v('presetId', '') || undefined, ...(!v('presetId', '') && v('useDefaultFraming', false) ? portraitPlacement(project, characterId, expression.id, n('x', .5), n('y', 1), n('scale', 1)) : {}), layer: n('layer', 10), transition: v('transition', 'dissolve'), duration: n('duration', v('transition') === 'fade' ? 1 : .5), wait: v('wait', true) });
+          if (expression) yield* emit({ kind: 'show', actorTransitions: parseActorTransitions(node.properties.actorTransitions), actorMotion: parseActorMotionSelection(node.properties.actorMotion), actorExitMotion: parseActorMotionSelection(node.properties.actorExitMotion), ...(node.properties.moveOffsets ? { moveOffsets: nodeMoveOffsets(node) } : {}), ...(node.properties.afterOffsets ? { afterOffsets: nodeAfterOffsets(node) } : {}), characterId, expressionId: expression.id, instanceId, lifetime: !v('characterId') && existing?.lifetime === 'persistent' ? 'persistent' : v('lifetime', '') || undefined, x: n('x', 0.5), y: n('y', 1), scale: n('scale', 1), presetId: v('presetId', '') || undefined, ...(!v('presetId', '') && v('useDefaultFraming', false) ? portraitPlacement(project, characterId, expression.id, n('x', .5), n('y', 1), n('scale', 1)) : {}), layer: n('layer', 10), transition: v('transition', 'dissolve'), duration: n('duration', v('transition') === 'fade' ? 1 : .5), wait: v('wait', true) });
           else if (v('characterId') || v('expressionId') && speakerExpression(project, context.speakerId)) fail('该节点的输入、目标或预览能力不可用。');
           if (origin && actions.length === first + 1) context.actionOrigins?.set(actions[first], { ...origin, direct: false, blueprintId: graph.id, blueprintNodeId: node.id });
           break;
@@ -492,7 +564,9 @@ export function previewActionRunner(project: Project, source: StageAction[], con
             for (const [id, scale] of scales) context.visualTimeScales?.set(id, scale);
           }
           if (action) {
-            const first = actions.length; yield* expand([action]);
+            const first = actions.length;
+            if (action.kind === 'visual') yield* emit(action);
+            else yield* expand([action]);
             if (['show', 'animate', 'camera', 'visual'].includes(action.kind) && origin && actions.length === first + 1) context.actionOrigins?.set(actions[first], { ...origin, direct: false, blueprintId: graph.id, blueprintNodeId: node.id, ...(action.kind === 'visual' ? { visualTimeScales: Object.fromEntries(scales) } : {}) });
           } else fail('该节点的输入、目标或预览能力不可用。');
           break;
@@ -501,7 +575,7 @@ export function previewActionRunner(project: Project, source: StageAction[], con
           let instanceId: string | undefined;
           try { instanceId = parseActorInstance(v('instanceId', '')); }
           catch (error) { fail(error instanceof Error ? error.message : String(error), node.id); break; }
-          yield* emit({ kind: 'hide', characterId: v('characterId'), instanceId, transition: v('transition', 'dissolve'), duration: n('duration', v('transition') === 'fade' ? 1 : .5), wait: v('wait', true) }); break;
+          yield* emit({ kind: 'hide', characterId: v('characterId'), instanceId, actorMotion: parseActorMotionSelection(node.properties.actorMotion), transition: v('transition', 'dissolve'), duration: n('duration', v('transition') === 'fade' ? 1 : .5), wait: v('wait', true) }); break;
         }
         case 'delay': {
           if (launch && node.id === graph.timeline?.tailNodeId) break;
@@ -519,9 +593,9 @@ export function previewActionRunner(project: Project, source: StageAction[], con
           if (typeof wait !== 'boolean' || uiPageOpenProblem(project, pageId, wait, String(modal)) || pageId === 'ui:save' && !['save', 'load'].includes(String(saveMode))) { fail('该节点的输入、目标或预览能力不可用。'); return true; }
           const contractProblem = uiPageContractProblem(project, pageId, uiPageNodeContractId(graph, node));
           if (contractProblem) { fail(contractProblem, node.id); return true; }
-          const supplied: Record<string, VariableValue> = {};
-          for (const pin of node.pins.filter(pin => pin.direction === 'input' && pin.id.startsWith('arg_'))) { const input = value(node, pin.id); if (input !== undefined) supplied[pin.id.slice(4)] = input; }
-          let inputs: Record<string, VariableValue>;
+          const supplied: Record<string, BlueprintValue> = {};
+          for (const pin of node.pins.filter(pin => pin.direction === 'input' && pin.id.startsWith('arg_'))) { const input = dataValue(node, pin.id); if (input !== undefined) supplied[pin.id.slice(4)] = input; }
+          let inputs: Record<string, BlueprintValue>;
           try { inputs = uiPageInputValues(project, pageId, supplied); } catch (error) { fail(error instanceof Error ? error.message : String(error), node.id); return true; }
           const input = openingInputFromModal(modal);
           const opening = resolveUiPageOpening(project, pageId, { ...node.pageOpening, wait, ...(input ? { input } : {}) });
@@ -532,24 +606,39 @@ export function previewActionRunner(project: Project, source: StageAction[], con
         }
         case 'closeUiPage': {
           const pageId = String(v('pageId', ''));
-          if (!uiPage(project, pageId) || uiPage(project, pageId)?.template && !uiPage(project, pageId)?.menuScreen) { fail('该节点的输入、目标或预览能力不可用。'); return true; }
+          if (!uiPage(project, pageId) || pageId !== defaultConfirmationPageId && uiPage(project, pageId)?.template && !uiPage(project, pageId)?.menuScreen) { fail('该节点的输入、目标或预览能力不可用。'); return true; }
           const problem = uiPageContractProblem(project, pageId, uiPageNodeContractId(graph, node));
           if (problem) { fail(problem, node.id); return true; }
-          const outputs: Record<string, VariableValue> = {};
-          for (const pin of node.pins.filter(pin => pin.direction === 'input' && pin.id.startsWith('out_'))) if (Object.hasOwn(node.properties, pin.id) || graph.links.some(link => link.toNodeId === node.id && link.toPinId === pin.id)) { const output = value(node, pin.id); if (output !== undefined) outputs[pin.id.slice(4)] = output; }
+          const outputs: Record<string, BlueprintValue> = {};
+          for (const pin of node.pins.filter(pin => pin.direction === 'input' && pin.id.startsWith('out_'))) if (Object.hasOwn(node.properties, pin.id) || graph.links.some(link => link.toNodeId === node.id && link.toPinId === pin.id)) { const output = dataValue(node, pin.id); if (output !== undefined) outputs[pin.id.slice(4)] = output; }
           yield { kind: 'closePage', pageId, result: String(v('result', '完成')), reason: uiPageReason(v('reason', 'completed')), outputs }; break;
         }
         case 'setPageOutput': {
           const pageId = pageTarget(node, uiPageNodePageId(graph, node)), parameterId = String(node.properties.parameterId ?? '');
           const expected = uiPageInterface(project, uiPageNodeContractId(graph, node))?.outputs.find(parameter => parameter.id === parameterId);
-          const actual = pageId ? uiPageInterface(project, pageId)?.outputs.find(parameter => parameter.id === parameterId) : undefined, result = v('value');
+          const actual = pageId ? uiPageInterface(project, pageId)?.outputs.find(parameter => parameter.id === parameterId) : undefined, result = dataValue(node, 'value');
           if (!pageId || !expected || actual?.dataType !== expected.dataType || !validUiPageParameterValue(expected.dataType, result) || !context.pageInterface?.setOutput(pageId, parameterId, result)) { fail('页面结果参数、实例或类型不兼容。', node.id); return true; }
           break;
         }
         case 'preventPageClose': { const pageId = pageTarget(node, uiPageNodePageId(graph, node)); if (!pageId || !context.pageInterface) { fail('页面关闭请求上下文不可用。', node.id); return true; } context.pageInterface.preventClose(pageId); break; }
         case 'confirmMessage': {
-          const result = yield { kind: 'confirm', message: String(v('message', '确认继续吗？')) };
-          return yield* walk(next(result === true ? 'yes' : 'no'));
+          const pageId = uiPageNodePageId(graph, node), problem = confirmationPageProblem(project, pageId);
+          if (problem) { fail(problem, node.id); return true; }
+          const supplied: Record<string, BlueprintValue> = {}, startFailures = failures;
+          for (const parameter of confirmationPageInterface(project, pageId).inputs) {
+            const pin = confirmationInputPinId(parameter.id);
+            if (parameter.id !== 'message' && !Object.hasOwn(node.properties, pin) && !graph.links.some(link => link.toNodeId === node.id && link.toPinId === pin)) continue;
+            const argument = dataValue(node, pin);
+            if (argument !== undefined) supplied[parameter.id] = argument;
+          }
+          if (failures !== startFailures) return true;
+          supplied.message ??= '确认继续吗？';
+          let inputs: Record<string, BlueprintValue>;
+          try { inputs = uiPageInputValues(project, pageId, supplied, false, true); } catch (error) { fail(error instanceof Error ? error.message : String(error), node.id); return true; }
+          const result = yield { kind: 'confirm', pageId, message: String(inputs.message), inputs };
+          const confirmed = typeof result === 'object' ? result.reason === 'completed' : result === true;
+          results.set(node.id, { ...Object.fromEntries(Object.entries(typeof result === 'object' ? result.outputs ?? {} : {}).map(([id, value]) => ['out_' + id, value])), out_confirmed: confirmed });
+          return yield* walk(next(confirmed ? 'yes' : 'no'));
         }
         case 'uiAction': {
           const screen = String(v('screen', 'pause_menu'));

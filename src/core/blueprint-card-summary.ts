@@ -1,7 +1,7 @@
 import type { AuthoringIndexCache } from './authoring-index';
 import { actorTransitionModes, parseActorTransitions } from './actor-transitions';
 import { blueprintActorExpression } from './blueprint-actor-inputs';
-import { blueprintCatalog, blueprintInputSource, blueprintInputValue, blueprintKeyNames, blueprintScreens, blueprintTypeNames } from './blueprint';
+import { blueprintCatalog, blueprintInputSource, blueprintInputValue, blueprintKeyNames, blueprintNodeSummary, blueprintScreens, blueprintTypeNames } from './blueprint';
 import { blueprintChoiceDefinition, blueprintChoiceKeyTypes, blueprintChoiceValueTypes, isBlueprintChoiceType } from './blueprint-choice';
 import { blueprintFlowControlInitial, blueprintFlowControlPageId, blueprintFlowControlScope, isBlueprintFlowControl } from './blueprint-flow-control';
 import { blueprintRoundModes, isBlueprintNumericType } from './blueprint-numeric';
@@ -10,9 +10,12 @@ import { blueprintStatePageId, blueprintStateScope, blueprintStateScopes, bluepr
 import { blueprintTaskPageId, blueprintTaskScope, blueprintTaskVersion, isBlueprintTaskNode } from './blueprint-tasks';
 import { createBlueprintUiPropertyControlAnalysis, type BlueprintUiPropertyControlAnalysis } from './blueprint-ui-property-control';
 import { blueprintUiPropertyDefinition } from './blueprint-ui-property-batch';
+import { blueprintTransformFields } from './blueprint-ui-transform';
 import { blueprintAssetNodePresentation } from './blueprint-asset-node';
 import { characterDisplayPreset } from './character-presets';
-import { actionSchema, declaredUiComponents, effectiveCharacter, type BlueprintGraph, type BlueprintNode, type BlueprintPin, type Project, type StageAction, type VariableValue } from './model';
+import { actionSchema, declaredUiComponents, effectiveCharacter, type BlueprintGraph, type BlueprintNode, type BlueprintPin, type Project, type StageAction, type BlueprintValue } from './model';
+import { isUiTransform, uiTransformFieldNames } from './ui-transform-value';
+import { musicTrackLabel, validMusicTrack } from './music-tracks';
 import { playerPreferences, preferenceInfo, type PlayerPreference } from './preferences';
 import { isTimelineResource, projectGraphs } from './project-resources';
 import { uiAnimationEasings } from './ui-animation';
@@ -47,7 +50,8 @@ function option(choices: Record<string, string>, value: unknown, fallback: strin
  * for its other callers. */
 export function blueprintCardSummary(project: Project, graph: BlueprintGraph, node: BlueprintNode, indexes?: AuthoringIndexCache): string | undefined {
   if (!Object.hasOwn(blueprintCatalog, node.type)) return '节点类型不受支持，原配置已保留';
-  const valueLabel = (value: VariableValue | undefined, type?: BlueprintPin['dataType']): string => {
+  if (node.type === 'uiComponentRoute') return blueprintNodeSummary(project, graph, node);
+  const valueLabel = (value: BlueprintValue | undefined, type?: BlueprintPin['dataType']): string => {
     const id = typeof value === 'string' ? value : '';
     if (['asset', 'scene', 'character', 'ui', 'component'].includes(type ?? '')) {
       const kind = blueprintTypeNames[type!];
@@ -71,6 +75,7 @@ export function blueprintCardSummary(project: Project, graph: BlueprintGraph, no
     if (type === 'string' && typeof value !== 'string') return '文字类型无效';
     if (typeof value === 'boolean') return value ? '是' : '否';
     if (typeof value === 'number') return Number.isFinite(value) ? String(value) : '数值无效';
+    if (typeof value === 'object') return isUiTransform(value) ? `变换覆盖 ${Object.keys(value).length} 项` : '界面变换无效';
     return value ? '「' + text(value) + '」' : '空文字';
   };
   const pageLabel = (id: string) => valueLabel(id, 'ui');
@@ -115,7 +120,7 @@ export function blueprintCardSummary(project: Project, graph: BlueprintGraph, no
     })();
     sources.set(cacheKey, label); return label;
   };
-  const input = (pinId: string, fallback?: VariableValue, type?: BlueprintPin['dataType']) => {
+  const input = (pinId: string, fallback?: BlueprintValue, type?: BlueprintPin['dataType']) => {
     const source = sourceLabel(node, pinId);
     return source ? '来自：' + source : valueLabel(blueprintInputValue(node, pinId) ?? fallback, type ?? node.pins.find(pin => pin.id === pinId)?.dataType);
   };
@@ -165,6 +170,7 @@ export function blueprintCardSummary(project: Project, graph: BlueprintGraph, no
     return join(module, scope, node.type === 'startTask' ? option({ parallel: '并行任务', replace: '替换旧任务', ignore: '已有任务时忽略' }, node.properties.conflict, 'parallel', '任务冲突方式无效') : undefined,
       scoped ? (node.type === 'throttle' ? '冷却 ' : node.type === 'debounce' ? '安静 ' : '延后 ') + input('seconds', node.type === 'startTask' ? 0 : .3) : undefined);
   }
+  if (node.type === 'confirmMessage') return join(pageLabel(uiPageNodePageId(graph, node)), input('message', '确认继续吗？'));
   if (isUiPageInterfaceNode(node.type)) {
     const contractId = uiPageNodeContractId(graph, node), definition = uiPageInterface(project, contractId);
     if (!uiPageInterfaceKnown(definition)) return '页面接口版本不受支持，原配置已保留';
@@ -183,6 +189,10 @@ export function blueprintCardSummary(project: Project, graph: BlueprintGraph, no
   if (node.type === 'callFunction' || node.type === 'callMacro') {
     const target = projectGraphs(project).find(item => item.id === node.properties.graphId);
     return join(target ? (isTimelineResource(target) ? '时间轴 · ' : '') + target.name : node.properties.graphId ? '调用流程引用已失效' : '未选择调用流程', actorOverride());
+  }
+  if (node.type === 'makeUiTransform') {
+    const overrides = blueprintTransformFields(node).filter(field => blueprintInputValue(node, field) !== undefined || sourceLabel(node, field));
+    return overrides.map(field => uiTransformFieldNames[field] + ' ' + input(field, undefined, 'number')).join(' · ') || '沿用对象设计';
   }
   if (node.type === 'math') return join(option(blueprintMathOperations, node.properties.operation, 'add', '运算方式无效'), input('a') + '，' + input('b'));
   if (node.type === 'compare') {
@@ -273,12 +283,13 @@ export function blueprintCardSummary(project: Project, graph: BlueprintGraph, no
   if (node.type === 'getMinigameValue' || node.type === 'setMinigameValue') return text(String(node.properties.key ?? '')) || '未填写状态名称';
   if (node.type === 'finishMinigame') return option({ success: '成功', failure: '失败', cancel: '取消' }, node.properties.result, 'success', '小游戏结果无效');
   if (node.type === 'effect') return project.effects.find(item => item.id === node.properties.effectId)?.name || (node.properties.effectId ? '演出效果引用已失效' : '未选择演出效果');
-  if (node.type === 'playMusic' || node.type === 'playSound') return join(input('assetId', undefined, 'asset'), node.type === 'playSound' ? option({ sound: '音效通道', ambient: '环境音通道' }, node.properties.channel, 'sound', '播放通道无效') : undefined);
-  if (node.type === 'stopMusic') return option({ music: '背景音乐通道', sound: '音效通道', ambient: '环境音通道' }, node.properties.channel, 'music', '停止通道无效');
+  const trackLabel = () => node.properties.track === undefined || validMusicTrack(node.properties.track) ? musicTrackLabel(node.properties.track as number | undefined) : '背景音乐轨道无效';
+  if (node.type === 'playMusic' || node.type === 'playSound') return join(input('assetId', undefined, 'asset'), node.type === 'playSound' ? option({ sound: '音效通道', ambient: '环境音通道' }, node.properties.channel, 'sound', '播放通道无效') : trackLabel());
+  if (node.type === 'stopMusic') return option({ music: trackLabel(), sound: '音效通道', ambient: '环境音通道' }, node.properties.channel, 'music', '停止通道无效');
+  if (node.type === 'setMusicVolume') return join(trackLabel(), input('volume', 1), input('fade', 0));
   if (node.type === 'uiAction') return input('screen', 'pause_menu', 'ui');
   if (node.type === 'sceneAction') return text(String(node.properties.command ?? '')) || '未填写演出指令';
   if (node.type === 'comment') return text(String(node.properties.text ?? '')) || undefined;
-  if (node.type === 'confirmMessage') return input('message', '确认继续吗？');
   if (node.type === 'showChapter') return input('title', '第一章');
   if (node.type === 'camera') return join(option(uiAnimationEasings, node.properties.easing, 'ease', '缓动方式无效'), inputFields());
   if (node.type === 'savedAction') {
@@ -286,7 +297,7 @@ export function blueprintCardSummary(project: Project, graph: BlueprintGraph, no
       const parsed = actionSchema.safeParse(JSON.parse(String(node.properties.action ?? '')));
       if (!parsed.success) return '保存的演出配置无效，原配置已保留';
       const action = parsed.data;
-      const kinds: Record<StageAction['kind'], string> = { visual: '画面演出', hideVisual: '隐藏画面对象', background: '背景演出', show: '显示角色', hide: '隐藏角色', music: '音乐演出', sound: '音效演出', unlock: '解锁素材', audioClip: '音频片段', stopMusic: '停止音乐', pause: '等待', hideInterface: '隐藏界面', showInterface: '显示界面', startDialogue: '开始台词', animate: '角色动画', camera: '镜头演出', shake: '画面震动', effect: '演出效果', blueprint: '调用演出', chapter: '章节演出', characterFeature: '角色功能' };
+      const kinds: Record<StageAction['kind'], string> = { visual: '画面演出', hideVisual: '隐藏画面对象', background: '背景演出', show: '显示角色', hide: '隐藏角色', music: '音乐演出', sound: '音效演出', unlock: '解锁素材', audioClip: '音频片段', stopMusic: '停止音乐', musicVolume: '背景音乐音量', pause: '等待', hideInterface: '隐藏界面', showInterface: '显示界面', startDialogue: '开始台词', animate: '角色动画', camera: '镜头演出', shake: '画面震动', effect: '演出效果', blueprint: '调用演出', chapter: '章节演出', characterFeature: '角色功能' };
       return join(kinds[action.kind], action.kind === 'pause' ? action.seconds + ' 秒' : undefined,
         node.pins.filter(pin => pin.direction === 'input' && pin.dataType !== 'exec' && /asset|duration/.test(pin.id)).slice(0, 2).map(pin => pin.name + ' ' + input(pin.id)).join(' · ') || undefined);
     } catch { return '保存的演出配置无效，原配置已保留'; }

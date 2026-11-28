@@ -3,8 +3,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createProject, projectSchema, type StoryNode, type UiComponent } from '../src/core/model';
 import { galleryLayout } from '../src/core/gallery-layout';
+import { resolveUiLayout } from '../src/core/ui-layout';
+import { uiPageControllerProjection } from '../src/core/ui-logic';
 import { storyFlowLayout } from '../src/core/story-flow';
 import { compileProject } from '../src/runtime/compiler';
+import { pythonLiteral } from '../src/runtime/literals';
 import { validateProject } from '../src/core/validate';
 
 test('template flow viewport and scrollbar retain the extracted independent geometry', () => {
@@ -43,20 +46,23 @@ test('flow navigation edits serialize, export image paths and diagnose missing a
 
 test('original gallery cards, thumbnails and staggered second row use prefab coordinates', () => {
   const project = projectSchema.parse(JSON.parse(readFileSync(new URL('../resources/templates/aihong/project.vns.json', import.meta.url), 'utf8')));
-  const gallery = project.ui.components.find(component => component.id === 'ai_gallery_items')!;
-  const layout = galleryLayout(project, gallery), width = gallery.width * project.width, height = gallery.height * project.height;
+  const components = uiPageControllerProjection(project, 'ui:gallery').components;
+  const gallery = components.find(component => component.id === 'ai_gallery_items' && component.kind === 'galleryGrid')!;
+  const { width, height, bounds } = resolveUiLayout(components, { width: project.width, height: project.height }).get(gallery.id)!;
+  const layout = galleryLayout(project, { ...gallery, width: width / project.width, height: height / project.height });
   const near = (actual: number, expected: number) => assert.ok(Math.abs(actual - expected) < .05, actual + ' != ' + expected);
   assert.equal(layout.cells.length, 8);
   near(layout.cells[0].width * width, 401); near(layout.cells[0].height * height, 226);
-  near(gallery.x * project.width, 24.99); near(gallery.y * project.height, 322);
-  near((gallery.x * project.width) + layout.cells[4].x * width, 180.4);
-  near((gallery.y * project.height) + layout.cells[4].y * height, 600.66);
+  near(bounds.x, 24.99); near(bounds.y, 322);
+  near(bounds.x + layout.cells[4].x * width, 180.4);
+  near(bounds.y + layout.cells[4].y * height, 600.66);
   near(layout.thumbnail.x * 401, 8.3945); near(layout.thumbnail.y * 226, 21.952);
   near(layout.thumbnail.width * 401, 376); near(layout.thumbnail.height * 226, 184);
   for (const cell of layout.cells) {
     assert.ok(cell.x >= 0 && cell.x + cell.width <= 1);
     assert.ok(cell.y + cell.height < layout.navigation.y);
   }
+  assert.ok(compileProject(project).files['game/screens.rpy'].includes(pythonLiteral(layout)), '导出的画廊也必须按实际对象区域计算图格');
 });
 
 test('story map preserves hidden branches, shared destinations, merges and loop exits', () => {

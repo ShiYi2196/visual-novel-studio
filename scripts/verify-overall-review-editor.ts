@@ -489,17 +489,17 @@ try {
   await check('同页缺少 blueprintId 的未完成按钮草稿可创建副本，并完整撤销', async () => {
     await openDesign('main'); const baselineIds = await hierarchyIds(), before = await fs.readFile(projectFile, 'utf8');
     await selectRoots([ids.draftButton]); await openDisclosure(page!, '交互');
-    await page!.getByLabel('点击行为', { exact: true }).selectOption('blueprint'); await expect(page!.getByLabel('调用蓝图', { exact: true })).toHaveValue('');
+    await page!.getByLabel('点击动作', { exact: true }).selectOption('blueprint'); await expect(page!.getByLabel('调用蓝图', { exact: true })).toHaveValue('');
     await hierarchyRow(ids.draftButton).press('Control+D');
     await expect(hierarchy().locator('[data-hierarchy-id]')).toHaveCount(baselineIds.length + 1);
     const copiedId = (await hierarchyIds()).find(id => !baselineIds.includes(id)); assert.ok(copiedId);
     await expect(hierarchyRow(copiedId)).toHaveAttribute('aria-selected', 'true'); await openDisclosure(page!, '交互');
-    await expect(page!.getByLabel('点击行为', { exact: true })).toHaveValue('blueprint'); await expect(page!.getByLabel('调用蓝图', { exact: true })).toHaveValue('');
+    await expect(page!.getByLabel('点击动作', { exact: true })).toHaveValue('blueprint'); await expect(page!.getByLabel('调用蓝图', { exact: true })).toHaveValue('');
     await expect(page!.locator('.ui-command-error[role="alert"]')).toHaveCount(0);
     await screenshot('07-unfinished-blueprint-button-copied');
     await button('撤销').click(); await expect(hierarchyRow(copiedId)).toHaveCount(0); await selectRoots([ids.draftButton]);
-    await openDisclosure(page!, '交互'); await expect(page!.getByLabel('点击行为', { exact: true })).toHaveValue('blueprint');
-    await button('撤销').click(); await expect(page!.getByLabel('点击行为', { exact: true })).toHaveValue('start');
+    await openDisclosure(page!, '交互'); await expect(page!.getByLabel('点击动作', { exact: true })).toHaveValue('blueprint');
+    await button('撤销').click(); await expect(page!.getByLabel('点击动作', { exact: true })).toHaveValue('start');
     assert.deepEqual(await hierarchyIds(), baselineIds); await expect(button('保存界面')).toBeDisabled(); assert.equal(await fs.readFile(projectFile, 'utf8'), before);
     evidence.clipboard.push({ scenario: 'same-page incomplete blueprint action draft', sourceId: ids.draftButton, copiedId, missingBlueprintIdAcceptedInDraft: true, undoRestoredSavedValue: true });
   });

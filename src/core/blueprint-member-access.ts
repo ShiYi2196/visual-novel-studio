@@ -1,6 +1,6 @@
 import { blueprintTypeNames, defaultBlueprintValue, type BlueprintDataType, type BlueprintNodeType } from './blueprint';
 import { validBlueprintStateValue, type BlueprintStateScope } from './blueprint-state';
-import type { BlueprintGraph, Project, VariableValue } from './model';
+import type { BlueprintGraph, BlueprintValue, Project } from './model';
 import { projectGraphs } from './project-resources';
 import { uiPageInterface, uiPageInterfaceKnown, uiPageParameterDefault } from './ui-page-interface';
 import { uiPage } from './ui-pages';
@@ -15,7 +15,7 @@ export type BlueprintMemberReference = MemberIdentity & (
   | { kind: 'pageOutput'; pageId: string }
 );
 export interface BlueprintMemberAction {
-  action: 'read' | 'write'; type: BlueprintNodeType; properties: Record<string, VariableValue>; label: string; hint: string;
+  action: 'read' | 'write'; type: BlueprintNodeType; properties: Record<string, BlueprintValue>; label: string; hint: string;
 }
 export interface BlueprintMemberAccess { name: string; dataType: BlueprintDataType; actions: BlueprintMemberAction[] }
 
@@ -70,7 +70,7 @@ export function blueprintMemberAccess(project: Project, graph: BlueprintGraph, r
     return dataType;
   };
   const result = (name: string, dataType: BlueprintDataType, actions: BlueprintMemberAction[]) => ({ name, dataType: type(dataType), actions });
-  const action = (operation: BlueprintMemberAction['action'], nodeType: BlueprintNodeType, properties: Record<string, VariableValue>, name: string, hint: string): BlueprintMemberAction => ({ action: operation, type: nodeType, properties, label: `${operation === 'read' ? '读取' : '设置'} ${name}`, hint });
+  const action = (operation: BlueprintMemberAction['action'], nodeType: BlueprintNodeType, properties: Record<string, BlueprintValue>, name: string, hint: string): BlueprintMemberAction => ({ action: operation, type: nodeType, properties, label: `${operation === 'read' ? '读取' : '设置'} ${name}`, hint });
 
   if (ref.kind === 'variable') {
     if (ref.scope === 'call') localOwner(ref.graphId);

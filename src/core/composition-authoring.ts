@@ -1,17 +1,20 @@
 import { cloneData } from "./project-mutation";
-import { projectGraphs, addProjectGraphs } from './project-resources';
-import { makeId, type BlueprintGraph, type BlueprintNode, type Project, type VariableValue, type VisualObject } from './model';
-import { blueprintFromPerformance, exposePerformanceInputs, performanceInputs, rawSavedBlueprintAction } from './blueprint-authoring';
-import { applyVisualInputs, createVisualObject, syncVisualPins, updateVisualNodeObject, visualInputFields, visualPose } from './visual-object';
-import { arrangePerformanceTimeline, insertTimelineAction, performanceTimeline } from './performance-timeline';
+import { projectGraphs, addProjectGraphs, normalizeProjectResources, withProjectGraphs } from './project-resources';
+import { makeId, type BlueprintGraph, type BlueprintNode, type Project, type StageAction, type VariableValue, type VisualObject } from './model';
+import { blueprintFromPerformance, exposePerformanceInputs, performanceInputs, performanceNode, rawSavedBlueprintAction } from './blueprint-authoring';
+import { applyVisualInputs, createVisualObject, retireVisualPoseField, syncVisualPins, updateVisualNodeObject, visualFrameValue, visualInputFields, visualInputPoseKey, visualPose } from './visual-object';
+import { arrangePerformanceTimeline, insertTimelineAction, performanceTimeline, timelineNodeActions, type TimelineClip } from './performance-timeline';
 import { addCompositionChild, compositionFieldBinding, compositionObject, compositionTimeline } from './composition-timeline';
-import { addVisualParameter, visualAtPath, visualFieldIdentity, visualValue, type VisualPath } from './visual-parameters';
+import { addVisualParameter, visualAtPath, visualFieldIdentity, visualInputScalar, visualValue, type VisualPath } from './visual-parameters';
 import { compositionResourceRoot, instantiateVisualComposition, materializeVisualCompositions, assertCompositionInsertion } from './visual-composition';
 import { renewVisualIdentities, visualInstancePath } from './visual-selection';
 import { availableBlueprintName } from './blueprint-names';
 import { chapterSource } from './chapter';
 import { blueprintInputValue, connectBlueprintPins, createBlueprintGraph } from './blueprint';
 import { performanceTiming } from './performance-timing';
+import { timelineOverlap } from './timeline-editing';
+
+type TimelineModel = ReturnType<typeof performanceTimeline>;
 
 function timelineDataLinks(graph: BlueprintGraph) {
   const nodes = new Map(graph.nodes.map(node => [node.id, node]));
@@ -19,7 +22,7 @@ function timelineDataLinks(graph: BlueprintGraph) {
 }
 
 /** A group paints on one parent layer. Reject a move across visible, unselected work. */
-function assertTimelineGroupLayers(model: ReturnType<typeof performanceTimeline>, selected: Set<string>) {
+function assertTimelineGroupLayers(model: TimelineModel, selected: Set<string>) {
   const rows = new Map(model.tracks.map((track, index) => [track.id, index]));
   const front = Math.min(...model.clips.filter(clip => selected.has(clip.nodeId)).map(clip => rows.get(clip.trackId)!));
   const intervals = new Map(model.clips.map(clip => {
@@ -89,6 +92,36 @@ export function groupCompositionSelection(project: Project, graph: BlueprintGrap
   return group.instanceId;
 }
 
+function replaceTimelineSelection(project: Project, graph: BlueprintGraph, model: TimelineModel, selected: TimelineClip[], action: StageAction, name: string, bind: (draft: BlueprintGraph, node: BlueprintNode) => void) {
+  const draft = cloneData(graph), node = performanceNode(project, action);
+  const working = withProjectGraphs(project, projectGraphs(project).map(item => item.id === graph.id ? draft : item));
+  if (action.kind === 'visual') node.name = name;
+  else node.properties.wait = false;
+  const first = selected[0].nodeId;
+  draft.links.find(link => link.toNodeId === first && link.toPinId === 'exec_in')!.toNodeId = node.id;
+  draft.nodes.push(node);
+  const error = connectBlueprintPins(draft, node.id, 'exec_out', first, 'exec_in');
+  if (error) throw new Error(error);
+  bind(draft, node);
+
+  const ids = new Set(selected.map(clip => clip.nodeId)), remaining = model.clips.filter(clip => !ids.has(clip.nodeId));
+  const sources = new Set(selected.map(clip => clip.trackId)), occupied = new Set(remaining.map(clip => clip.trackId));
+  const front = model.tracks.find(track => sources.has(track.id))!;
+  const grouped = { nodeId: node.id, trackId: front.id, at: Math.min(...selected.map(clip => clip.at)), duration: performanceTiming(timelineNodeActions(working, draft, node)).until };
+  const reuse = timelineOverlap([...remaining.filter(clip => clip.trackId === front.id), grouped])
+    ? model.tracks.find(track => sources.has(track.id) && !occupied.has(track.id)) : front;
+  const groupTrack = reuse && occupied.has(reuse.id) ? reuse : { id: reuse?.id ?? makeId('track'), name };
+  grouped.trackId = groupTrack.id;
+  const tracks = model.tracks.flatMap(track => {
+    const keep = track.id !== groupTrack.id && (!sources.has(track.id) || occupied.has(track.id));
+    return [...(track.id === front.id ? [groupTrack] : []), ...(keep ? [track] : [])];
+  });
+  arrangePerformanceTimeline(working, draft, [...remaining, grouped], tracks);
+  Object.assign(graph, draft);
+  normalizeProjectResources(project);
+  return node.id;
+}
+
 export function groupTimelineSelection(project: Project, graph: BlueprintGraph, ids: string[]) {
   const model = performanceTimeline(project, graph), clips = model.clips.filter(clip => ids.includes(clip.nodeId));
   if (model.reason) throw new Error(model.reason);
@@ -96,23 +129,19 @@ export function groupTimelineSelection(project: Project, graph: BlueprintGraph, 
   const selected = new Set(clips.map(clip => clip.nodeId));
   assertTimelineGroupLayers(model, selected);
   const sources = clips.map(clip => ({ clip, node: graph.nodes.find(item => item.id === clip.nodeId)!, raw: rawSavedBlueprintAction(graph.nodes.find(item => item.id === clip.nodeId)!) }));
-  if (sources.some(source => source.raw?.kind !== 'visual')) return groupTimelineAsComponent(project, graph, ids);
+  if (sources.some(source => source.raw?.kind !== 'visual')) return groupTimelineAsComponent(project, graph, model, clips);
   const start = Math.min(...clips.map(clip => clip.at)), group = createVisualObject('group');
   group.name = '演出组合'; group.retimeOnDuration = true; group.duration = Math.max(...clips.map(clip => clip.at + clip.duration)) - start;
   group.children = sources.map(({ clip, raw }) => ({ ...cloneData(raw as VisualObject), startAt: clip.at - start, layer: (model.tracks.length - model.tracks.findIndex(track => track.id === clip.trackId)) * 1000 }));
   const inputs = sources.flatMap(({ node, raw }) => visualInputFields(raw as VisualObject).map(field => ({ identity: visualFieldIdentity(raw as VisualObject, field.path), value: node.properties['object_' + field.key], links: graph.links.filter(link => link.toNodeId === node.id && link.toPinId === 'object_' + field.key) })));
-  const newId = insertTimelineAction(project, graph, group, start, makeId('track'));
-  const node = graph.nodes.find(item => item.id === newId)!, fields = new Map(visualInputFields(group).map(field => [visualFieldIdentity(group, field.path), field]));
-  for (const input of inputs) {
-    const field = fields.get(input.identity); if (!field) continue;
-    if (input.value !== undefined) node.properties['object_' + field.key] = input.value;
-    for (const link of input.links) graph.links.push({ ...link, id: makeId('link'), toNodeId: newId, toPinId: 'object_' + field.key });
-  }
-  const updated = performanceTimeline(project, graph), grouped = updated.clips.find(clip => clip.nodeId === newId)!;
-  const trackIndex = Math.min(...clips.map(clip => model.tracks.findIndex(track => track.id === clip.trackId)));
-  const tracks = [...model.tracks]; tracks.splice(trackIndex, 0, { id: grouped.trackId, name: group.name });
-  arrangePerformanceTimeline(project, graph, [...model.clips.filter(clip => !ids.includes(clip.nodeId)), { ...grouped, at: start }], tracks);
-  return newId;
+  return replaceTimelineSelection(project, graph, model, clips, group, group.name, (draft, node) => {
+    const fields = new Map(visualInputFields(group).map(field => [visualFieldIdentity(group, field.path), field]));
+    for (const input of inputs) {
+      const field = fields.get(input.identity); if (!field) continue;
+      if (input.value !== undefined) node.properties['object_' + field.key] = input.value;
+      for (const link of input.links) draft.links.push({ ...link, id: makeId('link'), toNodeId: node.id, toPinId: 'object_' + field.key });
+    }
+  });
 }
 
 export function duplicateTimelineSelection(project: Project, graph: BlueprintGraph, ids: string[]) {
@@ -177,9 +206,8 @@ export function duplicateTimelineSelection(project: Project, graph: BlueprintGra
 }
 
 /** Mixed selections retain their tracks and data links inside a callable timeline. */
-function groupTimelineAsComponent(project: Project, graph: BlueprintGraph, ids: string[]) {
+function groupTimelineAsComponent(project: Project, graph: BlueprintGraph, model: TimelineModel, selected: TimelineClip[]) {
   if (projectGraphs(project).length >= 256) throw new Error('组合资源数量已达上限。');
-  const model = performanceTimeline(project, graph), selected = model.clips.filter(clip => ids.includes(clip.nodeId));
   const selectedIds = new Set(selected.map(clip => clip.nodeId)), dataLinks = timelineDataLinks(graph);
   if (dataLinks.some(link => selectedIds.has(link.fromNodeId) && !selectedIds.has(link.toNodeId))) {
     throw new Error('所选片段的输出仍连接到组合外，请将相关片段一同选中，或先调整数据连线。');
@@ -202,14 +230,13 @@ function groupTimelineAsComponent(project: Project, graph: BlueprintGraph, ids: 
     exposePerformanceInputs(child, [{ nodeId: target.id, pinId: pin.id, name, dataType: pin.dataType, defaultValue: sourceInput?.defaultValue ?? blueprintInputValue(target, pin.id) ?? (pin.dataType === 'number' ? 0 : pin.dataType === 'boolean' ? false : '') }]);
     const input = child.exposedInputs.at(-1)!; readers.set(key, { id: input.id, readerId: child.nodes.at(-1)!.id, source: link });
   }
-  addProjectGraphs(project, child);
+  const working = withProjectGraphs(project, [...projectGraphs(project), child]);
   const tracks = model.tracks.filter(track => selected.some(clip => clip.trackId === track.id));
-  arrangePerformanceTimeline(project, child, selected.map(clip => ({ ...clip, at: clip.at - start })), tracks);
-  const newId = insertTimelineAction(project, graph, { kind: 'blueprint', blueprintId: child.id }, start, makeId('track'));
-  for (const reader of readers.values()) { const error = connectBlueprintPins(graph, reader.source.fromNodeId, reader.source.fromPinId, newId, 'arg_' + reader.id); if (error) throw new Error(error); }
-  const updated = performanceTimeline(project, graph), grouped = updated.clips.find(clip => clip.nodeId === newId)!;
-  const nextTracks = [...model.tracks]; nextTracks.splice(Math.min(...selected.map(clip => model.tracks.findIndex(track => track.id === clip.trackId))), 0, { id: grouped.trackId, name: child.name });
-  arrangePerformanceTimeline(project, graph, [...model.clips.filter(clip => !ids.includes(clip.nodeId)), { ...grouped, at: start }], nextTracks);
+  arrangePerformanceTimeline(working, child, selected.map(clip => ({ ...clip, at: clip.at - start })), tracks);
+  const newId = replaceTimelineSelection(working, graph, model, selected, { kind: 'blueprint', blueprintId: child.id }, child.name, (draft, node) => {
+    for (const reader of readers.values()) { const error = connectBlueprintPins(draft, reader.source.fromNodeId, reader.source.fromPinId, node.id, 'arg_' + reader.id); if (error) throw new Error(error); }
+  });
+  addProjectGraphs(project, child);
   return newId;
 }
 
@@ -273,7 +300,7 @@ export function detachCompositionResource(project: Project, graph: BlueprintGrap
 export function renameCompositionParameter(project: Project, graph: BlueprintGraph, nodeId: string, instanceId: string, id: string, name: string) {
   const view = compositionObject(project, graph, nodeId, instanceId), object = cloneData(view.object), parameter = object.parameters?.find(item => item.id === id);
   const clean = name.trim();
-  if (!parameter || !clean || /[\n，,=：:【】]/.test(clean) || object.parameters?.some(item => item.id !== id && item.name === clean)) throw new Error('参数名称不能为空、重复或包含标点分隔符。');
+  if (!parameter || !clean || /[\n，,=：:【】]/.test(clean) || object.parameters?.some(item => item.id !== id && item.name === clean)) throw new Error('组合变量名称不能为空、重复或包含标点分隔符。');
   parameter.name = clean.slice(0, 120); updateVisualNodeObject(view.node, object);
 }
 
@@ -281,9 +308,18 @@ export function removeCompositionParameter(project: Project, graph: BlueprintGra
   const view = compositionObject(project, graph, nodeId, instanceId), object = cloneData(view.object);
   const field = visualInputFields(object).find(field => field.path[0] === 'parameterValues' && field.path[1] === id);
   if (!field) return;
-  const value = view.action.parameterValues?.[id] ?? field.value;
-  const baked = applyVisualInputs(object, { [field.key]: value });
+  const binding = compositionFieldBinding(graph, view, field.path);
+  if (binding.link || binding.publicPath) throw new Error('请先解除上一级变量或蓝图连线对这个组合变量的关联。');
+  const value = visualInputScalar(field.name, binding.storedValue ?? field.value);
+  const baked = applyVisualInputs(object, { [field.key]: value }, undefined, false);
+  const removed = baked.parameters?.find(parameter => parameter.id === id);
   baked.parameters = baked.parameters?.filter(parameter => parameter.id !== id); delete baked.parameterValues?.[id];
+  for (const target of removed?.targets ?? []) {
+    const key = visualInputPoseKey(target.path), path = key && visualInstancePath(baked, target.instanceId);
+    if (!key || !path) continue;
+    const owner = visualAtPath(baked, path);
+    retireVisualPoseField(owner, key, visualFrameValue(owner.keyframes[0], key));
+  }
   updateVisualNodeObject(view.node, baked);
 }
 

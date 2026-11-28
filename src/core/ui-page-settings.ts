@@ -1,5 +1,14 @@
 import { effectiveUiTheme, uiPageAppearanceSchema, type Project, type UiComponent, type UiPageAppearance, type UiTheme } from './model';
+import { pageSoundSetting } from './ui-page-media';
 import { uiPage } from './ui-pages';
+
+const builtinPreviewThemes = new WeakMap<UiTheme, Exclude<UiComponent['page'], 'custom'>>();
+
+export function uiBuiltinPagePreviewProject(project: Project, page: Exclude<UiComponent['page'], 'custom'>, components: readonly UiComponent[]): Project {
+  const ui = uiPageInteractionTheme(project, 'ui:' + page, components);
+  builtinPreviewThemes.set(ui, page);
+  return { ...project, ui };
+}
 
 export function uiComponentPageId(project: Project, component: Pick<UiComponent, 'id' | 'page'>): string {
   return component.page === 'custom'
@@ -35,7 +44,12 @@ export function uiPageTheme(project: Project, pageId: string): UiTheme {
 }
 
 export function uiComponentTheme(project: Project, component: Pick<UiComponent, 'id' | 'page'>): UiTheme {
-  return uiPageTheme(project, uiComponentPageId(project, component));
+  if (builtinPreviewThemes.get(project.ui) === component.page) return project.ui;
+  return uiPageInteractionTheme(project, uiComponentPageId(project, component));
+}
+
+export function uiPageInteractionTheme(project: Project, pageId: string, components?: readonly UiComponent[]): UiTheme {
+  return { ...uiPageTheme(project, pageId), ...pageSoundSetting(project, pageId, components) };
 }
 
 export function setUiPageAppearance<K extends keyof UiPageAppearance>(project: Project, pageId: string, key: K, value: UiPageAppearance[K]) {

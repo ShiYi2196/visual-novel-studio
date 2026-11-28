@@ -1,11 +1,15 @@
 import { cloneData } from "../core/project-mutation";
+import './compact-parameters.css';
 import { GraphResourceOptions } from './GraphResourceOptions';
 import { blueprintResources, projectGraphs } from '../core/project-resources';
 import { ThemeInspector } from './UiInspector';
 import type { UiInspectorPageContext } from './UiPageSettings';
 import { VisualTransitionField } from './VisualTransitionsEditor';
+import { AssetReferenceInput } from './AssetReferenceInput';
+import { themeAssetUse } from '../core/extension-theme-lifecycle';
 
-import { applyAudioClipInputs, createAudioClip } from '../core/audio-clip';
+import { applyAudioClipInputs } from '../core/audio-clip';
+import { stageActionCatalog, type StageActionCatalog } from '../core/stage-action-catalog';
 import { TimelineAudioClipEditor } from './TimelineAudioClipEditor';
 import { ShowOffsetsEditor } from './EntranceOffsetsEditor';
 import { VisualObjectEditor } from './VisualObjectEditor';
@@ -14,7 +18,9 @@ import { PortraitFraming } from './PortraitFraming';
 import { detachDisplayPreset, resolveShowAction } from '../core/character-presets';
 import { CharacterPresets, CharacterPresetSelect } from './CharacterPresets';
 import { NumberInput } from './NumberInput';
+import { MusicTrackInput } from './MusicTrackField';
 import { ChapterFields } from './ChapterFields';
+import { GamePresetCallFields } from './GamePresetCallFields';
 import { isStandaloneNode } from '../core/standalone-performance';
 import { PerformancePlaybackFields } from './PerformancePlaybackFields';
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -47,9 +53,12 @@ import { SpineAssetPreview } from './SpinePreview';
 import type { AssetUrl } from "./StageEditor";
 import { applyTextScript, projectToText, textCommandAction, textReference } from "../core/text-script";
 import { ParameterEditor } from "./ParameterEditor";
+import { changeParameterKind, changeParameterStorage, parameterExtensionProtection, removeParameter } from '../core/parameter-usages';
+import { parameterTypeName } from '../core/parameter-sets';
 import { assetCategories, assetCategoryNames, categoryAcceptsKind, categoryAssets, setAssetCategory } from '../core/asset-library';
 import { browserBridge } from './browserBridge';
 import { ActorTransitionFields, actorTransitionSources } from './ActorTransitionFields';
+import { ActorMotionField, CharacterMotions } from './CharacterMotions';
 import { actorTransitionDefaults, resolveActorTransitions, graphShowsActors } from '../core/actor-transitions';
 import { BlueprintCallFields } from './BlueprintCallFields';
 import { TextPresentationFields } from './TextPresentationEditor';
@@ -103,6 +112,8 @@ export function Inspector({
 }) {
   const node = project.nodes.find((n) => n.id === nodeId);
   const line = hideDialogue ? undefined : findLine(project, nodeId, lineId);
+  const hasActionMenus = !projectSettings && !resource && view !== 'ui' && !!node && node.kind !== 'start';
+  const actionCatalog = useMemo(() => hasActionMenus ? stageActionCatalog(project) : undefined, [project, hasActionMenus]);
   const effects = project.effects ?? [];
   const [effectDraft, setEffectDraft] = useState<{ nodeId: string; lineId: string; name: string; replace: boolean }>();
   const [effectsOpen, setEffectsOpen] = useState(false);
@@ -355,10 +366,7 @@ export function Inspector({
                   aria-label="添加演出动作"
                   value=""
                   onChange={(e) => {
-                    const action = newAction(
-                      e.target.value as StageAction["kind"],
-                      project,
-                    );
+                    const action = actionCatalog?.get(e.target.value as StageAction['kind'])?.();
                     if (action)
                       editNode("添加演出", (n) => {
                         if (n.kind === "passage")
@@ -373,9 +381,7 @@ export function Inspector({
                     <option
                       key={kind}
                       value={kind}
-                      disabled={
-                        !newAction(kind as StageAction["kind"], project)
-                      }
+                      disabled={!actionCatalog?.has(kind)}
                     >
                       {name}
                     </option>
@@ -408,7 +414,7 @@ export function Inspector({
                 }}><Save size={14} />保存为效果</button>}
               </>
             )}
-            {node.kind !== 'start' && <SceneInstanceEditor project={project} sceneId={node.sceneId} commit={commit} selectNode={selectNode} />}
+            {actionCatalog && <SceneInstanceEditor project={project} sceneId={node.sceneId} actionCatalog={actionCatalog} commit={commit} selectNode={selectNode} />}
             {node.kind === "jump" && (
               <SceneTransitionEditor project={project} node={node} onChange={(transition) => editNode("场景转场", (changed) => { if (changed.kind === "jump") changed.sceneTransition = transition; })} onTarget={target => editNode("转场目标", changed => { if (changed.kind === "jump") { changed.target = target; if (changed.sceneTransition) changed.sceneTransition = { ...changed.sceneTransition, fromSceneId: changed.sceneId, toSceneId: project.nodes.find(item => item.id === target)?.sceneId }; } })} />
             )}
@@ -582,12 +588,12 @@ export function Inspector({
               <>
                 <Field label="小游戏类型">
                   <select value={node.template} onChange={event => editNode("小游戏类型", changed => { if (changed.kind === "minigame") changed.template = event.target.value as typeof node.template; })}>
-                    <option value="custom">自定义小游戏</option><option value="password">密码锁示例</option><option value="timedClicks">限时点击示例</option>
+                    <option value="preset">调用玩法预设</option><option value="custom">自定义小游戏</option><option value="password">密码锁示例</option><option value="timedClicks">限时点击示例</option>
                   </select>
                 </Field>
-                <Field label="小游戏标题"><input value={node.title} onChange={event => editNode("小游戏标题", changed => { if (changed.kind === "minigame") changed.title = event.target.value; })} /></Field>
+                {node.template !== 'preset' && <><Field label="小游戏标题"><input value={node.title} onChange={event => editNode("小游戏标题", changed => { if (changed.kind === "minigame") changed.title = event.target.value; })} /></Field>
                 <Field label="小游戏提示"><textarea rows={2} value={node.prompt} onChange={event => editNode("小游戏提示", changed => { if (changed.kind === "minigame") changed.prompt = event.target.value; })} /></Field>
-                {node.template === "custom" ? <>
+                </>}{node.template === 'preset' ? <GamePresetCallFields project={project} node={node} commit={commit} /> : node.template === "custom" ? <>
                   <Field label="小游戏定义">
                     <select value={node.minigameId ?? ""} onChange={event => editNode("小游戏定义", changed => { if (changed.kind === "minigame") changed.minigameId = event.target.value || undefined; })}>
                       <option value="">请选择小游戏定义</option>
@@ -627,7 +633,7 @@ export function Inspector({
                     }
                   >
                     <option value="missing">选择状态</option>
-                    {project.variables.map((v) => (
+                    {project.variables.filter(v => !v.source || v.id === node.variableId).map((v) => (
                       <option key={v.id} value={v.id}>
                         {v.name}
                       </option>
@@ -733,7 +739,7 @@ export function Inspector({
   );
 }
 
-function SceneInstanceEditor({ project, sceneId, commit, selectNode }: { project: Project; sceneId: string; commit: Commit; selectNode: (id: string) => void }) {
+function SceneInstanceEditor({ project, sceneId, actionCatalog, commit, selectNode }: { project: Project; sceneId: string; actionCatalog: StageActionCatalog; commit: Commit; selectNode: (id: string) => void }) {
   const scene = project.scenes.find(item => item.id === sceneId);
   if (!scene) return null;
   const effective = effectiveScene(project, sceneId)!;
@@ -757,7 +763,7 @@ function SceneInstanceEditor({ project, sceneId, commit, selectNode }: { project
     <div className="inspector-section-title">入场演出 <span>{actions.length} / 64</span></div>
     {scene.baseSceneId && <button className="text-button" disabled={scene.entryActions === undefined} onClick={() => edit('恢复场景演出继承', scene => { scene.entryActions = undefined; })}><RefreshCw size={14} />恢复基础演出</button>}
     {actions.map((action, index) => <div className="action-editor" key={index}><div className="action-editor-header"><strong>{actionNames[action.kind]}</strong><div className="spacer" /><IconButton title="入场动作上移" disabled={!index} onClick={() => editActions(actions => { [actions[index - 1], actions[index]] = [actions[index], actions[index - 1]]; })}><ArrowUp size={13} /></IconButton><IconButton title="入场动作下移" disabled={index === actions.length - 1} onClick={() => editActions(actions => { [actions[index + 1], actions[index]] = [actions[index], actions[index + 1]]; })}><ArrowDown size={13} /></IconButton><IconButton title="删除入场动作" onClick={() => editActions(actions => { actions.splice(index, 1); })}><Trash2 size={13} /></IconButton></div><ActionEditor project={project} action={action} onChange={next => editActions(actions => { actions[index] = next; })} /></div>)}
-    <select aria-label="添加场景入场动作" value="" disabled={actions.length >= 64} onChange={event => { const action = newAction(event.target.value as StageAction['kind'], project); if (action) editActions(actions => { actions.push(action); }); }}><option value="">添加入场动作</option>{authorableActions.map(([kind, name]) => <option key={kind} value={kind} disabled={!newAction(kind, project)}>{name}</option>)}</select>
+    <select aria-label="添加场景入场动作" value="" disabled={actions.length >= 64} onChange={event => { const action = actionCatalog.get(event.target.value as StageAction['kind'])?.(); if (action) editActions(actions => { actions.push(action); }); }}><option value="">添加入场动作</option>{authorableActions.map(([kind, name]) => <option key={kind} value={kind} disabled={!actionCatalog.has(kind)}>{name}</option>)}</select>
     <div className="inspector-section-title">实例参数</div>
     <ParameterEditor value={scene.parameters} inherited={base?.parameters} onChange={parameters => edit('场景实例参数', scene => { scene.parameters = parameters; })} />
   </details>;
@@ -824,7 +830,7 @@ function effectReferences(project: Project, effectId: string): string[] {
 }
 
 export function EffectManager({ project, commit, onClose }: { project: Project; commit: Commit; onClose: () => void }) {
-  const available = project.effects.filter(effect => !effect.id.startsWith("txt_performance_"));
+  const available = useMemo(() => project.effects.filter(effect => !effect.id.startsWith('txt_performance_')), [project.effects]);
   const [draft, setDraft] = useState<EffectEdit | undefined>(() => available[0] ? effectEdit(project, available[0]) : undefined);
   const dialog = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -842,7 +848,9 @@ export function EffectManager({ project, commit, onClose }: { project: Project; 
   const references = draft ? effectReferences(project, draft.id) : [];
   const actions = draft?.rows.flatMap(row => row.action ? [row.action] : []) ?? [];
   const candidate = draft ? { id: draft.id, name: draft.name.trim(), actions, commands: [] } : undefined;
-  const choices: Project = draft ? { ...project, effects: available.filter(effect => !effectReaches(project, effect.id, draft.id)) } : project;
+  const draftId = draft?.id;
+  const choices = useMemo(() => draftId === undefined ? project : { ...project, effects: available.filter(effect => !effectReaches(project, effect.id, draftId)) }, [project, available, draftId]);
+  const actionCatalog = useMemo(() => stageActionCatalog(choices), [choices]);
   const problem = pendingText ? "文本草稿尚未应用，暂不能修改共享效果。"
     : !draft ? ""
     : !draft.name.trim() ? "请输入效果名称。"
@@ -895,9 +903,9 @@ export function EffectManager({ project, commit, onClose }: { project: Project; 
           : <Field label="原始指令"><input value={row.command ?? ""} onChange={event => editRow(index, { command: event.target.value, action: textCommandAction(project, event.target.value) })} /></Field>}
       </div>)}
       <select aria-label="添加效果动作" value="" disabled={draft.rows.length >= 64} onChange={event => {
-        const action = newAction(event.target.value as StageAction["kind"], choices);
+        const action = actionCatalog.get(event.target.value as StageAction['kind'])?.();
         if (action) setDraft({ ...draft, rows: [...draft.rows, { key: makeId("row"), action }] });
-      }}><option value="">添加效果动作</option>{authorableActions.map(([kind, name]) => <option key={kind} value={kind} disabled={!newAction(kind, choices)}>{name}</option>)}</select>
+      }}><option value="">添加效果动作</option>{authorableActions.map(([kind, name]) => <option key={kind} value={kind} disabled={!actionCatalog.has(kind)}>{name}</option>)}</select>
       <div className="effect-manager-references"><strong>调用位置 · {references.length}</strong>{references.length > 0 && <ul>{references.map((reference, index) => <li key={index}>{reference}</li>)}</ul>}</div>
     </> : <Empty title="尚无可复用效果" />}
     {problem && <p role="alert" className="danger-text">{problem}</p>}
@@ -932,12 +940,12 @@ function connectionName(port: string) {
   return ({ yes: "满足时前往", no: "不满足时前往", target: "目标段落", success: "成功后前往", failure: "失败后前往", cancel: "取消后前往", timeout: "超时后前往" } as Record<string, string>)[port] ?? "接下来";
 }
 
-export function NumberField({ label, value, min, max, step = 1, onChange }: {
-  label: string; value: number; min?: number; max?: number; step?: number; onChange: (value: number) => void;
+export function NumberField({ label, value, min, max, step = 1, disabled, onChange }: {
+  label: string; value: number; min?: number; max?: number; step?: number; disabled?: boolean; onChange: (value: number) => void;
 }) {
   // Percentage conversions can introduce binary noise; format only the display.
   const displayed = Number.isFinite(value) ? Number(value.toPrecision(15)) : value;
-  return <Field label={label}><NumberInput type="number" value={displayed} min={min} max={max} step={step} onChange={event => onChange(event.target.valueAsNumber)} /></Field>;
+  return <Field label={label}><NumberInput type="number" value={displayed} min={min} max={max} step={step} disabled={disabled} onChange={event => onChange(event.target.valueAsNumber)} /></Field>;
 }
 
 function AssetSelect({
@@ -993,7 +1001,7 @@ function characterAncestors(project: Project, characterId: string) {
   return ids;
 }
 
-export type CharacterSection = 'appearance' | 'staging' | 'transitions' | 'text';
+export type CharacterSection = 'appearance' | 'staging' | 'transitions' | 'motion' | 'text';
 
 export function ResourceInspector({
   project,
@@ -1015,6 +1023,7 @@ export function ResourceInspector({
   if (selection.kind === "asset") {
     const asset = project.assets.find((a) => a.id === selection.id);
     if (!asset) return <Empty title="素材不存在" />;
+    const protection = themeAssetUse(project, asset.id);
     return (
       <>
         {asset.kind === "image" ? (
@@ -1054,8 +1063,10 @@ export function ResourceInspector({
             </span>
           </Field>
         )}
+        {protection && <p role="status">{protection}</p>}
         <button
           className="danger-text small-button"
+          disabled={!!protection}
           onClick={() => {
             if (
               confirm(
@@ -1198,6 +1209,7 @@ export function ResourceInspector({
             inherited={character.baseCharacterId ? speakerTextStyle(project, character.baseCharacterId) : undefined} inheritedLabel={base ? `旧关联角色“${base.name}”的设置` : undefined}
             target={draft => draft.characters.find(item => item.id === character.id)} />
         </section>}
+        {(!characterSection || characterSection === 'motion') && <CharacterMotions key={character.id} project={project} character={character} assetUrl={assetUrl} onChange={patch => edit('角色动画', item => { Object.assign(item, patch); })} />}
         {(!characterSection || characterSection === 'transitions') && <section className="character-setting-card">
           <p className="muted">在这里设置这个角色的入场、离场和表情切换效果；单次演出可以再单独调整。</p>
           {base?.actorTransitions && <p className="muted">旧工程保留了与“{base.name}”的过渡关联，未单独调整的项目继续跟随它；还原后也会恢复这项关联。</p>}
@@ -1232,6 +1244,7 @@ export function ResourceInspector({
   }
   const variable = project.variables.find((v) => v.id === selection.id);
   if (!variable) return <Empty title="状态不存在" />;
+  const protection = parameterExtensionProtection(project, variable.id, '删除');
   const edit = (label: string, f: (v: Variable) => void) =>
     commit(label, (p) => f(p.variables.find((v) => v.id === variable.id)!));
   return (
@@ -1247,7 +1260,7 @@ export function ResourceInspector({
         />
       </Field>
       <Field label="类型">
-        <ParameterKindSelect label="状态类型" variable={variable} onChange={(change) => edit("状态类型", change)} />
+        {protection || variable.source ? <output aria-label="状态类型">{parameterTypeName(variable)}</output> : <ParameterKindSelect label="状态类型" variable={variable} onKindChange={kind => commit('状态类型', draft => changeParameterKind(draft, variable.id, kind))} />}
       </Field>
       <Field label="初始值">
         <ValueInput
@@ -1265,26 +1278,23 @@ export function ResourceInspector({
         <input
           type="checkbox"
           checked={variable.persistent}
-          onChange={(e) =>
-            edit("跨周目状态", (v) => {
-              v.persistent = e.target.checked;
-            })
-          }
+          disabled={!!protection || !!variable.source}
+          onChange={event => commit('跨周目状态', draft => changeParameterStorage(draft, variable.id, event.target.checked))}
         />
         跨周目保留
       </label>
+      {protection && <p className="parameter-help">{protection}</p>}
       <div className="inspector-footer-actions">
         <button
           className="danger-text small-button"
+          disabled={!!protection}
           onClick={() => {
             if (
               confirm(
                 `删除状态“${variable.name}”？已有条件和修改状态节点需要重新指定。`,
               )
             ) {
-              commit("删除状态", (p) => {
-                p.variables = p.variables.filter((v) => v.id !== variable.id);
-              });
+              commit('删除状态', draft => removeParameter(draft, variable.id));
               selectResource(undefined);
             }
           }}
@@ -1319,12 +1329,12 @@ export function ActionEditor({
   if (authoredAction.kind === 'hideVisual') return <><Field label="对象ID" hint="填写显示图片、视频或文字时使用的 ID。"><input value={authoredAction.instanceId} onChange={event => onChange({ ...authoredAction, instanceId: event.target.value })} /></Field><VisualTransitionField label="离场过渡" value={authoredAction.exitTransition} inherit onChange={exitTransition => onChange({ ...authoredAction, exitTransition })} /><Field label="等待离场结束"><input type="checkbox" checked={authoredAction.wait !== false} onChange={event => onChange({ ...authoredAction, wait: event.target.checked })} /></Field></>;
   if (authoredAction.kind === 'startDialogue') return <p className="muted">从此处开始本句文字和配音，继续执行后面的图片、角色和音效演出。同一句只触发一次；独立演出中没有台词时跳过。可在前面添加“等待”来设置开始时间。</p>;
   if (authoredAction.kind === 'hideInterface' || authoredAction.kind === 'showInterface') return <p className="muted">{authoredAction.kind === 'hideInterface' ? '隐藏对话框及快捷按钮，直到执行“显示界面”。' : '恢复对话框及快捷按钮，后续演出保持显示。'}</p>;
-  if (authoredAction.kind === 'unlock') return <Field label="解锁素材"><select aria-label="解锁素材" value={authoredAction.assetId} onChange={event => onChange({ ...authoredAction, assetId: event.target.value })}>{project.assets.filter(asset => asset.kind === 'image' || asset.kind === 'audio').map(asset => <option key={asset.id} value={asset.id}>{asset.name}</option>)}</select></Field>;
+  if (authoredAction.kind === 'unlock') return <Field label="解锁素材"><AssetReferenceInput preview project={project} kind="all" label="解锁素材" value={authoredAction.assetId} empty="选择图片或音频" allowEmpty={false} allowedIds={project.assets.filter(asset => asset.kind === 'image' || asset.kind === 'audio').map(asset => asset.id)} assetUrl={assetUrl} onChange={assetId => { if (assetId) onChange({ ...authoredAction, assetId }); }} /></Field>;
   const bindsHost = hostCharacterId && (authoredAction.kind === "show" || authoredAction.kind === "hide" || authoredAction.kind === "animate" || authoredAction.kind === "characterFeature") && characterAncestors(project, hostCharacterId).has(authoredAction.characterId);
   const action: StageAction = bindsHost ? { ...authoredAction, characterId: hostCharacterId } : authoredAction;
   const showCharacterId = action.kind === "show" ? action.characterId || speakerId || "" : "";
   return (
-    <>
+    <div className="compact-parameters">
       {"assetId" in action && (
         <Field label={action.kind === "background" ? "背景素材" : "音频素材"}>
           <AssetSelect
@@ -1368,9 +1378,9 @@ export function ActionEditor({
           </select>
         </Field>
       )}
-      {(action.kind === "show" || action.kind === "hide" || action.kind === "animate") && <Field label="第几个"><ActorInstanceField project={project} characterId={action.kind === 'show' ? showCharacterId : action.characterId} value={action.instanceId} onChange={instanceId => onChange({ ...action, instanceId })} /></Field>}
+      {(action.kind === "show" || action.kind === "hide" || action.kind === "animate") && <Field label="第几个" layout="inline"><ActorInstanceField project={project} characterId={action.kind === 'show' ? showCharacterId : action.characterId} value={action.instanceId} onChange={instanceId => onChange({ ...action, instanceId })} /></Field>}
       {action.kind === "show" && <>
-        <Field label="显示范围"><ActorLifetimeSelect value={action.lifetime} onChange={lifetime => onChange({ ...action, lifetime })} /></Field>
+        <Field label="显示范围" layout="inline"><ActorLifetimeSelect value={action.lifetime} onChange={lifetime => onChange({ ...action, lifetime })} /></Field>
         <p className="muted">{action.lifetime === 'line' ? '下一句不再显示这个角色时自动隐藏；连续显示会衔接。' : action.lifetime === 'persistent' ? '持续保留到主动隐藏；换背景和自动发言演出不会清除它。' : '保留原指令行为，可切换为仅本句或持续显示。'} 同一角色、同一编号会更新原来的角色；不同编号可同时显示，隐藏后不会重新编号。</p>
       </>}
       {action.kind === "characterFeature" && (
@@ -1402,7 +1412,7 @@ export function ActionEditor({
             </select>}
           </Field>
           <div className="field-row">
-            <Field label="站位预设"><CharacterPresetSelect project={project} characterId={action.characterId} value={action.presetId} onChange={presetId => onChange(presetId ? { ...action, presetId } : detachDisplayPreset(project, action))} /></Field>
+            <Field label="站位预设" layout="inline"><CharacterPresetSelect project={project} characterId={action.characterId} value={action.presetId} onChange={presetId => onChange(presetId ? { ...action, presetId } : detachDisplayPreset(project, action))} /></Field>
           </div>
           {action.presetId && <p className="muted">此演出跟随角色预设。修改下面的位置或缩放，会转为本次手动调整。</p>}
           <div className="field-row">
@@ -1441,7 +1451,12 @@ export function ActionEditor({
           </div>
         </>
       )}
-      {action.kind === "show" && <><ActorTransitionFields value={action.actorTransitions} defaults={resolveActorTransitions(project, showCharacterId, { ...action, actorTransitions: undefined }) ?? actorTransitionDefaults(action.transition, action.duration)} sources={showCharacterId ? actorTransitionSources(project, showCharacterId, '指令设置') : { label: '实际角色与指令设置', unresolved: true }} onChange={actorTransitions => onChange({ ...action, actorTransitions })} /><label className="check-field"><input type="checkbox" checked={action.wait !== false} onChange={event => onChange({ ...action, wait: event.target.checked })} />等待过渡完成</label></>}
+      {action.kind === "show" && <>
+        <ActorMotionField project={project} characterId={showCharacterId} phase="enter" value={action.actorMotion} onChange={actorMotion => onChange({ ...action, actorMotion })} />
+        <ActorMotionField project={project} characterId={showCharacterId} phase="exit" value={action.actorExitMotion} onChange={actorExitMotion => onChange({ ...action, actorExitMotion })} />
+        <ActorTransitionFields value={action.actorTransitions} defaults={resolveActorTransitions(project, showCharacterId, { ...action, actorTransitions: undefined }) ?? actorTransitionDefaults(action.transition, action.duration)} sources={showCharacterId ? actorTransitionSources(project, showCharacterId, '指令设置') : { label: '实际角色与指令设置', unresolved: true }} onChange={actorTransitions => onChange({ ...action, actorTransitions })} /><label className="check-field"><input type="checkbox" checked={action.wait !== false} onChange={event => onChange({ ...action, wait: event.target.checked })} />等待过渡完成</label>
+      </>}
+      {action.kind === 'hide' && <ActorMotionField project={project} characterId={action.characterId} phase="exit" value={action.actorMotion} onChange={actorMotion => onChange({ ...action, actorMotion })} />}
       {"transition" in action && action.kind !== "show" && (
         <Field label="转场">
           <select
@@ -1465,6 +1480,11 @@ export function ActionEditor({
         </Field>
       )}
       {entranceOffsets && action.kind === "show" && <ShowOffsetsEditor action={action} onChange={onChange} />}
+      {(action.kind === 'music' || action.kind === 'stopMusic' || action.kind === 'musicVolume') && <Field label="背景音乐轨道"><MusicTrackInput value={action.track} onChange={track => onChange({ ...action, track: track === 1 ? undefined : track })} /></Field>}
+      {action.kind === 'musicVolume' && <>
+        <NumberField label="轨道音量 %" value={action.volume * 100} min={0} max={100} onChange={volume => onChange({ ...action, volume: volume / 100 })} />
+        <NumberField label="渐变秒数" value={action.fade} min={0} step={.1} onChange={fade => onChange({ ...action, fade })} />
+      </>}
       {action.kind === "music" && (
         <label className="check-field">
           <input
@@ -1476,12 +1496,12 @@ export function ActionEditor({
         </label>
       )}
       {(action.kind === "music" || action.kind === "stopMusic") && (
-        <Field label="淡入 / 淡出 秒">
+        <Field label={action.kind === 'music' ? '淡入秒数' : '淡出秒数'}>
           <NumberInput
             type="number"
             
             
-            step="0.1"
+            min={0} step="0.1"
             value={action.fade}
             onChange={(e) =>
               onChange({
@@ -1537,33 +1557,35 @@ export function ActionEditor({
             <NumberField label="镜头缩放 %" value={action.zoom * 100} min={1} onChange={value => onChange({ ...action, zoom: value / 100 })} />
             <NumberField label="镜头旋转 度" value={action.rotation} onChange={value => onChange({ ...action, rotation: value })} />
           </div>
+          <div className="field-row">
           <NumberField label="运动时长 秒" value={action.duration} min={0} step={0.1} onChange={value => onChange({ ...action, duration: value })} />
           <EasingEditor value={action.easing} onChange={easing => onChange({ ...action, easing })} />
+          </div>
           <label className="check-field"><input type="checkbox" checked={action.wait} onChange={event => onChange({ ...action, wait: event.target.checked })} />完成运动后继续</label>
         </>
       )}
-      {action.kind === "shake" && <><NumberField label="震动时长" value={action.duration ?? 0.6} step={0.1} onChange={duration => onChange({ ...action, duration })} /><NumberField label="震动幅度（像素）" value={action.amplitude ?? 20} onChange={amplitude => onChange({ ...action, amplitude })} /><label className="check-field"><input type="checkbox" checked={action.wait !== false} onChange={event => onChange({ ...action, wait: event.target.checked })} />等待震动完成</label><Field label="震动方向"><select value={action.direction} onChange={event => onChange({ ...action, direction: event.target.value as typeof action.direction })}><option value="horizontal">横向</option><option value="vertical">纵向</option></select></Field></>}
+      {action.kind === "shake" && <><div className="field-row"><NumberField label="震动时长" value={action.duration ?? 0.6} step={0.1} onChange={duration => onChange({ ...action, duration })} /><NumberField label="震动幅度（像素）" value={action.amplitude ?? 20} onChange={amplitude => onChange({ ...action, amplitude })} /></div><label className="check-field"><input type="checkbox" checked={action.wait !== false} onChange={event => onChange({ ...action, wait: event.target.checked })} />等待震动完成</label><Field label="震动方向"><select value={action.direction} onChange={event => onChange({ ...action, direction: event.target.value as typeof action.direction })}><option value="horizontal">横向</option><option value="vertical">纵向</option></select></Field></>}
       {action.kind === "effect" && <Field label="效果实例"><select value={action.effectId} onChange={event => onChange({ ...action, effectId: event.target.value })}><option value="missing" disabled>选择效果实例</option>{(project.effects ?? []).map(effect => <option key={effect.id} value={effect.id}>{effect.name}</option>)}</select></Field>}
       {action.kind === 'chapter' && <ChapterFields project={project} action={action} onChange={onChange} assetUrl={assetUrl} />}
       {action.kind === "blueprint" && <><Field label="蓝图 / 时间轴预设"><select value={action.blueprintId} onChange={event => onChange({ kind: 'blueprint', blueprintId: event.target.value })}><option value="missing" disabled>选择演出资源</option><GraphResourceOptions project={project} graphs={projectGraphs(project)} paths /></select></Field><BlueprintCallFields project={project} graph={projectGraphs(project).find(graph => graph.id === action.blueprintId)} inputs={action.inputs} onChange={inputs => onChange({ ...action, inputs })} assetUrl={assetUrl} speakerId={speakerId} />{graphShowsActors(project, action.blueprintId) && <ActorTransitionFields sources={{ label: '蓝图内角色与节点设置', unresolved: true }} label="本次角色过渡" value={action.actorTransitions} onChange={actorTransitions => onChange({ ...action, actorTransitions })} />}</>}
-    </>
+    </div>
   );
 }
 
-export function KeyframeEditor({ frame, onChange }: { frame: AnimationKeyframe; onChange: (value: AnimationKeyframe) => void }) {
+export function KeyframeEditor({ frame, onChange, locked }: { frame: AnimationKeyframe; onChange: (value: AnimationKeyframe) => void; locked?: ReadonlySet<keyof AnimationKeyframe> }) {
   const axes = frame.scaleX !== undefined || frame.scaleY !== undefined;
   return <>
     <div className="field-row">
-      <NumberField label="横向位置 %" value={frame.x * 100} step={.1} onChange={value => onChange({ ...frame, x: value / 100 })} />
-      <NumberField label="纵向位置 %" value={frame.y * 100} step={.1} onChange={value => onChange({ ...frame, y: value / 100 })} />
+      <NumberField label="横向位置 %" disabled={locked?.has('x')} value={frame.x * 100} step={.1} onChange={value => onChange({ ...frame, x: value / 100 })} />
+      <NumberField label="纵向位置 %" disabled={locked?.has('y')} value={frame.y * 100} step={.1} onChange={value => onChange({ ...frame, y: value / 100 })} />
     </div>
     <div className="field-row">
-      {(!axes || frame.scale !== 1) && <NumberField label="缩放 %" value={frame.scale * 100} min={1} onChange={value => onChange({ ...frame, scale: value / 100 })} />}
-      <NumberField label="旋转 度" value={frame.rotation} onChange={value => onChange({ ...frame, rotation: value })} />
+      {(!axes || frame.scale !== 1) && <NumberField label="缩放 %" disabled={locked?.has('scale')} value={frame.scale * 100} min={1} onChange={value => onChange({ ...frame, scale: value / 100 })} />}
+      <NumberField label="旋转 度" disabled={locked?.has('rotation')} value={frame.rotation} onChange={value => onChange({ ...frame, rotation: value })} />
     </div>
-    {axes && <div className="field-row"><NumberField label="缩放 X %" value={(frame.scaleX ?? 1) * 100} onChange={value => onChange({ ...frame, scaleX: value / 100 })} /><NumberField label="缩放 Y %" value={(frame.scaleY ?? 1) * 100} onChange={value => onChange({ ...frame, scaleY: value / 100 })} /></div>}
+    {axes && <div className="field-row"><NumberField label="缩放 X %" disabled={locked?.has('scaleX')} value={(frame.scaleX ?? 1) * 100} onChange={value => onChange({ ...frame, scaleX: value / 100 })} /><NumberField label="缩放 Y %" disabled={locked?.has('scaleY')} value={(frame.scaleY ?? 1) * 100} onChange={value => onChange({ ...frame, scaleY: value / 100 })} /></div>}
     <div className="field-row">
-      <NumberField label="不透明度 %" value={frame.opacity * 100} min={0} max={100} onChange={value => onChange({ ...frame, opacity: value / 100 })} />
+      <NumberField label="不透明度 %" disabled={locked?.has('opacity')} value={frame.opacity * 100} min={0} max={100} onChange={value => onChange({ ...frame, opacity: value / 100 })} />
       <NumberField label="到达时长 秒" value={frame.duration} min={0} step={0.1} onChange={value => onChange({ ...frame, duration: value })} />
     </div>
     <EasingEditor value={frame.easing} onChange={easing => onChange({ ...frame, easing })} />
@@ -1574,56 +1596,6 @@ function EasingEditor({ value, onChange }: { value: AnimationKeyframe["easing"];
   return <Field label="运动曲线"><select value={value} onChange={event => onChange(event.target.value as AnimationKeyframe["easing"])}><option value="linear">匀速</option><option value="ease">平滑</option><option value="easein">逐渐加速</option><option value="easeout">逐渐减速</option></select></Field>;
 }
 
-export function newAction(
-  kind: StageAction["kind"],
-  project: Project,
-  hostCharacterId?: string,
-): StageAction | undefined {
-  const image = categoryAssets(project, 'image', 'scene')[0];
-  const music = categoryAssets(project, 'audio', 'bgm')[0];
-  const sound = categoryAssets(project, 'audio', 'sound')[0];
-  const characters = project.characters.map(character => effectiveCharacter(project, character.id) ?? character);
-  const character = hostCharacterId ? characters.find(character => character.id === hostCharacterId) : characters.find(character => character.expressions.length);
-  const expression = character?.expressions[0];
-  if (kind === 'unlock') { const asset = project.assets.find(asset => asset.kind === 'image' || asset.kind === 'audio'); if (asset) return { kind, assetId: asset.id }; }
-  if (kind === 'audioClip') { const asset = project.assets.find(a => a.kind === 'audio'); if (asset) return { ...createAudioClip(asset.id, asset.name, 3), sourceDuration: undefined }; }
-  if (kind === "background" && image)
-    return { kind, assetId: image.id, transition: "dissolve" };
-  if (kind === "show")
-    return {
-      kind,
-      characterId: hostCharacterId ?? "",
-      expressionId: "",
-      presetId: 'default',
-      lifetime: 'line',
-      x: 0.5,
-      y: 1,
-      scale: 1,
-      layer: 10,
-      transition: "dissolve",
-    };
-  if (kind === "hide" && (hostCharacterId || project.characters[0]))
-    return {
-      kind,
-      characterId: hostCharacterId ?? project.characters[0].id,
-      transition: "dissolve",
-    };
-  if (kind === "music" && music)
-    return { kind, assetId: music.id, loop: true, fade: 0 };
-  if (kind === "sound" && sound) return { kind, assetId: sound.id };
-  if (kind === "stopMusic") return { kind, fade: 0 };
-  if (kind === "pause") return { kind, seconds: 1 };
-  if (kind === 'hideInterface' || kind === 'showInterface' || kind === 'startDialogue') return { kind };
-  if (kind === 'hideVisual') return { kind, instanceId: 'image' };
-  if (kind === "animate" && character && expression) return {
-    kind, characterId: character.id, wait: false, repeat: false,
-    keyframes: [
-      { x: 0.5, y: 1, scale: 1, rotation: 0, opacity: 1, duration: 0, easing: "linear" },
-      { x: 0.65, y: 1, scale: 1, rotation: 0, opacity: 1, duration: 1, easing: "ease" },
-    ],
-  };
-  if (kind === "camera") return { kind, x: 0, y: 0, zoom: 1.1, rotation: 0, duration: 1, easing: "ease", wait: false };
-  if (kind === "shake") return { kind, direction: "horizontal" };
-  if (kind === "effect" && project.effects?.[0]) return { kind, effectId: project.effects[0].id };
-  if (kind === "blueprint" && projectGraphs(project)?.[0]) return { kind, blueprintId: projectGraphs(project)[0].id };
+export function newAction(kind: StageAction['kind'], project: Project, hostCharacterId?: string) {
+  return stageActionCatalog(project, hostCharacterId).get(kind)?.();
 }

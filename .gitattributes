@@ -1,1 +1,2 @@
 *.cmd text eol=crlf
+resources/extensions/studio.aihong-interface-layout/*.vns.json text eol=lf

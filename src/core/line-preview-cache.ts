@@ -36,8 +36,36 @@ function sameNodes(before: StoryNode[], next: StoryNode[]): boolean {
   });
 }
 
+type UiPages = Project['ui']['pages'];
+
+function simulationPages(pages: UiPages): UiPages {
+  if (pages?.say?.stageViewport === undefined) return pages;
+  const { stageViewport: _region, ...say } = pages.say;
+  const settings = { ...pages };
+  if (Object.keys(say).length) settings.say = say;
+  else delete settings.say;
+  return Object.keys(settings).length ? settings : undefined;
+}
+
+function sameUiStageInputs(before: Project['ui'], next: Project['ui']): boolean {
+  if (before === next) return true;
+  const sameOwner = <T extends { pages?: UiPages }>(previous: T, current: T, compare?: Parameters<typeof sameFields>[2]) => previous === current
+    || sameFields(previous, current, compare, 'pages') && sameValue(simulationPages(previous.pages), simulationPages(current.pages));
+  return sameOwner(before, next, (key, first, second) => {
+    if (key !== 'instances' || first === second) return sameValue(first, second);
+    const previous = first as Project['ui']['instances'], current = second as Project['ui']['instances'];
+    return !!previous && !!current && previous.length === current.length && previous.every((instance, index) => sameOwner(instance, current[index]));
+  });
+}
+
+const previewMetadata = new Set(['scriptText', 'schemaVersion']);
+
 function sameStageInputs(before: Project, next: Project): boolean {
-  return before === next || sameFields(before, next, (key, a, b) => key === 'nodes' ? sameNodes(a as StoryNode[], b as StoryNode[]) : sameValue(a, b), 'scriptText');
+  return before === next || sameFields(before, next, (key, first, second) => {
+    if (key === 'nodes') return sameNodes(first as StoryNode[], second as StoryNode[]);
+    if (key === 'ui') return sameUiStageInputs(first as Project['ui'], second as Project['ui']);
+    return sameValue(first, second);
+  }, previewMetadata);
 }
 
 /** Per-preview cache for immutable project snapshots. Returned stage data is read-only.

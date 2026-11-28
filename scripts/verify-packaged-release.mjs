@@ -65,9 +65,10 @@ async function checkAsar(application) {
   for (const file of buildFiles) {
     assert.equal(bytesDigest(asar.extractFile(archive, archivePath(file.path))), file.sha256, `ASAR differs from this build: ${file.path}`);
   }
-  const worker = 'dist-desktop/image-metadata-worker.cjs';
-  assert.equal(asar.statFile(archive, archivePath(worker)).unpacked, true, 'Image metadata worker must run from the unpacked path.');
-  assert.equal(await digest(path.join(application, 'resources/app.asar.unpacked', worker)), await digest(path.join(root, worker)));
+  for (const worker of ['dist-desktop/image-metadata-worker.cjs', 'dist-desktop/editor-plugin-worker.cjs']) {
+    assert.equal(asar.statFile(archive, archivePath(worker)).unpacked, true, `${worker} must run from the unpacked path.`);
+    assert.equal(await digest(path.join(application, 'resources/app.asar.unpacked', worker)), await digest(path.join(root, worker)));
+  }
   return { sha256: await digest(archive), files: files.length, buildFiles: buildFiles.length };
 }
 async function checkDocs(application) {
@@ -102,12 +103,13 @@ try {
   const resources = path.join(source, 'resources/resources');
   const required = [
     'runtime/renpy.py', 'runtime/LICENSE.txt', 'runtime/lib/py3-windows-x86_64/python.exe',
-    'single-exe/launcher.exe', 'single-exe/icon-tool.exe', 'templates/aihong/project.vns.json',
-    'example/project.vns.json', 'spine/vns_spine.py', 'spine/vns_spine.dll', 'spine/LICENSE-Spine.txt',
+    'single-exe/launcher.exe', 'single-exe/icon-tool.exe', 'templates/studio-martial-growth/project.vns.json',
+    'spine/vns_spine.py', 'spine/vns_spine.dll', 'spine/LICENSE-Spine.txt',
     'spine/android/armeabi-v7a/libvns_spine.so', 'spine/android/arm64-v8a/libvns_spine.so',
-    'spine/android/x86_64/libvns_spine.so', 'tools/unpack_verified.py', 'THIRD-PARTY-NOTICES.txt', 'SAMPLE-CREDITS.md',
+    'spine/android/x86_64/libvns_spine.so', 'tools/unpack_verified.py', 'THIRD-PARTY-NOTICES.txt', 'CONTENT-NOTICES.md',
   ];
   for (const relative of required) assert.ok((await fs.stat(path.join(resources, relative))).size > 0, `Runtime resource missing: ${relative}`);
+  assert.ok(!expected.some(item => /(?:^|\/)resources\/resources\/(?:templates\/(?:aihong|studio-neutral|studio-wayfarer)\/|example\/|extensions\/(?:.*\/)?(?:local\.aihong-[^/]+|studio\.(?:aihong-interface-layout|neutral|wayfarer|wayfarer-kit)(?:-\d+\.\d+\.\d+)?)\/)/i.test(item.path)));
   report.checks.push({ kind: 'build', files: expected.length, bytes: expected.reduce((sum, file) => sum + file.bytes, 0), requiredResources: required.length,
     asar: await checkAsar(source), docs: await checkDocs(source) });
   const archives = [

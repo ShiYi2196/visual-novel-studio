@@ -1,39 +1,150 @@
-import { useMemo, useState } from 'react';
-import { RotateCcw } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { CircleHelp, RotateCcw } from 'lucide-react';
 import type { Project, UiComponent, VariableValue } from '../core/model';
-import { recoverUiLayout, resolveUiLayout, uiLayoutProblem } from '../core/ui-layout';
+import { requireProjectFormat, uiConfirmationProjectFormat } from '../core/project-format';
+import { recoverUiLayout, resolveUiLayout, uiLayoutProblem, uiLayoutValues } from '../core/ui-layout';
 import { applyUiDesignProperty, readUiDesignProperty, resetUiDesignProperty } from '../core/ui-design-properties';
 import { uiProperties } from '../core/ui-properties';
+import { uiPageInterface, uiPageInterfaceKnown } from '../core/ui-page-interface';
 import { uiPropertyControlDesignSnapshot } from '../core/ui-property-control-snapshot';
-import { hasUiInspectorLayoutValue, uiInspectorChildScope, uiInspectorContainerProperties, uiInspectorLayoutContext, uiInspectorPaddingProperties, uiInspectorTransformProperties, type UiInspectorLayoutProperty } from '../core/ui-inspector-layout';
+import { applyUiAnchorPreset, hasUiInspectorLayoutValue, uiAnchorPresets, uiInspectorChildScope, uiInspectorContainerProperties, uiInspectorLayoutContext, uiInspectorPaddingProperties, uiInspectorTransformProperties, type UiInspectorLayoutProperty } from '../core/ui-inspector-layout';
 import { Field } from './components';
 import { NumberInput } from './NumberInput';
 import { componentName } from './UiNames';
 import { UiPropertyGroup } from './UiPropertyGroup';
+import { ParameterContextMenu } from './ParameterContextMenu';
 import { useUiInspectorGroupActive } from './UiInspectorContext';
+import type { EditUiComponent } from './editor';
+import './ui-confirmation-inputs.css';
 
 type LayoutProps = {
   project: Project; component: UiComponent; components: UiComponent[];
   edit: (change: (component: UiComponent) => void, options?: { separate?: boolean }) => void;
   select?: (id: string) => void;
   /** Object transforms belong to the common area; the container edits its children. */
-  section?: 'all' | 'object' | 'children';
+  section?: 'all' | 'object' | 'children' | 'arrange' | 'scroll';
+  compact?: boolean;
+  advancedExtra?: ReactNode;
 };
 const labels: Record<UiInspectorLayoutProperty, string> = {
-  anchorX: '横向锚点', anchorY: '纵向锚点', pivotX: '横向轴心', pivotY: '纵向轴心', layoutRotation: '整体旋转', scaleX: '横向缩放', scaleY: '纵向缩放',
-  layoutFlow: '排列方式', layoutOrder: '排列顺序', childGap: '子对象间距', paddingLeft: '左侧', paddingRight: '右侧', paddingTop: '上方', paddingBottom: '下方',
+  anchorX: '位置参照点 X', anchorY: '位置参照点 Y', pivotX: '定位基点 X', pivotY: '定位基点 Y', layoutRotation: '旋转', scaleX: '横向缩放', scaleY: '纵向缩放',
+  layoutFlow: '排列方式', layoutOrder: '队列位置', childGap: '子对象间距', paddingLeft: '左侧', paddingRight: '右侧', paddingTop: '上方', paddingBottom: '下方',
   clipChildren: '裁剪超出部分', scrollMode: '滚动方向', scrollX: '横向初始位置', scrollY: '纵向初始位置',
 };
 const precise = new Set<UiInspectorLayoutProperty>(['anchorX', 'anchorY', 'pivotX', 'pivotY', 'scaleX', 'scaleY']);
 const layoutHints: Partial<Record<UiInspectorLayoutProperty, string>> = {
   anchorX: '父内容区中的横向参照点：0 为左侧、0.5 为中央、1 为右侧；X 是相对此点的偏移。根级相对画面。',
   anchorY: '父内容区中的纵向参照点：0 为上方、0.5 为中央、1 为下方；Y 是相对此点的偏移。根级相对画面。',
-  pivotX: '自身的横向轴心：0 为左侧、0.5 为中央、1 为右侧。定位、旋转和缩放围绕此点进行。',
-  pivotY: '自身的纵向轴心：0 为上方、0.5 为中央、1 为下方。定位、旋转和缩放围绕此点进行。',
+  pivotX: '自身的横向定位基点：0 为左侧、0.5 为中央、1 为右侧。定位、旋转和缩放围绕此点进行。',
+  pivotY: '自身的纵向定位基点：0 为上方、0.5 为中央、1 为下方。定位、旋转和缩放围绕此点进行。',
   scaleY: '负值镜像；0 不可见且不可命中。先缩放再旋转，不改变排列槽位。',
   scrollX: '保存初始滚动位置（像素）。实际显示会按内容边界限制；关闭横向滚动时保留设置，横向有效位置为 0。',
   scrollY: '保存初始滚动位置（像素）。实际显示会按内容边界限制；关闭纵向滚动时保留设置，纵向有效位置为 0。',
 };
+
+function transformInputOptions(project: Project, pageId: string) {
+  const definition = uiPageInterface(project, pageId);
+  return uiPageInterfaceKnown(definition) ? definition?.inputs.filter(parameter => parameter.dataType === 'uiTransform') ?? [] : [];
+}
+
+export function UiLayoutTransformLink({ project, component, pageId, edit, disabled = false, groupProps, children }: {
+  project: Project; component: UiComponent; pageId: string; edit: EditUiComponent; disabled?: boolean;
+  groupProps: Omit<ComponentProps<typeof UiPropertyGroup>, 'children'>; children: ReactNode;
+}) {
+  const host = useRef<HTMLDivElement>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; anchor: HTMLElement; owner: string }>();
+  const owner = JSON.stringify([project.id, project.ui.activeInstanceId, pageId, component.id]);
+  useEffect(() => setMenu(undefined), [owner, disabled]);
+  if (!component.objectRoot) return <UiPropertyGroup {...groupProps}>{children}</UiPropertyGroup>;
+  const parameters = transformInputOptions(project, pageId);
+  const binding = component.transformInput;
+  const source = parameters.find(parameter => binding?.pageId === pageId && parameter.id === binding.parameterId);
+  const sourceLabel = source ? `页面输入：${source.name}` : '界面变换关联已失效';
+  const update = (parameterId?: string) => {
+    if (disabled || menu?.owner !== owner) return;
+    edit((target, draft) => {
+      if (!target.objectRoot || target.id !== component.id || draft.id !== project.id || draft.ui.activeInstanceId !== project.ui.activeInstanceId) return;
+      if (parameterId) {
+        if (!transformInputOptions(draft, pageId).some(parameter => parameter.id === parameterId)) throw new Error('此页面输入已变更，请重新选择。');
+        target.transformInput = { pageId, parameterId };
+        requireProjectFormat(draft, uiConfirmationProjectFormat);
+      } else delete target.transformInput;
+    }, { separate: true });
+  };
+  const open = (event: MouseEvent<HTMLDivElement> | KeyboardEvent<HTMLDivElement>) => {
+    const target = event.target, card = event.currentTarget.firstElementChild;
+    if (disabled || event.defaultPrevented || !(target instanceof Element) || !card?.contains(target) || target.closest('details') !== card) return;
+    if (target.closest('.field, .ui-design-color-field, .field-help, a, label, input, select, textarea, button, [role="button"], [contenteditable="true"]')) return;
+    const anchor = target.closest<HTMLElement>('.ui-transform-link-source') ?? card.querySelector<HTMLElement>(':scope > summary');
+    if (!anchor) return;
+    const rect = anchor.getBoundingClientRect();
+    event.preventDefault(); event.stopPropagation();
+    setMenu({ owner, anchor, x: 'clientX' in event ? event.clientX : rect.left, y: 'clientY' in event ? event.clientY : rect.bottom });
+  };
+  const close = () => {
+    setMenu(undefined);
+    if (document.activeElement?.closest('[role="menu"]')) {
+      const summary = host.current?.querySelector<HTMLElement>(':scope > details > summary');
+      const returnTo = menu?.anchor;
+      requestAnimationFrame(() => { if (document.activeElement === document.body) (returnTo?.isConnected ? returnTo : summary)?.focus({ preventScroll: true }); });
+    }
+  };
+  return <div ref={host} className="ui-transform-link" data-ui-transform-link onContextMenu={open} onKeyDown={event => {
+    if (!event.nativeEvent.isComposing && (event.key === 'ContextMenu' || event.shiftKey && event.key === 'F10')) open(event);
+  }}>
+    <UiPropertyGroup {...groupProps} summary={binding ? [sourceLabel, groupProps.summary].filter(Boolean).join(' · ') : groupProps.summary}>
+      {binding && <span className="ui-transform-link-source" role="note" aria-label="界面变换来源" tabIndex={disabled ? undefined : 0} title="整卡来源；单项属性关联保留">{sourceLabel}</span>}
+      {children}
+    </UiPropertyGroup>
+    {!disabled && menu?.owner === owner && <ParameterContextMenu x={menu.x} y={menu.y} label="界面变换关联菜单" close={close} actions={[
+      ...parameters.map(parameter => ({ label: `${binding ? '更换界面变换来源' : '关联界面变换'}：${parameter.name}`, disabled: parameter.id === source?.id, run: () => update(parameter.id) })),
+      ...(!parameters.length ? [{ label: '本页没有界面变换输入', disabled: true, run: () => {} }] : []),
+      ...(binding ? [{ label: '解除界面变换关联', separator: true, run: () => update() }] : []),
+    ]} />}
+  </div>;
+}
+
+export function UiAnchorPresetGrid({ project, component, edit }: {
+  project: Project; component: UiComponent;
+  edit: (change: (component: UiComponent) => void, options?: { separate?: boolean }) => void;
+}) {
+  const [note, setNote] = useState<{ id: string; text: string }>();
+  const layout = uiLayoutValues(component);
+  const problem = uiLayoutProblem(component);
+  const anchorLocked = !!(component.propertyControls?.anchorX || component.propertyControls?.anchorY);
+  const disabled = !!problem || anchorLocked;
+  const matched = uiAnchorPresets.find(preset => Math.abs(preset.x - layout.anchorX) < 1e-4 && Math.abs(preset.y - layout.anchorY) < 1e-4);
+  const choose = (anchorX: number, anchorY: number) => {
+    if (disabled) return;
+    let outcomeNote = '';
+    edit(target => {
+      const result = applyUiAnchorPreset(project, target, anchorX, anchorY);
+      if (result.reason) outcomeNote = result.reason;
+      else if (result.skippedAxes.length) {
+        const axisText = result.skippedAxes.map(axis => axis === 'x' ? 'X' : 'Y').join('、');
+        outcomeNote = `${axisText} 已关联参数，仅切换了位置参照点。`;
+      }
+    }, { separate: true });
+    setNote(outcomeNote ? { id: component.id, text: outcomeNote } : undefined);
+  };
+  return <div className="ui-anchor-preset" data-ui-anchor-preset>
+    <div className="ui-anchor-preset-heading">
+      <span>位置参照</span>
+      <small>{matched ? matched.label : '自定义'}</small>
+      <details className="field-help"><summary aria-label="位置参照说明" title="决定位置从画面或父容器的哪个边角起算，切换时自动保持当前画面位置。"><CircleHelp size={12} aria-hidden="true" /></summary><small>决定位置从画面或父容器的哪个边角起算，切换时自动保持当前画面位置。</small></details>
+    </div>
+    <div className="ui-anchor-grid" role="group" aria-label="位置参照预设">
+      {uiAnchorPresets.map(preset => {
+        const active = !!matched && matched.x === preset.x && matched.y === preset.y;
+        return <button key={preset.label} type="button" className={`ui-anchor-cell${active ? ' active' : ''}`}
+          aria-label={`位置参照：${preset.label}`} aria-pressed={active} disabled={disabled}
+          title={anchorLocked ? '位置参照点已关联参数' : `${preset.label} (${preset.x}, ${preset.y})`}
+          onClick={() => choose(preset.x, preset.y)}><span aria-hidden="true" /></button>;
+      })}
+    </div>
+    {note?.id === component.id && <small className="ui-anchor-note" role="status">{note.text}</small>}
+  </div>;
+}
 
 function UiLayoutPropertyField({ project, component, property, change, reset }: {
   project: Project; component: UiComponent; property: UiInspectorLayoutProperty;
@@ -71,7 +182,7 @@ function UiLayoutScrollReadout({ project, component, components }: Pick<LayoutPr
 }
 
 /** Keep object coordinates and child arrangement in separate common-property groups. */
-export function UiLayoutFields({ project, component, components, edit, select, section = 'all' }: LayoutProps) {
+export function UiLayoutFields({ project, component, components, edit, select, section = 'all', compact = false, advancedExtra }: LayoutProps) {
   const [failure, setFailure] = useState<{ id: string; message: string }>(), [configureId, setConfigureId] = useState<string>();
   const context = uiInspectorLayoutContext(component, components), { parent, layout, parentLayout } = context;
   const problem = uiLayoutProblem(component), scope = uiInspectorChildScope(component);
@@ -82,20 +193,52 @@ export function UiLayoutFields({ project, component, components, edit, select, s
   const reset = (properties: readonly UiInspectorLayoutProperty[]) => apply(target => { for (const property of properties) if (!target.propertyControls?.[property]) resetUiDesignProperty(target, property); }, true);
   const fields = (properties: readonly UiInspectorLayoutProperty[]) => <div className="ui-layout-property-grid">{properties.map(property => <UiLayoutPropertyField key={property} project={project} component={component} property={property} change={change} reset={reset} />)}</div>;
   const resetButton = (properties: readonly UiInspectorLayoutProperty[], label: string) => properties.some(property => !component.propertyControls?.[property] && hasUiInspectorLayoutValue(component, property)) && <button type="button" className="text-button ui-layout-group-reset" title={properties.some(property => component.propertyControls?.[property]) ? '只恢复未关联项；已关联项的原设计默认值保留。' : undefined} onClick={() => reset(properties)}>{label}</button>;
-  const showObject = section !== 'children', showChildren = section !== 'object';
+  const showObject = section === 'all' || section === 'object';
+  const showArrange = section === 'arrange';
+  const showScroll = section === 'scroll';
+  const showChildren = section === 'all' || section === 'children';
+  if (showArrange) {
+    if (problem) return <p role="alert" className="ui-layout-problem">{problem}</p>;
+    return <div className="ui-layout-fields" data-ui-layout-section="arrange">
+      {failure?.id === component.id && <p role="alert" className="ui-layout-problem">{failure.message}</p>}
+      {fields(context.showGap ? ['layoutFlow', 'childGap'] : ['layoutFlow'])}
+      {context.showGap && layout.flow === 'absolute' && <p className="ui-layout-note">子对象间距已保留，切换为横向或纵向排列后生效。</p>}
+      <UiPropertyGroup id="layout-padding" title="内边距" summary={`左 ${layout.paddingLeft} · 上 ${layout.paddingTop} · 右 ${layout.paddingRight} · 下 ${layout.paddingBottom}`} searchKeywords="左侧 上方 右侧 下方 padding 内容区">
+        {fields(uiInspectorPaddingProperties)}
+      </UiPropertyGroup>
+      {resetButton(['layoutFlow', 'childGap', ...uiInspectorPaddingProperties], '恢复排列默认值')}
+    </div>;
+  }
+  if (showScroll) {
+    if (problem) return <p role="alert" className="ui-layout-problem">{problem}</p>;
+    return <div className="ui-layout-fields" data-ui-layout-section="scroll">
+      {failure?.id === component.id && <p role="alert" className="ui-layout-problem">{failure.message}</p>}
+      {fields(['scrollMode', 'clipChildren'])}
+      {layout.scroll !== 'none' && !layout.clip && <p className="ui-layout-note">启用滚动时会自动裁剪；上方开关决定关闭滚动后是否仍裁剪。</p>}
+      {(context.showScrollX || context.showScrollY) && fields([...(context.showScrollX ? ['scrollX' as const] : []), ...(context.showScrollY ? ['scrollY' as const] : [])])}
+      {(context.showScrollX && !context.scrollXEnabled || context.showScrollY && !context.scrollYEnabled) && <p className="ui-layout-note">未开启方向的初始位置已保留，当前有效位置为 0。</p>}
+      {(layout.scroll !== 'none' || context.showScrollX || context.showScrollY) && <UiPropertyGroup id="layout-scroll-range" title="查看滚动范围" searchKeywords="有效位置 内容宽度 高度 范围 上限 下限">
+        <UiLayoutScrollReadout project={project} component={component} components={components} />
+      </UiPropertyGroup>}
+      {resetButton(['clipChildren', 'scrollMode', 'scrollX', 'scrollY'], '恢复裁剪与滚动默认值')}
+    </div>;
+  }
   return <div className="ui-layout-fields" data-ui-layout-section={section}>
-    {showObject && <><p className="ui-layout-context">
+    {showObject && !compact && <><p className="ui-layout-context">
       {parent ? <>父对象：{select ? <button type="button" className="text-button" onClick={() => select(parent.id)}>{componentName(parent)}</button> : componentName(parent)}。<br />
         {context.background ? '背景子对象相对父对象外框定位，不参与前景排列和滚动。' : context.arranged ? `${parentLayout?.flow === 'horizontal' ? '横向' : '纵向'}排列：X/Y 为排列中的附加偏移；宽高按父内容区比例计算。` : '自由布局：位置和宽高均以父内容区为参照。'}
       </> : component.parentId ? '父对象已不存在，请在“父对象”中重新选择。' : '页面根级：位置和宽高以画面为参照。'}
     </p>
     {parent && uiLayoutProblem(parent) && <p className="ui-layout-note">父对象的布局版本暂不支持，当前按默认布局显示；可选中父对象恢复。</p>}</>}
+    {showObject && compact && parent && uiLayoutProblem(parent) && <p className="ui-layout-note">父对象的布局版本暂不支持，当前按默认布局显示；可选中父对象恢复。</p>}
+    {showObject && compact && component.parentId && !parent && <p className="ui-layout-note">原父对象已不存在，请在下方「更多变换与层级」中重新选择。</p>}
     {failure?.id === component.id && <p role="alert" className="ui-layout-problem">{failure.message}</p>}
     {problem ? <div role="alert" className="ui-layout-problem"><p>{problem}</p>{showObject ? <button type="button" className="small-button" onClick={() => apply(target => { target.layout = recoverUiLayout(target); }, true)}>保留原数据并恢复默认布局</button> : <p>请在通用属性的“位置与大小”中恢复布局，再调整子对象。</p>}</div> : <>
       {showObject && <>{context.showOrder && <>{fields(['layoutOrder'])}{!context.arranged && <p className="ui-layout-note">排列顺序已保留，仅在父对象采用横向或纵向排列且本对象位于前景时影响位置。</p>}</>}
-      <UiPropertyGroup id="layout-transform" title="更多布局" summary={`${layout.rotation}° · ${layout.scaleX} × ${layout.scaleY}`} searchKeywords="锚点 轴心 旋转 缩放 镜像 anchor pivot rotation scale">
+      <UiPropertyGroup id="layout-transform" title={compact ? '更多变换与层级' : '更多布局'} summary={`${layout.rotation}° · ${layout.scaleX} × ${layout.scaleY}`} searchKeywords="锚点 轴心 位置参照点 定位基点 旋转 缩放 镜像 前后层级 显示层级 父对象 anchor pivot rotation scale">
         {fields(uiInspectorTransformProperties)}
-        {resetButton(uiInspectorTransformProperties, '恢复锚点与变换默认值')}
+        {resetButton(uiInspectorTransformProperties, '恢复默认变换')}
+        {advancedExtra}
       </UiPropertyGroup></>}
       {showChildren && (section === 'children' || context.container || configureId === component.id ? <UiPropertyGroup id="layout-children" title="子对象布局" summary={uiProperties.layoutFlow.options?.[layout.flow]} defaultOpen={section === 'children'} revealOn={configureId === component.id ? component.id : undefined} searchKeywords="容器 前景 排列 自由布局 横向 纵向 间距 内边距 裁剪 滚动">
         {section === 'all' && scope && <p className="ui-layout-note">{scope}</p>}

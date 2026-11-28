@@ -6,8 +6,15 @@ import { uiComponentBounds } from './ui';
 import { uiComponentTheme } from './ui-page-settings';
 
 export type { CollectionRect } from './gallery-layout';
+export type CollectionSize = Pick<CollectionRect, 'width' | 'height'>;
 
-export type CollectionPart = 'item' | 'thumbnail' | 'chapter' | 'caption' | 'number' | 'slotAction'
+export function collectionComponentAtSize(project: CollectionSize, component: UiComponent, size?: CollectionSize): UiComponent {
+  if (!size) return component;
+  const width = size.width / project.width, height = size.height / project.height;
+  return component.width === width && component.height === height ? component : { ...component, width, height };
+}
+
+export type CollectionPart = 'item' | 'thumbnail' | 'chapter' | 'caption' | 'date' | 'number' | 'slotAction'
   | 'thumbnailFrame' | 'navigationRect' | 'lockedRect' | 'voiceFavoriteRect' | 'voiceReplay'
   | 'historyName' | 'historyText' | 'historyScrollbar' | 'autoSlot';
 export type CollectionLayoutField = 'columns' | 'rows' | 'gapX' | 'gapY' | 'itemWidth' | 'itemHeight';
@@ -56,7 +63,8 @@ export function collectionPixelRect(rect: CollectionRect, width: number, height:
 }
 
 /** Save-slot metrics in game pixels; only thumbnail is relative to the slot body. */
-export function saveSlotLayout(project: Pick<Project, 'width' | 'height'>, component: UiComponent) {
+export function saveSlotLayout(project: Pick<Project, 'width' | 'height'>, component: UiComponent, size?: CollectionSize) {
+  component = collectionComponentAtSize(project, component, size);
   const { width, height } = uiComponentBounds(component, project.width, project.height), list = component.list;
   const columns = list?.columns ?? 3, rows = list?.rows ?? 2;
   const fixedAuto = !!list?.fixedAutoSlot && columns * rows > 1;
@@ -97,7 +105,8 @@ function themedProject(project: Project, component: UiComponent): Project {
 }
 
 /** Effective sizes/counts, not placeholder values or the authored limits before fitting. */
-export function collectionLayoutValues(project: Project, component: UiComponent): CollectionLayoutValues {
+export function collectionLayoutValues(project: Project, component: UiComponent, size?: CollectionSize): CollectionLayoutValues {
+  component = collectionComponentAtSize(project, component, size);
   const list = component.list, width = Math.max(1, component.width * project.width), height = Math.max(1, component.height * project.height);
   if (component.kind === 'saveSlots') {
     const geometry = saveSlotLayout(project, component);
@@ -136,10 +145,11 @@ export function collectionLayoutValues(project: Project, component: UiComponent)
  * Navigation/scrollbar areas are control-relative; other editable areas are item-relative
  * (save parts use the body, excluding the delete/time footer). Structural parts have no custom rect.
  */
-export function collectionPartDefaultRect(project: Project, component: UiComponent, part: CollectionPart): CollectionRect {
+export function collectionPartDefaultRect(project: Project, component: UiComponent, part: CollectionPart, size?: CollectionSize): CollectionRect {
+  component = collectionComponentAtSize(project, component, size);
   const list = component.list;
   const authored: Partial<Record<CollectionPart, CollectionRect | undefined>> = {
-    thumbnail: list?.thumbnail, chapter: list?.chapter, caption: list?.caption, number: list?.number,
+    thumbnail: list?.thumbnail, chapter: list?.chapter, caption: list?.caption, date: list?.date, number: list?.number,
     slotAction: list?.slotAction, thumbnailFrame: list?.thumbnailFrame, navigationRect: list?.navigationRect,
     lockedRect: list?.lockedRect, voiceFavoriteRect: list?.voiceFavoriteRect, historyScrollbar: list?.historyScrollbar?.rect,
   };
@@ -151,6 +161,7 @@ export function collectionPartDefaultRect(project: Project, component: UiCompone
     // These parts are optional overlays, not a new layout that moves the existing screenshot.
     if (part === 'chapter') return { x: .08, y: .08, width: .68, height: .14 };
     if (part === 'caption') return { x: .08, y: .30, width: .84, height: .36 };
+    if (part === 'date') return { x: .08, y: .67, width: .84, height: .09 };
     if (part === 'number') return { x: .78, y: .04, width: .18, height: .16 };
     if (part === 'slotAction') return { x: .54, y: .76, width: .4, height: .18 };
   }

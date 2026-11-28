@@ -10,7 +10,8 @@ import { createVisualObject, updateVisualNodeObject, visualInputFields, visualPo
 import { editTimelineProject } from '../src/core/timeline-edit-validation';
 import { mutateProject } from '../src/core/project-mutation';
 import { exposeCompositionProperty } from '../src/core/composition-authoring';
-import { addCompositionChild, compositionFieldBinding, compositionObject, compositionTimeline, duplicateCompositionChild, duplicateCompositionSelection, patchCompositionObject, removeCompositionChild, reorderCompositionChild, setCompositionCurve, setCompositionField, setCompositionPose, setCompositionTiming, toggleCompositionKeyframe } from '../src/core/composition-timeline';
+import { withParticleSource } from '../src/core/particle-authoring';
+import { addCompositionChild, compositionBindingResolver, compositionFieldBinding, compositionObject, compositionParticleSourceImpact, compositionTimeline, duplicateCompositionChild, duplicateCompositionSelection, editCompositionEffects, moveCompositionSelection, patchCompositionObject, placeCompositionSelection, removeCompositionChild, reorderCompositionChild, setCompositionCurve, setCompositionField, setCompositionPose, setCompositionTiming, toggleCompositionKeyframe } from '../src/core/composition-timeline';
 
 function fixture() {
   const project = createProject('组合剪辑');
@@ -52,7 +53,119 @@ test('composition view keeps every child, painting order and resolved clocks wit
   const outside = model.children.find(child => child.object.instanceId === hidden.instanceId)!;
   assert.equal(outside.at, 39.25); assert.equal(outside.until, 19.25);
   assert.equal(outside.action.duration, 4);
+  const clip = performanceTimeline(project, graph).clips.find(item => item.nodeId === node.id)!;
+  const clocks = (item: typeof model.group) => [item.object.instanceId, item.at, item.until, item.scale, item.parentScale];
+  const indexed = compositionTimeline(project, graph, node.id, group.instanceId, clip);
+  assert.deepEqual([indexed.group, ...indexed.children].map(clocks), [model.group, ...model.children].map(clocks));
+  assert.deepEqual(clocks(compositionObject(project, graph, node.id, hidden.instanceId, clip)), clocks(outside));
 });
+
+test('particle effects preserve resolved glyph bindings and restore only edited fields to the authored clock', () => {
+  const { project, graph, node, group } = fixture();
+  project.assets.push({ id: 'override_picture', name: '替换图片', kind: 'image', path: 'override_picture.png' });
+  const particle = withParticleSource(createVisualObject('particles'), 'image', 'picture');
+  Object.assign(particle.glyphParticles!, { seed: 13, emissionStart: .5, lifeCurves: { forceX: [{ at: 0, value: 2, easing: 'linear' }] } });
+  updateVisualNodeObject(node, { ...group, children: [...group.children, particle] });
+  const current = () => compositionObject(project, graph, node.id, particle.instanceId);
+  const seedPin = compositionFieldBinding(graph, current(), ['glyphParticles', 'seed']).pinId!;
+  const assetPin = compositionFieldBinding(graph, current(), ['glyphParticles', 'assetId']).pinId!;
+  const seedReader = blueprintNodeDefaults('literal'); seedReader.properties.value = 73; seedReader.pins[0].dataType = 'number';
+  graph.nodes.push(seedReader);
+  assert.equal(connectBlueprintPins(graph, seedReader.id, 'value', node.id, seedPin), undefined);
+  node.properties[assetPin] = 'override_picture';
+  const before = current(), action = before.action, resolved = action.glyphParticles!;
+  const links = structuredClone(graph.links);
+  assert.equal(before.scale, 4);
+  assert.equal(resolved.seed, 73);
+  assert.equal(resolved.assetId, 'override_picture');
+  assert.equal(resolved.emissionStart, 2);
+  editCompositionEffects(project, graph, node.id, particle.instanceId, { ...action, glyphParticles: { ...resolved, count: 48, emissionStart: 3,
+    lifeCurves: { ...resolved.lifeCurves, forceY: [{ at: .5, value: .25, easing: 'linear' }] } } });
+  const after = current();
+  assert.deepEqual(after.object.glyphParticles, { ...particle.glyphParticles, count: 48, emissionStart: .75,
+    lifeCurves: { ...particle.glyphParticles!.lifeCurves, forceY: [{ at: .5, value: 4, easing: 'linear' }] } });
+  assert.equal(after.action.glyphParticles!.seed, 73);
+  assert.equal(after.action.glyphParticles!.assetId, 'override_picture');
+  assert.equal(node.properties[assetPin], 'override_picture');
+  assert.deepEqual(graph.links, links);
+  assert.throws(() => editCompositionEffects(project, graph, node.id, particle.instanceId, { ...after.action, glyphParticles: { ...after.action.glyphParticles!, seed: 47 } }), /蓝图计算/);
+  const textSource = withParticleSource(after.action, 'text');
+  assert.match(compositionParticleSourceImpact(graph, after, textSource).warning!, /片段覆盖/);
+  editCompositionEffects(project, graph, node.id, particle.instanceId, textSource);
+  assert.equal(current().object.glyphParticles!.assetId, 'picture');
+  assert.equal(current().object.glyphParticles!.seed, 13);
+  assert.equal(node.properties[assetPin], undefined);
+  assert.deepEqual(graph.links, links);
+  const plainSource = withParticleSource(current().action, 'plain');
+  assert.match(compositionParticleSourceImpact(graph, current(), plainSource).blocked!, /字形随机种子/);
+  assert.throws(() => editCompositionEffects(project, graph, node.id, particle.instanceId, plainSource), /先解除关联/);
+  assert.deepEqual(graph.links, links);
+});
+
+test('particle source switching cannot orphan a forwarded typography target', () => {
+  const { project, graph, node, group } = fixture();
+  const particle = withParticleSource(createVisualObject('particles'), 'text');
+  updateVisualNodeObject(node, { ...group, children: [...group.children, particle] });
+  exposeCompositionProperty(project, graph, node.id, group.instanceId, particle.instanceId, ['fontSize'], '共享字号', 'number', 46);
+  const view = compositionObject(project, graph, node.id, particle.instanceId);
+  const next = withParticleSource(view.action, 'image', 'picture'), saved = node.properties.action;
+  assert.match(compositionParticleSourceImpact(graph, view, next).blocked!, /对象字号/);
+  assert.throws(() => editCompositionEffects(project, graph, node.id, particle.instanceId, next), /对象字号（组合变量）/);
+  assert.equal(node.properties.action, saved);
+});
+
+test('nested multi-move uses one displayed offset, preserves sources, curves, inputs and link identities', () => {
+  const { project, graph, node, group, hidden, text, image } = fixture();
+  const before = compositionTimeline(project, graph, node.id, group.instanceId), links = structuredClone(graph.links), inputs = structuredClone(graph.exposedInputs);
+  const authored = structuredClone(before.group.object), ids = [image.instanceId, text.instanceId];
+  const preview = placeCompositionSelection(before, ids, 1.5, -1);
+  assert.deepEqual(before.group.object, authored);
+  moveCompositionSelection(project, graph, node.id, group.instanceId, ids, 1.5, -1);
+  const after = compositionTimeline(project, graph, node.id, group.instanceId);
+  assert.deepEqual(after.group.object, preview);
+  assert.deepEqual(after.children.map(child => child.object.instanceId), [text.instanceId, image.instanceId, hidden.instanceId]);
+  for (const source of before.children) {
+    const moved = after.children.find(child => child.object.instanceId === source.object.instanceId)!;
+    const delta = ids.includes(source.object.instanceId) ? 1.5 : 0;
+    assert.equal(moved.at, source.at + delta); assert.equal(moved.action.duration, source.action.duration);
+    assert.equal(moved.object.startAt, source.object.startAt! + delta / before.group.scale);
+    assert.deepEqual(moved.object.curves, source.object.curves);
+  }
+  assert.deepEqual(after.group.object.children!.map(child => child.instanceId), authored.children!.map(child => child.instanceId));
+  assert.deepEqual(graph.links, links); assert.deepEqual(graph.exposedInputs, inputs);
+  projectSchema.parse(project);
+});
+
+test('nested multi-move stops together at the time and row boundaries without disturbing stationary layers', () => {
+  const { project, graph, node, group, hidden, text, image } = fixture();
+  const ids = [text.instanceId, image.instanceId];
+  moveCompositionSelection(project, graph, node.id, group.instanceId, ids, -1000, 1000);
+  const after = compositionTimeline(project, graph, node.id, group.instanceId);
+  assert.deepEqual(after.children.map(child => [child.object.instanceId, child.object.startAt, child.object.layer]), [[hidden.instanceId, 9, 2], [text.instanceId, 0, 1], [image.instanceId, .5, 0]]);
+  assert.equal(placeCompositionSelection(after, ids, -1, 1), after.group.object);
+  const original = structuredClone(node);
+  for (const edit of [() => moveCompositionSelection(project, graph, node.id, group.instanceId, [text.instanceId, 'missing'], 1),
+    () => moveCompositionSelection(project, graph, node.id, group.instanceId, [], 1),
+    () => moveCompositionSelection(project, graph, node.id, group.instanceId, ids, Infinity),
+    () => moveCompositionSelection(project, graph, node.id, group.instanceId, ids, 0, .5)]) assert.throws(edit);
+  assert.deepEqual(node, original);
+});
+
+test('nonadjacent child selection keeps its row spacing and the unselected painting order, including equal input layers', () => {
+  const project = createProject(), group = createVisualObject('group');
+  group.children = Array.from({ length: 5 }, (_, index) => ({ ...createVisualObject('solid'), name: String(4 - index), startAt: index, layer: 0 }));
+  const graph = blueprintFromPerformance(project, [group]); addProjectGraphs(project, graph);
+  const node = graph.nodes.find(item => item.type === 'savedAction')!;
+  const read = () => compositionTimeline(project, graph, node.id, group.instanceId);
+  const before = read(), ids = [before.children[0].object.instanceId, before.children[2].object.instanceId];
+  assert.deepEqual(before.children.map(child => child.object.name), ['0', '1', '2', '3', '4']);
+  moveCompositionSelection(project, graph, node.id, group.instanceId, ids, 0, 1);
+  assert.deepEqual(read().children.map(child => child.object.name), ['1', '0', '3', '2', '4']);
+  const at = (item: CompositionObjectViewForTest) => [item.object.instanceId, item.at, item.action.duration];
+  assert.deepEqual(read().children.map(at).sort(), before.children.map(at).sort());
+});
+
+type CompositionObjectViewForTest = ReturnType<typeof compositionObject>;
 
 test('moving and trimming children uses parent scales and preserves authored curves and unrelated inputs', () => {
   const { project, graph, node, group, text } = fixture();
@@ -190,6 +303,26 @@ test('computed duration prevents trimming atomically but does not block movement
   patchCompositionObject(project, graph, node.id, text.instanceId, { name: '可以移动' });
   assert.equal(compositionObject(project, graph, node.id, text.instanceId).at, compositionObject(project, graph, node.id, group.instanceId).at + 1);
   assert.ok(graph.links.some(link => link.toPinId === pin));
+});
+
+test('one composition binding index distinguishes public, computed and local durations across layers', () => {
+  const { project, graph, node, group, text, image } = fixture();
+  const read = () => compositionTimeline(project, graph, node.id, group.instanceId);
+  const model = read(), textPath = model.children.find(child => child.object.instanceId === text.instanceId)!.path;
+  const imagePath = model.children.find(child => child.object.instanceId === image.instanceId)!.path;
+  const pin = compositionBindingResolver(graph, model.group)(['duration'], textPath).pinId!;
+  const source = blueprintNodeDefaults('literal'); source.properties.value = 3; source.pins[0].dataType = 'number';
+  graph.nodes.push(source);
+  assert.equal(connectBlueprintPins(graph, source.id, 'value', node.id, pin), undefined);
+  const updated = read(), resolve = compositionBindingResolver(graph, updated.group);
+  assert.equal(resolve(['duration'], []).input?.id, graph.exposedInputs[0].id);
+  assert.equal(resolve(['duration']).computed, false);
+  assert.equal(resolve(['duration'], textPath).reader?.id, source.id);
+  assert.equal(resolve(['duration'], textPath).computed, true);
+  assert.equal(resolve(['duration'], imagePath).computed, false);
+  for (const child of updated.children) assert.deepEqual(resolve(['duration'], child.path), compositionFieldBinding(graph, child, ['duration']));
+  graph.links = graph.links.filter(link => link.fromNodeId !== source.id);
+  assert.equal(compositionBindingResolver(graph, read().group)(['duration'], textPath).computed, false);
 });
 
 test('layer reorder and insertion preserve instance identities and literal targets', () => {

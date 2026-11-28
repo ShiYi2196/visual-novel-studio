@@ -24,7 +24,7 @@ export function canLaunchTimeline(project: Project, graph: BlueprintGraph, ances
         } else if (node.type === 'callFunction') {
           const target = graphs.get(String(node.properties.graphId));
           if (!target || node.properties.wait !== false || !visit(target, active)) return false;
-        } else if (!['event', 'playMusic', 'playSound', 'stopMusic'].includes(node.type)) return false;
+        } else if (!['event', 'playMusic', 'playSound', 'stopMusic', 'setMusicVolume'].includes(node.type)) return false;
         node = current.nodes.find(node => node.id === links[0].toNodeId);
       }
       return false;

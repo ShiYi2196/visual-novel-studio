@@ -1,13 +1,14 @@
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, promises as fs, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { isExtensionMediaPath } from '../core/extension-package';
+import { assetFiles, type Asset } from '../core/model';
 import { containedPath } from './project-store';
+import { resolveSharedExtensionMedia } from './shared-extension-media';
 
 export const resourcePathLedger = '.studio/resource-paths.json';
 export interface ResourcePathLedger { version: 1; paths: Record<string, string>; assets?: Record<string, Record<string, string>> }
-export function readResourcePaths(root: string): ResourcePathLedger {
-  const file = containedPath(root, resourcePathLedger);
-  if (!existsSync(file)) return { version: 1, paths: {} };
-  const data = JSON.parse(readFileSync(file, 'utf8')) as ResourcePathLedger;
+function parseResourcePaths(root: string, text: string): ResourcePathLedger {
+  const data = JSON.parse(text) as ResourcePathLedger;
   if (data.version !== 1 || !data.paths || typeof data.paths !== 'object' || Array.isArray(data.paths)) throw new Error('素材路径恢复记录无效。');
   for (const [from, to] of Object.entries(data.paths)) { containedPath(root, from); if (typeof to !== 'string') throw new Error('素材路径恢复记录无效。'); containedPath(root, to); }
   if (data.assets) for (const aliases of Object.values(data.assets)) {
@@ -15,6 +16,11 @@ export function readResourcePaths(root: string): ResourcePathLedger {
     for (const [from, to] of Object.entries(aliases)) { containedPath(root, from); if (typeof to !== 'string') throw new Error('素材路径恢复记录无效。'); containedPath(root, to); }
   }
   return data;
+}
+export function readResourcePaths(root: string): ResourcePathLedger {
+  const file = containedPath(root, resourcePathLedger);
+  if (!existsSync(file)) return { version: 1, paths: {} };
+  return parseResourcePaths(root, readFileSync(file, 'utf8'));
 }
 const cache = new Map<string, { stamp: string; ledger: ResourcePathLedger }>();
 function cachedLedger(root: string) {
@@ -28,6 +34,11 @@ function cachedLedger(root: string) {
 /** Old undo snapshots and project backups remain usable after physical moves. */
 export function resolveResourcePath(root: string, relative: string, assetId?: string): string {
   let file = containedPath(root, relative);
+  if (isExtensionMediaPath(relative)) {
+    try { lstatSync(file); return file; }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+    return resolveSharedExtensionMedia(relative) ?? file;
+  }
   if (!assetId && existsSync(file)) return file;
   const { paths, assets } = cachedLedger(root), aliases = assetId ? assets?.[assetId] ?? {} : {}, seen = new Set<string>();
   let key = relative.replaceAll('\\', '/').toLowerCase();
@@ -40,6 +51,50 @@ export function resolveResourcePath(root: string, relative: string, assetId?: st
     file = containedPath(root, next); key = next.replaceAll('\\', '/').toLowerCase();
   }
   return containedPath(root, relative);
+}
+
+async function resolveDiscoveryAlias(root: string, original: string, key: string, paths: ResourcePathLedger['paths'], aliases: Record<string, string> | undefined, existence: Map<string, boolean>) {
+  const seen = new Set<string>();
+  let file = original;
+  while (!seen.has(key)) {
+    seen.add(key);
+    let next = aliases && Object.hasOwn(aliases, key) ? aliases[key] : undefined;
+    if (!next && Object.hasOwn(paths, key)) {
+      let exists = existence.get(file);
+      if (exists === undefined) {
+        exists = await fs.access(file).then(() => true, () => false);
+        existence.set(file, exists);
+      }
+      if (!exists) next = paths[key];
+    }
+    if (!next) return file;
+    file = containedPath(root, next); key = next.replaceAll('\\', '/').toLowerCase();
+  }
+  return original;
+}
+
+export async function resolveAssetDiscoveryPaths(root: string, assets: readonly Asset[]): Promise<Set<string>> {
+  if (!assets.length) return new Set();
+  const ledger = await fs.readFile(containedPath(root, resourcePathLedger), 'utf8').then(text => parseResourcePaths(root, text)).catch(() => undefined);
+  const known = new Set<string>(), references = new Set<string>(), existence = new Map<string, boolean>();
+  for (const asset of assets) for (const relative of assetFiles(asset)) {
+    const external = asset.externalFiles?.[relative] ?? (relative === asset.path ? asset.externalPath : undefined);
+    const reference = JSON.stringify([asset.id, relative, external || undefined]);
+    if (references.has(reference)) continue;
+    references.add(reference);
+    const file = containedPath(root, relative);
+    if (external) {
+      known.add(path.isAbsolute(external) && !external.includes('\0') ? path.resolve(external) : file);
+    } else if (!ledger || isExtensionMediaPath(relative)) {
+      known.add(file);
+    } else {
+      const key = relative.replaceAll('\\', '/').toLowerCase();
+      const aliases = asset.id ? ledger.assets?.[asset.id] : undefined;
+      known.add((aliases && Object.hasOwn(aliases, key)) || Object.hasOwn(ledger.paths, key)
+        ? await resolveDiscoveryAlias(root, file, key, ledger.paths, aliases, existence) : file);
+    }
+  }
+  return known;
 }
 
 export function relativeResourcePath(root: string, file: string) { return path.relative(root, file).split(path.sep).join('/'); }

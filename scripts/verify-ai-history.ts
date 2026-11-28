@@ -29,10 +29,11 @@ try {
  await assistant.getByRole('button',{name:'撤销上次修改',exact:true}).click();await expect(page.locator('.project-title strong')).toHaveText(project.name);await expect(assistant.locator('.ai-editor-commands')).toContainText('工程已撤销上次修改');
  await assistant.getByRole('button',{name:'重做上次修改',exact:true}).click();await expect(page.locator('.project-title strong')).toHaveText('组合动作新故事');await expect(assistant.locator('.ai-editor-commands')).toContainText('工程已重做上次修改');
  await assistant.getByRole('button',{name:'重做上次修改',exact:true}).click();await expect(assistant.locator('.ai-editor-commands')).toContainText('没有可重做的修改');
- await page.locator('[data-workspace-tab="ui"]').click();await page.getByRole('button',{name:'添加组件',exact:true}).click();await page.getByLabel('添加组件菜单',{exact:true}).getByRole('button',{name:'文字',exact:true}).click();await expect(page.locator('[data-hierarchy-id]')).toHaveCount(1);
+ await page.locator('[data-workspace-tab="ui"]').click();await createUiDesignObject(page,'text');await expect(page.locator('[data-hierarchy-id]')).toHaveCount(1);
  await assistant.getByRole('button',{name:'撤销上次修改',exact:true}).click();await expect(page.locator('[data-hierarchy-id]')).toHaveCount(0);await expect(assistant.locator('.ai-editor-commands')).toContainText('界面草稿已撤销上次修改');
  await assistant.getByRole('button',{name:'重做上次修改',exact:true}).click();await expect(page.locator('[data-hierarchy-id]')).toHaveCount(1);await expect(assistant.locator('.ai-editor-commands')).toContainText('界面草稿已重做上次修改');
  expect(await fs.readFile(projectFile,'utf8')).toBe(before);
  await fs.writeFile(path.join(output,'report.json'),JSON.stringify({status:'passed',externalApiCalled:false,checks:['应用前历史动作禁用','AI撤销并重做工程修改','没有历史不误报完成','UI草稿使用独立历史','历史动作不自动保存']}));console.log(output);
 } catch(error){await page.screenshot({path:path.join(output,'failure.png')});await assistant?.screenshot({path:path.join(output,'failure-assistant.png')});throw error;}
 finally {await page.evaluate(()=>window.studio?.controlPreview?.('stop')).catch(()=>undefined);await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().forEach(w=>w.destroy())).catch(()=>undefined);await app.close();await server.close();mock.closeAllConnections();mock.close();}
+import { createUiDesignObject } from './lib/ui-design-controls';

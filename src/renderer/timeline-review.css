@@ -1,0 +1,17 @@
+.timeline-review-tools { display: inline-flex; align-items: center; gap: 2px; flex: none; }
+.timeline-toolbar .timeline-review-tools > .icon-button { display: grid; place-items: center; width: 27px; min-width: 27px; height: 27px; padding: 4px; }
+.timeline-review-tools[data-looping="true"] > .ui-toolbar-popover-trigger { background: var(--editor-selection); color: var(--editor-selection-text); box-shadow: inset 0 0 0 1px var(--editor-accent); }
+.ui-toolbar-popover:has(> .timeline-review-panel) { width: min(290px, calc(100vw - 16px)); color: var(--editor-panel-text); }
+.timeline-review-panel { display: grid; gap: 8px; }
+.timeline-review-endpoints, .timeline-review-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.timeline-review-endpoints > div { display: grid; justify-items: start; gap: 4px; }
+.timeline-review-endpoints output { font-size: 11px; color: var(--editor-panel-muted); font-variant-numeric: tabular-nums; }
+.timeline-review-panel button { min-width: 0; justify-content: center; padding-inline: 5px; text-align: center; }
+.timeline-review-panel .timeline-review-loop { margin: 0; padding-top: 7px; border-top: 1px solid var(--editor-border); }
+.timeline-review-band, .timeline-review-boundary { position: absolute; bottom: 0; pointer-events: none; }
+.timeline-review-band { min-width: 1px; height: 7px; background: color-mix(in srgb, var(--editor-accent) 24%, transparent); border-top: 1px solid var(--editor-accent); }
+.timeline-review-band[data-looping="true"] { background: color-mix(in srgb, var(--editor-accent) 54%, transparent); }
+.timeline-review-boundary { width: 1px; height: 13px; background: var(--editor-accent); }
+.timeline-review-boundary::after { content: ''; position: absolute; bottom: 0; width: 5px; height: 5px; background: var(--editor-accent); }
+.timeline-review-boundary[data-boundary="in"]::after { left: 0; border-radius: 0 2px 0 0; }
+.timeline-review-boundary[data-boundary="out"]::after { right: 0; border-radius: 2px 0 0 0; }

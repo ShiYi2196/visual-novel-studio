@@ -1,0 +1,6 @@
+.particle-region-move, .particle-region-grip, .particle-region-locked { pointer-events: all; touch-action: none; }
+.particle-region-move { fill: transparent; cursor: move; }
+.particle-region-move:hover, .particle-region-move:focus-visible { fill: #ffd16618; }
+.particle-region-locked { fill: transparent; cursor: not-allowed; }
+.particle-region-grip { fill: #ffd166; stroke: #352510; }
+.particle-region-grip:hover, .particle-region-grip:focus-visible { fill: #fff1c5; }

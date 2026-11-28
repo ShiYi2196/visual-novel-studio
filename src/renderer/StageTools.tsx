@@ -13,6 +13,7 @@ import { Field } from './components';
 import { UiAssetSelect } from './AssetPicker';
 import { ActionEditor, NumberField } from './Inspector';
 import type { AssetUrl } from './StageEditor';
+import { uiInverse, uiTransformVector, type UiMatrix } from '../core/ui-layout';
 
 const stageCoordinate = (value: number) => Math.round(value * 1000) / 1000;
 
@@ -20,14 +21,14 @@ export function useStageEditing({ project, selection, state, commit, enabled, mi
   project: Project; selection?: PreviewSelection; state: PreviewStage; commit?: Commit; enabled: boolean; milliseconds?: number;
 }) {
   const [editError, setEditError] = useState('');
-  const canvasRef = useRef<HTMLDivElement>(null);
+  const worldRef = useRef<SVGSVGElement>(null);
   const [actorId, setActorId] = useState<string>();
   const [visualId, setVisualId] = useState<string>();
-  const visuals = stageVisualObjects(state);
+  const visuals = enabled ? stageVisualObjects(state) : [];
   const visualKey = (item: typeof visuals[number]) => JSON.stringify([item.rootId, item.object.instanceId]);
   const visual = visualId === undefined ? visuals[0] : visuals.find(item => visualKey(item) === visualId);
   const [point, setPoint] = useState<{ id: string; x: number; y: number }>();
-  const drag = useRef<{ id: string; x: number; y: number; clientX: number; clientY: number; point: { x: number; y: number }; element: HTMLDivElement; pointerId: number } | undefined>(undefined);
+  const drag = useRef<{ id: string; x: number; y: number; clientX: number; clientY: number; inverse: UiMatrix; point: { x: number; y: number }; element: HTMLDivElement; pointerId: number } | undefined>(undefined);
   const key = selection ? `${selection.nodeId}/${selection.lineId}` : '';
   const cancelDrag = () => {
     const current = drag.current;
@@ -80,23 +81,27 @@ export function useStageEditing({ project, selection, state, commit, enabled, mi
   };
   const actorEvents = (actor: PreviewActor) => ({
     onPointerDown: (event: PointerEvent<HTMLDivElement>) => {
-      if (!enabled || event.button !== 0) return;
+      if (!enabled || event.button !== 0 || !event.isPrimary) return;
+      const matrix = worldRef.current?.getScreenCTM();
+      if (!matrix) return;
+      const inverse = uiInverse([matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f]);
+      if (!inverse) return;
       event.preventDefault(); event.stopPropagation();
       event.currentTarget.focus({ preventScroll: true }); event.currentTarget.setPointerCapture(event.pointerId);
       setActorId(actorKey(actor));
-      drag.current = { id: actorKey(actor), x: actor.x, y: actor.y, clientX: event.clientX, clientY: event.clientY, point: { x: actor.x, y: actor.y }, element: event.currentTarget, pointerId: event.pointerId };
+      drag.current = { id: actorKey(actor), x: actor.x, y: actor.y, clientX: event.clientX, clientY: event.clientY, inverse, point: { x: actor.x, y: actor.y }, element: event.currentTarget, pointerId: event.pointerId };
     },
     onPointerMove: (event: PointerEvent<HTMLDivElement>) => {
       const initial = drag.current;
-      if (!enabled || initial?.id !== actorKey(actor) || !canvasRef.current) return;
-      const bounds = canvasRef.current.getBoundingClientRect(), radians = state.camera.rotation * Math.PI / 180;
-      const dx = event.clientX - initial.clientX, dy = event.clientY - initial.clientY;
-      const next = { x: stageCoordinate(initial.x + (dx * Math.cos(radians) + dy * Math.sin(radians)) / state.camera.zoom / bounds.width), y: stageCoordinate(initial.y + (-dx * Math.sin(radians) + dy * Math.cos(radians)) / state.camera.zoom / bounds.height) };
+      if (!enabled || initial?.id !== actorKey(actor) || initial.pointerId !== event.pointerId) return;
+      const delta = uiTransformVector(initial.inverse, { x: event.clientX - initial.clientX, y: event.clientY - initial.clientY });
+      const next = { x: stageCoordinate(initial.x + delta.x / project.width), y: stageCoordinate(initial.y + delta.y / project.height) };
       initial.point = next; setPoint({ id: initial.id, ...next });
     },
-    onPointerUp: () => {
+    onPointerUp: (event: PointerEvent<HTMLDivElement>) => {
       const current = drag.current;
-      if (current && (current.point.x !== current.x || current.point.y !== current.y)) move(current.id, current.point);
+      if (current?.pointerId !== event.pointerId) return;
+      if (current.point.x !== current.x || current.point.y !== current.y) move(current.id, current.point);
       cancelDrag();
     },
     onPointerCancel: cancelDrag,
@@ -125,7 +130,7 @@ export function useStageEditing({ project, selection, state, commit, enabled, mi
       else setAction(category === 'sound' ? { kind: 'sound', assetId: id } : { kind: 'music', assetId: id, loop: true, fade: 0 });
     }
   };
-  return { editError, canvasRef, actor, setActorId, addActor, setAction, move, moveCamera, visuals, visual, visualKey, setVisualId, moveVisual, moveVisualTarget, edit, actorEvents, drop, point };
+  return { editError, worldRef, actor, setActorId, addActor, setAction, move, moveCamera, visuals, visual, visualKey, setVisualId, moveVisual, moveVisualTarget, edit, actorEvents, drop, point };
 }
 
 export function StageTools({ project, selection, state, controls, assetUrl }: {
@@ -136,7 +141,7 @@ export function StageTools({ project, selection, state, controls, assetUrl }: {
   const animationIndex = line?.actions.reduce((found, action, index) => action.kind === 'animate' && actor && actorKey(action) === actorKey(actor) ? index : found, -1) ?? -1;
   const animation = line?.actions[animationIndex];
   const position = actor && controls.point?.id === actorKey(actor) ? controls.point : actor;
-  return <div className="preview-stage-tools" role="region" aria-label="舞台编辑工具">
+  return <div className="preview-stage-tools compact-parameters" role="region" aria-label="舞台编辑工具">
     <div className="preview-stage-resources">
       <label><Image size={14} /><UiAssetSelect project={project} kind="image" category="scene" label="舞台背景" value={state.backgroundId} empty="选择背景" assetUrl={assetUrl} onChange={id => { if (id) controls.setAction({ kind: 'background', assetId: id, transition: 'dissolve' }); }} /></label>
       <label><UserRound size={14} /><select aria-label="舞台添加角色" value="" onChange={event => controls.addActor(event.target.value)}><option value="">添加角色</option>{project.characters.filter(character => !!effectiveCharacter(project, character.id)?.expressions.length).map(character => <option key={character.id} value={character.id}>{character.name}</option>)}</select></label>
@@ -144,10 +149,10 @@ export function StageTools({ project, selection, state, controls, assetUrl }: {
     {controls.editError && <p role="alert">{controls.editError}</p>}
     <div className="preview-actor-heading"><Move size={14} /><select aria-label="舞台选择角色" value={actor ? actorKey(actor) : ''} onChange={event => controls.setActorId(event.target.value)}><option value="" disabled>{state.actors.size ? '选择角色' : '画面中暂无角色'}</option>{[...state.actors.values()].sort((a, b) => b.layer - a.layer).map(actor => <option key={actorKey(actor)} value={actorKey(actor)}>{project.characters.find(character => character.id === actor.characterId)?.name ?? '角色'} · {actorInstanceLabel(actor.instanceId)} · 图层 {actor.layer}</option>)}</select><span className="spacer" />{actor && <button className="small-button" onClick={() => controls.setAction({ kind: 'hide', ...actorReference(actor), transition: 'dissolve' })}>隐藏角色</button>}</div>
     {actor && character && <>
-      <div className="preview-stage-fields">
-        <Field label="舞台显示范围"><ActorLifetimeSelect label="舞台显示范围" value={actor.lifetime} onChange={lifetime => { const { rotation: _r, opacity: _o, ...show } = actor; controls.setAction({ ...show, lifetime }); }} /></Field>
+      <div className="preview-stage-fields compact-parameter-grid">
+        <Field label="舞台显示范围" layout="inline"><ActorLifetimeSelect label="舞台显示范围" value={actor.lifetime} onChange={lifetime => { const { rotation: _r, opacity: _o, ...show } = actor; controls.setAction({ ...show, lifetime }); }} /></Field>
         <div className="muted">{actorInstanceLabel(actor.instanceId)}；再次添加同一角色会使用新的编号。</div>
-        <Field label="舞台站位预设"><CharacterPresetSelect label="舞台站位预设" project={project} characterId={actor.characterId} value={actor.presetId} onChange={presetId => {
+        <Field label="舞台站位预设" layout="inline"><CharacterPresetSelect label="舞台站位预设" project={project} characterId={actor.characterId} value={actor.presetId} onChange={presetId => {
           const { rotation: _r, opacity: _o, presetId: _p, ...show } = actor;
           controls.setAction({ ...show, ...(presetId ? { presetId } : {}) });
         }} /></Field>
@@ -172,10 +177,12 @@ export function StageTools({ project, selection, state, controls, assetUrl }: {
     </details>}
     <details className="preview-stage-details"><summary><Camera size={14} />镜头</summary>
       <p className="muted">修改会写入当前播放时刻的镜头属性帧。</p>
+      <div className="compact-parameter-grid">
       <NumberField label="镜头横移 %" value={state.camera.x * 100} step={1} onChange={x => controls.moveCamera({ x: x / 100 })} />
       <NumberField label="镜头纵移 %" value={state.camera.y * 100} step={1} onChange={y => controls.moveCamera({ y: y / 100 })} />
       <NumberField label="镜头缩放 %" value={state.camera.zoom * 100} min={1} step={1} onChange={zoom => controls.moveCamera({ zoom: Math.max(.01, zoom / 100) })} />
       <NumberField label="镜头旋转 度" value={state.camera.rotation} step={1} onChange={rotation => controls.moveCamera({ rotation })} />
+      </div>
       <button className="small-button" onClick={() => controls.moveCamera({ x: 0, y: 0, zoom: 1, rotation: 0 })}>重置镜头位置</button>
     </details>
   </div>;

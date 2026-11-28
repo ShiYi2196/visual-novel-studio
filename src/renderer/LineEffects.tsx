@@ -2,11 +2,12 @@ import { cloneData } from "../core/project-mutation";
 import { projectGraphs } from '../core/project-resources';
 import { displayPresetLabel } from '../core/character-presets';
 import { actorInstanceLabel } from '../core/actor-instance';
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, Clapperboard, Plus, Save, Sparkles, Trash2, Type, Volume2, X } from 'lucide-react';
 import { effectiveCharacter, makeId, type Project, type StageAction, type StoryLine } from '../core/model';
 import { actionNames, authorableActions, findLine, type Commit } from './editor';
-import { ActionEditor, EffectManager, newAction } from './Inspector';
+import { ActionEditor, EffectManager } from './Inspector';
+import { stageActionCatalog } from '../core/stage-action-catalog';
 import { Field, IconButton } from './components';
 import { UiAssetSelect } from './AssetPicker';
 import type { AssetUrl } from './StageEditor';
@@ -19,11 +20,13 @@ import { speakerTextStyle, textStyleSummary } from '../core/text-presentation';
 import { hasTextMarks, lineMarks, writeLineMarks } from '../core/text-spans';
 import { TextMarkList } from './TextSpanTools';
 import { createFloatingText } from '../core/media-command';
+import { musicTrackLabel } from '../core/music-tracks';
 
 const actionLabel = (action: StageAction) => action.kind === 'visual' && action.content === 'text' ? '显示文字' : actionNames[action.kind];
 
 function actionDetail(project: Project, action: StageAction) {
   if (action.kind === 'visual' && action.content === 'text') return action.text || '空文字';
+  if (action.kind === 'music') return `${musicTrackLabel(action.track)} · ${project.assets.find(asset => asset.id === action.assetId)?.name ?? '选择素材'}`;
   if ('assetId' in action) return project.assets.find(a => a.id === action.assetId)?.name ?? '选择素材';
   if (action.kind === 'show') { const c = effectiveCharacter(project, action.characterId); return `${c?.name ?? (action.characterId || '当前台词角色')} · ${actorInstanceLabel(action.instanceId)} · ${c?.expressions.find(e => e.id === action.expressionId)?.name ?? (action.expressionId || '默认表情')} · ${action.presetId ? displayPresetLabel(project, action.characterId, action.presetId) : `${action.x}，${action.scale}`}`; }
   if (action.kind === 'hide' || action.kind === 'animate') return `${project.characters.find(c => c.id === action.characterId)?.name ?? action.characterId} · ${actorInstanceLabel(action.instanceId)}`;
@@ -32,7 +35,8 @@ function actionDetail(project: Project, action: StageAction) {
   if (action.kind === 'shake') return action.direction === 'horizontal' ? '横向' : '纵向';
   if (action.kind === 'effect') return project.effects.find(e => e.id === action.effectId)?.name;
   if (action.kind === 'blueprint') return projectGraphs(project).find(b => b.id === action.blueprintId)?.name;
-  if (action.kind === 'stopMusic') return `${action.fade} 秒淡出`;
+  if (action.kind === 'stopMusic') return `${musicTrackLabel(action.track)} · ${action.fade} 秒淡出`;
+  if (action.kind === 'musicVolume') return `${musicTrackLabel(action.track)} · ${Math.round(action.volume * 100)}%`;
 }
 
 export function LineEffects({ project, nodeId, line, number, commit, playbackCommit = commit, assetUrl, select, openBlueprint, openPerformance, autoExpand = false, mode = 'all', topSlot }: {
@@ -42,6 +46,7 @@ export function LineEffects({ project, nodeId, line, number, commit, playbackCom
   const [expanded, setExpanded] = useState<number | 'voice' | 'text' | 'save' | undefined>(() => autoExpand ? line.actions.length ? 0 : line.voiceId ? 'voice' : undefined : undefined);
   useEffect(() => { if (autoExpand) setExpanded(line.actions.length ? 0 : line.voiceId ? 'voice' : undefined); }, [autoExpand, line.id]);
   const [adding, setAdding] = useState(false);
+  const actionCatalog = useMemo(() => adding ? stageActionCatalog(project) : undefined, [adding, project]);
   const [manager, setManager] = useState(false);
   const [encapsulate, setEncapsulate] = useState(false);
   const [effectName, setEffectName] = useState('');
@@ -79,15 +84,15 @@ export function LineEffects({ project, nodeId, line, number, commit, playbackCom
       <IconButton title={`为第${number}行添加效果`} className="add-line-effect" aria-haspopup="menu" aria-expanded={adding} onClick={() => { select(); if (!adding) setExpanded(undefined); setAdding(!adding); }}><Plus size={14} /></IconButton>
       {!line.actions.length && !line.voiceId && (mode === 'stage' || !line.textPresentation && !hasTextMarks(line)) && <span className="line-effect-placeholder">添加演出</span>}
     </div>
-    {adding && <div className="line-effect-menu" role="menu" aria-label="添加本行演出">
-      {authorableActions.map(([kind, name]) => <button type="button" role="menuitem" key={kind} disabled={kind !== 'visual' && !newAction(kind, project)} onClick={() => { const action = kind === 'visual' ? createFloatingText() : newAction(kind, project); if (!action) return; edit('添加演出', current => current.actions.push(action)); setExpanded(line.actions.length); setAdding(false); }}><Plus size={13} />{kind === 'visual' ? '显示文字' : name}</button>)}
+    {actionCatalog && <div className="line-effect-menu" role="menu" aria-label="添加本行演出">
+      {authorableActions.map(([kind, name]) => <button type="button" role="menuitem" key={kind} disabled={kind !== 'visual' && !actionCatalog.has(kind)} onClick={() => { const action = kind === 'visual' ? createFloatingText() : actionCatalog.get(kind)?.(); if (!action) return; edit('添加演出', current => current.actions.push(action)); setExpanded(line.actions.length); setAdding(false); }}><Plus size={13} />{kind === 'visual' ? '显示文字' : name}</button>)}
       <button type="button" role="menuitem" onClick={() => { setExpanded('voice'); setAdding(false); }}><Volume2 size={13} />配音</button>
       {mode === 'all' && !line.silent && <button type="button" role="menuitem" onClick={() => { setExpanded('text'); setAdding(false); }}><Type size={13} />文字演出</button>}
       <button type="button" role="menuitem" disabled={!line.actions.length} onClick={() => { setEffectName('新的演出效果'); setExpanded('save'); setAdding(false); }}><Save size={13} />保存本行为效果</button>
       <button type="button" role="menuitem" disabled={!line.actions.length} onClick={() => { setEncapsulate(true); setAdding(false); }}><Save size={13} />封装本行演出为蓝图</button>
       <button type="button" role="menuitem" onClick={() => { setManager(true); setAdding(false); }}><Sparkles size={13} />管理效果</button>
     </div>}
-    {(action || expanded === 'voice' || expanded === 'text' || expanded === 'save') && <div className="line-effect-editor" role="region" aria-label={action ? `编辑${actionLabel(action)}` : expanded === 'voice' ? '编辑配音' : expanded === 'text' ? '编辑文字演出' : '保存演出效果'}>
+    {(action || expanded === 'voice' || expanded === 'text' || expanded === 'save') && <div className="line-effect-editor compact-parameters" role="region" aria-label={action ? `编辑${actionLabel(action)}` : expanded === 'voice' ? '编辑配音' : expanded === 'text' ? '编辑文字演出' : '保存演出效果'}>
       <div className="action-editor-header"><strong>{action ? actionLabel(action) : expanded === 'voice' ? '配音' : expanded === 'text' ? '文字演出' : '保存为效果'}</strong><div className="spacer" />
         {action && typeof expanded === 'number' && openPerformance && <button type="button" className="small-button edit-action-performance" onClick={event => { event.stopPropagation(); openPerformance({ nodeId, lineId: line.id, actionIndex: expanded }); }}><Clapperboard size={14} />编辑演出</button>}
         {typeof expanded === 'number' && <>
@@ -119,5 +124,5 @@ export function LineEffects({ project, nodeId, line, number, commit, playbackCom
 export function lineTextEffectSummary(project: Project, line: StoryLine) {
   const parts = (line.textSpans?.length ?? 0) + (line.textPauses?.length ?? 0);
   const look = [line.textPresentation ? textStyleSummary(project, line.textPresentation) : '', parts ? `局部 ${parts}` : ''].filter(Boolean).join(' ');
-  return { count: (line.textPresentation ? 1 : 0) + parts, text: look ? '文字：' + look : '' };
+  return { count: (line.textPresentation ? 1 : 0) + parts, text: look && look !== '自定义' ? `编辑文字演出：${look}` : '' };
 }

@@ -1,4 +1,44 @@
 import { expect, type Page } from '@playwright/test';
+import { openDisclosureAncestors } from './ui-disclosures';
+
+export async function openUiObjectPalette(page: Page) {
+  await page.getByRole('button', { name: '创建对象', exact: true }).click();
+  const menu = page.getByLabel('创建对象菜单', { exact: true });
+  await expect(menu).toBeVisible();
+  return menu;
+}
+
+export async function createUiDesignObject(page: Page, kind: 'empty' | 'text' | 'image' | 'button') {
+  const menu = await openUiObjectPalette(page);
+  const selector = kind === 'empty' ? '[data-ui-create-empty]' : kind === 'button' ? '[data-ui-create-preset="button"]' : `[data-ui-create-kind="${kind}"]`;
+  await menu.locator(selector).click();
+  await expect(menu).toBeHidden();
+  const selected = page.getByRole('tree', { name: '界面对象树', exact: true }).getByRole('treeitem', { selected: true });
+  await expect(selected).toHaveCount(1);
+  const id = await selected.getAttribute('data-hierarchy-id');
+  if (!id) throw new Error('新对象没有层级身份');
+  await expect(page.locator('.ui-inspector')).toHaveAttribute('data-ui-object-root', 'true');
+  return id;
+}
+
+export async function editUiDesignMember(page: Page, objectId: string, options: { name?: string; group?: 'content' | 'interaction' } = {}) {
+  const inspector = page.locator('.ui-inspector');
+  const openGroup = async (id: string) => {
+    const section = inspector.locator(`.ui-inspector-view:not([hidden]) [data-ui-inspector-group="${id}"]`);
+    await openDisclosureAncestors(section);
+    if (await section.getAttribute('open') === null) await section.locator(':scope > summary').click();
+  };
+  await openGroup('object-components');
+  const configure = page.getByRole('button', { name: options.name ? `配置${options.name}组件` : /^配置.+组件$/, exact: true });
+  const row = inspector.locator(`[data-ui-object-components="${objectId}"] [data-ui-object-component]`).filter({ has: configure });
+  await expect(row).toHaveCount(1);
+  const id = await row.getAttribute('data-ui-object-component');
+  if (!id) throw new Error('所选组件没有独立身份');
+  await row.getByRole('button', { name: /^配置.+组件$/ }).click();
+  await expect(inspector).toHaveAttribute('data-ui-object-attachment', objectId);
+  if (options.group) await openGroup(options.group);
+  return id;
+}
 
 export async function openUiPageOptions(page: Page, section?: string) {
   const button = page.getByRole('button', { name: '页面选项', exact: true });

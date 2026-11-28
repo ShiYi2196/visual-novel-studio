@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { defaultPageParts } from './lib/default-page-parts';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { ChildProcess } from 'node:child_process';
@@ -49,7 +50,7 @@ try {
     'testcase background_task_debug:', ...start, '    run Jump(' + q('vn_node_' + f.interactive.id) + ')', '    pause until eval (' + q(f.page.id) + ' in vn_ui_open_pages)',
     '    click id "vn_component_task_fast" pos (0.5, 0.5)', '    pause until eval (vn_var_finished == 1)', '    assert eval (vn_var_started == 1 and vn_var_last_value == 2)',
     '    assert eval (vn_bp_async_result(vn_var_handle)["outputs"] == {"value_output": 2, "false_output": False, "empty_output": ""})',
-    '    screenshot "background-task.png"', '    click id ' + q('vn_component_' + f.page.components[1].id) + ' pos (0.5, 0.5)', '    pause until "通用任务页面已返回。"', '    assert eval (not vn_ui_open_pages and vn_bp_frame is None)', '',
+    '    screenshot "background-task.png"', '    click id ' + q('vn_component_' + defaultPageParts(f.page).closeInput.id) + ' pos (0.5, 0.5)', '    pause until "通用任务页面已返回。"', '    assert eval (not vn_ui_open_pages and vn_bp_frame is None)', '',
     'testcase debug_load_and_rollback:', ...start, '    run Jump("vn_debug_probe")', '    pause until "调试父调用已完成。"',
     '    run FileSave("debug-state", confirm=False, slot=True)', '    $ vn_var_await_value = 42', '    run FileLoad("debug-state", confirm=False, slot=True)',
     '    pause until "调试父调用已完成。"', '    assert eval (vn_var_await_value == 0 and _vn_bp_debug.debugger.reason == "loaded")',

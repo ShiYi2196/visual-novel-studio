@@ -4,7 +4,7 @@ import { uiComponentFontSize } from './ui';
 import { setCollectionOption } from './ui-collection-edit';
 import { collectionPixelRect, saveSlotLayout } from './ui-collection-layout';
 
-export type CollectionTextPart = 'chapter' | 'caption' | 'number' | 'navigation' | 'historyName' | 'historyText';
+export type CollectionTextPart = 'chapter' | 'caption' | 'date' | 'number' | 'navigation' | 'historyName' | 'historyText';
 export type CollectionTextOverride = NonNullable<NonNullable<UiComponent['list']>['textStyles']>[CollectionTextPart];
 export interface CollectionTextStyle {
   fontAssetId?: string; fontSize: number; textColor: string; align: 'left' | 'center' | 'right';
@@ -15,6 +15,7 @@ export function collectionTextStyle(project: Project, component: UiComponent, pa
   const theme = uiComponentTheme(project, component), list = component.list;
   const fontSize = uiComponentFontSize(component, theme, project.width, project.height);
   const legacy: Partial<CollectionTextStyle> = part === 'caption' ? { fontSize: list?.summaryFontSize ?? fontSize, align: list?.chapter ? 'left' : 'center' }
+    : part === 'date' ? { fontSize: Math.min(fontSize, 18), align: 'left' }
     : part === 'number' ? { textColor: list?.numberTextColor, align: 'center' }
     : part === 'navigation' ? { ...(component.kind === 'galleryGrid' ? { fontAssetId: list?.pageFontAssetId, fontSize: list?.pageFontSize ?? Math.min(fontSize, 24) } : {}), textColor: list?.pageTextColor, align: 'center' }
     : part === 'historyName' ? { fontSize: list?.historyNameFontSize ?? fontSize, align: list?.historyLayout === 'columns' ? 'right' : 'left' }

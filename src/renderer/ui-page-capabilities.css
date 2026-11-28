@@ -1,0 +1,10 @@
+.ui-page-capabilities { min-width: 0; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.ui-page-capabilities > section + section { margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--editor-border, var(--border)); }
+.ui-page-capabilities h4 { margin: 0 0 5px; font-size: 12px; }
+.ui-page-capabilities dl, .ui-page-capabilities p { margin: 0; }
+.ui-page-capabilities dl > div + div { margin-top: 5px; }
+.ui-page-capabilities :is(p, dd, li) { margin: 0; color: var(--editor-muted, var(--muted)); font-size: 11px; }
+.ui-page-capabilities details { margin-top: 4px; }
+.ui-page-capabilities summary { cursor: pointer; font-size: 11px; }
+.ui-page-capabilities details > :is(dl, ul) { padding-inline-start: 12px; margin: 5px 0; }
+.ui-page-capabilities section > p:not(:first-of-type), .ui-page-capabilities dl + p { margin-top: 5px; }

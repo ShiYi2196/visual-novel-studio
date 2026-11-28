@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { defaultPageParts } from './lib/default-page-parts';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { createProject, type BlueprintGraph, type BlueprintNode } from '../src/core/model';
@@ -108,7 +109,7 @@ testcase unified_flow_lifecycle:
     assert eval (vn_var_local_number == 7 and vn_var_local_flag is True)
     assert eval (persistent.vn_var_player_setting == "retained-setting")
     assert eval (persistent.vn_var_new_count == 0)
-    click id ${JSON.stringify('vn_component_' + setup.components[1].id)}
+    click id ${JSON.stringify('vn_component_' + defaultPageParts(setup).closeInput.id)}
     pause until "统一蓝图已进入剧情。"
     assert eval (vn_var_choice == "chosen")
     assert eval (persistent.vn_var_new_count == 1)
@@ -135,7 +136,7 @@ testcase unified_flow_lifecycle:
     assert eval (vn_var_choice == "default")
     assert eval (vn_var_local_number == 7 and vn_var_local_flag is True)
     assert eval (persistent.vn_var_player_setting == "retained-setting")
-    click id ${JSON.stringify('vn_component_' + setup.components[1].id)}
+    click id ${JSON.stringify('vn_component_' + defaultPageParts(setup).closeInput.id)}
     pause until "统一蓝图已进入剧情。"
     assert eval (persistent.vn_var_new_count == 2)
     assert eval (vn_var_choice == "chosen")

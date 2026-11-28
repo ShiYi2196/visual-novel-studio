@@ -182,7 +182,9 @@ test('all native menus and pause widgets omit disabled targets, preserving the u
   const pause = source.split('elif kind == "pauseMenu":')[1].split('elif ')[0];
   assert.doesNotMatch(pause, /保存进度|读取存档|设置/); assert.match(pause, /继续游戏/);
   assert.match(source, /screen say\(who, what\):[\s\S]*?vn_dialogue_text what id "what"/);
-  assert.match(source, /screen choice\(items\):\n[\s\S]*?for item in items:/);
+  const nativeChoice = source.split('screen choice(items):')[1].split('\nscreen ')[0];
+  assert.match(nativeChoice, /for index, item in enumerate\(items\):\s+button:\s+id \("vn_native_choice_%d" % index\)\s+action item\.action\b/);
+  assert.match(nativeChoice, /text item\.caption\b/);
   assert.match(source, /screen confirm\([\s\S]*?textbutton "确认" action yes_action/);
   assert.match(source, /screen input\(prompt\):/); assert.match(source, /screen vn_chapter_title\(/);
   assert.doesNotMatch(source, /use vn_components_(?:say|choice|messageBox|chapterTitle|keyboard)\b/);
@@ -193,7 +195,7 @@ test('disabled authored system pages use native fallbacks without requiring unfi
   const disabled = compileProject(p);
   assert.deepEqual(disabled.diagnostics.filter(issue => issue.severity === 'error'), []);
   assert.match(disabled.files['game/screens.rpy'], /screen confirm\(/);
-  const expected = { say: ['当前对白'], choice: ['选项列表'], messageBox: ['确认提示', '确认”按钮', '取消”按钮'] } as const;
+  const expected = { say: ['当前对白'], choice: ['选项列表'], messageBox: ['确认提示', '确认”按钮'] } as const;
   for (const page of ['say', 'choice', 'messageBox'] as const) {
     const enabled = structuredClone(p); enableUiPage(enabled, page);
     const errors = compileProject(enabled).diagnostics.filter(issue => issue.severity === 'error');

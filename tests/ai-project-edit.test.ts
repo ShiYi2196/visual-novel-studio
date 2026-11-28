@@ -7,11 +7,14 @@ import { previewUiLogic } from '../src/core/ui-logic-preview';
 import { compileProject } from '../src/runtime/compiler';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createProject } from '../src/core/model';
+import { createProject, projectSchema } from '../src/core/model';
 import { createBlueprintGraph } from '../src/core/blueprint';
 import { parseAiResponse, prepareAiChanges, applyAiChanges, type AiOperation } from '../src/core/ai';
 import { projectToText } from '../src/core/text-script';
 import { applyProjectEdit } from '../src/core/ai-project-edit';
+import { createAiAgentProposal } from '../src/core/ai-agent-review';
+import { applyAiWorkflow } from '../src/core/ai-workflow';
+import { exportSettings } from '../src/core/export-settings';
 import { parameterResetsWithSettings, storyParametersId } from '../src/core/parameter-sets';
 
 const set = (path: any[], value: any): AiOperation => ({ kind: 'editProject', path, action: 'set', value });
@@ -52,6 +55,39 @@ test('AI edits reject unknown fields, invalid structures, prototype paths and mi
   assert.deepEqual(project, before);
 });
 
+test('both AI edit routes promote format only for applied export settings and keep it after resetting zoom', () => {
+  const original = projectSchema.parse(createProject('图标格式')); original.exportSettings = exportSettings(original);
+  const path = ['exportSettings', 'android', 'iconScale'];
+  const edited = applyAiChanges(original, prepareAiChanges(original, [set(path, 8)], []));
+  assert.equal(edited.schemaVersion, 3);
+  const proposal = createAiAgentProposal(original, edited, [], 1);
+  assert.deepEqual(proposal.changedFields, ['exportSettings']);
+  assert.equal(applyAiChanges(original, prepareAiChanges(original, [set(path, 8), set(path, 1)], [])).schemaVersion, 1);
+  assert.equal(applyAiWorkflow(original, { ...proposal, changedFields: [] }).schemaVersion, 1);
+  const applied = applyAiWorkflow(original, proposal);
+  assert.equal(applied.schemaVersion, 3);
+  assert.equal(applied.exportSettings?.android.iconScale, 8);
+  const reset = applyAiChanges(applied, prepareAiChanges(applied, [set(path, 1)], []));
+  assert.equal(applyAiWorkflow(applied, createAiAgentProposal(applied, reset, [], 1)).schemaVersion, 3);
+  assert.equal(original.schemaVersion, 1);
+  assert.equal(original.exportSettings.android.iconScale, 1);
+  assert.throws(() => prepareAiChanges(original, [set(['schemaVersion'], 3)], []));
+});
+
+test('演出区域按最终应用的界面升级，不应用建议或撤回新增区域不升级', () => {
+  const work = projectSchema.parse(createProject('区域格式'));
+  const pages = ['ui', 'pages'], region = { x: .05, y: .1, width: .65, height: .7, fit: 'contain' };
+  const changes = prepareAiChanges(work, [set(pages, { say: { stageViewport: region } })], []);
+  const next = applyAiChanges(work, changes);
+  assert.equal(next.schemaVersion, 5);
+  const proposal = createAiAgentProposal(work, next, [], 1);
+  assert.equal(applyAiWorkflow(work, { ...proposal, changedFields: [] }).schemaVersion, 1);
+  assert.deepEqual(applyAiWorkflow(work, proposal).ui.pages?.say?.stageViewport, region);
+  assert.equal(applyAiWorkflow(work, proposal).schemaVersion, 5);
+  assert.equal(applyAiChanges(work, prepareAiChanges(work, [set(pages, { say: { stageViewport: region } }), set(pages, {})], [])).schemaVersion, 1);
+  assert.equal(applyAiChanges(next, prepareAiChanges(next, [set(pages, {})], [])).schemaVersion, 5);
+});
+
 test('AI structural edits respect selected dialogue and synchronize source text', () => {
   const project = createProject();
   const node = project.nodes.find(n => n.kind === 'passage')!;
@@ -65,6 +101,39 @@ test('AI structural edits respect selected dialogue and synchronize source text'
   const remove: AiOperation = { kind: 'editProject', action: 'remove', path: ['ui', 'components', { id: project.ui.components[0].id }] };
   const result = applyAiChanges(project, prepareAiChanges(project, [remove], []));
   assert.equal(result.ui.components.length, project.ui.components.length - 1);
+});
+
+test('AI display bindings upgrade only applied final content and cannot grant native package trust', () => {
+  const original = createProject('文字显示格式');
+  original.variables.push({ id: 'display_amount', name: '当前日程', type: 'number', initial: 2, persistent: false });
+  original.ui.components.push({ id: 'display_label', kind: 'text', page: 'main', text: '日程', x: 0, y: 0, width: .3, height: .1 });
+  const controls = ['ui', 'components', { id: 'display_label' }, 'propertyControls'];
+  const operations = [set(controls, { text: { mode: 'follow', parameterId: 'display_amount', format: { version: 1, decimals: 0, suffix: ' 天' } } })];
+  const edited = applyAiChanges(original, prepareAiChanges(original, operations, []));
+  assert.equal(edited.schemaVersion, 12);
+  assert.equal(edited.ui.components[0].propertyControls?.text.format?.suffix, ' 天');
+  const proposal = createAiAgentProposal(original, edited, [], 1);
+  assert.equal(applyAiWorkflow(original, proposal).schemaVersion, 12);
+  assert.equal(applyAiWorkflow(original, { ...proposal, changedFields: [] }).schemaVersion, 1);
+  assert.equal(applyAiChanges(original, prepareAiChanges(original, [...operations, { kind: 'editProject', path: controls, action: 'remove' }], [])).schemaVersion, 1);
+  assert.equal(applyAiChanges(edited, prepareAiChanges(edited, [{ kind: 'editProject', path: controls, action: 'remove' }], [])).schemaVersion, 12);
+  assert.throws(() => prepareAiChanges(original, [set(['runtimeExtensions'], [])], []));
+  assert.equal(original.schemaVersion, 1);
+  assert.equal(original.ui.components[0].propertyControls, undefined);
+});
+
+test('AI changes to a bound variable type also upgrade the applied proposal', () => {
+  const original = createProject('变量显示类型');
+  original.variables.push({ id: 'display_value', name: '数值文字', type: 'string', initial: '2', persistent: false });
+  original.ui.components.push({ id: 'display_label', kind: 'text', page: 'main', text: '日程', x: 0, y: 0, width: .3, height: .1,
+    propertyControls: { text: { mode: 'follow', parameterId: 'display_value' } } });
+  const edited = applyAiChanges(original, prepareAiChanges(original, [
+    set(['variables', { id: 'display_value' }, 'type'], 'number'), set(['variables', { id: 'display_value' }, 'initial'], 2),
+  ], []));
+  assert.equal(edited.schemaVersion, 12);
+  const proposal = createAiAgentProposal(original, edited, [], 1);
+  assert.deepEqual(proposal.changedFields, ['variables']);
+  assert.equal(applyAiWorkflow(original, proposal).schemaVersion, 12);
 });
 
 test('AI linked edits build a working parameter-driven UI graph and reject partial or dangling batches',()=>{

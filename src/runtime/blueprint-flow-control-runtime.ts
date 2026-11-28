@@ -13,10 +13,12 @@ export const blueprintFlowControlRuntime = `init python:
             controls = dict(vn_bp_frame.get("controls", {}))
             key = node_id
         else:
+            if (vn_bp_task or {}).get("componentInstance") and vn_bp_task.get("page") != page_id:
+                raise Exception("自定义组件的节点状态只能属于挂载页面。")
             task, owner = vn_ui_state_owner(page_id)
             record = vn_ui_state_records.get(owner, {})
             controls = dict(record.get("controls", {}))
-            key = (graph_id, node_id)
+            key = (graph_id, node_id) + tuple(task.get("componentInstance") or ())
         closed = controls.get(key, initially_closed)
         if not isinstance(closed, bool):
             closed = initially_closed

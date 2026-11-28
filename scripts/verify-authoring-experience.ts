@@ -160,9 +160,10 @@ try {
   await expect(page.locator('.timeline-clip')).toHaveCount(1);
   const textId = await page.locator('.timeline-clip').getAttribute('data-node-id');
   await page.getByLabel('片段文字内容', { exact: true }).fill('可复用的庭院标题');
-  await page.getByRole('tab', { name: '可替换参数', exact: true }).click();
+  await page.getByRole('tab', { name: '变量', exact: true }).click();
+  await page.getByLabel('属性来源筛选', { exact: true }).selectOption('all');
   for (const key of ['text', 'duration']) {
-    await page.locator(`.visual-parameter-row[data-parameter-key="${key}"]`).getByRole('button', { name: '公开到时间轴', exact: true }).click();
+    await page.locator(`.visual-parameter-row[data-parameter-key="${key}"]`).getByRole('button', { name: '设为时间轴变量', exact: true }).click();
   }
   await page.getByLabel('时间轴播放头', { exact: true }).press('Home');
   await addClip('camera');

@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { defaultPageParts } from '../scripts/lib/default-page-parts';
 import assert from 'node:assert/strict';
 import { createBlueprintStateFixture } from '../scripts/lib/blueprint-state-fixture';
 import { createProject, projectSchema, type BlueprintGraph, type BlueprintNode, type VariableValue } from '../src/core/model';
@@ -101,7 +102,7 @@ test('built-in page templates use the same variable and dynamic-page-module inte
 });
 
 test('page close and reopen reset only that instance; parent state survives', () => {
-  const f = fixture(), events = [click('state_root_increment'), click('state_open_child'), click('state_child_increment'), click(f.childA.components[1].id), click('state_open_child')];
+  const f = fixture(), events = [click('state_root_increment'), click('state_open_child'), click('state_child_increment'), click(defaultPageParts(f.childA).closeInput.id), click('state_open_child')];
   const result = f.sample(events);
   assert.equal(result.layers.find(layer => layer.pageId === f.root.id)!.variables[f.counterId], 1);
   assert.equal(result.layers.find(layer => layer.pageId === f.childA.id)!.variables[f.counterId], 10);
@@ -121,7 +122,7 @@ test('unified page calls can open native menus, hide the parent, and return an e
 
 test('native-menu children have an independent counter and reopening the menu resets its state', () => {
   const f = fixture();
-  const result = f.sample([click('state_open_native'), click('state_native_increment'), click('state_native_child'), click('state_child_increment'), click(f.childA.components[1].id), click('state_native_close'), click('state_open_native')]);
+  const result = f.sample([click('state_open_native'), click('state_native_increment'), click('state_native_child'), click('state_child_increment'), click(defaultPageParts(f.childA).closeInput.id), click('state_native_close'), click('state_open_native')]);
   assert.equal(result.pageId, 'ui:preferences'); assert.equal(result.layers.find(layer => layer.pageId === 'ui:preferences')!.variables[f.counterId], 100);
   assert.equal(result.variables.state_native_result, 'native-ok'); assert.equal(result.incomplete, false);
 });

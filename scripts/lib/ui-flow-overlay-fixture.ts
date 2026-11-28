@@ -1,6 +1,7 @@
 import { createProject, newNode, type BlueprintGraph, type BlueprintNode, type CustomUiPage, type UiComponent } from '../../src/core/model';
 import { blueprintNodeDefaults, connectBlueprintPins, createBlueprintGraph, synchronizeBlueprintSignatures } from '../../src/core/blueprint';
 import { createCustomUiPage } from '../../src/core/game-flow';
+import { defaultPageParts } from './default-page-parts';
 import { setBlueprintPageOpening, uiPageOpeningPresets, type UiPageOpening } from '../../src/core/ui-page-opening';
 import { ensureUiClickEvent } from '../../src/core/ui-logic';
 
@@ -20,20 +21,23 @@ export function uiFlowOverlayFixture() {
     wire(graph, read, math, 'value', 'a'); wire(graph, math, set, 'result', 'value'); return set;
   };
   const page = (name: string, opening?: UiPageOpening) => {
-    const p = createCustomUiPage(project, name); p.opening = opening; p.components[0].y = .025; p.components[1].y = .85;
+    const p = createCustomUiPage(project, name), parts = defaultPageParts(p);
+    p.opening = opening; parts.titleObject.y = .025; parts.closeObject.y = .85;
     return p;
   };
   const parent = page('调用者界面'); parent.background = '#123f67';
   const dialog = page('确认弹窗', { ...uiPageOpeningPresets.dialog.value });
-  dialog.components[0].style = { background: '#633535', textColor: '#ffffff', align: 'center' };
+  defaultPageParts(dialog).titleText.style = { background: '#633535', textColor: '#ffffff', align: 'center' };
   const hud = page('常驻信息层', { ...uiPageOpeningPresets.hud.value });
-  hud.components[0].x = .62; hud.components[0].width = .36; hud.components[0].style = { background: '#4a5830', textColor: '#ffffff', align: 'center' };
-  hud.components[1].x = .75; hud.components[1].y = .19; hud.components[1].width = .21; hud.components[1].text = '关闭信息层';
-  const scene = page('本章节覆盖层', { ...uiPageOpeningPresets.hud.value, lifetime: 'scene' }); scene.components[0].y = .64;
-  scene.components[1].x = .75; scene.components[1].y = .55; scene.components[1].width = .21;
+  const hudParts = defaultPageParts(hud);
+  Object.assign(hudParts.titleObject, { x: .62, width: .36 }); hudParts.titleText.style = { background: '#4a5830', textColor: '#ffffff', align: 'center' };
+  Object.assign(hudParts.closeObject, { x: .75, y: .19, width: .21 }); hudParts.closeText.text = '关闭信息层';
+  const scene = page('本章节覆盖层', { ...uiPageOpeningPresets.hud.value, lifetime: 'scene' }), sceneParts = defaultPageParts(scene);
+  sceneParts.titleObject.y = .64; Object.assign(sceneParts.closeObject, { x: .75, y: .55, width: .21 });
   const notice = page('短时提示', { ...uiPageOpeningPresets.notice.value, autoClose: 1.2 });
-  notice.components[0].text = '不接收输入的提示'; notice.components[0].y = .4;
-  notice.components[1].x = .05; notice.components[1].y = .26; notice.components[1].width = .26;
+  const noticeParts = defaultPageParts(notice);
+  noticeParts.titleText.text = '不接收输入的提示'; noticeParts.titleObject.y = .4;
+  Object.assign(noticeParts.closeObject, { x: .05, y: .26, width: .26 });
   const owned = page('跟随打开者', { ...uiPageOpeningPresets.notice.value, autoClose: 0 });
   const graphs = { parent: project.blueprints.find(g => g.uiPageId === parent.id)!, dialog: project.blueprints.find(g => g.uiPageId === dialog.id)!, hud: project.blueprints.find(g => g.uiPageId === hud.id)!, notice: project.blueprints.find(g => g.uiPageId === notice.id)! };
   const addButton = (p: CustomUiPage, id: string, text: string, x: number, y: number) => {

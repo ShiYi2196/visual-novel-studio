@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { defaultPageParts } from './lib/default-page-parts';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { createLegacyMinigameLifecycleFixture } from './lib/legacy-minigame-lifecycle-fixture';
@@ -227,7 +228,7 @@ try {
     '    # Digits avoid engine developer shortcuts while no field is active.',
     '    type "123"',
     '    assert eval (vn_var_input_value == "初始AB")',
-    '    click id ' + q('vn_component_' + grandchild.components[1].id) + ' pos (0.5, 0.5)',
+    '    click id ' + q('vn_component_' + defaultPageParts(grandchild).closeInput.id) + ' pos (0.5, 0.5)',
     '    pause until eval (' + q(grandchild.id) + ' not in vn_ui_open_pages)',
     '    assert eval (vn_ui_control_available("mini_input"))',
     '    click id "vn_component_mini_input_edit" pos (0.5, 0.5)',

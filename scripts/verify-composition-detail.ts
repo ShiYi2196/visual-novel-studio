@@ -8,6 +8,7 @@ import { rawSavedBlueprintAction } from '../src/core/blueprint-authoring';
 import { performanceTimeline } from '../src/core/performance-timeline';
 import { projectToText } from '../src/core/text-script';
 import { launchDesktopFixture } from './lib/desktop-fixture';
+import { showTimelineLifetimeRows } from './lib/timeline-lifetime-rows';
 
 const root = path.resolve('.'), output = path.join(root, 'artifacts/composition-detail', new Date().toISOString().replaceAll(':', '-'));
 await fs.mkdir(output, { recursive: true });
@@ -55,6 +56,7 @@ try {
   await app.evaluate(({ BrowserWindow }) => { const window = BrowserWindow.getAllWindows()[0]; window.unmaximize(); window.setContentSize(1440, 900); });
   await page.locator('[data-workspace-tab="blueprint"]').click();
   await page.getByLabel('演出目标', { exact: true }).selectOption('graph:' + graph.id);
+  await showTimelineLifetimeRows(page, original, '整体淡入淡出');
   await expect(row('章节标题')).toBeVisible();
   const baseline = await save();
 
@@ -138,6 +140,7 @@ try {
   await expect(page.locator('.project-title strong')).toHaveText(project.name, { timeout: 45000 });
   await page.locator('[data-workspace-tab="blueprint"]').click();
   await page.getByLabel('演出目标', { exact: true }).selectOption('graph:' + graph.id);
+  await showTimelineLifetimeRows(page, original);
   await openRow('黑色底层');
   await assertOpen('黑色底层');
   await expect(field('对象颜色')).toHaveValue('#112233');

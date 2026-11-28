@@ -5,8 +5,10 @@ import { portraitGeometry } from './portrait';
 import { visualInstancePath } from './visual-selection';
 import { textEffectInputs } from './ui-text-effects';
 import { visualParameterEntries } from './visual-parameters';
+import { addVisualScalarInputs } from './visual-effect-variables';
+import { defaultParticleEmissionRect, defaultParticleEmitter, particleNumberFieldValues, particleNumberSettings, particleNumberValid } from './particle-authoring';
 
-export interface VisualInputField { key: string; path: (string | number)[]; name: string; type: BlueprintPin['dataType']; value: VariableValue }
+export interface VisualInputField { key: string; path: (string | number)[]; name: string; type: BlueprintPin['dataType']; value: VariableValue; onDemand?: true }
 export function visualRetimeRatio(object: VisualObject, duration: number) {
   const basis = object.duration || object.retimeBasisDuration;
   return duration > 0 && basis ? duration / basis : 1;
@@ -48,7 +50,7 @@ export function retimeVisualObject(object: VisualObject, duration: number): Visu
   return result;
 }
 
-export function visualInputFields(object: VisualObject): VisualInputField[] {
+function collectVisualInputFields(object: VisualObject, clipCandidates: boolean): VisualInputField[] {
   const fields: VisualInputField[] = [];
   const hash = (text: string) => {
     let a = 2166136261, b = 5381;
@@ -56,20 +58,30 @@ export function visualInputFields(object: VisualObject): VisualInputField[] {
     return (a >>> 0).toString(16) + '_' + (b >>> 0).toString(16);
   };
   const visit = (item: VisualObject, path: (string | number)[], ids: string[], name: string) => {
-    const add = (property: string, label: string, type: BlueprintPin['dataType'], value: VariableValue, tail: (string | number)[] = [property]) => fields.push({ key: path.length ? 'child_' + hash(ids.join('/') + '/' + property) : property, path: [...path, ...tail], name: name + label, type, value });
+    const add = (property: string, label: string, type: BlueprintPin['dataType'], value: VariableValue, tail: (string | number)[] = [property], onDemand?: true) => fields.push({ key: path.length ? 'child_' + hash(ids.join('/') + '/' + property) : property, path: [...path, ...tail], name: name + label, type, value, ...(onDemand && { onDemand }) });
+    const addOptional = (property: string, label: string, type: BlueprintPin['dataType'], value: VariableValue, tail: (string | number)[] = [property]) => {
+      if (clipCandidates || item.variableFields?.includes(property)) add(property, label, type, value, tail, true);
+    };
     add('duration', '对象时长', 'number', item.duration);
+    if (clipCandidates || item.variableFields?.length) for (const key of visualTransformProperties) {
+      addOptional('pose_' + key, visualTransformNames[key], 'number', visualFrameValue(item.keyframes[0], key), ['keyframes', 0, key]);
+    }
     for (const phase of ['enter', 'exit', 'replace'] as const) {
       const rule = item.visualTransitions?.[phase], label = { enter: '入场', exit: '离场', replace: '替换' }[phase];
       if (rule) {
         add('transition_' + phase + '_mode', label + '过渡方式', 'string', rule.mode, ['visualTransitions', phase, 'mode']);
         add('transition_' + phase + '_duration', label + '过渡秒数', 'number', rule.duration, ['visualTransitions', phase, 'duration']);
+      } else if (clipCandidates) {
+        addOptional('transition_' + phase + '_mode', label + '过渡方式', 'string', phase === 'replace' ? item.visualTransitions?.enter?.mode ?? 'none' : 'none', ['visualTransitions', phase, 'mode']);
+        addOptional('transition_' + phase + '_duration', label + '过渡秒数', 'number', 0, ['visualTransitions', phase, 'duration']);
       }
     }
     add('width', '宽度', 'number', item.width); add('height', '高度', 'number', item.height);
     add('color', '颜色', 'string', item.color);
     add('maskAssetId', '透明度遮罩', 'asset', item.maskAssetId ?? '');
+    if (clipCandidates || item.variableFields?.length) addVisualScalarInputs(item, addOptional);
     for (const parameter of item.parameters ?? []) add('parameter_' + parameter.id, parameter.name, parameter.dataType, item.parameterValues?.[parameter.id] ?? parameter.defaultValue, ['parameterValues', parameter.id]);
-    if (item.content === 'text' || item.glyphParticles?.source === 'text') { add('text', '对象文字', 'string', item.text); add('fontSize', '对象字号', 'number', item.fontSize); add('fontAssetId', '对象字体', 'asset', item.fontAssetId ?? ''); add('textItalic', '文字斜体', 'boolean', item.textItalic ?? false); }
+    if (item.content === 'text' || item.glyphParticles?.source === 'text') { add('text', item.content === 'particles' ? '发射用文字' : '对象文字', 'string', item.text); add('fontSize', '对象字号', 'number', item.fontSize); add('fontAssetId', '对象字体', 'asset', item.fontAssetId ?? ''); add('textItalic', '文字斜体', 'boolean', item.textItalic ?? false); }
     if ((item.content === 'text' || item.glyphParticles?.source === 'text') && item.textAlign) add('textAlign', '文字水平对齐', 'string', item.textAlign);
     if ((item.content === 'text' || item.glyphParticles?.source === 'text') && item.textVerticalAlign) add('textVerticalAlign', '文字垂直对齐', 'string', item.textVerticalAlign);
     if (item.content === 'text' || item.glyphParticles?.source === 'text') for (const property of Object.keys(textEffectInputs) as (keyof typeof textEffectInputs)[]) {
@@ -86,25 +98,41 @@ export function visualInputFields(object: VisualObject): VisualInputField[] {
       add('muted', '视频静音', 'boolean', item.muted ?? false);
       add('loop', '视频循环', 'boolean', item.loop ?? false);
     }
-    if (item.glyphParticles && item.glyphParticles.source !== 'text') add('glyphAssetId', '字形图片', 'asset', item.glyphParticles.assetId ?? '', ['glyphParticles', 'assetId']);
+    if (item.glyphParticles && item.glyphParticles.source !== 'text') add('glyphAssetId', '发射用图片', 'asset', item.glyphParticles.assetId ?? '', ['glyphParticles', 'assetId']);
     if (item.glyphParticles) add('glyphSeed', '字形随机种子', 'number', item.glyphParticles.seed ?? 0, ['glyphParticles', 'seed']);
-    if (item.content === 'group' && !item.compositionId) item.children?.forEach((child, index) => visit(child, [...path, 'children', index], [...ids, child.instanceId], name + child.name + ' · '));
+    if (item.content === 'particles' && (clipCandidates || item.variableFields?.length)) for (const field of particleNumberFieldValues(item)) {
+      if (field.key !== 'glyphSeed') addOptional(field.key, field.name, 'number', field.value, field.path);
+    }
+    if (!clipCandidates && item.content === 'group' && !item.compositionId) item.children?.forEach((child, index) => visit(child, [...path, 'children', index], [...ids, child.instanceId], name + child.name + ' · '));
   };
   visit(object, [], [], '');
   return fields;
 }
-export function applyVisualInputs(object: VisualObject, values: Record<string, VariableValue | undefined>, timeScales?: Map<string, number>): VisualObject {
+export const visualInputFields = (object: VisualObject) => collectVisualInputFields(object, false);
+export const visualClipInputFields = (object: VisualObject) => collectVisualInputFields(object, true);
+
+export function applyVisualInputs(object: VisualObject, values: Record<string, VariableValue | undefined>, timeScales?: Map<string, number>, includeParameterDefaults = true): VisualObject {
   const result = cloneData(object);
   // Apply child overrides before scaling their containing performance.
   const entries = visualInputFields(object).filter(field => values[field.key] !== undefined).map(field => ({ path: field.path, value: values[field.key]! }));
-  for (const field of visualParameterEntries(object, entries)) {
+  for (const field of visualParameterEntries(object, entries, includeParameterDefaults)) {
     let target = result as unknown as Record<string | number, unknown>;
-    for (const part of field.path.slice(0, -1)) {
-      if (target[part] === undefined) target[part] = {};
-      target = target[part] as Record<string | number, unknown>;
+    const pose = visualInputPoseKey(field.path);
+    if (pose) {
+      for (const part of field.path.slice(0, -3)) target = target[part] as typeof target;
+      const owner = target as unknown as VisualObject;
+      if (typeof field.value === 'number' && Number.isFinite(field.value) && !visualPropertyAnimated(owner, pose)) for (const frame of owner.keyframes) frame[pose] = pose === 'opacity' ? Math.max(0, Math.min(1, field.value)) : field.value;
+      continue;
     }
     const property = field.path.at(-1)!;
     const value = field.value;
+    const particleSpec = particleNumberSettings(field.path);
+    if (particleSpec && !particleNumberValid(particleSpec, value)) throw new Error(particleSpec.name + '超出允许范围。');
+    const plainRect = particleSpec && field.path.at(-3) === 'particles' && field.path.at(-2) === 'rect';
+    for (const part of field.path.slice(0, -1)) {
+      if (target[part] === undefined) target[part] = plainRect && part === 'rect' ? { ...defaultParticleEmissionRect } : {};
+      target = target[part] as Record<string | number, unknown>;
+    }
     if ((property === 'maskAssetId' || property === 'assetId' && target.content !== 'video') && value === '') { delete target[property]; continue; }
     if (property === 'fontAssetId' && value === '') continue; // Empty input retains the authored font.
     if (property === 'assetId' && target.content === 'video') {
@@ -166,6 +194,12 @@ export function updateVisualNodeObject(node: BlueprintNode, object: VisualObject
   const checked = actionSchema.parse(result);
   if (checked.kind !== 'visual') throw new Error('不能更改画面片段类型。');
   for (const field of visualInputFields(checked)) {
+    const pose = visualInputPoseKey(field.path);
+    if (pose) {
+      let owner = checked;
+      for (let index = 0; field.path[index] === 'children'; index += 2) owner = owner.children![Number(field.path[index + 1])];
+      if (visualPropertyAnimated(owner, pose)) throw new Error(`${visualTransformNames[pose]}已登记为变量属性，请先解除关联再设置关键帧。`);
+    }
     if (fields.has(field.key) && fields.get(field.key) !== field.value) delete node.properties['object_' + field.key];
   }
   node.properties.action = JSON.stringify(checked);
@@ -207,7 +241,7 @@ export function createVisualObject(content: VisualObject['content'], assetId?: s
     layer: 20, color: '#ffffff', fontSize: 60, duration: 3, wait: false,
     keyframes: [{ x: .5, y: .5, scale: 1, rotation: 0, opacity: 1, duration: 0, easing: 'linear' }],
     ...(content === 'video' ? { mediaOffset: 0, volume: 1, fadeIn: 0, fadeOut: 0, muted: false } : {}),
-    ...(content === 'particles' ? { particles: { count: 80, seed: 1, lifetime: 2, speed: .15, direction: -90, spread: 60, size: 6, endSize: 1 } } : {}) };
+    ...(content === 'particles' ? { particles: defaultParticleEmitter() } : {}) };
 }
 
 /** Create a regular image clip from a character expression.
@@ -241,7 +275,17 @@ export const visualCurveFields = { x: ['横向位置 %', 100], y: ['纵向位置
 export type VisualCurveProperty = keyof typeof visualCurveFields;
 export const visualTransformProperties = ['x', 'y', 'scale', 'scaleX', 'scaleY', 'rotation', 'opacity'] as const;
 export type VisualTransformProperty = typeof visualTransformProperties[number];
+export const visualTransformNames: Record<VisualTransformProperty, string> = { x: '水平位置', y: '垂直位置', scale: '缩放', scaleX: '缩放 X', scaleY: '缩放 Y', rotation: '旋转', opacity: '不透明度' };
+export function visualInputPoseKey(path: readonly (string | number)[]) {
+  const key = path.at(-1);
+  return path.at(-3) === 'keyframes' && path.at(-2) === 0 && typeof key === 'string' && Object.hasOwn(visualTransformNames, key) ? key as VisualTransformProperty : undefined;
+}
 export const visualFrameValue = (frame: AnimationKeyframe, key: VisualTransformProperty) => frame[key] ?? 1;
+export function retireVisualPoseField(object: VisualObject, key: VisualTransformProperty, value: number) {
+  for (const frame of object.keyframes) frame[key] = key === 'opacity' ? Math.max(0, Math.min(1, value)) : value;
+  object.variableFields = object.variableFields?.filter(field => field !== 'pose_' + key);
+  if (!object.variableFields?.length) delete object.variableFields;
+}
 const sampledProperties = (object: VisualObject) => visualTransformProperties.filter(key => key !== 'scaleX' && key !== 'scaleY' || object.keyframes.some(frame => frame[key] !== undefined) || !!object.curves?.[key]);
 export function visualPropertyAnimated(object: VisualObject, key: VisualTransformProperty) {
   return !!object.curves?.[key]?.length || object.keyframes.some(frame => visualFrameValue(frame, key) !== visualFrameValue(object.keyframes[0], key));
@@ -272,6 +316,7 @@ export function toggleVisualKeyframe(object: VisualObject, time: number, key: Vi
 /** Add a local-time property frame while retaining the authored trajectory's endpoints. */
 export function setVisualPropertiesAt(object: VisualObject, time: number, patch: Partial<Record<VisualCurveProperty, number>>) {
   if (!Number.isFinite(time) || time < 0) throw new Error('属性帧时间必须是有限的非负数。');
+  if (Object.keys(patch).some(key => object.variableFields?.includes('pose_' + key))) throw new Error('请先解除变换属性的变量关联再设置关键帧。');
   const curves = cloneData(object.curves ?? {});
   for (const key of Object.keys(patch) as VisualCurveProperty[]) {
     const value = patch[key]; if (value === undefined || !Number.isFinite(value)) throw new Error('属性帧数值必须有限。');
@@ -365,6 +410,7 @@ export function visualDissolve(object: VisualObject, time: number) {
 export function visualParticles(object: VisualObject, time: number) {
   const p = object.particles;
   if (!p) return [];
+  const rect = p.rect ?? defaultParticleEmissionRect;
   const forceX = particleForceSampler(p.lifeCurves?.forceX), forceY = particleForceSampler(p.lifeCurves?.forceY);
   const distance = p.lifeCurves?.speed?.length ? particleForceSampler(p.lifeCurves.speed, false) : undefined;
   const random = (index: number, channel: number) => {
@@ -377,8 +423,8 @@ export function visualParticles(object: VisualObject, time: number) {
     const t = age / p.lifetime, angle = (p.direction + (random(index, 1) - .5) * p.spread) * Math.PI / 180;
     const travelled = distance ? distance(t) * p.lifetime : p.speed * age;
     const color = particleLifeColor(object.color, p.lifeCurves, t);
-    return { x: random(index, 2) + Math.cos(angle) * travelled + forceX(t) * p.lifetime ** 2,
-      y: random(index, 3) + Math.sin(angle) * travelled + forceY(t) * p.lifetime ** 2, color,
+    return { x: rect.x + random(index, 2) * rect.width + Math.cos(angle) * travelled + forceX(t) * p.lifetime ** 2,
+      y: rect.y + random(index, 3) * rect.height + Math.sin(angle) * travelled + forceY(t) * p.lifetime ** 2, color,
       size: Math.max(0, visualCurve({ curves: { x: p.lifeCurves?.size } }, 'x', t, p.size + (p.endSize - p.size) * t)),
       opacity: Math.max(0, Math.min(1, visualCurve({ curves: { x: p.lifeCurves?.opacity } }, 'x', t, Math.sin(Math.PI * t)))) };
   });

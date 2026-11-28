@@ -2,17 +2,13 @@
 [data-editor-theme] :is(.app-shell, .main-workspace, .script-scroll, .flow-container, .generic-blueprint-workspace .flow-container, .text-editor-view, .text-source-pane, .text-editor-content) { background: var(--editor-background); color: var(--editor-text); }
 [data-editor-theme] :is(.app-header, .view-tabs, .status-bar, .panel-heading, .sidebar-footer, .workspace-toolbar, .text-editor-toolbar, .story-workspace-toolbar, .story-preview-header, .blueprint-tools, .blueprint-status, .content-toolbar, .passage-header, .blueprint-canvas-legend) { background: var(--editor-toolbar); color: var(--editor-text); border-color: var(--editor-border); }
 [data-editor-theme] :is(.sidebar, .inspector, .blueprint-palette, .blueprint-properties, .content-browser, .dialog, .project-settings-dialog, .project-settings-content, .ai-assistant, .ai-assistant-dialog, .story-directory, .story-preview-panel, .node-summary, .story-line, .passage-section, .text-command-picker, .performance-context-menu) { background: var(--editor-panel); color: var(--editor-text); border-color: var(--editor-border); }
-[data-editor-theme] :is(input, select, textarea) { background-color: var(--editor-input); color: var(--editor-text); border-color: var(--editor-border); }
-[data-editor-theme] :is(input, textarea)::placeholder { color: var(--editor-muted); }
 [data-editor-theme] :is(.field-label, .check-field, .blueprint-note, .blueprint-pin-slot, .graph-node-detail, .tabs > button, .icon-button, .tree-node, .text-command-item, .project-settings-body > nav > button) { color: var(--editor-text); }
 [data-editor-theme] :is(.field small, .muted, .line-number, .blueprint-title, .workspace-location, .sidebar-heading, .chapter-label, .node-picker-results small) { color: var(--editor-muted); }
 [data-editor-theme] :is(.small-button, .search, .sidebar-search, .segmented, .blueprint-interface-card, .blueprint-help) { background: var(--editor-raised); color: var(--editor-text); border-color: var(--editor-border); }
-[data-editor-theme] button:hover:not(:disabled) { background-color: var(--editor-raised); }
 [data-editor-theme] :is(.tabs > button.active, .tree-node.active, .scene-row.active, .resource-row.active, .story-line.selected, .text-command-item[data-active=true], .node-picker-results button[data-active=true], .project-settings-body > nav > button.active, .story-edit-modes button[aria-pressed=true]) { background: var(--editor-selection); color: var(--editor-text); border-color: var(--editor-accent); }
 [data-editor-theme] :is(button.primary, button.primary-button) { background: var(--editor-accent); color: var(--editor-on-accent); border-color: var(--editor-accent); }
 [data-editor-theme] button.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--editor-accent), var(--editor-text) 15%); }
 [data-editor-theme] .text-button { color: var(--editor-accent); }
-[data-editor-theme] :is(button, input, select, textarea, [tabindex]):focus-visible { outline-color: var(--editor-accent); }
 [data-editor-theme] :is(.node-picker, .text-command-palette, .text-assistance) { background: var(--editor-panel); color: var(--editor-text); border-color: var(--editor-border); }
 [data-editor-theme] .node-picker-results button { color: var(--editor-text); }
 [data-editor-theme] .node-picker-category { color: var(--editor-accent); }
@@ -90,10 +86,21 @@
 [data-editor-theme] :is(.content-item.selected, .content-tree button.active, .status-bar .content-toggle.active, .library-tabs button.active, .segmented > button.active, .hide-performance-toggle.active, .text-preview-row.active, .text-preview-row.selected, .story-directory .chapter-label.active, .ai-tab.active, .ai-message.user, .ai-workflow-card.selected, .export-platforms button[aria-pressed=true]) { background: var(--editor-selection); color: var(--editor-selection-text); border-color: var(--editor-accent); box-shadow: none; }
 [data-editor-theme] :is(.small-button, .export-platforms button, .play-location, .export-output-preview, .blueprint-interface-card, .ui-instance-note, .ai-example, .text-command-snippet) { background: var(--editor-raised); color: var(--editor-raised-text); border-color: var(--editor-border); }
 [data-editor-theme] :is(.content-item, .content-tree, .content-details, .content-breadcrumb, .content-footer, .node-picker footer, .ui-toolbar, .play-variable, .ai-message, .ai-composer, .ai-header, .ai-tabs, .export-check-heading, .export-checks li, .custom-palette-toolbar, .story-directory-heading, .story-directory-actions, .timeline-track, .timeline-ruler) { border-color: var(--editor-border); }
-[data-editor-theme] :is(input, select, textarea) { background-color: var(--editor-input); color: var(--editor-input-text); border-color: var(--editor-border); }
-[data-editor-theme] :is(input, textarea)::placeholder { color: var(--editor-input-muted); }
-[data-editor-theme] :is(button, input, select, textarea, [tabindex]):focus-visible { outline: 2px solid var(--editor-accent); outline-offset: 2px; }
-[data-editor-theme] :is(input, textarea, select):focus { border-color: var(--editor-accent); }
+@scope (:root[data-editor-theme]) to (.ui-canvas, [data-ui-layout-plane], .ui-dialogue-preview, .ui-animation-preview, .ui-inspector-preview-frame) {
+  :scope :is(input, select, textarea) { background-color: var(--editor-input); color: var(--editor-input-text); border-color: var(--editor-border); }
+  :scope :is(input, textarea)::placeholder { color: var(--editor-input-muted); }
+  :scope button:hover:not(:disabled) { background-color: var(--editor-raised); }
+  :scope :is(button, input, select, textarea, [tabindex]):focus-visible { outline: 2px solid var(--editor-accent); outline-offset: 2px; }
+  :scope :is(input, textarea, select):focus { border-color: var(--editor-accent); }
+}
+@scope (.ui-canvas, [data-ui-layout-plane], .ui-dialogue-preview, .ui-animation-preview, .ui-inspector-preview-frame) {
+  :scope { color-scheme: normal; accent-color: currentColor; scrollbar-color: color-mix(in srgb, currentColor 48%, transparent) transparent; }
+  :is(button, input, select, textarea, [tabindex]):focus-visible,
+  :is(.ui-gallery-interactive, .ui-music-collection-preview, .ui-voice-collection-preview.interactive) button:focus-visible { outline-color: currentColor; }
+  [data-ui-text-input]::placeholder { color: inherit; opacity: .5; }
+  .ui-confirmation-preview button { background-color: #283133; }
+  .ui-confirmation-preview button:hover:not(:disabled) { background-color: var(--ui-page-accent); color: #fff; }
+}
 [data-editor-theme] .text-code-body .text-source-input { color: transparent; -webkit-text-fill-color: transparent; background: transparent; caret-color: var(--editor-background-text); outline: none; }
 [data-editor-theme] .text-code-body .text-source-input::selection { background: color-mix(in srgb, var(--editor-background-text) 24%, transparent); }
 [data-editor-theme] .text-code-body .text-source-input::placeholder { color: var(--editor-background-muted); -webkit-text-fill-color: var(--editor-background-muted); }

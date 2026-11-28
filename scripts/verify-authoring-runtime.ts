@@ -5,7 +5,8 @@ import { createProject, type Project } from '../src/core/model';
 import { blueprintFromPerformance, exposePerformanceInputs, performanceInputs } from '../src/core/blueprint-authoring';
 import { blueprintNodeDefaults, connectBlueprintPins, createBlueprintGraph } from '../src/core/blueprint';
 import { arrangePerformanceTimeline, performanceTimeline } from '../src/core/performance-timeline';
-import { createParameterControl, gameParametersId } from '../src/core/parameter-sets';
+import { gameParametersId } from '../src/core/parameter-sets';
+import { createParameterControl } from '../src/core/ui-parameter-object-authoring';
 import { buildProject, runRenpy } from '../src/runtime/service';
 
 const root = path.resolve('.'), sdk = path.join(root, 'resources/runtime');

@@ -1,12 +1,12 @@
-import type { Project, VariableValue } from '../core/model';
+import type { PageValue, Project } from '../core/model';
 import { uiPageInterface, uiPageInterfaceKnown, uiPageParameterDefault, validUiPageParameterValue } from '../core/ui-page-interface';
 import { BlueprintValueInput } from './BlueprintValueInput';
 import './blueprint-page-interface.css';
 
 /** Presence is distinct from a default. Never turn a displayed zero into an absent argument. */
 export function UiPageArgumentsEditor({ project, pageId, values = {}, onChange, label = '页面输入' }: {
-  project: Project; pageId: string; values?: Record<string, VariableValue>;
-  onChange: (values: Record<string, VariableValue>) => void; label?: string;
+  project: Project; pageId: string; values?: Record<string, PageValue>;
+  onChange: (values: Record<string, PageValue>) => void; label?: string;
 }) {
   const definition = uiPageInterface(project, pageId);
   if (!uiPageInterfaceKnown(definition)) return <p role="alert">页面接口版本不受支持；先到页面接口面板恢复，旧实参保持不变。</p>;

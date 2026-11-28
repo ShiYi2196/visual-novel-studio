@@ -1,19 +1,30 @@
-import { useContext, useEffect, useRef, useState, type InputHTMLAttributes } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type InputHTMLAttributes } from 'react';
 import { NumericEditContext } from './NumericEditContext';
+import { historyShortcut } from './history-shortcut';
 
 /** Numeric editing keeps unfinished text local; only finite, in-range values
  * reach the project. min/max should only exclude values that would be invalid,
  * and never interrupt typing or deletion. */
-export function NumberInput({ value, onChange, onBlur, onFocus, onKeyDown, type = 'number', min: _min, max: _max, step = 'any', ...props }: InputHTMLAttributes<HTMLInputElement>) {
+export function NumberInput({ value, onChange, onBlur, onFocus, onKeyDown, type = 'number', min: _min, max: _max, step = 'any', dragMin, undoWithProject, ...props }: InputHTMLAttributes<HTMLInputElement> & { dragMin?: number; undoWithProject?: boolean }) {
   const numericEdit = useContext(NumericEditContext);
   const numericEditRef = useRef(numericEdit); numericEditRef.current = numericEdit;
   const input = useRef<HTMLInputElement>(null);
   const focused = useRef(false);
   const focusedValue = useRef<string | undefined>(undefined);
-  const current = useRef({ value, step, min: _min, max: _max, disabled: props.disabled, readOnly: props.readOnly });
-  current.current = { value, step, min: _min, max: _max, disabled: props.disabled, readOnly: props.readOnly };
+  const current = useRef({ value, step, min: _min, max: _max, dragMin, disabled: props.disabled, readOnly: props.readOnly });
+  current.current = { value, step, min: _min, max: _max, dragMin, disabled: props.disabled, readOnly: props.readOnly };
   const [draft, setDraft] = useState(String(value ?? ''));
+  const [reconcileRevision, setReconcileRevision] = useState(0);
   const published = useRef(value);
+  useLayoutEffect(() => {
+    if (!reconcileRevision) return;
+    // A dragged or bounded value can still fail domain validation (for example, a whole
+    // multi-selection needing more inherited overrides than are available).
+    // Reconcile after the owner's synchronous commit has rendered its result.
+    const actual = current.current.value, text = String(actual ?? '');
+    setDraft(text); published.current = actual;
+    if (focused.current) focusedValue.current = text;
+  }, [reconcileRevision]);
   useEffect(() => {
     if (String(value ?? '') !== String(published.current ?? '')) {
       const text = String(value ?? ''); setDraft(text);
@@ -37,7 +48,8 @@ export function NumberInput({ value, onChange, onBlur, onFocus, onKeyDown, type 
     let drag: { start: number; text: string; value: number; x: number; pointerId: number; unit: number } | undefined;
     let dragged = false;
     const publish = (next: number) => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, String(Number(next.toFixed(8))));
+      const rounded = Number(next.toFixed(8));
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, String(rounded === 0 && current.current.dragMin !== undefined ? next : rounded));
       field.dispatchEvent(new Event('input', { bubbles: true }));
     };
     const finish = (revert = false) => {
@@ -50,7 +62,10 @@ export function NumberInput({ value, onChange, onBlur, onFocus, onKeyDown, type 
         if (numericEditRef.current) setDraft(previous.text);
         else publish(previous.start);
       }
-      if (previous) numericEditRef.current?.finish(revert);
+      if (previous) {
+        numericEditRef.current?.finish(revert);
+        setReconcileRevision(revision => revision + 1);
+      }
     };
     const down = (event: PointerEvent) => {
       const options = current.current;
@@ -76,7 +91,9 @@ export function NumberInput({ value, onChange, onBlur, onFocus, onKeyDown, type 
       if (!dx) return;
       dragged = true; event.preventDefault();
       const options = current.current, multiplier = event.shiftKey ? .1 : event.ctrlKey || event.metaKey ? 10 : 1;
-      const min = options.min === undefined ? -Infinity : Number(options.min), max = options.max === undefined ? Infinity : Number(options.max);
+      // A positive zoom knob can stop at a useful increment while typing still accepts smaller values.
+      const min = Math.max(Number(options.min ?? -Number.MAX_VALUE), Math.min(drag.start, options.dragMin ?? -Number.MAX_VALUE));
+      const max = Number(options.max ?? Number.MAX_VALUE);
       drag.value = Math.max(min, Math.min(max, drag.value + dx * drag.unit / 5 * multiplier));
       publish(drag.value);
     };
@@ -93,7 +110,7 @@ export function NumberInput({ value, onChange, onBlur, onFocus, onKeyDown, type 
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancel(); }
       // Saving or undoing ends the owner's edit. Retire this pointer gesture as
       // well, so a later Esc cannot restore its old display over the new value.
-      else if ((event.ctrlKey || event.metaKey) && ['s', 'z', 'y'].includes(event.key.toLowerCase())) finish();
+      else if (historyShortcut(event) || !event.defaultPrevented && !event.isComposing && !event.altKey && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') finish();
     };
     const click = (event: MouseEvent) => { if (dragged) { event.preventDefault(); event.stopPropagation(); dragged = false; } };
     label.addEventListener('pointerdown', down);
@@ -119,16 +136,28 @@ export function NumberInput({ value, onChange, onBlur, onFocus, onKeyDown, type 
     if (!field.value.trim() || !Number.isFinite(next) || inRange(next)) return false;
     const bounded = Math.max(lower, Math.min(upper, next));
     field.value = String(bounded); setDraft(field.value); published.current = bounded;
-    numericEdit?.begin(); onChange?.(change);
+    numericEdit?.begin(); onChange?.(change); setReconcileRevision(revision => revision + 1);
     return true;
   };
   const reconcileDraft = (field: HTMLInputElement) => {
-    if (!field.value.trim() || !Number.isFinite(field.valueAsNumber) || field.valueAsNumber !== Number(value)) {
-      field.value = String(value ?? ''); setDraft(field.value);
-    }
+    // An untouched mixed/automatic value is legitimately empty, including
+    // after undo. It must not consume redo as an unfinished numeric draft.
+    if (!field.validity.badInput && field.value === String(value ?? '')) return false;
+    if (field.value.trim() && Number.isFinite(field.valueAsNumber) && field.valueAsNumber === Number(value)) return false;
+    field.value = String(value ?? ''); setDraft(field.value);
+    return true;
   };
   return <input {...props} ref={input} type="number" step={step} value={draft} onFocus={event => { focused.current = true; focusedValue.current = String(value ?? ''); numericEdit?.begin(); onFocus?.(event); }} onKeyDown={event => {
-    if (event.key === 'Escape' && numericEdit) {
+    if (undoWithProject && historyShortcut(event.nativeEvent)) {
+      const field = event.currentTarget;
+      if (reconcileDraft(field)) {
+        // Drop an unapplied draft (including any earlier preview digits) without consuming a project step.
+        published.current = value; focusedValue.current = field.value; numericEdit?.finish(true);
+        event.preventDefault(); event.stopPropagation();
+      } else {
+        numericEdit?.finish(); // The dialog can now undo this gesture and keep it available for redo.
+      }
+    } else if (event.key === 'Escape' && numericEdit) {
       event.preventDefault(); event.stopPropagation();
       setDraft(focusedValue.current ?? String(value ?? '')); focusedValue.current = undefined;
       numericEdit.finish(true);

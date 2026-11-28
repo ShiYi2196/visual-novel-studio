@@ -103,8 +103,7 @@ try {
   await click('撤销上次修改'); await expect(source).toHaveValue(/回填后的台词。/); expect(staging(await snapshot())).toEqual(originalStaging);
   checks.push('完整脚本替换实际应用对白与演出指令，整批撤销恢复导入前结构');
 
-  await click('打开界面编辑'); await page.getByRole('button', { name: '添加组件', exact: true }).click();
-  await page.getByLabel('添加组件菜单', { exact: true }).getByRole('button', { name: '文字', exact: true }).click();
+  await click('打开界面编辑'); await createUiDesignObject(page, 'text');
   await chooser({ savePath: plainFile }); await click('导出纯对白'); await expect(status).toContainText(plainFile);
   await expect(page.getByRole('button', { name: '保存界面', exact: true })).toBeEnabled(); await expect(page.locator('[data-hierarchy-id]')).toHaveCount(1);
   const openCalls = await app.evaluate(() => (globalThis as any).textChoice.openCalls);
@@ -124,3 +123,4 @@ try {
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach(window => window.destroy())).catch(() => undefined);
   await app.close(); await server.close(); mock.closeAllConnections(); mock.close();
 }
+import { createUiDesignObject } from './lib/ui-design-controls';

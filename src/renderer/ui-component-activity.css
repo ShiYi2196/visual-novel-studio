@@ -1,0 +1,25 @@
+#root .ui-inspector .ui-active-checkbox {
+  box-sizing: border-box;
+  display: block;
+  flex: 0 0 15px;
+  width: 15px;
+  height: 15px;
+  min-width: 15px;
+  min-height: 15px;
+  padding: 0;
+  margin: 0;
+  accent-color: var(--editor-accent);
+  cursor: pointer;
+}
+
+#root .ui-inspector .ui-active-checkbox:disabled { cursor: default; }
+#root .ui-inspector .field.ui-active-property { position: relative; display: inline-flex; flex: none; align-items: center; flex-direction: row; gap: 1px; width: auto; min-width: 0; margin: 0; padding: 0; }
+#root .ui-inspector-shell .ui-inspector .ui-card-shell > .ui-inline-component-card.ui-inspector-group > summary { padding-right: 48px; gap: 4px; }
+#root .ui-inspector-shell .ui-inspector[data-ui-component-switches] .ui-card-shell > .ui-inline-component-card.ui-inspector-group > summary { padding-right: 69px; }
+#root .ui-inspector .ui-card-shell > .ui-inline-component-card > summary .ui-group-title { flex: 0 0 auto; min-width: 0; max-width: calc(100% - 40px); white-space: normal; overflow-wrap: anywhere; }
+#root .ui-inspector .ui-card-shell > .ui-inline-component-card > summary .ui-group-value { flex: 1 1 0; }
+.ui-card-header-menu { display: flex; align-items: center; gap: 4px; }
+.ui-logic-active-control { position: absolute; top: 10px; right: 10px; z-index: 1; }
+#root .ui-inspector-shell .ui-inspector .ui-logic-activity-shell > details.ui-inspector-group > summary { gap: 4px; }
+#root .ui-inspector .ui-logic-activity-shell > details.ui-inspector-group > summary .ui-group-title { flex: 0 0 auto; min-width: 0; max-width: calc(100% - 40px); white-space: normal; overflow-wrap: anywhere; }
+#root .ui-inspector .ui-logic-activity-shell > details.ui-inspector-group > summary .ui-group-value { flex: 1 1 0; }
