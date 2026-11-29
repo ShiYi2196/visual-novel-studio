@@ -1,13 +1,16 @@
 import { declaredUiComponents, type Project, type UiComponent } from '../core/model';
 import { uiRepeatExtent, uiRepeatGrowingText, uiRepeatGrowthChain, uiRepeatPageSize, uiRepeatParts } from '../core/ui-repeat';
-import { gameListEntry } from '../core/game-data';
+import { gameDataEntry, gameListEntry } from '../core/game-data';
 import { projectUiObjectComponents } from '../core/ui-object-projection';
 import { galleryRuntimeEntries } from '../core/gallery';
+import { uiValueSourceAtoms } from '../core/ui-value-stack-schema';
+import { uiPageUsesValueStacks } from './ui-value-stack-runtime';
 
 /** What the game needs to draw one repeated row (core/ui-repeat.ts) for each record. */
 export function uiRepeatSpec(project: Project, components: readonly UiComponent[], row: UiComponent) {
   components = projectUiObjectComponents(components);
   const parts = uiRepeatParts(components, row), growing = uiRepeatGrowingText(project, components, row);
+  const valueRows = parts.some(part => Object.values(part.propertyControls ?? {}).some(control => control.stack && uiValueSourceAtoms(control.stack.base).some(atom => atom.kind === 'row' || atom.kind === 'variable' && project.variables.some(variable => variable.id === atom.variableId && variable.source && gameDataEntry(variable.source).list))));
   const gallery = row.repeat?.source === 'galleryEntries' ? {
     entries: galleryRuntimeEntries(project, row), fit: row.list?.galleryFit ?? 'contain', endAction: row.list?.galleryEndAction ?? 'close',
     showControls: row.list?.galleryShowControls ?? true, thumbnailFit: row.list?.thumbnailFit ?? 'contain',
@@ -18,6 +21,7 @@ export function uiRepeatSpec(project: Project, components: readonly UiComponent[
     ...(uiRepeatPageSize(row) ? { pageSize: uiRepeatPageSize(row), ...(gallery ? { gallery } : {}) } : {}),
     scrollbar: row.repeat!.scrollbar ?? false, startsAtEnd: gameListEntry(row.repeat!.source).startsAtEnd ?? false,
     parts: parts.map(part => part.id),
+    ...(valueRows ? { valueRows: true } : {}),
     // The row ends where these end.
     children: parts.filter(part => part.parentId === row.id && part.childLayer !== 'background').map(part => part.id),
     grow: growing?.id ?? null,
@@ -45,6 +49,7 @@ export function usesUiRepeat(project: Project): boolean {
  */
 export function createUiRepeatRuntime(project: Project): string {
   if (!usesUiRepeat(project)) return '';
+  const valueStacks = uiPageUsesValueStacks(declaredUiComponents(project));
   return `
 python early:
     class VnUiRepeatViewport(renpy.display.viewport.Viewport):
@@ -92,7 +97,14 @@ init python:
                 return vn_gallery_thumbnail(thumbnail, width, height, record.get("_fit", "contain"))
         return fallback
 
-    class VnUiRecordAction(Action):
+${valueStacks ? `    def vn_ui_record_getter(component_id, record):
+        import functools
+        page = vn_ui_component_pages.get(component_id)
+        token = (record or {}).get("_token")
+        owner = ("native", page, token) if page and token is not None else vn_ui_value_stack_owner(page)
+        return functools.partial(globals().get("vn_ui_preset_display", vn_ui_get), owner=owner)
+
+` : ''}    class VnUiRecordAction(Action):
         def __init__(self, component_id, record, layout_rows=None):
             self.component_id = component_id
             self.layout_rows = layout_rows
@@ -102,7 +114,8 @@ init python:
             self.generation = (record or {}).get("_generation")
             self.version = (record or {}).get("_version")
             self.owner = (record or {}).get("_owner")
-
+${valueStacks ? `            self.value_root = (record or {}).get("_vn_value_root")
+` : ''}
         def __eq__(self, other):
             return isinstance(other, VnUiRecordAction) and (self.component_id, self.source, self.key, self.token, self.generation, self.version) == (other.component_id, other.source, other.key, other.token, other.generation, other.version)
 
@@ -123,7 +136,9 @@ init python:
             items = screen.scope.get("items", [])
             item = next((item for item in items if vn_game_choice_key(item) == self.key), None)
             record = next((record for record in vn_game_list(self.source, items) if record["_key"] == self.key), None)
-            return getattr(item, "action", None), record
+${valueStacks ? `            root = getattr(self, "value_root", None)
+            if record is not None and root is not None: record = dict(record, _vn_value_root=root)
+` : ''}            return getattr(item, "action", None), record
 
         def get_sensitive(self):
             item, record = self.resolve()
@@ -132,7 +147,7 @@ init python:
             previous = getattr(vn_game_row, "record", None)
             vn_game_row(record)
             try:
-                return bool(vn_ui_component_available(self.component_id, self.layout_rows))
+                return bool(vn_ui_component_available(self.component_id, self.layout_rows${valueStacks ? ', vn_ui_record_getter(self.component_id, record)' : ''}))
             finally:
                 vn_game_row(previous)
 
@@ -149,7 +164,7 @@ init python:
             previous = getattr(vn_game_row, "record", None)
             vn_game_row(record)
             try:
-                vn_ui_play_click(self.component_id)
+                vn_ui_play_click(self.component_id${valueStacks ? ', vn_ui_record_getter(self.component_id, record)' : ''})
                 return renpy.display.behavior.run(item)
             finally:
                 vn_game_row(previous)
@@ -177,10 +192,14 @@ init python:
             self.spec = None
             self.adjustment = ui.adjustment(changed=self.moved)
 
-        def bind(self, component_id):
+        def bind(self, component_id${valueStacks ? ', scoped_owner=None' : ''}):
             page = vn_ui_component_pages.get(component_id)
-            task = vn_bp_task_create(page, create_native=False)
-            if not page or not vn_bp_task_alive(task):
+${valueStacks ? `            if scoped_owner is not None:
+                task = vn_ui_interface_records.get(scoped_owner, {}).get("task") if scoped_owner else None
+                if task and vn_ui_interface_key(task) != scoped_owner: task = None
+            else:
+                task = vn_bp_task_create(page, create_native=False)
+` : '            task = vn_bp_task_create(page, create_native=False)\n'}            if not page or not task or not vn_bp_task_alive(task):
                 self.task = None
                 return False
             native, legacy = task.get("native"), task.get("minigame")
@@ -251,7 +270,9 @@ init python:
         def record(self, key, token, generation):
             if not self.live() or self.task["native"]["token"] != token or self.generation != generation:
                 return None
-            return next(iter(self.records(key)), None)
+            record = next(iter(self.records(key)), None)
+${valueStacks ? `            if record and self.spec.get("valueRows"): record["_vn_value_root"] = self.spec["row"]
+` : ''}            return record
 
         def moved(self, value):
             global vn_ui_state_records
@@ -276,34 +297,45 @@ init python:
     def vn_ui_repeat_scroll():
         return VnUiRepeatScroll()
 
-    def vn_ui_repeat_begin(spec, rows, scroll, items=None):
+${valueStacks ? `    config.after_load_callbacks.append(vn_ui_value_stack_clear_rows)
+    config.start_interact_callbacks.append(lambda: vn_ui_value_stack_clear_rows() if renpy.game.after_rollback else None)
+
+` : ''}    def vn_ui_repeat_begin(spec, rows, scroll, items=None, get=None):
         # One drawing of the list, inside the content of the panel around the row.
         area, row = rows[spec["area"]], rows[spec["row"]]
         content, local = area["content"], row["local"]
         gutter = min(18, max(0, int(content[2]) - 1)) if spec.get("scrollbar") else 0
         navigation = min(36, max(1, int(content[3] * .25))) if spec.get("pageSize") else 0
-        if navigation:
+${valueStacks ? `        scoped_owner = (getattr(get, "keywords", None) or {}).get("owner")
+` : ''}        if navigation:
             vn_ui_native_page_scope("ui:save" if spec["source"] == "saveSlots" else "ui:gallery")
             scroll.spec = spec
-            restored = scroll.bind(spec["row"])
+            restored = scroll.bind(spec["row"]${valueStacks ? ', scoped_owner if scoped_owner else None' : ''})
         run = dict(spec=spec, left=int(content[0] + .5), top=int(content[1] + .5) + navigation, width=max(1, int(content[2] + .5) - gutter), height=max(1, int(content[3] + .5) - navigation), gutter=gutter,
             navigation=navigation, owner=scroll,
-            x=local[4] - content[0], y=max(0, int(local[5] - content[1] + .5)), row_width=max(1, row["width"] - gutter * row["width"] / max(1, content[2])), row_height=row["height"], bases={}, layouts={}, style=None, items=items)
+            x=local[4] - content[0], y=max(0, int(local[5] - content[1] + .5)), row_width=max(1, row["width"] - gutter * row["width"] / max(1, content[2])), row_height=row["height"], bases={}, layouts={}, style=None, items=items, get=get or vn_ui_get)
         # Where every record's row goes. A row hidden for its record takes no room,
         # and the space designed above the row stays above the first one only.
         root, gap, top, plan = spec["row"], spec["gap"], run["y"], []
-        for key, record in vn_ui_repeat_records(run):
-            layout = vn_ui_repeat_row(run, record)
-            if not vn_ui_get(root, "visible"):
-                continue
-            tall = vn_ui_layout_size(root, "height", layout)
-            plan.append((key, record, top, layout, tall))
-            top += tall + gap
-        vn_game_row(None)
+        previous = getattr(vn_game_row, "record", None)
+        records = vn_ui_repeat_records(run)
+        try:
+            for key, record in records:
+                layout = vn_ui_repeat_row(run, record)
+                if not run["get"](root, "visible"):
+                    continue
+                tall = vn_ui_layout_size(root, "height", layout)
+                plan.append((key, record, top, layout, tall))
+                top += tall + gap
+        finally:
+            vn_game_row(previous)
         total = max(1, top - gap) if plan else 1
         if not navigation:
-            restored = scroll.bind(root)
-        page, adjustment = run["height"], scroll["adjustment"]
+            restored = scroll.bind(root${valueStacks ? ', scoped_owner' : ''})
+${valueStacks ? `        if spec.get("valueRows") and not renpy.display.predict.predicting:
+            owner = scroll.owner if scoped_owner is None else scoped_owner
+            vn_ui_value_stack_capture_rows(owner, root, (record for key, record in records))
+` : ''}        page, adjustment = run["height"], scroll["adjustment"]
         limit = max(0, total - page)
         # It opens at the newest record, and follows new ones while it is there.
         follow = spec.get("startsAtEnd", True) and (not scroll["placed"] or not restored and adjustment.value >= adjustment.range - 1)
@@ -326,7 +358,9 @@ init python:
         spec = run["spec"]
         records = run["owner"].records() if spec.get("pageSize") else vn_game_list(spec["source"], run.get("items"))
         first = max(0, len(records) - spec["limit"]) if spec.get("limit") else 0
-        return [(record.get("_key", first + index), record) for index, record in enumerate(records[first:])]
+${valueStacks ? `        if spec.get("valueRows"):
+            return [(record.get("_key", first + index), dict(record, _vn_value_root=spec["row"])) for index, record in enumerate(records[first:])]
+` : ''}        return [(record.get("_key", first + index), record) for index, record in enumerate(records[first:])]
 
     def vn_ui_repeat_resolve(run, base=None, px=None, content=None):
         # The row laid out as its own root. px: heights in pixels that differ
@@ -334,14 +368,15 @@ init python:
         # container that grew, whose foreground children keep their own size.
         spec, px, content = run["spec"], px or {}, content or {}
         root = spec["row"]
+        base_get = run.get("get", vn_ui_get)
         def get(identity, prop, fallback=None, raw_layout=False):
             if identity == root:
                 if prop == "x": return run["x"] / ${project.width}.0
                 if prop in ("y", "anchorX", "anchorY"): return 0
                 if prop == "width": return run["row_width"] / ${project.width}.0
                 if prop == "height": return px.get(root, run["row_height"]) / ${project.height}.0
-                return vn_ui_get(identity, prop, fallback, raw_layout)
-            value = vn_ui_get(identity, prop, fallback, raw_layout)
+                return base_get(identity, prop, fallback, raw_layout)
+            value = base_get(identity, prop, fallback, raw_layout)
             if prop != "height" and prop != "y": return value
             parent, background = vn_ui_parents.get(identity), vn_ui_layout_meta[identity]["background"]
             grown = None if background else content.get(parent)
@@ -351,22 +386,24 @@ init python:
                     return px[identity] / max(1e-6, basis)
                 return value * grown[0] / max(1e-6, grown[1]) if grown else value
             if grown:
-                anchor = vn_ui_get(identity, "anchorY", None, True)
+                anchor = base_get(identity, "anchorY", None, True)
                 return (value + anchor) * grown[0] / max(1e-6, grown[1]) - anchor
             return value
         return vn_ui_layout_resolve(spec["parts"], get)
 
     def vn_ui_repeat_text_height(run, identity, width, height):
         # The height the text needs, drawn the way the control draws it.
-        if run["style"] is None:
-            font, outlines = vn_ui_font(identity), vn_ui_outlines(identity)
+        get = run.get("get", vn_ui_get)
+        if run["style"] is None or run["spec"].get("valueRows"):
+            font, outlines = (vn_ui_font(identity, get), vn_ui_outlines(identity, get)) if get is not vn_ui_get else (vn_ui_font(identity), vn_ui_outlines(identity))
             run["style"] = (font, outlines, repr((font, outlines)))
         font, outlines, style = run["style"]
         button = run["spec"].get("growButton", False)
-        value, width = vn_ui_literal(vn_ui_get(identity, "text")), max(1, int(width + .5) - (16 if button else 0))
+        value, width = vn_ui_literal(get(identity, "text")), max(1, int(width + .5) - (16 if button else 0))
+        font_size = (lambda height: vn_ui_font_size(identity, height, get)) if get is not vn_ui_get else (lambda height: vn_ui_font_size(identity, height))
         needed = tall = max(1, int(height + .5))
         for attempt in range(3):
-            size = vn_ui_font_size(identity, tall)
+            size = font_size(tall)
             key = (identity, value, width, size, style)
             needed = vn_ui_repeat_measured.get(key)
             if needed is None:
@@ -375,7 +412,7 @@ init python:
                 probe = Text(value, style="text", font=font, size=size, xsize=width, min_width=width, outlines=outlines, substitute=False, slow_cps=0)
                 needed = vn_ui_repeat_measured[key] = int(vn_ui_repeat_probe(probe, width) + .999)
             # A taller box may lift the cap its height puts on the font size.
-            if needed <= tall or vn_ui_font_size(identity, needed) == size:
+            if needed <= tall or font_size(needed) == size:
                 break
             tall = needed
         return needed + (8 if button else 0)
@@ -412,7 +449,13 @@ init python:
         # From here until the next row, the list's values describe this record.
         vn_game_row(record)
         spec = run["spec"]
-        shown = tuple(vn_ui_layout_own_visible(identity) for identity in spec["parts"])
+${valueStacks ? `        if spec.get("valueRows"):
+            base = vn_ui_repeat_resolve(run)
+            grow = spec.get("grow")
+            natural = vn_ui_repeat_text_height(run, grow, base[grow]["width"], base[grow]["height"]) if grow and base[grow]["visible"] else None
+            return vn_ui_repeat_fit(run, base, natural)
+` : ''}        get = run.get("get", vn_ui_get)
+        shown = tuple(vn_ui_layout_own_visible(identity, get) if get is not vn_ui_get else vn_ui_layout_own_visible(identity) for identity in spec["parts"])
         base = run["bases"].get(shown)
         if base is None:
             base = run["bases"][shown] = vn_ui_repeat_resolve(run)

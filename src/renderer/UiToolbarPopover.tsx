@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 
 export function UiToolbarPopover({ label, icon, children, title = label, triggerId }: { label: string; title?: string; icon: ReactNode; children: ReactNode; triggerId?: string }) {
   const id = useId(), trigger = useRef<HTMLButtonElement>(null), panel = useRef<HTMLDivElement>(null);
+  const composing = useRef(false);
   const [open, setOpen] = useState(false);
   useLayoutEffect(() => {
     if (!open) return;
@@ -21,9 +22,11 @@ export function UiToolbarPopover({ label, icon, children, title = label, trigger
   const close = () => { panel.current?.hidePopover(); setOpen(false); trigger.current?.focus(); };
   return <>
     <button ref={trigger} id={triggerId} type="button" className="icon-button ui-toolbar-popover-trigger" aria-label={label} title={title} aria-expanded={open} aria-haspopup="dialog" aria-controls={id} popoverTarget={id}>{icon}</button>
-    {createPortal(<div ref={panel} id={id} popover="auto" role="dialog" aria-label={label} className="ui-toolbar-popover" onToggle={event => setOpen(event.currentTarget.matches(':popover-open'))} onKeyDown={event => {
+    {createPortal(<div ref={panel} id={id} popover="auto" role="dialog" aria-label={label} className="ui-toolbar-popover" onToggle={event => { const visible = event.currentTarget.matches(':popover-open'); if (!visible) composing.current = false; setOpen(visible); }}
+      onCompositionStartCapture={() => { composing.current = true; }} onCompositionEndCapture={() => { composing.current = false; }} onKeyDown={event => {
       if (!event.currentTarget.contains(event.target as Node)) return;
-      if (event.key === 'Escape') { event.preventDefault(); close(); } event.stopPropagation();
+      if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); if (!composing.current && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) close(); }
+      event.stopPropagation();
     }} onClick={event => { if ((event.target as Element).closest('.ui-page-usages, [data-close-ui-popover]')) close(); }}>
       <header><strong>{label}</strong><button type="button" autoFocus className="icon-button" aria-label={'关闭' + label} onClick={close}><X size={15} /></button></header>
       {children}

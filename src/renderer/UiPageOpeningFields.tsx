@@ -4,8 +4,8 @@ import { uiPage } from '../core/ui-pages';
 import { Field } from './components';
 import { NumberInput } from './NumberInput';
 
-export function UiPageOpeningFields({ project, pageId, value, onChange, defaults = false, dynamic = false, label = '页面打开' }: {
-  project: Project; pageId: string; value?: UiPageOpening; onChange: (value: UiPageOpening | undefined) => void; defaults?: boolean; dynamic?: boolean; label?: string;
+export function UiPageOpeningFields({ project, pageId, value, onChange, defaults = false, dynamic = false, label = '页面打开', showCloseOnEscape = true }: {
+  project: Project; pageId: string; value?: UiPageOpening; onChange: (value: UiPageOpening | undefined) => void; defaults?: boolean; dynamic?: boolean; label?: string; showCloseOnEscape?: boolean;
 }) {
   const settings = resolveUiPageOpening(project, pageId, value), builtin = uiPage(project, pageId)?.template;
   const change = (patch: UiPageOpening) => onChange({ ...value, ...patch, ...(patch.wait === true ? { lifetime: 'owner' } : {}), ...(patch.lifetime && patch.lifetime !== 'owner' ? { wait: false } : {}) });
@@ -21,7 +21,7 @@ export function UiPageOpeningFields({ project, pageId, value, onChange, defaults
       <Field label="输入方式"><select aria-label={label === '节点' ? '节点底层输入' : label + '输入方式'} disabled={dynamic} value={openingModalFromInput(settings.input)} onChange={event => change({ input: event.target.value === 'modal' ? 'block' : event.target.value === 'modeless' ? 'controls' : 'none' })}><option value="modal">拦截底层操作</option><option value="modeless">仅本层控件，空白处穿透</option><option value="passthrough">完全穿透 · 仅显示</option></select></Field>
       <Field label="保留范围"><select aria-label={label + '保留范围'} value={settings.lifetime} onChange={event => change({ lifetime: event.target.value as UiPageOpening['lifetime'] })}><option value="owner">跟随打开者关闭</option><option value="scene">当前小章节</option><option value="game">整局游戏</option></select></Field>
       <p className="ui-page-help">这里决定本次打开的页面何时关闭，不会删除编辑好的界面。人物资料等页面需要在换台词后继续显示时，可选“当前小章节”或“整局游戏”；关闭后重新打开会创建新的页面状态。</p>
-      <label className="ui-page-check"><input type="checkbox" aria-label={label + '允许Esc关闭'} checked={settings.closeOnEscape} onChange={event => change({ closeOnEscape: event.target.checked })} />允许 Esc / 右键关闭</label>
+      {showCloseOnEscape && <label className="ui-page-check"><input type="checkbox" aria-label={label + '允许Esc关闭'} checked={settings.closeOnEscape} onChange={event => change({ closeOnEscape: event.target.checked })} />允许 Esc / 右键关闭</label>}
       <Field label="自动关闭（秒）"><NumberInput aria-label={label + '自动关闭秒数'} min={0} step={.1} value={settings.autoClose} onChange={event => change({ autoClose: Math.max(0, event.target.valueAsNumber) })} /></Field>
       <p className="ui-page-help">0 表示不自动关闭。覆盖层只绘制控件；底色、背景图片仍保留在独立显示时使用。等待只暂停调用流程，不冻结音乐或其他页面计时器。</p>
     </details>}

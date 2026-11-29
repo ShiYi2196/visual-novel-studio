@@ -7,7 +7,8 @@ import { confirmationPageRemovalProblem, pageButtonProject, uiPageUsages } from 
 export { pageButtonProject, pageConnectionButtons, uiPageUsages, type UiPageUsage } from './ui-page-usages';
 import { addProjectGraphs, projectGraphs } from './project-resources';
 import { requireProjectFormat, uiConfirmationProjectFormat } from './project-format';
-import { createUiEventGraph, ensureUiClickEvent, uiButtonPrimaryActionEditProblem, uiClickHandlers, uiPageComponents } from './ui-logic';
+import { createUiEventGraph, ensureUiClickEvent, uiButtonPrimaryActionEditProblem, uiPageComponents } from './ui-logic';
+import { uiClickStepsMount } from './ui-click-steps';
 import { insertUiAuthoringObject } from './ui-object-recipes';
 import { editableUiComponent, effectiveUiTheme, makeId, maxBlueprintOutputs, type BlueprintValue, type BlueprintGraph, type CustomUiPage, type Diagnostic, type Project } from './model';
 import { gameFlowPhaseNames, type GameFlowPhase } from './game-flow-schema';
@@ -21,10 +22,11 @@ export { gameFlow, gameFlowSteps, editGameFlowSteps, addGameFlowStep } from './g
 /** New pages separate their event graph from external calls. Old mixed graphs are left untouched. */
 export function createCustomUiPage(project: Project, name: string): CustomUiPage {
   if (project.ui.customPages.length >= 64) throw new Error('自定义页面数量已达到上限。');
-  const id = makeId('custom_page'), page: CustomUiPage = { id, name, modal: true, background: project.ui.background, components: [] };
+  const id = makeId('custom_page'), page: CustomUiPage = { id, name, modal: true, components: [] };
   const scoped: Project = { ...project, ui: { ...project.ui, customPages: [...project.ui.customPages, page] } };
   insertUiAuthoringObject(scoped, id, 'text', { name: '页面标题', text: name, x: .25, y: .2, width: .5, height: .15, style: { align: 'center', fontSize: 32 } });
   const button = insertUiAuthoringObject(scoped, id, 'button', { name: '关闭按钮', text: '关闭', action: undefined, x: .4, y: .7, width: .2, height: .1 });
+  insertUiAuthoringObject(scoped, id, 'image', { name: '页面背景', x: 0, y: 0, width: 1, height: 1, layer: -1, style: { background: project.ui.background } });
   const input = page.components.find(component => component.objectId === button.id && component.kind === 'button');
   if (!input) throw new Error('关闭按钮没有可接收点击的交互组件，未创建页面。');
   const graph = createUiEventGraph(scoped, id, name), click = ensureUiClickEvent(scoped, graph, input.id, id), close = blueprintNodeDefaults('closeUiPage');
@@ -45,8 +47,7 @@ export function createConfirmationPage(project: Project, name: string) {
   if (!label || label.length > 120) throw new Error('请输入确认框页面名称，最多 120 字。');
   const pageId = makeId('custom_page'), colors = effectiveUiTheme(project.ui);
   const { components, messageRoute: _messageRoute, actionRoutes: _actionRoutes, ...layout } = buildUiConfirmationLayout({ pageId, colors, makeId: role => makeId('ui_confirm_' + role) });
-  const page: CustomUiPage = { id: pageId, name: label, modal: true, opening: { ...uiPageOpeningPresets.dialog.value },
-    dialogMotion: { preset: 'none', duration: .18, windowId: layout.windowRootId }, components };
+  const page: CustomUiPage = { id: pageId, name: label, modal: true, opening: { ...uiPageOpeningPresets.dialog.value }, components };
   project.ui.customPages.push(page);
   (project.ui.pageInterfaces ??= {})[pageId] = baseConfirmationInterface();
   requireProjectFormat(project, uiConfirmationProjectFormat);
@@ -120,14 +121,16 @@ export function connectPageToStory(project: Project, pageId: string, nodeId: str
 
 export function connectPageToButton(project: Project, pageId: string, buttonPageId: string, componentId: string, mode: 'append' | 'replace', wait?: boolean, modal?: boolean, instanceId?: string, options: UiPageCallOptions = {}) {
   const scoped = pageButtonProject(project, instanceId);
-  if (!uiPageComponents(scoped, buttonPageId).some(c => c.id === componentId && c.kind === 'button')) throw new Error('按钮已不存在或不属于所选页面。');
+  const button = uiPageComponents(scoped, buttonPageId).find(component => component.id === componentId && component.kind === 'button');
+  if (!button) throw new Error('按钮已不存在或不属于所选页面。');
   if (buttonPageId === pageId) throw new Error('页面不能通过自己的按钮重复打开自身，请选择其他页面的按钮。');
   if (mode === 'replace') {
+    if (uiClickStepsMount(button)) throw new Error('此按钮的主操作由点击步骤管理。请选择追加，或在按钮中修改点击步骤。');
     const problem = uiButtonPrimaryActionEditProblem(scoped, buttonPageId, componentId);
     if (problem) throw new Error(problem + '也可以选择追加，保留原主操作。');
   }
   const targetInstance = buttonPageId.startsWith('ui:') ? scoped.ui.activeInstanceId ?? 'base' : 'base';
-  if (uiPageUsages(project, pageId).some(use => use.componentId === componentId && use.pageId === buttonPageId && (use.instanceId ?? 'base') === targetInstance && !(mode === 'replace' && use.key.endsWith(':action')))) throw new Error('此按钮已经接入该页面，请修改现有调用。');
+  if (uiPageUsages(project, pageId).some(use => !use.reference && use.componentId === componentId && use.pageId === buttonPageId && (use.instanceId ?? 'base') === targetInstance && !(mode === 'replace' && use.key.endsWith(':action')))) throw new Error('此按钮已经接入该页面，请修改现有调用。');
   // Resolve inherited controls into the chosen scheme without changing the active game scheme.
   let component;
   if (buttonPageId.startsWith('ui:')) {

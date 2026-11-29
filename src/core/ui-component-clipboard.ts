@@ -16,7 +16,8 @@ import { remapUiControllerTargets } from './ui-controller-schema';
 import { uiStageDisplayPlacementProblems } from './ui-stage-display-transfer';
 import { isUiPageMedia } from './ui-page-media';
 import { uiPageMediaChangeProblems, uiPageMediaPlacementProblems } from './ui-page-media-transfer';
-import { componentShape, projectIdentities, referenceContext, rewriteReferences } from './project-references';
+import { collectReferences, componentShape, projectIdentities, referenceContext, rewriteReferences, uiClickPlanShape } from './project-references';
+import { assertUiSelectionInteraction } from './ui-prefab-interaction';
 import { uiTransformInputProblem } from './ui-confirmation-validation';
 import { uiBehaviorReferencesComponents, visitUiBehaviorComponentReferences } from './component-v2-references';
 
@@ -89,6 +90,8 @@ export function requireMovableUiSelection(project: Project, clipboard: UiSelecti
     if (effectiveUiComponents({ ...project.ui, activeInstanceId: base }).some(c => ids.has(c.id))) throw new Error('选择中有继承的控件。请复制到目标页，或在所属方案中剪切。');
   }
   if (!otherPage) return;
+  const plan = project.ui.clickPlans?.find(plan => collectReferences(plan, uiClickPlanShape).some(found => found.kind === 'component' && found.role === 'use' && ids.has(found.id)));
+  if (plan) throw new Error(`点击步骤“${plan.name}”仍固定引用所选控件；请先调整步骤，或留在原页面。`);
   const peers = uiPageComponents(project, clipboard.pageId);
   const customPage = project.ui.customPages.find(page => page.id === clipboard.pageId);
   const usesWindow = (windowId: string | undefined) => windowId !== undefined && ids.has(windowId);
@@ -164,6 +167,7 @@ export function pasteUiSelection(project: Project, source: UiSelectionClipboard,
   if (count > uiComponentLimit) throw new Error('粘贴后的控件数量超过当前界面的上限。');
   const peers = uiPageComponents(project, pageId), targets = new Set(peers.map(c => c.id));
   const samePlace = !otherPage && source.instanceId === target.instanceId;
+  assertUiSelectionInteraction(project, clipboard, pageId, samePlace, cut);
   const controllerTargets = cut && samePlace ? targets : new Set<string>();
   const componentIds = new Map(clipboard.components.map(c => [c.id, cut ? c.id : makeId('ui')]));
   const rootOrder = new Map(roots.map((id, index) => [id, index]));
@@ -176,10 +180,17 @@ export function pasteUiSelection(project: Project, source: UiSelectionClipboard,
   const prepared = prepareUiComponentsForPaste(cloneData(clipboard.components), target.page);
   const callbacks = new Set<string>();
   const definitions = new Map(projectGraphs(project).filter(graph => graph.componentDefinition).map(graph => [graph.id, graph.componentDefinition!]));
-  const confirmationContext = prepared.some(component => component.confirmBeforeClick) ? referenceContext(projectIdentities(project), project.variables, project) : undefined;
+  const referenceTransferContext = prepared.some(component => component.confirmBeforeClick || Object.values(component.propertyControls ?? {}).some(control => control.mode === 'follow' && control.stack))
+    ? referenceContext(projectIdentities(project), project.variables, project) : undefined;
   for (const c of prepared) {
-    if (c.confirmBeforeClick && confirmationContext) c.confirmBeforeClick = rewriteReferences({ confirmBeforeClick: c.confirmBeforeClick }, componentShape,
-      found => found.kind === 'component' ? componentIds.get(found.id) : undefined, confirmationContext).confirmBeforeClick;
+    if (c.confirmBeforeClick && referenceTransferContext) c.confirmBeforeClick = rewriteReferences({ confirmBeforeClick: c.confirmBeforeClick }, componentShape,
+      found => found.kind === 'component' ? componentIds.get(found.id) : undefined, referenceTransferContext).confirmBeforeClick;
+    if (c.propertyControls && referenceTransferContext) c.propertyControls = rewriteReferences({ propertyControls: c.propertyControls }, componentShape, found => {
+      if (found.kind !== 'component' || !found.path.includes('stack')) return;
+      const mapped = componentIds.get(found.id);
+      if (!mapped && (!samePlace || !targets.has(found.id))) throw new Error(`“${componentName(c)}”的属性来源还引用原页面的对象或组件。请把目标一并选择，或先修改来源。`);
+      return mapped;
+    }, referenceTransferContext).propertyControls;
     if (c.controller) c.controller = remapUiControllerTargets(c, componentIds, controllerTargets);
     if (c.dialogueIndicator?.targetId) {
       const original = c.dialogueIndicator.targetId, mapped = componentIds.get(original);

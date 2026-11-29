@@ -1,0 +1,36 @@
+.ui-action-module-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+
+.ui-action-module-fields > header,
+.ui-action-module-outputs > li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.ui-action-module-fields > header small,
+.ui-action-module-outputs small {
+  color: var(--muted);
+}
+
+.ui-action-module-fields select,
+.ui-action-module-fields textarea {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.ui-action-module-outputs {
+  display: grid;
+  gap: 4px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}

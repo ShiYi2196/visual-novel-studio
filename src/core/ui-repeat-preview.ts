@@ -5,6 +5,7 @@ import { uiRepeatExtent, uiRepeatGrowingText, uiRepeatGrowthChain, uiRepeatPageS
 import { galleryEntries, galleryUnlockedAssets } from './gallery';
 import { uiAncestors, resolveUiHierarchy, type UiHierarchyRow } from './ui-hierarchy';
 import { uiPropertyControlSnapshot } from './ui-property-control-snapshot';
+import type { UiValueSourceContext } from './ui-value-source';
 import { resolveUiLayout, uiContentRect, uiLayoutValues, uiRectPolygon, uiTransformPoint } from './ui-layout';
 import { projectUiObjectComponents, uiObjectStateSources, uiVisualStateResolver } from './ui-object-projection';
 import { uiButtonAccessibleName } from './ui-names';
@@ -82,20 +83,20 @@ export function indexUiRepeatPreviewRecord(parts: readonly UiHierarchyRow[]) {
   return { byId, buttonLabels, appearance };
 }
 
-export function uiRepeatRecordCanActivate(project: Project, components: readonly UiComponent[], componentId: string, record: UiRepeatPreviewRecord, values: Readonly<Record<string, VariableValue>>, source: GameListKey = 'choices'): boolean {
+export function uiRepeatRecordCanActivate(project: Project, components: readonly UiComponent[], componentId: string, record: UiRepeatPreviewRecord, values: Readonly<Record<string, VariableValue>>, source: GameListKey = 'choices', context?: UiValueSourceContext): boolean {
   const button = components.find(component => component.id === componentId);
   if (!record.enabled || button?.kind !== 'button' || button.recordAction !== 'activate') return false;
   const row = uiRepeatRow(components, button);
   if (row?.repeat?.source !== source || (source === 'saveSlots' || source === 'galleryEntries') && record.rowId !== row.id) return false;
   const current = uiRepeatRecordValues(project, values, record);
   return [button, ...uiAncestors(components, button.id)].every(authored => {
-    const snapshot = uiPropertyControlSnapshot(project, authored, current);
+    const snapshot = uiPropertyControlSnapshot(project, authored, current, undefined, { ...context, row: record.values });
     const visible = snapshot.values.visible === undefined ? !authored.visibleWhen || matches(authored.visibleWhen, current) : snapshot.values.visible === true;
     return !snapshot.component.disabled && visible && (snapshot.values.enabled !== undefined || !authored.enabledWhen || matches(authored.enabledWhen, current));
   });
 }
 
-export function uiRepeatPreviewRows(project: Project, components: readonly UiComponent[], row: UiComponent, records: readonly UiRepeatPreviewRecord[], values: Readonly<Record<string, VariableValue>>, width: number, rowWidth: number, rowHeight: number, measure?: (component: UiComponent, width: number, height: number) => number, saveMode?: 'save' | 'load') {
+export function uiRepeatPreviewRows(project: Project, components: readonly UiComponent[], row: UiComponent, records: readonly UiRepeatPreviewRecord[], values: Readonly<Record<string, VariableValue>>, width: number, rowWidth: number, rowHeight: number, measure?: (component: UiComponent, width: number, height: number) => number, saveMode?: 'save' | 'load', context?: UiValueSourceContext) {
   components = projectUiObjectComponents(components);
   const parts = uiRepeatParts(components, row), limited = row.repeat?.limit ? records.slice(-row.repeat.limit) : records;
   const growId = uiRepeatGrowingText(project, components, row)?.id, extent = uiRepeatExtent(components, row, project);
@@ -104,12 +105,12 @@ export function uiRepeatPreviewRows(project: Project, components: readonly UiCom
   for (const record of limited) {
     const current = uiRepeatRecordValues(project, values, record), visible = new Map<string, boolean>(), selected = new Map<string, boolean>();
     const outerDisabled = uiAncestors(components, row.id).some(ancestor => {
-      const snapshot = uiPropertyControlSnapshot(project, ancestor, current);
+      const snapshot = uiPropertyControlSnapshot(project, ancestor, current, undefined, { ...context, row: record.values });
       const visible = snapshot.values.visible === undefined ? !ancestor.visibleWhen || matches(ancestor.visibleWhen, current) : snapshot.values.visible === true;
       return snapshot.component.disabled || !visible || snapshot.values.enabled === undefined && !!ancestor.enabledWhen && !matches(ancestor.enabledWhen, current);
     });
     const prepared = parts.map(authored => {
-      const snapshot = uiPropertyControlSnapshot(project, authored, current), component = authored.recordImage && record.thumbnailAssetId ? { ...snapshot.component, assetId: record.thumbnailAssetId } : snapshot.component;
+      const snapshot = uiPropertyControlSnapshot(project, authored, current, undefined, { ...context, row: record.values }), component = authored.recordImage && record.thumbnailAssetId ? { ...snapshot.component, assetId: record.thumbnailAssetId } : snapshot.component;
       visible.set(component.id, !(saveMode && authored.saveMode && authored.saveMode !== saveMode) && (snapshot.values.visible === undefined ? !authored.visibleWhen || matches(authored.visibleWhen, current) : snapshot.values.visible === true));
       selected.set(component.id, snapshot.values.selected === undefined ? component.selectedWhen ? matches(component.selectedWhen, current) : record.selected ?? record.values.choiceSelected === true : snapshot.values.selected === true);
       const disabled = outerDisabled || component.disabled || snapshot.values.enabled === undefined && !!authored.enabledWhen && !matches(authored.enabledWhen, current) || component.kind === 'button' && (!component.recordAction || !record.enabled);

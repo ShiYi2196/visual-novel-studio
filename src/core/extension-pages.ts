@@ -3,12 +3,14 @@ import type { ExtensionAdoption, ExtensionPageContent, ExtensionPageLogic, Exten
 import { availableBlueprintName } from './blueprint-names';
 import { blueprintStatePageId } from './blueprint-state';
 import { sameProjectValue } from './project-history';
-import { collectReferences, componentShape, graphShape, list, object, pageSettingsShape, projectIdentities, referenceContext, rewriteReferences, uiAnimationShape, type CollectedReference } from './project-references';
+import { collectReferences, componentShape, graphShape, list, object, pageSettingsShape, projectIdentities, projectReferences, referenceContext, rewriteReferences, uiAnimationShape, uiClickPlanShape, type CollectedReference } from './project-references';
 import { projectGraphs, setProjectGraphs } from './project-resources';
 import { uiGraphOnPage } from './ui-logic';
 import { markUiParameterBindingGraph, uiParameterBindingMarker } from './ui-parameter-links';
+import { mergeUiPageCancellation, resolveUiPageCancellation } from './ui-page-cancellation';
 import { builtinUiPages } from './ui-page-catalog';
 import { isUiPageInterfaceNode } from './ui-page-interface';
+import { uiPrefabClickPlanProblems } from './ui-prefab-interaction';
 
 export type ManagedPage = Extract<ManagedExtensionResource, { kind: 'page' }>;
 type Slot = ExtensionPageSlot;
@@ -25,10 +27,11 @@ function owner(project: Project, schemeId: string): UiInstance | UiTheme {
 
 /** Settings that say nothing are the same as no settings. */
 export function pageSettings(settings?: UiPageSettings): UiPageSettings {
-  const { appearance, ...rest } = settings ?? {};
+  const { appearance, cancellation, ...rest } = settings ?? {};
   const kept = Object.fromEntries(Object.entries(rest).filter(([, value]) => value !== undefined)) as UiPageSettings;
   const look = Object.fromEntries(Object.entries(appearance ?? {}).filter(([, value]) => value !== undefined));
-  return Object.keys(look).length ? { ...kept, appearance: look } : kept;
+  const cancel = mergeUiPageCancellation(cancellation);
+  return { ...kept, ...(Object.keys(look).length ? { appearance: look } : {}), ...(cancel ? { cancellation: cancel } : {}) };
 }
 
 function comparableSettings(settings?: UiPageSettings): UiPageSettings {
@@ -38,9 +41,9 @@ function comparableSettings(settings?: UiPageSettings): UiPageSettings {
   return next;
 }
 
-function replacementSettings(project: Project, parent: string, slot: Slot, settings: UiPageSettings): UiPageSettings {
-  if (slot === 'say' && settings.stageViewport === undefined && shownPage(project, parent, slot).settings.stageViewport) return { ...settings, stageViewport: null };
-  if (slot === 'messageBox' && settings.dialogMotion === undefined && shownPage(project, parent, slot).settings.dialogMotion) return { ...settings, dialogMotion: { preset: 'none', duration: 0 } };
+function replacementSettings(inherited: UiPageSettings, slot: Slot, settings: UiPageSettings): UiPageSettings {
+  if (slot === 'say' && settings.stageViewport === undefined && inherited.stageViewport) return { ...settings, stageViewport: null };
+  if (slot === 'messageBox' && settings.dialogMotion === undefined && inherited.dialogMotion) return { ...settings, dialogMotion: { preset: 'none', duration: 0 } };
   return settings;
 }
 
@@ -67,15 +70,31 @@ export function pageVariableUses(graph: BlueprintGraph): { id: string; pageId: s
   });
 }
 /** A page's variables are shared by every scheme, so a page takes along only the ones its own graphs use. */
-function variablesUsed(project: Project, slot: Slot, graphs: readonly BlueprintGraph[]): BlueprintVariable[] {
-  const used = new Set(graphs.flatMap(graph => pageVariableUses(graph).filter(use => use.pageId === address(slot)).map(use => use.id)));
-  return (project.ui.pageVariables?.[address(slot)] ?? []).filter(variable => used.has(variable.id));
+function variablesUsed(project: Project, slot: Slot, graphs: readonly BlueprintGraph[], components: readonly UiComponent[]): BlueprintVariable[] {
+  const page = address(slot), variables = project.ui.pageVariables?.[page];
+  if (!variables?.length) return [];
+  const context = referenceContext(projectIdentities(project), project.variables, project);
+  const catalog = new Map(project.ui.clickPlans?.map(plan => [plan.id, plan]));
+  const used = new Set(graphs.flatMap(graph => pageVariableUses(graph).filter(use => use.pageId === page).map(use => use.id)));
+  const plans = new Set<string>();
+  const record = (found: CollectedReference) => {
+    if (found.role !== 'use') return;
+    if (found.kind === 'uiClickPlan') plans.add(found.id);
+    if (found.kind === 'pageVariable' && found.owner?.id === page) used.add(found.id);
+  };
+  for (const component of components) collectReferences(component, componentShape, context).forEach(record);
+  for (const graph of graphs) collectReferences(graph, graphShape, context).forEach(record);
+  for (const id of plans) {
+    const plan = catalog.get(id);
+    if (plan) collectReferences(plan, uiClickPlanShape, context).forEach(record);
+  }
+  return variables.filter(variable => used.has(variable.id));
 }
 const ownClips = (project: Project, schemeId: string, slot: Slot) => (project.ui.animations ?? []).filter(clip => clip.pageId === address(slot) && (clip.uiInstanceId ?? 'base') === schemeId);
 /** What a scheme itself holds for a page. Graphs every scheme shares are the work's, not one scheme's page. */
 function ownLogic(project: Project, schemeId: string, slot: Slot): Logic {
   const graphs = projectGraphs(project).filter(graph => graph.uiPageId === address(slot) && graph.uiInstanceId === schemeId);
-  return { graphs, variables: variablesUsed(project, slot, graphs), animations: ownClips(project, schemeId, slot) };
+  return { graphs, variables: variablesUsed(project, slot, graphs, owner(project, schemeId).components.filter(item => item.page === slot)), animations: ownClips(project, schemeId, slot) };
 }
 /** The page's event graphs that run while a scheme is in use: its own, those of the schemes it derives from and those every scheme shares. */
 function runningGraphs(project: Project, schemeId: string, slot: Slot): BlueprintGraph[] {
@@ -85,9 +104,10 @@ function runningGraphs(project: Project, schemeId: string, slot: Slot): Blueprin
 /** What a page does while a scheme is in use, as a package made from that scheme takes it along. */
 export function activeLogic(project: Project, schemeId: string, slot: Slot): Logic {
   const graphs = runningGraphs(project, schemeId, slot);
-  return { graphs, variables: variablesUsed(project, slot, graphs), animations: ownClips(project, schemeId, slot) };
+  const components = effectiveUiComponents({ ...project.ui, activeInstanceId: schemeId === 'base' ? undefined : schemeId }).filter(item => item.page === slot);
+  return { graphs, variables: variablesUsed(project, slot, graphs, components), animations: ownClips(project, schemeId, slot) };
 }
-const hasLogic = (logic?: Pick<Logic, 'graphs' | 'animations'>) => !!logic && logic.graphs.length + logic.animations.length > 0;
+const hasLogic = (logic?: Logic) => !!logic && logic.graphs.length + logic.variables.length + logic.animations.length > 0;
 /** "2 张事件蓝图、1 个页面变量", for telling an author what comes with a page. */
 export function logicSummary(logic: Logic): string {
   return [[logic.graphs.length, '张事件蓝图'], [logic.variables.length, '个页面变量'], [logic.animations.length, '段界面动画']].filter(([count]) => count).map(([count, unit]) => `${count} ${unit}`).join('、');
@@ -213,6 +233,8 @@ export function dropPageVariables(project: Project, slot: Slot, ids: Iterable<st
   // Graphs put aside while a page is adopted come back, and must find their variables.
   const graphs = [...projectGraphs(project), ...(project.extensions?.adoptions.flatMap(item => item.previous.logic?.graphs ?? []) ?? [])];
   const used = new Set(graphs.flatMap(graph => pageVariableUses(graph).filter(use => use.pageId === page).map(use => use.id)));
+  for (const found of projectReferences(project)) if (found.role === 'use' && found.kind === 'pageVariable' && found.owner?.id === page
+    && !(found.path[0] === 'extensions' && found.path[1] === 'installed')) used.add(found.id);
   const kept = list.filter(variable => !listed.has(variable.id) || used.has(variable.id));
   if (kept.length === list.length) return;
   const all = project.ui.pageVariables!;
@@ -236,13 +258,15 @@ export const pageContent = (resource: ManagedPage): ExtensionPageContent => reso
 
 export function setAdoptedPage(project: Project, schemeId: string, resource: ManagedPage) {
   const target = owner(project, schemeId), content = pageContent(resource);
+  let settings = content.settings;
   if ('id' in target) {
-    const inherited = shownPage(project, target.baseUiId ?? 'base', resource.slot).components.map(control => control.id);
+    const inherited = shownPage(project, target.baseUiId ?? 'base', resource.slot);
     const local = new Set(content.components.map(control => control.id));
-    target.hiddenComponentIds = [...new Set([...(target.hiddenComponentIds ?? []), ...inherited])].filter(id => !local.has(id));
+    target.hiddenComponentIds = [...new Set([...(target.hiddenComponentIds ?? []), ...inherited.components.map(control => control.id)])].filter(id => !local.has(id));
+    settings = replacementSettings(inherited.settings, resource.slot, settings);
   }
   setControls(target, resource.slot, content.components);
-  setSettings(target, resource.slot, 'id' in target ? replacementSettings(project, target.baseUiId ?? 'base', resource.slot, content.settings) : content.settings);
+  setSettings(target, resource.slot, settings);
   // A derived scheme can add to the settings it inherits but cannot clear them.
   if (!sameProjectValue(comparableSettings(shownPage(project, schemeId, resource.slot).settings), comparableSettings(content.settings))) {
     throw new Error(`当前界面方案从上级方案继承了${pageName(resource.slot)}的背景或外观设置，无法按扩展的页面显示。请到设置这些内容的方案中采用，或先清除那里的页面设置。`);
@@ -370,7 +394,13 @@ function copyPageContents(project: Project, contents: ExtensionPageContent, sche
     identities.get(found.kind)!.add(found.id);
   }
   const rewrite = (found: CollectedReference) => remap.get(`${found.kind}:${found.id}`);
-  const copy = rewriteReferences(contents, variationItems, rewrite, referenceContext(identities, project.variables, project));
+  const context = referenceContext(identities, project.variables, project);
+  const references = collectReferences(contents, variationItems, context);
+  const unsafe = uiPrefabClickPlanProblems(project, references, { context, samePage: true,
+    remappedComponents: new Set(internal.filter(found => found.kind === 'component' && rewrite(found)).map(found => found.id)),
+    remappedGraphs: new Set(internal.filter(found => found.kind === 'graph' && rewrite(found)).map(found => found.id)) });
+  if (unsafe.length) throw new Error(`不能保留独立页面：${unsafe.join('；')}`);
+  const copy = rewriteReferences(contents, variationItems, rewrite, context);
   copy.logic?.graphs.forEach((graph, index) => {
     if (graph.id !== contents.logic!.graphs[index].id) delete graph.callName;
     keepParameterLink(contents.logic!.graphs[index], graph);
@@ -383,10 +413,20 @@ export function keepPageVariation(project: Project, name: string, id: string, pa
   if ((project.ui.instances?.length ?? 0) >= 64) throw new Error('界面方案已满，无法保留独立页面。请先整理界面方案。');
   const contents = copyPageContents(project, source, id, parent, slot, idFor);
   const visible = new Set(contents.components.map(component => component.id));
-  const mask = shownPage(project, parent, slot).components.filter(component => !visible.has(component.id)).map(component => component.id);
+  const inherited = shownPage(project, parent, slot);
+  const mask = inherited.components.filter(component => !visible.has(component.id)).map(component => component.id);
+  const settings = replacementSettings(inherited.settings, slot, pageSettings(contents.settings));
+  const cancellation = { ...settings.cancellation };
+  if (inherited.settings.cancellation) {
+    const defaults = resolveUiPageCancellation({ ...project.ui, activeInstanceId: undefined, pages: undefined }, address(slot));
+    for (const key of ['escape', 'backdrop'] as const) {
+      const inheritedValue = inherited.settings.cancellation[key];
+      if (cancellation[key] === undefined && inheritedValue !== undefined && inheritedValue !== defaults[key]) cancellation[key] = defaults[key];
+    }
+  }
   // Without a layout of its own the new scheme would take its parent's.
   (project.ui.instances ??= []).push({ id, name: name.slice(0, 120), ...(parent !== 'base' ? { baseUiId: parent } : {}), components: structuredClone(contents.components), hiddenComponentIds: mask,
-    pages: { [slot]: { layout: 'native', ...structuredClone(replacementSettings(project, parent, slot, pageSettings(contents.settings))) } } });
+    pages: { [slot]: structuredClone(pageSettings({ layout: 'native', ...settings, cancellation })) } });
   setLogic(project, id, slot, contents.logic);
   const storedGraphs = new Map(projectGraphs(project).map(graph => [graph.id, graph]));
   const copiedGraphs = new Map(contents.logic?.graphs.map(graph => [graph.id, graph]));

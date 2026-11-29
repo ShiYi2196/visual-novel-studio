@@ -6,6 +6,8 @@ import { uiImageEvents } from '../core/ui-image';
 import { isUiControlOptionNode } from '../core/ui-control-options';
 import { BlueprintControlOptionFields } from './BlueprintControlOptionFields';
 import { BlueprintPageFields, BlueprintPageTarget } from './BlueprintPageFields';
+import { BlueprintInteractionFields, BlueprintInteractionValue } from './BlueprintInteractionFields';
+import { isInteractionBlueprintNode } from '../core/blueprint-interaction';
 import { isUiPageInterfaceNode } from '../core/ui-page-interface';
 import { BlueprintTaskFields } from './BlueprintTaskFields';
 import { isBlueprintTaskNode } from '../core/blueprint-tasks';
@@ -23,6 +25,7 @@ import { blueprintStateScope, blueprintStateVariables } from '../core/blueprint-
 import { uiPages, uiPage } from '../core/ui-pages';
 import { projectGraphs } from '../core/project-resources';
 import { uiAnimationPlayModes } from '../core/ui-animation-clips';
+import { uiAnimationPresets } from '../core/ui-animation-presets';
 import { uiControlValueType, uiInputEventComponents, uiTextInput } from '../core/ui-control-events';
 import { uiButtonEvents } from '../core/ui-button-events';
 import { standardUiEventPages } from '../core/ui-logic';
@@ -110,6 +113,7 @@ export function BlueprintInlineValue({ project, graph, node, pin, edit, label: l
   const uiIndex = () => immutableAuthoringIndex.ui(project);
   const key = pin.id === 'first_index' ? 'firstIndex' : pin.id === 'last_index' ? 'lastIndex' : pin.id;
   const value = blueprintInputValue(node, pin.id) ?? inputOptions?.fallback, label = labelOverride ?? `${node.name} · ${pin.name}`;
+  if (isInteractionBlueprintNode(node.type)) return <BlueprintInteractionValue project={project} graph={graph} node={node} pin={pin} edit={edit} label={label} compact={surface === 'card'} />;
   const change = (value: BlueprintValue | undefined) => edit(target => { if (value === undefined) delete target.properties[key]; else target.properties[key] = value; if (key === 'componentId' && target.type === 'setUiControlRange') { const component = authoringItem(uiIndex().byId, value), range = component && uiControlDefinition(project,component)?.range; if (range) Object.assign(target.properties, {minimum:range.min,maximum:range.max,step:range.step}); } if (key === 'characterId') target.properties.expressionId = ''; if (key === 'pageId' && ['getVariable', 'setVariable'].includes(target.type) && blueprintStateScope(project, target) === 'page') { const variable = blueprintStateVariables(project, graph, 'page', String(value ?? ''))[0]; target.properties.variableId = variable?.id ?? ''; if (target.type === 'setVariable') target.properties.value = variable?.initial ?? 0; } });
   if (pin.dataType === 'uiTransform') return <UiTransformInput label={label} summaryLabel={surface === 'card' ? '变换' : undefined} value={isUiTransform(node.properties[key]) ? node.properties[key] : undefined} fallback={isUiTransform(pin.defaultValue) ? pin.defaultValue : undefined} onChange={change} />;
   if (node.type === 'setUiProperty' && blueprintUiPropertyRowForPin(node, pin.id)) return <BlueprintUiPropertyValue project={project} graph={graph} node={node} pin={pin} edit={edit} label={label} surface={surface} />;
@@ -162,6 +166,7 @@ export function BlueprintInlineValue({ project, graph, node, pin, edit, label: l
 
 /** Property-only settings sit beside the data pins, so ordinary edits need no inspector. */
 export function BlueprintNodeFields({ project, graph, node, edit, surface = 'card' }: BlueprintFieldProps & { surface?: 'card' | 'inspector' }) {
+  if (isInteractionBlueprintNode(node.type)) return <BlueprintInteractionFields key={node.id} project={project} graph={graph} node={node} edit={edit} />;
   if (node.type === 'uiComponentRoute') return <UiComponentRouteFields key={node.id} project={project} graph={graph} node={node} edit={edit} />;
   if (isComponentBlueprintNode(node.type)) {
     const definition = componentDefinitionV2(graph), setProperty = (key: string, value: string) => edit(target => { target.properties[key] = value; });
@@ -267,6 +272,7 @@ export function BlueprintNodeFields({ project, graph, node, edit, surface = 'car
     if (!target && component && info && surface === 'inspector') fields.push(<small key="property-sources">{uiPropertySources(component, node.properties.property as UiProperty).join(' → ')}</small>);
   }
   if(['playUiAnimation','stopUiAnimationPlayback'].includes(node.type))fields.push(select('animationId','界面动画',list((project.ui.animations??[]).map(a=>({...a,name:a.name+' / '+(a.pageId.startsWith('ui:')?uiPageNames[a.pageId.slice(3) as keyof typeof uiPageNames]:uiIndex().customPageById.get(a.pageId)?.name??'缺失页面')+(a.uiInstanceId&&a.uiInstanceId!=='base'?' / '+(project.ui.instances?.find(i=>i.id===a.uiInstanceId)?.name??'缺失方案'): '')})))));
+  if(node.type==='playUiAnimationPreset') fields.push(select('presetId','通用动画预设',list(uiAnimationPresets(project.ui).map(preset=>({id:preset.id,name:preset.name+' · '+preset.duration+' 秒'})))));
   if(node.type==='playUiAnimation') {
     fields.push(select('playMode','播放方向',uiAnimationPlayModes,'forward'));
     const controlled = propertyControls.writes(graph, node), invalid = controlled.find(item => item.problem), following = controlled.filter(item => item.control.mode === 'follow'), syncing = controlled.filter(item => item.control.mode === 'sync');

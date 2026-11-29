@@ -51,9 +51,9 @@ type Installed = NonNullable<Project['extensions']>['installed'][number];
 type Review = { command: ExtensionCommand; manifest?: ExtensionManifest; source?: ExtensionSource; mount?: ExtensionMountPreview; project: Project; title: string; confirm: string; impacts: string[]; problems: string[]; allowed: boolean };
 type ReviewAction = (command: ExtensionCommand, title: string, confirm: string, manifest?: ExtensionManifest) => void;
 
-const resourceName = { page: '界面', blueprint: '蓝图', component: '组件', asset: '素材', theme: '基础主题', flowStyle: '节点外观预设', prefab: '预制体', gamePreset: '玩法预设', gamePage: '玩法页面' } as const;
-const resourceIcon = { page: LayoutTemplate, blueprint: Workflow, component: Puzzle, asset: Files, theme: Palette, flowStyle: Workflow, prefab: Package, gamePreset: Puzzle, gamePage: LayoutTemplate } as const;
-const resourceFilters: { kind: ResourceFilter; name: string }[] = [{ kind: 'all', name: '全部' }, { kind: 'page', name: '界面' }, { kind: 'gamePreset', name: '玩法预设' }, { kind: 'component', name: '组件' }, { kind: 'blueprint', name: '蓝图' }, { kind: 'theme', name: '基础主题' }, { kind: 'flowStyle', name: '节点外观预设' }, { kind: 'prefab', name: '预制体' }, { kind: 'asset', name: '素材' }];
+const resourceName = { page: '界面', blueprint: '蓝图', component: '组件', asset: '素材', theme: '基础主题', flowStyle: '节点外观预设', animationPreset: '界面动画预设', clickPlan: '点击步骤组合', prefab: '预制体', gamePreset: '玩法预设', gamePage: '玩法页面' } as const;
+const resourceIcon = { page: LayoutTemplate, blueprint: Workflow, component: Puzzle, asset: Files, theme: Palette, flowStyle: Workflow, animationPreset: Workflow, clickPlan: Workflow, prefab: Package, gamePreset: Puzzle, gamePage: LayoutTemplate } as const;
+const resourceFilters: { kind: ResourceFilter; name: string }[] = [{ kind: 'all', name: '全部' }, { kind: 'page', name: '界面' }, { kind: 'gamePreset', name: '玩法预设' }, { kind: 'component', name: '组件' }, { kind: 'blueprint', name: '蓝图' }, { kind: 'clickPlan', name: '点击步骤预设' }, { kind: 'theme', name: '基础主题' }, { kind: 'flowStyle', name: '节点外观预设' }, { kind: 'animationPreset', name: '界面动画预设' }, { kind: 'prefab', name: '预制体' }, { kind: 'asset', name: '素材' }];
 const prefabScope = '预制体加入作品的预制体库，可在界面编辑器中反复放置并分别绑定变量。添加扩展不会自动把它放进当前页面；已有实例的更新需在预制体中检查并确认。';
 
 function collectVersions(manifests: ExtensionManifest[]) {
@@ -400,6 +400,8 @@ function SourceContents({ source }: { source: ExtensionSource }) {
     return null;
   })}
     {componentResources.map(resource => <ComponentResourceDetails key={resource.id} graph={resource.graph} legacy={source.manifest.provides.some(item => item.kind === 'blueprint' && item.id === resource.id)} />)}
+    {contents.resources.map(resource => resource.kind === 'animationPreset' && <p className="extension-carried" key={resource.id}>界面动画预设 · {resource.name} · {resource.content.duration} 秒 · {resource.content.tracks.length} 条轨道</p>)}
+    {contents.resources.map(resource => resource.kind === 'clickPlan' && <p className="extension-carried" key={resource.id}>{resource.content.reusable ? '点击步骤预设' : '按钮专用步骤'} · {resource.name} · {resource.content.steps.length} 步</p>)}
     {!!themes.length && <p className="extension-carried">{themeScope(themes)}</p>}
     {source.manifest.provides.some(item => item.kind === 'flowStyle') && <p className="extension-carried">{flowStyleScope}</p>}
     {source.manifest.provides.some(item => item.kind === 'prefab') && <p className="extension-carried">{prefabScope}</p>}
@@ -420,6 +422,7 @@ function ComponentResourceDetails({ graph, legacy = false }: { graph: BlueprintG
   return <div className="extension-contract-body" aria-label={`组件：${graph.name}`} data-extension-component-preview={graph.id}>
     <p><strong>{graph.name}</strong> · {graph.script ? '脚本实现' : '蓝图实现'} · {definition.version === 2 ? Object.keys(definition.fields ?? {}).length : graph.exposedInputs.length} 个字段 · {definition.version === 2 ? `${definition.events?.length ?? 0} 个事件、${definition.state?.length ?? 0} 项私有状态` : '旧版组件'}</p>
     {legacy && <p>此旧包将蓝图条目按其中的组件定义识别；保留原清单，不会重生成包文件。</p>}
+    {graph.actionModule && <p>按钮动作模块 · {graph.exposedOutputs.length} 项输出{graph.actionModule.passOutputId && ` · 放行条件：${graph.exposedOutputs.find(pin => pin.id === graph.actionModule?.passOutputId)?.name ?? graph.actionModule.passOutputId}`}</p>}
     <p>{rights.length ? `声明能力：${rights.join('、')}。安装或更新前请检查相关字段绑定。` : '未声明额外变量、对象、消息或蓝图调用能力。'}</p>
   </div>;
 }
@@ -463,7 +466,9 @@ function ExtensionDetails({ hidden, project, manifest, installed, legacyComponen
   // The catalog shows what the package offers; a work also shows what came along, and what an update would keep or replace.
   const listed = isInstalled && installed ? installed.resources.filter(resource => resource.kind !== 'asset' && resource.kind !== 'gamePage') : [
     ...manifest.provides,
-    ...(installed?.resources.filter(resource => resource.kind !== 'page' && modified.has(resource.id) && !manifest.provides.some(item => item.id === resource.id)) ?? []),
+    ...(installed?.resources.filter(resource => resource.kind !== 'page'
+      && (modified.has(resource.id) || (resource.kind === 'animationPreset' || resource.kind === 'clickPlan') && sameVersion && resource.baselineVersion !== manifest.version)
+      && !manifest.provides.some(item => item.id === resource.id)) ?? []),
   ];
   const carried = isInstalled ? assetResources.length : manifest.files.filter(file => file.path !== extensionCoverPath).length;
   const bindings = Object.fromEntries(manifest.bindings.map(binding => [binding.id, bindingChoices[binding.id] ?? installed?.bindings[binding.id] ?? '']));
@@ -499,11 +504,15 @@ function ExtensionDetails({ hidden, project, manifest, installed, legacyComponen
         const baseline = managed?.baselineVersion;
         const theme = isInstalled && managed?.kind === 'theme' ? managed : undefined;
         const preset = isInstalled && managed?.kind === 'flowStyle' ? project.ui.flowStyles?.find(style => style.id === managed.projectId) : undefined;
+        const animation = isInstalled && managed?.kind === 'animationPreset' ? project.ui.animationPresets?.find(item => item.id === managed.projectId) : undefined;
+        const clickPlan = isInstalled && managed?.kind === 'clickPlan' ? project.ui.clickPlans?.find(item => item.id === managed.projectId) : undefined;
         const prefab = isInstalled && managed?.kind === 'prefab' ? project.ui.prefabs?.find(item => item.id === managed.projectId) : undefined;
         const themeActive = theme?.previous !== undefined;
         const slotName = resource.kind === 'page' ? pageName(resource.slot) : resource.kind === 'theme' ? extensionThemeNames[resource.slot] : '';
         return <li key={resource.id} data-extension-resource={resource.id}><Icon size={16} aria-hidden="true" /><div className="extension-resource-info"><strong>{resource.name}</strong><span>{slotName && slotName !== resource.name ? slotName : resourceName[displayKind]}{adoption && isInstalled && ` · ${schemeName}正在使用`}{theme && (themeActive ? ' · 正在使用' : ' · 未采用')}{modified.has(resource.id) && ` · 本地已改${baseline ? `（基准 v${baseline}）` : ''}`}</span>
           {isInstalled && resource.kind === 'gamePreset' && <span>可在剧本中插入此玩法。</span>}
+          {animation && <span>{animation.name === resource.name ? '' : `${animation.name} · `}{animation.duration} 秒 · {animation.tracks.length} 条轨道</span>}
+          {clickPlan && <span>{clickPlan.reusable ? '可复用预设' : '按钮专用'} · {clickPlan.steps.length} 步 · {clickPlan.outputs?.length ?? 0} 项输出</span>}
           {theme && <span data-extension-theme-preview={theme.slot}>{themeValueSummary(project, theme.slot, themeActive ? readThemeSetting(project.ui, theme.slot) : theme.local ?? theme.baseline)}</span>}</div>
           {componentGraph && <ComponentResourceDetails graph={componentGraph} />}
           {displayKind === 'component' && !componentGraph && !isInstalled && resource.kind === 'blueprint' && <span>此旧包按内部组件定义分类，仍保留原包清单与蓝图编号。</span>}

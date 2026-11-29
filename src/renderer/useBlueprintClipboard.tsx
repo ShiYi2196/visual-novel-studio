@@ -39,6 +39,7 @@ function ClipboardDialogView({ value, project, graph, close, restoreFocus, submi
     catch (error) { return { issue: errorMessage(error) }; }
   }, [project, graph, fragment, choices, groups]);
   const review = preview?.review, conflicts = new Set(review?.conflicts);
+  const conflictTitle = fragment?.version === 7 ? '不兼容的步骤、弹窗或组件引用' : fragment?.version === 6 ? '不兼容的组件或预设引用' : '不兼容的组件引用';
   const warnings = review?.warnings.filter(warning => !conflicts.has(warning)) ?? [];
   const choose = (key: string, target: string) => {
     setError(undefined);
@@ -56,9 +57,9 @@ function ClipboardDialogView({ value, project, graph, close, restoreFocus, submi
     if (['F5', 'F6'].includes(event.key) || (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') event.preventDefault();
   }}>
     <h2>{title}</h2>
-    {value.kind === 'review' ? <><p>{fragmentSummary(value.fragment)}。{groups.length ? '未替换的变量保留原引用。' : '不会导入外部资源。'}</p>
-      {!!conflicts.size && <section className="blueprint-review-warnings" aria-label="不兼容的组件引用">
-        <h3>不兼容的组件引用</h3><p role="alert">不能粘贴。请先调整目标声明，或在来源中重新选择节点。</p>
+    {value.kind === 'review' ? <><p>{fragmentSummary(value.fragment)}。{groups.length ? '未替换的变量保留原引用。' : ''}{value.fragment.version === 7 ? `随片段核对 ${value.fragment.interaction.clickPlans.length} 个点击步骤预设、${value.fragment.animationPresets.length} 个界面动画预设。不会导入页面、动作模块或素材。` : value.fragment.version === 6 && value.fragment.animationPresets.length ? '可随片段导入界面动画预设，不导入素材或页面。' : groups.length ? '' : '不会导入外部资源。'}</p>
+      {!!conflicts.size && <section className="blueprint-review-warnings" aria-label={conflictTitle}>
+        <h3>{conflictTitle}</h3><p role="alert">不能粘贴。请先调整目标声明，或在来源中重新选择节点。</p>
         <ul>{Array.from(conflicts, conflict => <li key={conflict}>{conflict}</li>)}</ul>
       </section>}
       <BlueprintVariableMappingFields groups={groups} choices={choices} onChoose={choose} />

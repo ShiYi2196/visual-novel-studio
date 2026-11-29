@@ -96,6 +96,8 @@ function resourceBranchesChanged(before: Project, next: Project, packageId: stri
   if (resource.kind === 'theme') return resource.previous !== undefined && before.ui !== next.ui && !sameProjectValue(readThemeSetting(before.ui, resource.slot), readThemeSetting(next.ui, resource.slot));
   if (resource.kind === 'asset') return before.assets !== next.assets && before.assets.find(asset => asset.id === resource.projectId) !== next.assets.find(asset => asset.id === resource.projectId);
   if (resource.kind === 'flowStyle') return before.ui.flowStyles !== next.ui.flowStyles && before.ui.flowStyles?.find(style => style.id === resource.projectId) !== next.ui.flowStyles?.find(style => style.id === resource.projectId);
+  if (resource.kind === 'animationPreset') return before.ui.animationPresets !== next.ui.animationPresets && before.ui.animationPresets?.find(preset => preset.id === resource.projectId) !== next.ui.animationPresets?.find(preset => preset.id === resource.projectId);
+  if (resource.kind === 'clickPlan') return before.ui.clickPlans !== next.ui.clickPlans && before.ui.clickPlans?.find(plan => plan.id === resource.projectId) !== next.ui.clickPlans?.find(plan => plan.id === resource.projectId);
   if (resource.kind === 'prefab') return before.ui.prefabs !== next.ui.prefabs && before.ui.prefabs?.find(prefab => prefab.id === resource.projectId) !== next.ui.prefabs?.find(prefab => prefab.id === resource.projectId);
   if (resource.kind === 'gamePreset') return before.gamePresets?.find(item => item.id === resource.projectId) !== next.gamePresets?.find(item => item.id === resource.projectId);
   if (resource.kind === 'gamePage') return before.ui !== next.ui || graphBranchesChanged(before, next);
@@ -123,6 +125,8 @@ function resourceValue(project: Project, packageId: string, resource: ManagedExt
   if (resource.kind === 'theme') return resource.previous !== undefined ? readThemeSetting(project.ui, resource.slot) : resource.local ?? resource.baseline;
   if (resource.kind === 'asset') return project.assets.find(asset => asset.id === resource.projectId);
   if (resource.kind === 'flowStyle') return project.ui.flowStyles?.find(style => style.id === resource.projectId);
+  if (resource.kind === 'animationPreset') return project.ui.animationPresets?.find(preset => preset.id === resource.projectId);
+  if (resource.kind === 'clickPlan') return project.ui.clickPlans?.find(plan => plan.id === resource.projectId);
   if (resource.kind === 'prefab') return project.ui.prefabs?.find(prefab => prefab.id === resource.projectId);
   if (resource.kind === 'gamePreset') return project.gamePresets?.find(preset => preset.id === resource.projectId);
   if (resource.kind === 'gamePage') return selfContainedGamePage(project, resource.projectId);
@@ -158,7 +162,7 @@ function resourceLocationsChanged(before: Project, next: Project, packageId: str
 
 function resourceKindName(resource: ManagedExtensionResource) {
   if (resource.kind === 'blueprint') return isTimelineResource(resource.baseline) ? '时间轴预设' : '蓝图';
-  return { asset: '素材', page: '页面', theme: '基础主题', flowStyle: '节点外观预设', prefab: '预制体', gamePage: '游戏页面', gamePreset: '玩法预设' }[resource.kind];
+  return { asset: '素材', page: '页面', theme: '基础主题', flowStyle: '节点外观预设', animationPreset: '界面动画预设', clickPlan: '点击步骤预设', prefab: '预制体', gamePage: '游戏页面', gamePreset: '玩法预设' }[resource.kind];
 }
 
 function collectExtensionEditImpacts(before: Project, next: Project, permissions?: (packageId: string, resource: ManagedExtensionResource) => number): ExtensionEditImpact[] {

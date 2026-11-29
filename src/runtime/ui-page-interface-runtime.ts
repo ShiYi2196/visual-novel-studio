@@ -6,9 +6,11 @@ import { confirmationPageInterface, isConfirmationPage } from '../core/ui-confir
 import { uiTransformFields } from '../core/ui-transform-value';
 import type { UiPageInterface } from '../core/model';
 import { pythonBlockLiteral, pythonLiteral } from './literals';
+import { usesUiAnimationPresets } from './ui-animation-preset-runtime';
 
 /** Saved records share the existing page-token owner; callbacks are not a second state scope. */
 export function createUiPageInterfaceRuntime(project: Project): string {
+  const presets = usesUiAnimationPresets(project);
   const pages = uiPages(project);
   const metadata = (definition: UiPageInterface | undefined) => {
     const parameters = (direction: 'inputs' | 'outputs') => Object.fromEntries((definition?.[direction] ?? []).map(parameter => [parameter.id, { type: parameter.dataType, name: parameter.name, required: parameter.required, hasDefault: parameter.defaultValue !== undefined, initial: uiPageParameterDefault(parameter) }]));
@@ -109,13 +111,14 @@ init python:
         renpy.retain_after_load()
         return record
 
-    def vn_ui_interface_prepare(page_id, inputs=None, system=False, task=None, migrated=False, confirmation=False):
+    def vn_ui_interface_prepare(page_id, inputs=None, system=False, task=None, migrated=False, confirmation=False, data_dialog=False):
         task = task or vn_bp_task_create(page_id)
         key = vn_ui_interface_key(task)
         confirmation = confirmation or bool((task.get("native") or {}).get("confirmation"))
-        definition = vn_ui_interface_definition(page_id, confirmation)
-        record = dict(version=1, page=page_id, key=key, task=task, inputs=vn_ui_interface_inputs(page_id, inputs, system, migrated, confirmation), outputs={name: vn_ui_interface_copy(parameter["initial"]) for name, parameter in definition["outputs"].items()}, created=bool(migrated), createdDone=bool(migrated), focused=False, requestSerial=0)
+        definition = vn_ui_interface_definition(page_id, confirmation and not data_dialog)
+        record = dict(version=1, page=page_id, key=key, task=task, inputs=vn_ui_interface_inputs(page_id, inputs, system, migrated, confirmation and not data_dialog), outputs={name: vn_ui_interface_copy(parameter["initial"]) for name, parameter in definition["outputs"].items()}, created=bool(migrated), createdDone=bool(migrated), focused=False, requestSerial=0)
         if confirmation: record["confirmation"] = True
+        if data_dialog: record["dataDialog"] = True
         return vn_ui_interface_store(key, record)
 
     def vn_ui_interface_record(page_id, readonly=False, task=None):
@@ -148,24 +151,24 @@ init python:
 
     def vn_ui_interface_get(page_id, direction, name, expected_type=None):
         record = vn_ui_interface_record(page_id, True)
-        parameter = vn_ui_interface_parameter(page_id, direction, name, expected_type, record.get("confirmation", False))
+        parameter = vn_ui_interface_parameter(page_id, direction, name, expected_type, record.get("confirmation", False) and not record.get("dataDialog"))
         value = record[direction].get(name, parameter["initial"])
         # Older saved values of a changed type use the newly declared default.
         return vn_ui_interface_copy(value if vn_ui_interface_valid(parameter["type"], value) else parameter["initial"])
 
-    def vn_ui_interface_live_transform(page_id, name):
+    def vn_ui_interface_live_transform(page_id, name, owner=None):
         definition = vn_ui_interfaces.get(page_id, {})
         parameter = definition.get("inputs", {}).get(name, {})
         if definition.get("version") != 1 or parameter.get("type") != "uiTransform":
             return None
-        key = vn_ui_controller_page_key(page_id)
+        key = owner or vn_ui_controller_page_key(page_id)
         record = vn_ui_interface_records.get(key)
         value = record.get("inputs", {}).get(name) if record and record.get("version") == 1 and key not in vn_ui_interface_recovery else None
         return value if vn_ui_transform_valid(value) else parameter["initial"]
 
     def vn_ui_interface_set_output(page_id, name, value, expected_type=None):
         record = vn_ui_interface_record(page_id)
-        parameter = vn_ui_interface_parameter(page_id, "outputs", name, expected_type, record.get("confirmation", False))
+        parameter = vn_ui_interface_parameter(page_id, "outputs", name, expected_type, record.get("confirmation", False) and not record.get("dataDialog"))
         if not vn_ui_interface_valid(parameter["type"], value):
             raise Exception("页面结果与声明类型不匹配。")
         outputs = dict(record["outputs"])
@@ -176,7 +179,7 @@ init python:
 
     def vn_ui_interface_completion(page_id, result="", reason="completed", supplied=None, record=None, confirmation=False):
         confirmation = confirmation or bool((record or {}).get("confirmation"))
-        definition = vn_ui_interface_definition(page_id, confirmation)
+        definition = vn_ui_interface_definition(page_id, confirmation and not (record or {}).get("dataDialog"))
         outputs = {name: vn_ui_interface_copy(parameter["initial"]) for name, parameter in definition["outputs"].items()}
         if reason == "completed":
             values = dict((record or {}).get("outputs", {}))
@@ -192,7 +195,11 @@ init python:
                         raise Exception("页面返回参数类型不匹配。")
                     continue
                 outputs[name] = vn_ui_interface_copy(value)
-        return dict(page=page_id, instanceKey=(record or {}).get("key"), result=str(result), reason=reason, outputs=outputs)
+        completion = dict(page=page_id, instanceKey=(record or {}).get("key"), result=str(result), reason=reason, outputs=outputs)
+        if record and (record.get("dataDialog") or record.get("dialogProposed") or page_id in globals().get("vn_ui_dialog_actions", {})):
+            proposal = record.get("dialogProposed") or (record.get("presetClose") or {}).get("completion") or {"actionId":record.get("closingActionId")}
+            completion["actionId"] = (proposal.get("actionId") or vn_ui_dialog_role(page_id, "accept" if reason == "completed" else "cancel")) if reason in ("completed", "cancelled") else ""
+        return completion
 
     def vn_ui_interface_result(page_id, completion, expected_key=None):
         completion = completion or {}
@@ -200,6 +207,7 @@ init python:
             return vn_ui_interface_completion(page_id, "", "navigated")
         result = vn_ui_interface_completion(page_id, completion.get("result", ""), completion.get("reason", "navigated"), completion.get("outputs", {}))
         result["instanceKey"] = completion.get("instanceKey")
+        if "actionId" in completion: result["actionId"] = completion["actionId"]
         return result
 
     def vn_ui_lifecycle_dispatch(record, phase, completion=None, request_id=None):
@@ -212,6 +220,7 @@ init python:
             if phase != "closed" and not vn_bp_task_alive(record["task"]):
                 break
             event_values = dict(result=completion.get("result", ""), reason=completion.get("reason", ""))
+            if "actionId" in completion: event_values["actionId"] = completion["actionId"]
             event_values.update({"out_" + name: vn_ui_interface_copy(value) for name, value in snapshot["outputs"].items()})
             try:
                 vn_run_blueprint(handler["graphId"], handler["nodeId"], {handler["nodeId"]: event_values}, page_id=record["page"], lifecycle_context=context)
@@ -254,9 +263,13 @@ init python:
         if key in vn_ui_interface_recovery:
             # Do not interpret unknown state or execute its callbacks.
             force, result, reason, supplied = True, "", "navigated", None
-        if (record.get("closeRequest") or record.get("closing")) and not force:
+${presets ? `        deferred = record.get("presetClose")
+        if deferred and force and deferred.get("handle"): vn_bp_async_finish(deferred["handle"], "cancelled", "ownerClosed")
+        if deferred and not force and vn_ui_preset_close_blocked(key): return None
+        if not deferred and not force and reason in ("completed", "cancelled") and not record.get("closeRequest") and not record.get("closing") and vn_ui_preset_close_begin(record, result, reason, supplied): return None
+` : ''}        if (record.get("closeRequest")${presets ? ' and not deferred' : ''} or record.get("closing")) and not force:
             return None
-        if not force and reason in ("completed", "cancelled"):
+        if not force and reason in ("completed", "cancelled")${presets ? ' and not deferred' : ''}:
             request_id = record.get("requestSerial", 0) + 1
             record = vn_ui_interface_store(key, dict(record, requestSerial=request_id, closeRequest=dict(id=request_id, prevented=False)))
             try:
@@ -264,15 +277,21 @@ init python:
                 current = vn_ui_interface_records.get(key)
                 if current is None or not vn_bp_task_alive(record["task"]) or (current.get("closeRequest") or {}).get("prevented"):
                     return None
-            finally:
+${presets ? `            except BaseException:
+                vn_ui_preset_release(key, request_id)
+                raise
+` : ''}            finally:
                 current = vn_ui_interface_records.get(key)
                 if current and (current.get("closeRequest") or {}).get("id") == request_id:
-                    vn_ui_interface_store(key, dict(current, closeRequest=None))
+${presets ? `                    if current["closeRequest"].get("prevented"): vn_ui_preset_release(key, request_id)
+` : ''}                    vn_ui_interface_store(key, dict(current, closeRequest=None))
         record = vn_ui_interface_records.get(key)
         if record is None or not force and not vn_bp_task_alive(record["task"]):
             return None
         completion = vn_ui_interface_completion(page_id, result, reason, supplied, record)
-        vn_ui_interface_store(key, dict(record, closing=True, focused=False if force else record.get("focused", False)))
+        closing = dict(record, closing=True, ${presets ? 'presetClose=None, closeRequest=None, ' : ''}focused=False if force else record.get("focused", False))
+        if "actionId" in completion: closing["closingActionId"] = completion["actionId"]
+        vn_ui_interface_store(key, closing)
         return completion
 
     def vn_ui_prevent_page_close(page_id):
@@ -295,17 +314,21 @@ init python:
         if component_end and notify:
             if key in getattr(component_end, "closing", ()):
                 return completion
-            completion = component_end(record, completion)
+            updated = component_end(record, completion)
+            if "actionId" in completion: updated["actionId"] = completion["actionId"]
+            completion = updated
             record = vn_ui_interface_records.get(key)
             if record is None:
                 return completion
         elif "vn_component_close_page" in globals():
             vn_component_close_page(key)
         # Remove before notifying, so a nested prune cannot notify a second time.
-        vn_ui_interface_records = {old_key: value for old_key, value in vn_ui_interface_records.items() if old_key != key}
+${presets ? '        vn_ui_preset_release(key)\n' : ''}        vn_ui_interface_records = {old_key: value for old_key, value in vn_ui_interface_records.items() if old_key != key}
         renpy.retain_after_load()
         if notify:
             vn_ui_lifecycle_dispatch(record, "closed", completion)
+        native = (record.get("task") or {}).get("native")
+        if native and native.get("dialogTicket") and "vn_ui_dialog_completed" in globals(): vn_ui_dialog_completed(native, completion)
         return completion
 
     def vn_ui_interface_blur(record):
@@ -399,7 +422,7 @@ init python:
                 continue
             # UI callback contexts are not serialized. A pending request cannot
             # trap the restored page in a permanently requesting state.
-            records[key] = dict(record, closeRequest=None, closing=False, createdDone=bool(record.get("created")))
+            records[key] = dict(record, closeRequest=${presets ? 'record.get("closeRequest") if record.get("presetClose") else None' : 'None'}, closing=False, createdDone=bool(record.get("created")))
         vn_ui_interface_records = records
         vn_ui_interface_recovery = recovery
 

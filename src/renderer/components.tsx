@@ -64,13 +64,15 @@ export function Field({
   const explicitLabel = isValidElement<{ 'aria-label'?: string; 'aria-labelledby'?: string }>(children) && (children.props['aria-label'] || children.props['aria-labelledby']);
   const control = !explicitLabel && isValidElement(children) && (children.type === NumberInput || typeof children.type === 'string' && ['input', 'select', 'textarea'].includes(children.type))
     ? cloneElement(children as ReactElement<Record<string, unknown>>, { 'aria-labelledby': labelId }) : children;
+  const ControlHost = propertyControl.bound ? 'div' : 'label';
   return (
-    <div {...targetProps} className={`field${toggle ? ' field-toggle' : ''}${simple ? ' field-simple' : ''}${hint ? ' field-with-help' : ''}`} data-ui-property={propertyControl.enabled ? uiProperty : undefined} data-ui-property-bound={propertyControl.bound || undefined} onContextMenu={propertyControl.enabled ? propertyControl.onContextMenu : onContextMenu} onKeyDown={propertyControl.enabled ? propertyControl.onFieldKeyDown : onKeyDown}>
-      <label className="field-control">
+    <div {...targetProps} className={`field${toggle ? ' field-toggle' : ''}${simple ? ' field-simple' : ''}${hint ? ' field-with-help' : ''}`} data-ui-property={propertyControl.enabled ? uiProperty : undefined} data-ui-property-host={propertyControl.fieldId} data-ui-property-bound={propertyControl.bound || undefined} data-ui-property-stack-open={!!propertyControl.layer || undefined} onContextMenu={propertyControl.enabled ? propertyControl.onContextMenu : onContextMenu} onKeyDown={propertyControl.enabled ? propertyControl.onFieldKeyDown : onKeyDown}>
+      <ControlHost className="field-control">
         <span className="field-label" id={labelId} tabIndex={propertyControl.labelTabIndex}>{labelContent ?? label}</span>
         {propertyControl.bound ? propertyControl.replacement : control}
-      </label>
+      </ControlHost>
       {hint && <details className="field-help"><summary aria-label={`${label}说明`} title={hint}><CircleHelp size={13} aria-hidden="true" /></summary><small>{hint}</small></details>}
+      {propertyControl.layer}
     </div>
   );
 }

@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { FolderOpen, RefreshCw, RotateCcw } from 'lucide-react';
 import type { StudioBridge } from '../core/bridge';
 import type { Project } from '../core/model';
 import type { ExtensionMountPreview, ExtensionMountStatus } from '../core/extension-mount';
 import type { ExtensionCommand } from '../core/extensions';
 import { extensionResourceModified } from '../core/extensions';
+import { packageContents } from '../core/extension-package';
 import { bindingAccessNames, extensionBindingMatches } from '../core/extension-bindings';
 import { parameterKindNames } from '../core/parameter-sets';
 import { errorMessage } from '../core/error-message';
@@ -52,9 +53,12 @@ export function ExtensionMountPanel({ project, packageId, studio, busy, hidden, 
 export function ExtensionMountOptions({ project, preview, command, onChange }: {
   project: Project; preview: ExtensionMountPreview; command: ExtensionCommand; onChange: (command: ExtensionCommand) => void;
 }) {
+  const offered = useMemo(() => new Set([
+    ...preview.source.manifest.provides.map(item => item.id),
+    ...packageContents(preview.source).resources.flatMap(item => item.kind === 'animationPreset' || item.kind === 'clickPlan' ? [item.id] : []),
+  ]), [preview.source]);
   if (command.kind !== 'install') return null;
   const installed = project.extensions?.installed.find(item => item.id === command.packageId);
-  const offered = new Set(preview.source.manifest.provides.map(item => item.id));
   const modified = installed?.resources.filter(item => offered.has(item.id) && extensionResourceModified(project, command.packageId, item.id)) ?? [];
   return <section className="extension-mount-options" aria-label="开发包更新选项">
     <p>{preview.mode === 'development' ? '确认后采用这次预览的固定快照。之后继续编辑开发源，不会自动改写当前作品。' : '确认后返回固定发行版本。本地修改仍会保留，除非明确选择替换。'}</p>

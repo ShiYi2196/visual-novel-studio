@@ -4,12 +4,14 @@ import { gamePresetCall } from '../core/game-presets';
 import { uiMenuShortcutScreen } from '../core/ui-availability';
 import { uiControlOptionEditExpression } from './ui-control-options-runtime';
 import { uiPropertyWriteExpression } from './ui-property-batch-runtime';
+import { uiPresetCall, usesUiAnimationPresets } from './ui-animation-preset-runtime';
 import { blueprintDebugRuntime } from './blueprint-debug-runtime';
 import { createBlueprintPlaybackOrigins } from '../core/blueprint-playback-origins';
 import { pythonBlockLiteral } from './literals';
 import { createUiPageInterfaceRuntime } from './ui-page-interface-runtime';
 import { uiPageNodeContractId, uiPageNodePageId, uiPageClosedOperationProblem } from '../core/ui-page-interface';
 import { blueprintAsyncRuntime } from './blueprint-async-runtime';
+import { blueprintInteractionArguments, blueprintInteractionCall, blueprintInteractionOutputIds, blueprintInteractionSlot } from './blueprint-interaction';
 import { uiBehaviorIsRouteOnly } from '../core/ui-behavior-definition';
 import { blueprintUsages } from '../core/blueprint-usages';
 import { createBlueprintAsyncProgram } from './blueprint-async-program';
@@ -682,6 +684,7 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
       if (node.type === 'cancelTask') slots['vn_bp_task_cancelled_' + node.id] = [graph.id, node.id, 'cancelled'];
       if (node.type === 'setOutput') slots['vn_bp_out_' + graph.id + '_' + node.properties.outputId] = [graph.id, '', String(node.properties.outputId)];
       for (const pin of node.pins.filter(pin => pin.direction === 'output' && pin.dataType !== 'exec')) {
+        if (node.type === 'openDataDialog' || node.type === 'runClickPlan') slots[blueprintInteractionSlot(node.id, pin.id)] = [graph.id, node.id, pin.id];
         if (node.type === 'showUiPage' || node.type === 'confirmMessage') slots['vn_bp_page_' + pin.id + '_' + node.id] = [graph.id, node.id, pin.id];
         if (['callFunction', 'callMacro', 'waitTask'].includes(node.type) && pin.id.startsWith('out_')) slots['vn_bp_result_' + node.id + '_' + pin.id.slice(4)] = [graph.id, node.id, pin.id];
       }
@@ -693,6 +696,7 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
     result.files['game/98-blueprint-debug.rpy'] = blueprintDebugRuntime;
   }
   const hasComponentGraphs = blueprintGraphs.some(graph => graph.componentDefinition && !graph.script && !uiBehaviorIsRouteOnly(graph));
+  const hasUiPresets = usesUiAnimationPresets(project);
   const hasV2ComponentGraphs = blueprintGraphs.some(graph => componentDefinitionV2(graph));
   const componentVariableRead = (identity: string) => hasV2ComponentGraphs
     ? `vn_parameter_get(vn_component_guard_variable(${pythonLiteral(identity)}))`
@@ -813,6 +817,7 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
       case 'random': return `renpy.random.uniform(${blueprintDataExpression(graph, source, 'min', nextVisited) ?? '0'}, ${blueprintDataExpression(graph, source, 'max', nextVisited) ?? '1'})`;
       case 'formatText': return `str(${blueprintDataExpression(graph, source, 'format', nextVisited) ?? '"{value}"'}).replace("{value}", str(${blueprintDataExpression(graph, source, 'value', nextVisited) ?? '""'}))`;
       case 'confirmMessage': case 'showUiPage': return invocationValue(incoming.fromPinId.startsWith('out_') ? `vn_bp_page_${incoming.fromPinId}_${source.id}` : `vn_bp_page_${incoming.fromPinId === 'reason' ? 'reason' : 'result'}_${source.id}`);
+      case 'openDataDialog': case 'runClickPlan': return `vn_bp_interaction_value(${pythonLiteral(blueprintInteractionSlot(source.id, incoming.fromPinId))})`;
       case 'getUiDefault': return `vn_ui_default(${blueprintDataExpression(graph, source, 'componentId', nextVisited) ?? 'None'}, ${pythonLiteral(source.properties.property ?? 'visible')})`;
       case 'getUiControlOption': return 'vn_ui_control_option(' + [blueprintDataExpression(graph, source, 'componentId', nextVisited) ?? pythonLiteral(''), blueprintDataExpression(graph, source, 'index', nextVisited) ?? '0', pythonLiteral(source.properties.valueType ?? 'string'), pythonLiteral(source.properties.optionsVersion ?? 1)].join(', ') + ')[' + pythonLiteral(incoming.fromPinId) + ']';
       case 'getUiProperty': return `vn_ui_get(${blueprintDataExpression(graph, source, 'componentId', nextVisited) ?? 'None'}, ${pythonLiteral(source.properties.property ?? 'visible')})`;
@@ -855,7 +860,7 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
     write('$ vn_bp_execution_step()');
     if (debug) write('$ vn_bp_debug_checkpoint(' + [pythonLiteral(graph.id), pythonLiteral(node.id), pythonLiteral(entryPin)].join(', ') + ')');
     write(`$ vn_ui_lifecycle_require_operation(${pythonLiteral(node.type)}, ${pythonLiteral(node.properties.scope)})`);
-    if (['playMusic', 'playSound', 'stopMusic', 'setMusicVolume', 'uiAction', 'showUiPage', 'closeUiPage', 'setUiProperty', 'animateUiProperty', 'playUiAnimation', 'showChapter', 'camera', 'shake'].includes(node.type)) write('$ vn_actor_flush()');
+    if (['playMusic', 'playSound', 'stopMusic', 'setMusicVolume', 'uiAction', 'showUiPage', 'closeUiPage', 'setUiProperty', 'animateUiProperty', 'playUiAnimation', 'playUiAnimationPreset', 'showChapter', 'camera', 'shake'].includes(node.type)) write('$ vn_actor_flush()');
     const appearance = (nested = '') => {
       const modern = ['showCharacter', 'hideCharacter'].includes(node.type);
       if (modern) { write(nested + 'if not vn_actor_last_modern:'); write(nested + '    pass'); }
@@ -1082,6 +1087,32 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
     } else if (node.type === 'uiAction') {
       write('$ vn_flow_transition_flush()');
       write(`call expression vn_bp_menu_label(${value('screen', 'pause_menu')}) from ${callSite(`vn_bp_menu_call_${node.id}`)}`);
+    } else if (node.type === 'openDataDialog' || node.type === 'runClickPlan' || node.type === 'finishDataDialog') {
+      const args = blueprintInteractionArguments(graph, node, id => blueprintDataExpression(graph, node, id)), call = blueprintInteractionCall(node, args);
+      const slot = (id: string) => blueprintInteractionSlot(node.id, id);
+      if (node.type === 'finishDataDialog') write('$ ' + call);
+      else {
+        const kind = node.type === 'openDataDialog' ? 'dialog' : 'plan', completion = invocationValue(slot('completion'));
+        write('$ vn_actor_flush()'); write('$ vn_flow_transition_flush()');
+        captureLocal(slot('handle'), call);
+        captureLocal(slot('completion'), `vn_ui_interaction_wait(${pythonLiteral(kind)}, ${invocationValue(slot('handle'))})`);
+        checkpoint();
+        if (kind === 'dialog') {
+          write(`if ${completion}["reason"] not in ("completed", "cancelled"):`);
+          write('    $ vn_bp_leave_frame()');
+          write('    return' + (graph.timeline?.tailNodeId ? ' vn_stage_clock()' : ''));
+        }
+        for (const id of blueprintInteractionOutputIds(node)) captureLocal(slot('out_' + id), `${completion}["outputs"].get(${pythonLiteral(id)})`);
+        if (node.type === 'openDataDialog') {
+          captureLocal(slot('actionId'), `${completion}.get("actionId") or ""`);
+          captureLocal(slot('reason'), `${completion}["reason"]`);
+        } else {
+          write(`if ${completion}["status"] == "completed":`);
+          emitNext(nextExec('exec_out'), new Set(visited), indent + '    '); write('    pass');
+          write('else:'); emitNext(nextExec('aborted'), new Set(visited), indent + '    '); write('    pass');
+          return;
+        }
+      }
     } else if (node.type === 'showUiPage') {
       const settings = invocationValue('vn_bp_page_opening_' + node.id);
       const modal = `${settings}["input"] == "block"`;
@@ -1119,6 +1150,10 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
       write(`$ vn_ui_control_reset_range(${value('componentId')})`);
     } else if (node.type === 'setUiProperty') {
       write('$ ' + uiPropertyWriteExpression(node, value));
+    } else if (node.type === 'playUiAnimationPreset') {
+      write(`$ vn_bp_animation_${node.id} = (vn_bp_boolean(${value('wait', true)}, "等待动画"), ${uiPresetCall(node, value)})`);
+      write(`if vn_bp_animation_${node.id}[0]:`);
+      write(`    $ vn_ui_wait_animation_preset(vn_bp_animation_${node.id}[1])`);
     } else if (node.type === 'animateUiProperty' || node.type === 'playUiAnimation') {
       if(node.type === 'playUiAnimation') write(`$ vn_bp_animation_${node.id} = vn_ui_play_animation(${pythonLiteral(node.properties.animationId ?? '')}, ${pythonLiteral(node.properties.playMode ?? 'forward')}, ${value('loops', 1)}, ${value('speed', 1)}, ${value('fromCurrent', false)})`);
       else
@@ -1253,7 +1288,7 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
     if (uiBehaviorIsRouteOnly(graph)) continue;
     // Label parameters keep wait tokens local when another UI callback calls the same graph.
     const definition = componentDefinitionV2(graph);
-    const inputParameters = [...graph.exposedInputs.map(pin => `vn_bp_in_${graph.id}_${pin.id}=${pythonLiteral(componentInputDefault(graph, pin))}`), ...(graph.timeline ? [`vn_bp_layer_base_${graph.id}=10`] : []), ...(graph.timeline?.tailNodeId ? [`vn_bp_timeline_end_${graph.id}=0.0`, `vn_bp_launch_${graph.id}=False`] : []), ...graph.nodes.filter(node => ['animateUiProperty','playUiAnimation'].includes(node.type)).map(node => `vn_bp_animation_${node.id}=None`), ...(graph.nodes.some(n=>['eventPage','eventValueChanged','eventTextCommitted','eventImage', 'eventVideo', 'eventSpine', 'eventComponentMessage'].includes(n.type))?['vn_bp_event_values=None']:[])].join(', ');
+    const inputParameters = [...graph.exposedInputs.map(pin => `vn_bp_in_${graph.id}_${pin.id}=${pythonLiteral(componentInputDefault(graph, pin))}`), ...(graph.timeline ? [`vn_bp_layer_base_${graph.id}=10`] : []), ...(graph.timeline?.tailNodeId ? [`vn_bp_timeline_end_${graph.id}=0.0`, `vn_bp_launch_${graph.id}=False`] : []), ...graph.nodes.filter(node => ['animateUiProperty','playUiAnimation','playUiAnimationPreset'].includes(node.type)).map(node => `vn_bp_animation_${node.id}=None`), ...(graph.nodes.some(n=>['eventPage','eventValueChanged','eventTextCommitted','eventImage', 'eventVideo', 'eventSpine', 'eventComponentMessage'].includes(n.type))?['vn_bp_event_values=None']:[])].join(', ');
     const entries = new Set(definition?.events?.map(event => event.entryNodeId).filter(Boolean));
     const roots = [{ event: graph.nodes.find(node => node.type === 'event'), suffix: '' }, ...graph.nodes.filter(node => ['eventClick', 'eventButton', 'eventValueChanged', 'eventTextCommitted', 'eventImage', 'eventVideo', 'eventSpine', 'eventKey', 'eventTimer', 'eventPage', 'eventComponentMessage'].includes(node.type) || entries.has(node.id)).map(event => ({ event, suffix: `__${event.id}` }))];
     for (const { event, suffix } of roots) {
@@ -1314,6 +1349,7 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
   emit('    $ vn_performance_reset()');
   emit('    $ vn_actor_reset_transitions()');
   emit('    $ vn_ui_animations.clear()');
+  if (hasUiPresets) emit('    $ vn_ui_preset_playbacks.clear()');
   emit('    $ vn_parameter_flush_animations()');
   if (tracksGameLine(project)) emit('    $ vn_game_line = None');
   // Start() can carry values changed by main-menu callbacks into the story.

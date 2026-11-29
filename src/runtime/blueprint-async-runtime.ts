@@ -136,9 +136,18 @@ init python:
         else:
             vn_ui_animations = {key: value for key, value in vn_ui_animations.items() if (value.get("task") or {}).get("async") != handle}
             vn_parameter_flush_animations()
+        if "vn_ui_preset_task_end" in globals(): vn_ui_preset_task_end(handle, status == "completed", record.get("task"))
         # Mark terminal before cancelling owned children to break dependency cycles.
         vn_bp_async_finished_serial += 1
         vn_bp_async_put(handle, dict(version=1, completedOrder=vn_bp_async_finished_serial, handle=handle, serial=record["serial"], graph=record["graph"], status=status, reason=reason, outputs=dict(outputs or {}), **({"recovery": dict(record)} if reason == "unsupportedTaskVersion" else {})))
+        wait = record.get("wait") or {}
+        if status != "completed" and wait.get("kind") == "interaction" and record.get("version") == 1:
+            child = wait.get("handle")
+            if wait.get("type") == "dialog" and "vn_ui_dialog_abandon" in globals(): vn_ui_dialog_abandon(child)
+            elif wait.get("type") == "plan" and child in globals().get("vn_ui_click_runs", {}):
+                pending = vn_ui_click_runs[child]
+                if "result" not in pending: vn_ui_click_end(child, pending, "aborted", "callerClosed")
+                vn_ui_click_plan_result(child, True)
         for frame in record.get("stack", []):
             vn_bp_release_frame(frame)
         vn_bp_async_trim_results()
@@ -290,7 +299,7 @@ init python:
         return False
 
     def vn_bp_async_step(handle, now):
-        global vn_bp_frame, vn_bp_task
+        global vn_bp_frame, vn_bp_task, vn_ui_lifecycle_context
         record = vn_bp_async_tasks.get(handle)
         if not record or not vn_bp_async_active(record):
             return False
@@ -308,12 +317,20 @@ init python:
             return False
         if wait.get("kind") == "confirm" and "completion" not in wait:
             return False
+        if wait.get("kind") == "interaction":
+            if not vn_bp_async_owner_alive(record):
+                vn_bp_async_finish(handle, "cancelled", "ownerClosed")
+                return True
+            result_for = vn_ui_dialog_result if wait["type"] == "dialog" else vn_ui_click_plan_result
+            if result_for(wait["handle"]) is None: return False
         record = dict(record, status="running", wait=None, stack=list(record["stack"]), steps=record["steps"] + 1)
         if record["steps"] > 100000:
             vn_bp_async_finish(handle, "failed", "stepLimit")
             return True
         previous_frame, previous_task = vn_bp_frame, vn_bp_task
+        previous_lifecycle = globals().get("vn_ui_lifecycle_context")
         try:
+            vn_ui_lifecycle_context = record.get("lifecycle")
             if not record["stack"]:
                 record["stack"].append(vn_bp_async_new_frame(record["graph"], record["arguments"], handle))
             vn_bp_async_put(handle, record)
@@ -327,7 +344,20 @@ init python:
             # Publish before helpers create/cancel children. The frame itself is
             # then copied back; callbacks never retain an unserializable generator.
             vn_bp_async_put(handle, record)
-            if wait.get("kind") == "confirm" and entry == "__confirm":
+            if wait.get("kind") == "interaction" and entry == "__interaction":
+                result = result_for(wait["handle"], consume=True)
+                if wait["type"] == "dialog" and result["reason"] not in ("completed", "cancelled"):
+                    vn_bp_async_finish(handle, "cancelled", result["reason"])
+                    return True
+                for key in wait["outputs"]:
+                    vn_bp_capture_local("vn_bp_interaction_out_" + key + "_" + node_id, result["outputs"].get(key))
+                if wait["type"] == "dialog":
+                    vn_bp_capture_local("vn_bp_interaction_actionId_" + node_id, result.get("actionId") or "")
+                    vn_bp_capture_local("vn_bp_interaction_reason_" + node_id, result["reason"])
+                    command = ("next", ["exec_out"])
+                else:
+                    command = ("next", ["exec_out" if result["status"] == "completed" else "aborted"])
+            elif wait.get("kind") == "confirm" and entry == "__confirm":
                 result = wait["completion"]
                 for key, default in wait["defaults"].items():
                     vn_bp_capture_local("vn_bp_page_out_" + key + "_" + node_id, result["outputs"].get(key, default))
@@ -346,6 +376,9 @@ init python:
                 todo = list(command[1]) + todo
             elif op in ("next", "time", "animation", "call"):
                 todo = vn_bp_async_successors(frame["graph"], node_id, command[1]) + todo
+            elif op == "interaction":
+                todo = [(node_id, "__interaction")] + todo
+                record = dict(record, status="waiting", wait=dict(kind="interaction", type=command[1], handle=command[2], outputs=command[3]))
             elif op == "confirm":
                 todo = [(node_id, "__confirm")] + todo
                 record = dict(record, status="waiting", wait=dict(kind="confirm", ticket=__import__("uuid").uuid4().hex, message=command[1], page=command[2], inputs=command[3], defaults=command[4]))
@@ -387,6 +420,7 @@ init python:
             return True
         finally:
             vn_bp_frame, vn_bp_task = previous_frame, previous_task
+            vn_ui_lifecycle_context = previous_lifecycle
 
     def vn_bp_async_needs_tick():
         now = vn_bp_temporal_clock.get("elapsed", 0.0)

@@ -5,6 +5,19 @@
 .ui-property-control-value { display: inline-flex; box-sizing: border-box; align-items: center; gap: 6px; min-width: 0; max-width: 100%; width: 100%; min-height: 28px; padding: 4px 6px; color: var(--editor-accent); font-size: 11px; overflow-wrap: anywhere; }
 .ui-property-control-value > span { min-width: 0; }
 .ui-property-control-value.has-problem { text-decoration: underline dashed; }
+.ui-property-control-value > .ui-property-source-badge { box-sizing: border-box; display: inline-flex; align-items: baseline; gap: 4px; min-width: 0; max-width: 100%; min-height: 24px; padding: 2px 5px; border: 1px solid var(--editor-border); border-radius: 4px; background: transparent; color: var(--editor-panel-text, var(--editor-text)); font-size: 11px; text-align: left; white-space: normal; }
+.ui-property-source-badge > span { min-width: 0; overflow-wrap: anywhere; }
+.ui-property-source-badge > small { flex: none; color: var(--editor-panel-muted, var(--editor-muted)); }
+.ui-property-control-value > .ui-property-source-badge:is(:hover, [aria-expanded=true]) { border-color: var(--editor-accent); }
+.ui-property-control-value.ui-property-control-compact { width: auto; min-height: 0; padding: 0; }
+.ui-property-control-compact > .ui-property-source-badge { align-items: center; justify-content: center; width: 17px; height: 17px; min-height: 17px; padding: 0; }
+.ui-property-stack-layer, .ui-property-stack-direct { box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.ui-property-stack-direct p { margin: 4px 0; font-size: 11px; line-height: 1.5; }
+.ui-property-stack-layer > .ui-property-stack-close, .ui-property-stack-direct > button { max-width: 100%; min-height: 24px; padding-inline: 4px; font-size: 11px; }
+#root .field.field-toggle[data-ui-property-stack-open] { flex-direction: column; align-items: stretch; }
+.ui-inspector :is(.ui-inspector-transform, .ui-rect-transform-grid) > [data-ui-property-stack-open],
+.ui-inspector .ui-layout-property-grid > .ui-layout-property-field:has(> [data-ui-property-stack-open]) { grid-column: 1 / -1; }
+.ui-inspector .ui-rect-transform-row:has([data-ui-property-stack-open]) { grid-template-columns: minmax(0, 1fr); }
 .ui-inspector .ui-design-property-control:has(> [data-ui-property-bound="true"]) > .ui-design-reset,
 .ui-inspector .ui-design-property:has(> .ui-design-property-control > [data-ui-property-bound="true"]) > .ui-design-source,
 .ui-inspector .ui-layout-property-field:has(> [data-ui-property-bound="true"]) > .ui-layout-reset { display: none; }

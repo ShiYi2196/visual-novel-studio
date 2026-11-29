@@ -122,6 +122,7 @@ export class BlueprintViewCache {
       const keys = new Set<string>(['@metadata']);
       if (node.type === 'confirmMessage') keys.add('ui');
       else if (node.type === 'makeUiTransform' || simpleNodes.has(node.type) || isBlueprintNumericType(node.type)) { /* No project-wide controls. */ }
+      else if (node.type === 'playUiAnimationPreset') keys.add('ui');
       else if (uiNodes.has(node.type)) { keys.add('ui'); keys.add('variables'); keys.add('playerPreferenceSettings'); keys.add('playerDefaults'); }
       else if (node.type === 'getVariable' || node.type === 'setVariable') { keys.add('variables'); keys.add('ui'); }
       else if (node.type === 'getPlayerPreference' || node.type === 'setPlayerPreference') { keys.add('characters'); keys.add('playerPreferenceSettings'); keys.add('playerDefaults'); }

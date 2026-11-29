@@ -4,8 +4,17 @@
  * What the shapes say about a project lives in `project-references.ts`.
  */
 import type { ReferenceKind } from './project-references';
+import { isBuiltinUiAnimationPresetId } from './ui-animation-preset-schema';
 
 export type ReferencePath = readonly (string | number)[];
+export interface ReferenceOwner { kind: 'page' | 'graph' | 'uiClickPlan'; id: string }
+export interface InteractionNodeContract { type: 'runClickPlan' | 'openDataDialog' | 'finishDataDialog'; owner: ReferenceOwner }
+export interface InteractionReferenceScope {
+  planId?: string; graphId?: string; pages?: readonly string[]; planPages?: readonly string[];
+  variableWrite?: boolean;
+  producerAt?(id: string, path: ReferencePath): ReferenceOwner | undefined;
+  nodes?: ReadonlyMap<string, InteractionNodeContract>;
+}
 export interface FoundReference {
   kind: ReferenceKind;
   id: string;
@@ -16,6 +25,8 @@ export interface FoundReference {
   key?: true;
   /** The use changes what it names. */
   writes?: true;
+  owner?: ReferenceOwner;
+  possibleOwners?: readonly ReferenceOwner[];
   /** Rewrites the stored identity in place. Record keys and values inside encoded text are handled by the walk. */
   replace(id: string): void;
 }
@@ -30,6 +41,11 @@ export interface ReferenceContext {
   gamePresetPage?(id: string): string | undefined;
   pageInputType?(pageId: string, id: string): string | undefined;
   pageOutputType?(pageId: string, id: string): string | undefined;
+  clickPlanPort?(planId: string, direction: 'inputs' | 'outputs', id: string): { type: string; itemType?: string } | undefined;
+  clickPlanPages?(planId: string): readonly string[];
+  interactionVariableWrite?(kind: 'module' | 'planInput' | 'planOutput', id: string, portId: string): boolean;
+  installationContext?(installation: unknown, context: ReferenceContext): ReferenceContext;
+  interactionScope?: InteractionReferenceScope;
   gamePresetField?(presetId: string, inputId: string): { widget?: string; columns?: readonly { key: string; type: string }[] } | undefined;
 }
 export type ReferenceVisitor = (found: FoundReference) => void;
@@ -72,9 +88,27 @@ export const lazy = (shape: () => ReferenceShape): ReferenceShape => {
   return { t: 'lazy', shape: () => built ??= shape() };
 };
 export const none = (reason: string): ReferenceShape => ({ t: 'none', reason });
+export function withReferenceContext(shape: ReferenceShape, derive: (value: unknown, path: ReferencePath, context: ReferenceContext) => ReferenceContext): ReferenceShape {
+  return { t: 'custom', shape, manual: true, visit(value, path, walk, replace) {
+    visitShape(shape, value, path, { ...walk, context: derive(value, path, walk.context) }, replace);
+  } };
+}
+export function ownedIdentity(kind: ReferenceKind, owners: (context: ReferenceContext) => readonly ReferenceOwner[], role: 'define' | 'use' = 'use', write = false): ReferenceShape {
+  const shape = role === 'define' ? define(kind) : write ? writes(kind) : use(kind);
+  return { t: 'custom', shape, manual: true, visit(value, path, walk, replace) {
+    const addresses = owners(walk.context);
+    visitShape(shape, value, path, { ...walk, visit: found => walk.visit(addresses.length === 1 ? { ...found, owner: addresses[0] }
+      : addresses.length > 1 ? { ...found, possibleOwners: addresses } : found) }, replace);
+  } };
+}
 export const pageAddress: ReferenceShape = { t: 'page' };
 /** A page chosen in a blueprint. Older nodes may hold a menu screen's name instead, so only a declared custom page counts. */
 export const pageValue: ReferenceShape = { t: 'page', known: true };
+export const uiAnimationPresetAddress: ReferenceShape = { t: 'custom', shape: use('uiAnimationPreset'), manual: true, visit(value, path, walk, replace) {
+  if (typeof value !== 'string' || !value) return;
+  if (isBuiltinUiAnimationPresetId(value)) walk.visit({ kind: 'builtinUiAnimationPreset', id: value, role: 'use', path, replace() {} });
+  else visitShape(use('uiAnimationPreset'), value, path, walk, replace);
+} };
 export const stageObjectAddress: ReferenceShape = { t: 'custom', visit(value, path, walk, replace) {
   if (typeof value !== 'string') return;
   const visual = value.match(/^stage:visual:([a-z][a-z0-9_]{0,63})$/);
@@ -126,8 +160,12 @@ function walkShape(shape: ReferenceShape, value: unknown, path: ReferencePath, w
       if (!renamed.size) return;
       // Rebuild in the original order so a renamed key keeps its place.
       const entries = Object.entries(value).map(([key, item]) => [renamed.get(key) ?? key, item] as const);
+      if (new Set(entries.map(([key]) => key)).size !== entries.length) throw new Error(`重命名会覆盖 ${path.join('.')} 中已有的同名项目。`);
       for (const key of Object.keys(value)) delete value[key];
-      for (const [key, item] of entries) value[key] = item;
+      for (const [key, item] of entries) {
+        if (key === '__proto__') Object.defineProperty(value, key, { value: item, enumerable: true, writable: true, configurable: true });
+        else value[key] = item;
+      }
       return;
     }
     case 'json': {
@@ -174,9 +212,21 @@ export function collectReferences(value: unknown, shape: ReferenceShape, context
   return found;
 }
 
+function copyDocumentTree(value: unknown, ancestors: WeakSet<object>): unknown {
+  if (!value || typeof value !== 'object') return value;
+  const array = Array.isArray(value);
+  if (!array && Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null) return structuredClone(value);
+  if (ancestors.has(value)) throw new Error('引用数据包含循环对象，不能保存或复制。');
+  ancestors.add(value);
+  const result = array ? (value as unknown[]).map(item => copyDocumentTree(item, ancestors))
+    : Object.fromEntries(Object.entries(value).map(([key, item]) => [key, copyDocumentTree(item, ancestors)]));
+  ancestors.delete(value);
+  return result;
+}
+
 /** Returns a copy of `value` in which each identity `rewrite` answers for has its new name. */
 export function rewriteReferences<T>(value: T, shape: ReferenceShape, rewrite: (found: CollectedReference) => string | undefined, context: ReferenceContext = {}): T {
-  const copy = structuredClone(value);
+  const copy = copyDocumentTree(value, new WeakSet()) as T;
   // Each stored identity is visited once, so a new name is never mistaken for an old one.
   visitReferences(copy, shape, found => {
     const { replace, ...described } = found;

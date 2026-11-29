@@ -4,6 +4,7 @@ import { projectUiObjectComponents } from '../core/ui-object-projection';
 import { uiPropertyApplies } from '../core/ui-properties';
 import { isUiPageMedia } from '../core/ui-page-media';
 import { pythonLiteral } from './literals';
+import { usesUiAnimationPresets } from './ui-animation-preset-runtime';
 
 /** Registered before screen parsing; mutations only happen in the event phase. */
 export const uiLayoutEarly = `    class VnUiLayoutChildren(renpy.display.layout.MultiBox):
@@ -54,6 +55,7 @@ export const uiLayoutEarly = `    class VnUiLayoutChildren(renpy.display.layout.
 `;
 
 export function createUiLayoutRuntime(project: Project): string {
+  const presets = usesUiAnimationPresets(project);
   const components = projectUiObjectComponents(declaredUiComponents(project).filter(component => !isUiPageMedia(component))).filter(component => uiPropertyApplies(component, 'visible', project));
   const owners = new Map(project.ui.customPages.flatMap(page => page.components.map(c => [c.id, page.id] as const)));
   const pageFor = (c: (typeof components)[number]) => c.page === 'custom' ? owners.get(c.id)! : 'ui:' + c.page;
@@ -133,9 +135,12 @@ export function createUiLayoutRuntime(project: Project): string {
         mode = vn_ui_layout_meta[component_id].get("saveMode")
         return not mode or renpy.get_screen(mode) is not None
 
-    def vn_ui_layout_resolve(identities=None, get=None):
+${presets ? `    def vn_ui_layout_resolve(identities=None, get=None):
+        return vn_ui_preset_render_layout(identities, get)
+
+` : ''}    def ${presets ? 'vn_ui_layout_measure' : 'vn_ui_layout_resolve'}(identities=None, get=None):
         from math import sin, cos, pi, floor
-        get = get or vn_ui_get
+        get = get or ${presets ? 'vn_ui_preset_display' : 'vn_ui_get'}
         identities = list(identities) if identities is not None else [identity for page in vn_ui_layout_pages.values() for identity in page]
         ids, children, layouts = set(identities), {}, {}
         for identity in identities:
@@ -215,12 +220,12 @@ export function createUiLayoutRuntime(project: Project): string {
         identities = [identity for page in pages for identity in vn_ui_layout_pages.get(page, ())]
         return vn_ui_layout_resolve(identities, get) if identities else {}
 
-    def vn_ui_layout_row(component_id):
+    def vn_ui_layout_row(component_id, get=None):
         page = vn_ui_component_pages.get(component_id)
         identities = vn_ui_layout_pages.get(page, ())
         if component_id not in identities:
             raise Exception("组件不属于当前活动页面方案，无法读取画面布局；请明确选择所属方案。")
-        return vn_ui_layout_resolve(identities)[component_id]
+        return vn_ui_layout_resolve(identities, get)[component_id]
 
     def vn_ui_layout_observe(component_id, prop, rows=None):
         row = rows[component_id] if rows is not None else vn_ui_layout_row(component_id)

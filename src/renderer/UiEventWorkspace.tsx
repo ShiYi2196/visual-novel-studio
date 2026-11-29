@@ -2,6 +2,7 @@ import { PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, RotateC
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { defaultUiEventLayout, editorLayoutEvent, editorLayoutKeys, readUiEventLayout, uiEventLayoutBounds, uiEventWorkspaceWidths, writeUiEventLayout, type EditorLayoutState } from '../core/editor-layout';
 import './ui-event-workspace.css';
+import { useUiEventSidebar, type UiPageSectionFocus } from './UiEventSidebar';
 
 export interface UiEventWorkspaceProps {
   directory: ReactNode;
@@ -58,6 +59,13 @@ export function UiEventWorkspace({ directory, canvas, details, directoryScroll, 
   };
   const directoryVisible = narrow ? drawer === 'directory' : !layout.directoryCollapsed;
   const propertiesVisible = narrow ? drawer === 'properties' : !layout.propertiesCollapsed;
+  const sectionRequest = useUiEventSidebar()?.sectionFocus, revealedRequest = useRef<UiPageSectionFocus | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (sectionRequest === undefined || revealedRequest.current === sectionRequest || !extent) return;
+    revealedRequest.current = sectionRequest;
+    if (narrow) setDrawer('directory');
+    else setLayout(previous => !previous.directoryCollapsed && !previous.propertiesCollapsed ? previous : { ...previous, directoryCollapsed: false, propertiesCollapsed: false });
+  }, [sectionRequest, narrow, extent]);
 
   useLayoutEffect(() => {
     const element = root.current;

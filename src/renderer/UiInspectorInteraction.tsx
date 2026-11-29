@@ -9,11 +9,13 @@ import { uiPropertyControlFor } from '../core/ui-property-control';
 import { uiRepeatDataProblem, uiRepeatSiblings, uiRepeatSource } from '../core/ui-repeat';
 import { gameListEntry } from '../core/game-data';
 import { requireProjectFormat, uiConfirmationProjectFormat } from '../core/project-format';
-import { ensureUiInspectorEvent, uiConditionDescription, uiInspectorControlEvents, uiInspectorPageId, type UiInspectorControlEvent } from '../core/ui-inspector-interaction';
+import { ensureUiInspectorEvent, uiConditionDescription, uiInspectorControlEvents, uiInspectorInteractionSummary as legacyInteractionSummary, uiInspectorPageId, type UiInspectorControlEvent } from '../core/ui-inspector-interaction';
 import { uiPageFlowEvents } from '../core/ui-page-flow';
 import { preferenceInfo } from '../core/preferences';
 import { uiHasInteractionSounds } from '../core/ui-sound';
 import { uiClickExecutionSteps } from '../core/ui-component-click-order';
+import { uiButtonClickPlan } from '../core/ui-click-steps';
+import { UiClickSteps } from './UiClickSteps';
 import { UiInteractionSoundGroup } from './UiButtonBehaviorFields';
 import { ConditionEditor, Field } from './components';
 import { UiPreferenceFields } from './PlayerPreferences';
@@ -25,7 +27,11 @@ import type { AssetUrl } from './StageEditor';
 import type { UiPageControllerLink } from './UiPageControllerInspector';
 import './ui-control-authoring.css';
 
-export { uiInspectorInteractionSummary } from '../core/ui-inspector-interaction';
+export function uiInspectorInteractionSummary(project: Project, component: UiComponent, pageId?: string, includeVisibility = true) {
+  const stack = component.kind === 'button' && uiButtonClickPlan(project.ui, component);
+  return stack ? stack.mount.enabled === false ? '点击步骤已停用' : stack.plan ? `点击步骤 · ${stack.plan.steps.length} 步` : '点击步骤引用失效'
+    : legacyInteractionSummary(project, component, pageId, includeVisibility);
+}
 
 type OpenGraph = (graphId: string, nodeId?: string) => void;
 const flowExitChoices = '按钮流程图出口 自动判断 公开为流程图出口 只在页面内部使用';
@@ -40,6 +46,7 @@ export function UiInspectorInteraction({ project, component, pageId, edit, commi
   compact?: boolean; extraSecondary?: ReactNode;
 }) {
   const [notice, setNotice] = useState('');
+  const [revealSteps, setRevealSteps] = useState(0);
   useEffect(() => setNotice(''), [component.id, pageId]);
   const owner = uiInspectorPageId(project, component, pageId);
   const sounds = uiHasInteractionSounds(component) && <UiInteractionSoundGroup key={JSON.stringify([project.id, project.ui.activeInstanceId, owner, component.id])} project={project} component={component} edit={edit} assetUrl={assetUrl} />;
@@ -57,8 +64,18 @@ export function UiInspectorInteraction({ project, component, pageId, edit, commi
   const extraEvents = events.filter(event => event.type === 'eventButton');
   const actionGroups = uiActionGroups(project, component, owner), actions = actionGroups.flatMap(group => group.actions);
   const actionInfo = component.action && uiActionInfo[component.action];
+  const clickAttachment = button ? uiButtonClickPlan(project.ui, component) : undefined;
+  const hasClickSteps = !!clickAttachment;
   const clickOrder = useMemo(() => owner && button ? uiClickExecutionSteps(project, owner, component.id) : [], [project, owner, button, component.id]);
   const clickSteps = clickOrder.length;
+  const revealClickSteps = (target: HTMLElement) => {
+    const summary = target.closest('.ui-inspector-click')?.querySelector<HTMLElement>('.ui-click-steps-group > summary');
+    setRevealSteps(version => version + 1);
+    requestAnimationFrame(() => {
+      summary?.scrollIntoView({ block: 'nearest' });
+      summary?.focus({ preventScroll: true });
+    });
+  };
   const openEvent = (event: UiInspectorControlEvent, independent = false) => {
     if (!owner || !onOpenGraph) return;
     try {
@@ -99,7 +116,8 @@ export function UiInspectorInteraction({ project, component, pageId, edit, commi
         {(component.action || component.blueprintId || component.events?.beforeClick || component.events?.onClick || component.events?.onShow || component.scriptBehaviors?.length || component.shortcut) && <p role="alert">本行按钮仍有普通动作或蓝图，请先移除这些旧绑定；它们不能作为每行独立操作执行。</p>}
         {(component.action || component.blueprintId || component.events || component.scriptBehaviors?.length || component.shortcut) && <button type="button" className="small-button" onClick={() => edit(target => { delete target.action; delete target.blueprintId; delete target.events; delete target.scriptBehaviors; delete target.shortcut; }, { separate: true })}>清除本行按钮的普通动作与挂载</button>}
       </div> : <div className="ui-inspector-click" role="group" aria-label="点击操作">
-      {!actionDriven && <><Field label="点击动作" hint={actionInfo ? actions.includes(component.action!) ? actionInfo.description : '原动作已保留，当前页面不可用。请选择其他动作，或恢复相应页面。' : '选择内置动作，或添加下方的点击事件执行自定义蓝图。'}><select aria-label="点击动作" value={component.action ?? ''} onChange={event => edit(target => {
+      {clickAttachment && <div className="ui-click-steps-active-summary"><span>点击动作</span><button type="button" className="text-button" onClick={event => revealClickSteps(event.currentTarget)}>{clickAttachment.mount.enabled === false ? '步骤已停用' : clickAttachment.plan ? '由步骤堆栈接管' : '步骤引用失效'}</button></div>}
+      {!actionDriven && !hasClickSteps && <><Field label="点击动作" hint={actionInfo ? actions.includes(component.action!) ? actionInfo.description : '原动作已保留，当前页面不可用。请选择其他动作，或恢复相应页面。' : '选择内置动作，或添加下方的点击事件执行自定义蓝图。'}><select aria-label="点击动作" value={component.action ?? ''} onChange={event => edit(target => {
         target.action = event.target.value as UiComponent['action'] || undefined;
         if (target.action === 'setPlayerPreference') { target.preference ??= 'musicVolume'; target.preferenceValue ??= preferenceInfo(project, target.preference).initial; delete target.parameterId; }
       }, { separate: true })}>
@@ -112,22 +130,29 @@ export function UiInspectorInteraction({ project, component, pageId, edit, commi
       <UiPreferenceFields project={project} component={component} edit={edit} assetUrl={assetUrl} section="interaction" onParameter={onParameter} />
       </>}
       {primaryEvents.length > 0 && <div className="ui-inspector-events" aria-label="控件事件">{primaryEvents.map(eventRow)}</div>}
+      {owner && !recordList && <UiClickSteps key={JSON.stringify([project.id, project.ui.activeInstanceId, owner, component.id])} project={project} component={component} pageId={owner} commit={commit} attachment={clickAttachment}
+        blocked={actionDriven} revealOn={revealSteps ? `${component.id}:${revealSteps}` : undefined} onOpenDefinition={onOpenDefinition ?? onOpenGraph} onOpenEventGraph={onOpenGraph} />}
       {(clickSteps > 1 || clickOrder.some(step => step.source !== 'action' || step.graphId)) && <UiPropertyGroup id="interaction-click-order" className="ui-inspector-click-order" title="点击执行顺序" summary={clickSteps + ' 项'} searchKeywords="按钮执行顺序 自定义组件 页面逻辑 点击事件 绑定事件 主操作 页面接入">
-        <ol aria-label="按钮执行顺序">{clickOrder.map(step => <li key={step.id} data-click-source={step.source}>
-          <span>{{ component: '自定义组件', beforeClick: '页面接入', event: '点击事件', callback: '绑定事件', action: '主操作', pageLogic: '页面逻辑' }[step.source]}：</span>
-          <button type="button" className="text-button" aria-label={`编辑：${step.label}`} disabled={step.graphId ? step.instanceId ? !onOpenDefinition : !onOpenGraph : step.ownerId ? !onSelectComponent : step.source !== 'action'} onClick={event => {
-            if (step.graphId) (step.instanceId ? onOpenDefinition : onOpenGraph)?.(step.graphId, step.nodeId);
-            else if (step.ownerId) onSelectComponent?.(step.ownerId);
-            else event.currentTarget.closest('.ui-inspector-interaction')?.querySelector<HTMLSelectElement>('select[aria-label="点击动作"]')?.focus();
-          }}>{step.label}</button>
-          {step.ownerName && <small>所在对象：{step.ownerName}</small>}
-          {step.inactive && <small>{step.inactive}{step.source === 'pageLogic' ? `；执行原操作：${step.fallback ?? '无操作'}` : ''}</small>}
-        </li>)}</ol>
+        <ol aria-label="按钮执行顺序">{clickOrder.map(step => {
+          const graphOpener = step.instanceId ? onOpenDefinition : onOpenGraph;
+          const canOpen = step.graphId ? !!graphOpener : step.ownerId ? !!onSelectComponent : step.source === 'action' || step.source === 'clickPlan';
+          return <li key={step.id} data-click-source={step.source}>
+            <span>{{ component: '自定义组件', beforeClick: '页面接入', event: '点击事件', callback: '绑定事件', action: '主操作', pageLogic: '页面逻辑', clickPlan: '点击步骤' }[step.source]}：</span>
+            <button type="button" className="text-button" aria-label={`编辑：${step.label}`} disabled={!canOpen} onClick={event => {
+              if (step.graphId) graphOpener?.(step.graphId, step.nodeId);
+              else if (step.ownerId) onSelectComponent?.(step.ownerId);
+              else if (step.source === 'clickPlan') revealClickSteps(event.currentTarget);
+              else event.currentTarget.closest('.ui-inspector-interaction')?.querySelector<HTMLSelectElement>('select[aria-label="点击动作"]')?.focus();
+            }}>{step.label}</button>
+            {step.ownerName && <small>所在对象：{step.ownerName}</small>}
+            {step.inactive && <small>{step.inactive}{step.source === 'pageLogic' ? `；执行原操作：${step.fallback ?? '无操作'}` : ''}</small>}
+          </li>;
+        })}</ol>
         <p className="muted ui-field-help">按顺序开始执行；含等待或打开页面的事件仍遵守其原有流程。</p>
       </UiPropertyGroup>}
-      {!actionDriven && clickSteps > 1 && handlers.some(handler => handler.source === 'event' || handler.source === 'callback') && component.action && actions.includes(component.action) && <p className="ui-click-action-description">点击事件先执行，再执行上方动作；事件关闭页面或中断流程时，后续动作不再执行。可展开“点击执行顺序”查看。</p>}
+      {!actionDriven && !hasClickSteps && clickSteps > 1 && handlers.some(handler => handler.source === 'event' || handler.source === 'callback') && component.action && actions.includes(component.action) && <p className="ui-click-action-description">点击事件先执行，再执行上方动作；事件关闭页面或中断流程时，后续动作不再执行。可展开“点击执行顺序”查看。</p>}
       </div>}
-      <UiConfirmBeforeClick key={component.id} project={project} component={component} edit={edit} />
+      {(!hasClickSteps || component.confirmBeforeClick) && <UiConfirmBeforeClick key={component.id} project={project} component={component} edit={edit} clickSteps={hasClickSteps} />}
       {!compact && sounds}
     </>}
     {!button && <UiPreferenceFields project={project} component={eventComponent} edit={edit} assetUrl={assetUrl} section="interaction" onParameter={onParameter} controllerDriven={!!controlledInput} />}

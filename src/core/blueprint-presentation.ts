@@ -1,4 +1,5 @@
 import { isBlueprintNumericType } from './blueprint-numeric';
+import { isInteractionBlueprintNode } from './blueprint-interaction';
 import type { BlueprintNode, BlueprintPin } from './model';
 import { uiProperties, type UiProperty } from './ui-properties';
 import { playerPreferences, type PlayerPreference } from './preferences';
@@ -11,6 +12,7 @@ export function blueprintComparisonOperations(type: BlueprintPin['dataType']): R
 export type BlueprintNodeFamily = 'event' | 'value' | 'module' | 'action' | 'annotation';
 export function blueprintNodePresentation(node: BlueprintNode): { family: BlueprintNodeFamily; compact: boolean } {
   if (node.type === 'uiComponentRoute') return { family: 'action', compact: false };
+  if (isInteractionBlueprintNode(node.type)) return { family: node.type === 'runClickPlan' ? 'module' : 'action', compact: false };
   const family: BlueprintNodeFamily = node.type === 'comment' ? 'annotation' : node.type.startsWith('event') ? 'event' : ['callFunction', 'callMacro', 'startTask', 'debounce', 'waitTask'].includes(node.type) ? 'module' : node.pins.every(pin => pin.dataType !== 'exec') ? 'value' : 'action';
   return { family, compact: family === 'value' && (isBlueprintNumericType(node.type) || ['not', 'and', 'or', 'xor', 'math', 'compare', 'select', 'selectByKey', 'literal'].includes(node.type)) };
 }
@@ -45,7 +47,8 @@ export function blueprintNumericPresentation(node: BlueprintNode, pinId: string)
   if (node.type === 'camera' && pinId === 'zoom') return { min: .01, unit: '倍' };
   if (node.type === 'camera' && pinId === 'rotation') return { unit: '°' };
   if (node.type === 'setSpineSpeed' && pinId === 'speed') return { min: uiProperties.spineSpeed.min, max: uiProperties.spineSpeed.max, step: .1, unit: uiProperties.spineSpeed.unit };
-  if (node.type === 'playUiAnimation' && pinId === 'speed') return { unit: '倍' };
+  if (node.type === 'playUiAnimationPreset' && pinId === 'duration') return { min: -1, step: .05, unit: '秒' };
+  if ((node.type === 'playUiAnimation' || node.type === 'playUiAnimationPreset') && pinId === 'speed') return { unit: '倍' };
   if (node.type === 'playUiAnimation' && pinId === 'loops') return { unit: '次', step: 1 };
   if (node.type === 'shake' && pinId === 'amplitude') return { unit: '画面比例' };
   if (node.type === 'showCharacter' && pinId === 'scale') return { step: .05 };

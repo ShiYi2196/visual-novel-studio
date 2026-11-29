@@ -15,6 +15,8 @@
 .ui-event-event-row button { flex-shrink: 0; }
 .ui-event-event-row > small { flex-basis: 100%; color: var(--editor-muted); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
 .ui-event-detail-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.ui-event-library .ui-event-preset-actions { display: flex; align-items: start; flex-wrap: wrap; gap: 4px; }
+.ui-event-library .ui-event-preset-actions button { white-space: normal; max-width: 100%; }
 .ui-event-detail-help { margin-top: 8px; color: var(--muted); font-size: 12px; }
 .ui-event-detail-help summary { cursor: pointer; }
 .ui-event-detail-body .ui-parameter-bindings { margin: 0; padding: 0; border: 0; }

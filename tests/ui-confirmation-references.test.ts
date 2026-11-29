@@ -218,12 +218,13 @@ test('旧式默认确认节点可单独分享；同工程跨页粘贴不静默�
   assert.match(uiObjectRemovalProblem(project, windowRootId) ?? '', /仍引用/);
 });
 
-test('新工程的系统确认页分享时保留完整布局、基础接口和动效窗口，但不填充主题背景', () => {
+test('新工程的系统确认页分享时保留窗口控制器和基础接口，不填充主题背景或旧版动效', () => {
   const project = createAuthoringProject('原生确认');
   project.ui.background = '#765432';
   const content = selfContainedPage(project, undefined, 'messageBox');
   assert.equal(content.settings.background, undefined);
-  assert.ok(content.components.some(component => component.id === content.settings.dialogMotion?.windowId && component.objectRoot && component.controller));
+  assert.equal(content.settings.dialogMotion, undefined);
+  assert.ok(content.components.some(component => component.name === '弹窗窗口' && component.objectRoot && component.controller?.routes.some(route => route.kind === 'pageInput' && route.parameterId === 'message')));
   assert.deepEqual(content.pageInterface?.inputs.map(port => port.id), ['message']);
   assert.deepEqual(content.pageInterface?.outputs.map(port => port.id), ['confirmed']);
   const built = buildExtension(project, { pages: ['messageBox'], blueprints: [] }, metadata, {});

@@ -7,6 +7,7 @@ import { createUiImageRuntime, uiImageDefaults } from './ui-image-runtime';
 import { createUiControlRuntime } from './ui-control-runtime';
 import { createUiAnimationRuntime } from './ui-animation-runtime';
 import { createUiPropertyControlRuntime } from './ui-property-control-runtime';
+import { usesUiValueStackRuntime } from './ui-value-stack-runtime';
 import { createUiComponentStateRuntime } from './ui-component-state-runtime';
 import { uiPropertyBatchRuntime } from './ui-property-batch-runtime';
 import { declaredUiComponents, effectiveUiComponents, effectiveUiTheme, type Project, type UiComponent, type UiSkin } from '../core/model';
@@ -37,6 +38,7 @@ export function uiSkinData(project: Project, source?: UiSkin) {
 
 /** A native Ren'Py button with an actual held mouse state and release cancellation. */
 export function createUiRuntime(project: Project, detachedMaster = false): string {
+  const valueStacks = usesUiValueStackRuntime(project);
   project = { ...project, ui: effectiveUiTheme(project.ui) };
   const stageObjects = project.minigames.some(game => game.stageObjects?.length);
   const pages = Object.fromEntries([...new Set([...Object.keys(project.ui.pages ?? {}), 'history'])].map(page => [page, {
@@ -446,10 +448,10 @@ init python:
             sound = vn_bp_optional_asset(vn_ui_get(component_id, "hoverSound"), "audio")
         vn_ui_feedback_play(sound, component_id, "hoverSound")
 
-    def vn_ui_play_click(component_id):
+    def vn_ui_play_click(component_id${valueStacks ? ', get=None' : ''}):
         if "clickSound" not in vn_ui_allowed_properties.get(component_id, ()):
             return
-        sound = vn_bp_optional_asset(vn_ui_get(component_id, "clickSound"), "audio")
+        sound = vn_bp_optional_asset(${valueStacks ? '(get or vn_ui_get)' : 'vn_ui_get'}(component_id, "clickSound"), "audio")
         vn_ui_feedback_play(sound, component_id, "clickSound")
 
     vn_ui_defaults = ${pythonLiteral(uiDefaults)}
@@ -474,26 +476,29 @@ ${conditions}
     vn_ui_condition_definitions = ${pythonLiteral(Object.fromEntries(components.map(c => [c.id, { visible: c.visible === false ? false : c.visibleWhen, enabled: c.disabled ? false : c.enabledWhen, selected: c.selectedWhen }])))}
 
 ${createUiControllerPagePortRuntime(components)}
-    def vn_ui_transform_property(component_id, property):
+    def vn_ui_transform_property(component_id, property, owner=None):
         binding = vn_ui_transform_inputs.get(component_id)
         field = vn_ui_transform_properties.get(property) if binding else None
         if field is None:
             return None
-        transform = vn_ui_interface_live_transform(binding["pageId"], binding["parameterId"])
+        transform = vn_ui_interface_live_transform(binding["pageId"], binding["parameterId"]) if owner is None else vn_ui_interface_live_transform(binding["pageId"], binding["parameterId"], owner)
         return transform.get(field) if transform is not None else None
 
-    def vn_ui_get(component_id, property, fallback=None, raw_layout=False):
+    def vn_ui_get(component_id, property, fallback=None, raw_layout=False, owner=None):
         if component_id not in vn_ui_defaults or property not in vn_ui_property_types:
             raise Exception("蓝图引用的组件或属性不存在，请重新选择。")
         if property not in vn_ui_allowed_properties[component_id]:
             raise Exception("此组件不支持所选属性；文字用于固定文字与按钮，允许玩家操作用于按钮和设置控件，选中用于按钮。")
         if (property in vn_ui_layout_fields or property in vn_ui_layout_observations) and vn_ui_layout_meta[component_id]["version"] != 1:
             raise Exception("控件布局版本暂不支持；请在编辑器明确恢复原始布局数据。")
-        linked = vn_ui_controller_page_display(component_id, property)
+        linked = vn_ui_controller_page_display(component_id, property) if owner is None else vn_ui_controller_page_display(component_id, property, owner)
         if linked is not None:
             return linked
         if not raw_layout and property in vn_ui_layout_observations:
-            return vn_ui_layout_observe(component_id, property)
+${valueStacks ? `            if owner is not None:
+                row = vn_ui_layout_row(component_id, __import__("functools").partial(globals().get("vn_ui_preset_display", vn_ui_get), owner=owner))
+                return vn_ui_layout_observe(component_id, property, {component_id: row})
+` : ''}            return vn_ui_layout_observe(component_id, property)
         if property in ("spineAnimation", "spineStatus", "spinePlaying", "spinePaused", "spinePosition", "spineDuration", "spineDurationKnown", "spineProgress", "spineError"):
             return vns_spine.get(component_id, property)
         if property in ("videoStatus", "videoPlaying", "videoPaused", "videoPosition", "videoDuration", "videoDurationKnown", "videoProgress", "videoError", "videoCanSeek"):
@@ -503,10 +508,10 @@ ${createUiControllerPagePortRuntime(components)}
         if property in ("hovered", "pressed"):
             return vn_ui_button_observation(component_id, property)
         if component_id in vn_ui_controls and property in ("numberValue", "stringValue", "booleanValue", "normalizedValue", "minimum", "maximum", "step", "sourceMinimum", "sourceMaximum", "sourceStep", "optionCount", "optionIndex", "optionLabel", "focused"):
-            return vn_ui_control_property(component_id, property)
-        control = vn_ui_property_control(component_id, property)
+            return vn_ui_control_property(component_id, property${valueStacks ? ', owner' : ''})
+        control = vn_ui_property_control(component_id, property${valueStacks ? ', vn_ui_value_stack_explicit_get(owner) if owner is not None else None' : ''})
         if control is not None:
-            return vn_ui_property_control_read(component_id, property, control)
+            return vn_ui_property_control_read(component_id, property, control${valueStacks ? ', owner=owner, strict=False' : ''})
         # Most fields use their authored defaults. Avoid allocating rollback-
         # tracked empty dictionaries/lists for every property of every control.
         override = vn_ui_overrides.get(component_id)
@@ -514,16 +519,16 @@ ${createUiControllerPagePortRuntime(components)}
             return override[property]
         fallbacks = vn_ui_property_fallbacks.get(component_id)
         for inherited in fallbacks.get(property, ()) if fallbacks else ():
-            inherited_control = vn_ui_property_control(component_id, inherited)
+            inherited_control = vn_ui_property_control(component_id, inherited${valueStacks ? ', vn_ui_value_stack_explicit_get(owner) if owner is not None else None' : ''})
             if inherited_control is not None:
-                return vn_ui_property_control_read(component_id, inherited, inherited_control)
+                return vn_ui_property_control_read(component_id, inherited, inherited_control${valueStacks ? ', owner=owner, strict=False' : ''})
             if override and inherited in override:
                 return override[inherited]
 ${Object.keys(transformInputs).length ? `        if component_id in vn_ui_transform_inputs:
-            transformed = vn_ui_transform_property(component_id, property)
+            transformed = vn_ui_transform_property(component_id, property, owner)
             if transformed is not None:
                 return transformed
-` : ''}        if property == "spineSkin" and vn_ui_get(component_id, "spineAsset") != vn_spine_components[component_id].get("assetId"):
+` : ''}        if property == "spineSkin" and vn_ui_get(component_id, "spineAsset"${valueStacks ? ', owner=owner' : ''}) != vn_spine_components[component_id].get("assetId"):
             return ""
         if fallback is not None:
             return fallback
@@ -557,42 +562,45 @@ ${Object.keys(transformInputs).length ? `        if component_id in vn_ui_transf
             raise Exception("此组件不支持所选属性。")
         return vn_ui_defaults[component_id][property]
 
-    def vn_ui_bound_display(component_id, source):
+    def vn_ui_bound_display(component_id, source, get=None):
+        get = get or vn_ui_get
         override = vn_ui_overrides.get(component_id, {})
-        return vn_ui_literal(vn_ui_get(component_id, "text")).replace("[", "[[") if "text" in override or vn_ui_property_control(component_id, "text") is not None else source
+        return vn_ui_literal(get(component_id, "text")).replace("[", "[[") if "text" in override or vn_ui_property_control(component_id, "text", get) is not None else source
 
-    def vn_ui_font(component_id):
-        return vn_bp_optional_asset(vn_ui_get(component_id, "font"), "font") or "fonts/SourceHanSansLite.ttf"
+    def vn_ui_font(component_id, get=None):
+        return vn_bp_optional_asset((get or vn_ui_get)(component_id, "font"), "font") or "fonts/SourceHanSansLite.ttf"
 
-    def vn_ui_font_size(component_id, height):
-        return max(12, min(int(vn_ui_get(component_id, "fontSize")), int(height * .7)))
+    def vn_ui_font_size(component_id, height, get=None):
+        return max(12, min(int((get or vn_ui_get)(component_id, "fontSize")), int(height * .7)))
 
-    def vn_ui_skin(component_id, source, image=False):
+    def vn_ui_skin(component_id, source, image=False, get=None):
+        get = get or vn_ui_get
         skin = dict(source)
         if image:
-            skin["idle"] = vn_bp_optional_asset(vn_ui_get(component_id, "image"), "image")
-            skin["fit"] = vn_ui_get(component_id, "imageFit")
-            skin["imageIds"] = dict(vn_ui_images[component_id]["states"], idle=vn_ui_get(component_id, "image"))
-            skin["imageEffects"] = {field: vn_ui_get(component_id, prop) for prop, field in (("imageCropX", "cropX"), ("imageCropY", "cropY"), ("imageCropWidth", "cropWidth"), ("imageCropHeight", "cropHeight"), ("imageFlipX", "flipX"), ("imageFlipY", "flipY"), ("imageTint", "tint"))}
+            asset = get(component_id, "image")
+            skin["idle"] = vn_bp_optional_asset(asset, "image")
+            skin["fit"] = get(component_id, "imageFit")
+            skin["imageIds"] = dict(vn_ui_images[component_id]["states"], idle=asset)
+            skin["imageEffects"] = {field: get(component_id, prop) for prop, field in (("imageCropX", "cropX"), ("imageCropY", "cropY"), ("imageCropWidth", "cropWidth"), ("imageCropHeight", "cropHeight"), ("imageFlipX", "flipX"), ("imageFlipY", "flipY"), ("imageTint", "tint"))}
         else:
             for state in ("idle", "hover", "pressed", "selected", "disabled"):
-                skin[state] = vn_bp_optional_asset(vn_ui_get(component_id, state + "Image"), "image")
+                skin[state] = vn_bp_optional_asset(get(component_id, state + "Image"), "image")
         return skin
 
-    def vn_ui_outlines(component_id):
-        info = vn_ui_text_effects.get(component_id, {})
+    def vn_ui_outlines(component_id, get=None):
+        get = get or vn_ui_get
         def alpha(color, opacity):
             rgba = Color(color)
             return rgba.replace_opacity(rgba.alpha * opacity)
         result = []
-        x, y = vn_ui_get(component_id, "shadowX"), vn_ui_get(component_id, "shadowY")
-        blur = vn_ui_get(component_id, "shadowBlur")
-        spread = vn_ui_get(component_id, "shadowSpread")
+        x, y = get(component_id, "shadowX"), get(component_id, "shadowY")
+        blur = get(component_id, "shadowBlur")
+        spread = get(component_id, "shadowSpread")
         if blur:
             import math
             steps, covered = min(24, max(2, int(math.ceil(blur * 2)))), 0
-            shadow = Color(vn_ui_get(component_id, "shadowColor"))
-            effective_opacity = shadow.alpha * vn_ui_get(component_id, "shadowOpacity")
+            shadow = Color(get(component_id, "shadowColor"))
+            effective_opacity = shadow.alpha * get(component_id, "shadowOpacity")
             for step in range(steps, -1, -1):
                 radius = blur * 2 * step / steps
                 target = effective_opacity * math.exp(-2 * (radius / blur) ** 2)
@@ -600,22 +608,25 @@ ${Object.keys(transformInputs).length ? `        if component_id in vn_ui_transf
                 if opacity >= .5 / 255:
                     result.append((spread + radius, shadow.replace_opacity(opacity), x, y))
                 covered = target
-        width = vn_ui_get(component_id, "outlineWidth")
+        width = get(component_id, "outlineWidth")
         if width:
-            result.append((width, alpha(vn_ui_get(component_id, "outlineColor"), vn_ui_get(component_id, "outlineOpacity")), 0, 0))
+            result.append((width, alpha(get(component_id, "outlineColor"), get(component_id, "outlineOpacity")), 0, 0))
         if not blur and (x or y or spread):
-            result.append((spread, alpha(vn_ui_get(component_id, "shadowColor"), vn_ui_get(component_id, "shadowOpacity")), x, y))
+            result.append((spread, alpha(get(component_id, "shadowColor"), get(component_id, "shadowOpacity")), x, y))
         return result
 
-    def vn_ui_layer_order(identities):
+    def vn_ui_layer_order(identities, get=None):
         # Python's stable sort preserves author order for equal layer values.
-        return sorted(identities, key=lambda identity: vn_ui_get(identity, "layer"))
+        get = get or vn_ui_get
+        return sorted(identities, key=lambda identity: get(identity, "layer"))
 
-    def vn_ui_appearance(component_id):
-        return {key: vn_ui_get(component_id, key) for key in ("borderColor", "borderWidth", "radius")}
+    def vn_ui_appearance(component_id, get=None):
+        get = get or vn_ui_get
+        return {key: get(component_id, key) for key in ("borderColor", "borderWidth", "radius")}
 
-    def vn_ui_state_colors(component_id):
-        return {state: vn_ui_get(component_id, "background" if state == "idle" else state + "Background") for state in ("idle", "hover", "pressed", "selected", "disabled")}
+    def vn_ui_state_colors(component_id, get=None):
+        get = get or vn_ui_get
+        return {state: get(component_id, "background" if state == "idle" else state + "Background") for state in ("idle", "hover", "pressed", "selected", "disabled")}
 
 ${createUiComponentStateRuntime(project)}
     def vn_ui_component_available(component_id, layout_rows=None, get=None):
@@ -629,7 +640,9 @@ ${createUiComponentStateRuntime(project)}
         confirmation = vn_ui_confirmation_current()
         if confirmation:
             if confirmation["page"] != page or not vn_ui_confirmation_interactive(confirmation): return False
-        elif page.startswith("ui:"):
+${valueStacks ? `            owner = (getattr(get, "keywords", None) or {}).get("owner")
+            if owner is not None and owner != ("native", page, confirmation["token"]): return False
+` : ''}        elif page.startswith("ui:"):
             if not any(renpy.get_screen(name) is not None for name in vn_ui_native_page_screens.get(page, [])):
                 return False
         elif page not in vn_ui_open_pages and (not vn_minigame_owns_page(page) or renpy.get_screen("vn_minigame_custom") is None):
@@ -639,7 +652,7 @@ ${createUiComponentStateRuntime(project)}
             return False
         if layout_rows is not None and row is None:
             return False
-        row = row if row is not None else vn_ui_layout_row(component_id)
+        row = row if row is not None else vn_ui_layout_row(component_id${valueStacks ? ', get if get is not vn_ui_get else None' : ''})
         if not row["visible"] or row["clippedOut"]:
             return False
         if confirmation: return True
@@ -668,12 +681,13 @@ ${createUiComponentStateRuntime(project)}
     def vn_ui_position(component_id, property):
         return vn_ui_layout_row(component_id)["localRenderMatrix"][4 if property == "x" else 5]
 
-    def vn_ui_ancestor_enabled(component_id):
+    def vn_ui_ancestor_enabled(component_id, get=None):
+        get = get or vn_ui_get
         seen = set()
         parent = vn_ui_parents.get(component_id)
         while parent and parent not in seen:
             seen.add(parent)
-            if "enabled" in vn_ui_allowed_properties.get(parent, ()) and not vn_ui_get(parent, "enabled"):
+            if "enabled" in vn_ui_allowed_properties.get(parent, ()) and not get(parent, "enabled"):
                 return False
             parent = vn_ui_parents.get(parent)
         return True

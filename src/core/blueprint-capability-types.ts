@@ -15,7 +15,7 @@ export function blueprintNodeCapabilities(node: Pick<BlueprintNode, 'type'> & Pa
   if (['getMinigameValue', 'setMinigameValue', 'finishMinigame', ...stageObjectNodeTypes].includes(node.type)) return ['minigame'];
   if ((['getVariable', 'setVariable', 'throttle', 'startTask', 'debounce'].includes(node.type) || isBlueprintFlowControl(node.type)) && node.properties?.scope === 'page') return ['page'];
   if (node.type === 'startDialogue') return ['dialogue'];
-  if (isComponentBlueprintNode(node.type)) return ['page'];
+  if (node.type === 'playUiAnimationPreset' || node.type === 'finishDataDialog' || node.type === 'runClickPlan' || node.type === 'openDataDialog' || isComponentBlueprintNode(node.type)) return ['page'];
   if (node.type === 'showCharacter' && !node.properties?.characterId) return ['stage', 'dialogue'];
   if (['switchScene', 'showBackground', 'showCharacter', 'hideCharacter', 'showChapter', 'camera', 'shake', 'savedAction', 'sceneAction', 'effect'].includes(node.type)) return ['stage'];
   if (['eventClick', 'eventButton', 'eventValueChanged', 'eventTextCommitted', 'eventImage', 'eventVideo', 'eventSpine', 'eventTimer', 'eventKey', 'eventPage', 'getPageInput', 'getPageOutput', 'setPageOutput', 'preventPageClose', 'eventComponentMessage'].includes(node.type)) return ['page'];

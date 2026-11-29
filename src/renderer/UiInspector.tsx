@@ -7,7 +7,7 @@ import { editableUiComponent, effectiveUiComponents, effectiveUiTheme, localUiCo
 import { applyUiDesignProperty } from '../core/ui-design-properties';
 import { uiOffersDisplayState } from '../core/ui-author-state';
 import { uiPropertyControlDesignSnapshot } from '../core/ui-property-control-snapshot';
-import { uiPropertyControlFor } from '../core/ui-property-control';
+import { uiPropertyControlFor, uiPropertyControlSourceName } from '../core/ui-property-control';
 import { uiControlKindName } from '../core/ui-control-authoring';
 import { assertUnlocked, templatePage, uiTemplateNames } from '../core/ui-component-templates';
 import { hideInheritedUiObject, removeUiObject, restoreInheritedUiObject } from '../core/ui-hierarchy-edit';
@@ -369,7 +369,7 @@ export function ThemeInspector({ project, id, selectionRequest, pageContext, com
   const partName = viewComponent && part ? collectionInspectorPartName(viewComponent, part) : '';
   const previewComponent = propertyPreview?.component ?? component;
   const visibleControl = component && uiPropertyControlFor(project, component, 'visible');
-  const visibleSummary = visibilityDriven ? `来自${controllerTitle}` : visibleControl ? `${visibleControl.control.mode === 'sync' ? '同步' : '跟随'}：${project.variables.find(item => item.id === visibleControl.control.parameterId)?.name ?? '参数已删除'}` : component?.visible === false ? '默认隐藏' : component?.visibleWhen ? '按条件显示' : '始终显示';
+  const visibleSummary = visibilityDriven ? `来自${controllerTitle}` : visibleControl ? `${visibleControl.control.mode === 'sync' ? '同步' : '跟随'}：${uiPropertyControlSourceName(project, visibleControl.control)}` : component?.visible === false ? '默认隐藏' : component?.visibleWhen ? '按条件显示' : '始终显示';
   const partKeywords = viewComponent && part ? collectionInspectorPartKeywords(viewComponent, part) : { layout: '', appearance: '' };
   const leavePart = () => {
     collectionEditing?.clear();
@@ -647,7 +647,7 @@ export function ThemeInspector({ project, id, selectionRequest, pageContext, com
               {!objectRoot && <UiComponentActiveToggle project={project} component={component} label="启用控件" disabled={status.saving || !canEdit}
                 description="启用控件：停用会停止此控件，保留各项设置" edit={editComponent} />}
               <input className="ui-inspector-name-input" aria-label="控件显示名称" maxLength={120} disabled={status.saving || !canEdit} value={component.name ?? ''} placeholder={selectedName} onChange={event => editComponent(target => { target.name = event.target.value || undefined; })} />
-              <UiDropdownMenu label="更多设置" items={objectMenuItems} />
+              <UiDropdownMenu label="更多设置" items={objectMenuItems} propertySources />
             </div>
             {objectRoot && showObjectState && <UiObjectStateFields component={component} disabled={status.saving || !canEdit} showVisibility={offersDisplayState(component)} visibilitySource={visibilityDriven ? controllerTitle : undefined} edit={editComponent} />}
             <div className="ui-inspector-meta-row">
@@ -749,7 +749,7 @@ export function ThemeInspector({ project, id, selectionRequest, pageContext, com
         </fieldset>}
         {capabilitiesTargetId && capabilityTargets.length > 0 && <UiCapabilitiesDialog project={project} targets={capabilityTargets} initialTargetId={capabilitiesTargetId} onClose={() => setCapabilitiesTargetId(undefined)} />}
       </> : <div className="ui-inspector-empty"><Box size={27} /><strong>选择一个对象</strong><p>点击画布或左侧层级，调整对象位置，或选中它的组件编辑内容和交互。</p><button type="button" className="text-button" onClick={() => setSection('page')}>查看页面设置</button></div> : <>
-        <fieldset className="ui-inspector-fields" disabled={status.saving}>{pageContext?.settings ?? <div className="ui-inspector-empty"><strong>先选择一个页面</strong><p>页面设置用于修改此页的默认外观和打开行为。</p></div>}</fieldset>
+        <fieldset className="ui-inspector-fields" disabled={status.saving}>{pageContext?.settings ?? <div className="ui-inspector-empty"><strong>先选择一个页面</strong><p>在页面设置中管理打开行为、功能组件和页面事件。</p></div>}</fieldset>
         {notice && <p className="ui-inspector-notice" role="alert">{notice}</p>}
         {!!hidden.length && <UiPropertyGroup id="hidden-components" title="本方案隐藏的控件" summary={`${hidden.length} 个`}>
           <p className="ui-inspector-source">恢复显示会同时恢复随它隐藏的子对象。</p>

@@ -17,6 +17,7 @@ import { projectReadSnapshot } from './project-mutation';
 import { sameProjectValue } from './project-history';
 import { syncAudioClipPins } from './audio-clip';
 import { uiControlEventType } from './ui-control-events';
+import { findUiAnimationPreset } from './ui-animation-presets';
 import { blueprintLogicCatalog } from './blueprint-logic';
 import { syncVisualPins } from './visual-object';
 import { materializeVisualCompositions } from './visual-composition';
@@ -29,6 +30,7 @@ import { isUiTransform, type BlueprintValue } from './ui-transform-value';
 import { playerPreferences, preferenceInfo, type PlayerPreference } from './preferences';
 import { componentBlueprintCatalog, componentBlueprintPins, initializeComponentBlueprintNode, isComponentBlueprintNode } from './component-v2-blueprint';
 import { initializeStageObjectBlueprintNode, isStageObjectBlueprintNode, stageObjectBlueprintCatalog, stageObjectBlueprintPins } from './stage-object-blueprint';
+import { changedInteractionPorts, interactionBlueprintCatalog, interactionBlueprintPins, interactionBlueprintSummary, isInteractionBlueprintNode } from './blueprint-interaction';
 
 export type BlueprintNodeType = BlueprintNode['type'];
 export type BlueprintDataType = BlueprintPin['dataType'];
@@ -40,6 +42,7 @@ export const blueprintKindNames: Record<BlueprintGraph['kind'], string> = {
 };
 export const blueprintCategories = ['常用演出', '界面与动画', '流程控制', '状态与计算', '复用与参数', '高级'] as const;
 export const blueprintCatalog: Record<BlueprintNodeType, { name: string; category: typeof blueprintCategories[number]; hint: string; keywords?: readonly string[] }> = {
+  ...interactionBlueprintCatalog,
   ...stageObjectBlueprintCatalog,
   ...componentBlueprintCatalog,
   ...blueprintLogicCatalog,
@@ -100,6 +103,7 @@ export const blueprintCatalog: Record<BlueprintNodeType, { name: string; categor
   resetUiProperty: { name: '重置组件属性', category: '界面与动画', hint: '只清除这一项的临时覆盖与动画，重新使用设计值或绑定；其他属性不受影响。' },
   getUiProperty: { name: '读取组件属性', category: '界面与动画', hint: '读取组件属性，连接条件分支或其他节点。' },
   playUiAnimation: { name: '播放界面动画', category: '界面与动画', hint: '播放控件关键帧动画，支持正放、倒放、往返、循环和中途换向。双击编辑动画。' },
+  playUiAnimationPreset: { name: '播放界面动画预设', category: '界面与动画', hint: '在指定对象上播放可复用的相对动画。可等待结束再继续，包括弹窗关闭前的退场。', keywords: ['淡入', '淡出', '缩放', '上浮', '滑入', '轻抖', '进场', '退场', '补间'] },
   stopUiAnimationPlayback: { name: '停止界面动画', category: '界面与动画', hint: '停止这段命名动画仍在播放的轨道，保留当前值或到达播放方向的终点。' },
   animateUiProperty: { name: '控件属性动画', category: '界面与动画', hint: '从控件当前值平滑变化到目标；可同时动画多个属性。等待结束为是时结束后继续，停止或替换也会继续。' },
   stopUiAnimation: { name: '停止控件动画', category: '界面与动画', hint: '停止所选属性或控件全部动画，可保留当前值或直接到达目标值。' },
@@ -167,6 +171,11 @@ export function defaultBlueprintValue(type: BlueprintDataType): BlueprintValue {
 
 export function blueprintNodeDefaults(type: BlueprintNodeType, index = 0): BlueprintNode {
   const node: BlueprintNode = { id: makeId('bpnode'), type, name: blueprintCatalog[type].name, x: 80 + (index % 3) * 420, y: 80 + Math.floor(index / 3) * 620, properties: {}, pins: [], collapsed: false };
+  if (isInteractionBlueprintNode(type)) {
+    node.properties = type === 'runClickPlan' ? { planId: '' } : { pageId: defaultConfirmationPageId, ...(type === 'finishDataDialog' ? { actionId: 'confirm' } : {}) };
+    node.pins = interactionBlueprintPins(node)!;
+    return node;
+  }
   if (isStageObjectBlueprintNode(type)) { initializeStageObjectBlueprintNode(node); return node; }
   const input = (id: string, name: string, dataType: BlueprintDataType, value?: VariableValue) => blueprintPin(id, name, 'input', dataType, value);
   const output = (id: string, name: string, dataType: BlueprintDataType) => blueprintPin(id, name, 'output', dataType);
@@ -244,6 +253,7 @@ export function blueprintNodeDefaults(type: BlueprintNodeType, index = 0): Bluep
     case 'getUiDefault':
     case 'getUiProperty': node.properties = { property: 'visible' }; node.pins = [input('componentId', '界面组件', 'component'), output('value', '属性值', 'boolean')]; break;
     case 'playUiAnimation': node.properties = { animationId: '', playMode: 'forward', loops: 1, speed: 1, fromCurrent: false, wait: true }; node.pins = executable(input('loops', '循环次数（0为无限）', 'number', 1), input('speed', '播放速度', 'number', 1), input('fromCurrent', '沿用当前进度', 'boolean', false), input('wait', '等待结束', 'boolean', true)); node.pins.at(-1)!.name = '继续'; break;
+    case 'playUiAnimationPreset': node.properties = { presetId: 'builtin_fade_in', duration: -1, speed: 1, wait: true }; node.pins = executable(input('componentId', '目标对象', 'component'), input('duration', '覆盖时长（-1 沿用预设）', 'number', -1), input('speed', '播放倍速', 'number', 1), input('wait', '等待播完', 'boolean', true)); node.pins.at(-1)!.name = '继续'; break;
     case 'stopUiAnimationPlayback': node.properties = { animationId: '', finish: false }; node.pins = executable(input('finish', '到达方向终点', 'boolean', false)); break;
     case 'animateUiProperty': node.properties = { property: 'opacity', easing: 'ease', value: 0, duration: .3, wait: true }; node.pins = executable(input('componentId', '界面组件', 'component'), input('value', '目标值', 'number', 0), input('duration', '持续秒数', 'number', .3), input('wait', '等待结束', 'boolean', true)); node.pins.at(-1)!.name = '继续'; break;
     case 'stopUiAnimation': node.properties = { property: 'all', finish: false }; node.pins = executable(input('componentId', '界面组件', 'component'), input('finish', '到达目标值', 'boolean', false)); break;
@@ -294,6 +304,11 @@ function changedUiPropertyInputTypes(node: BlueprintNode, previous?: BlueprintNo
 /** Synchronize every caller in the same history edit as the interface change.
  * Old positional arguments are migrated along with their values and links. */
 export function synchronizeBlueprintNodeValuePins(project:Project,graph:BlueprintGraph,node:BlueprintNode,previousUiPropertyNode?:BlueprintNode):void {
+  if (isInteractionBlueprintNode(node.type)) {
+    const pins = interactionBlueprintPins(node, project, graph);
+    if (pins && !sameProjectValue(node.pins, pins)) node.pins = pins;
+    return;
+  }
   const stagePins = stageObjectBlueprintPins(node);
   if (stagePins) {
     const before = node.pins;
@@ -586,6 +601,21 @@ export function synchronizeBlueprintSignatures(project: Project, before?: Projec
     }
     const nodes = new Map(graph.nodes.map(node => [node.id, node]));
     const changedPropertyInputs = new Map<string, Set<string>>();
+    const changedCalls = new Map<string, Set<string>>(), retargetedCalls = new Set<string>();
+    for (const node of graph.nodes) if (isInteractionBlueprintNode(node.type) && selected(graph, node)) {
+      const old = oldGraphs.get(graph.id)?.nodes.find(before => before.id === node.id);
+      if (!old) continue;
+      const repointedPlan = node.type === 'runClickPlan' && old.properties.planId !== node.properties.planId;
+      const changed = changedInteractionPorts(old.pins, node.pins,
+        repointedPlan ? previous?.ui.clickPlans?.find(plan => plan.id === old.properties.planId) : undefined,
+        repointedPlan ? project.ui.clickPlans?.find(plan => plan.id === node.properties.planId) : undefined);
+      if (!changed.size) continue;
+      changedCalls.set(node.id, changed);
+      if (old.properties.planId !== node.properties.planId || old.properties.pageId !== node.properties.pageId) {
+        retargetedCalls.add(node.id);
+        for (const id of changed) if (Object.hasOwn(node.properties, id)) delete node.properties[id];
+      }
+    }
     for (const node of graph.nodes) if (node.type === 'setUiProperty' && selected(graph, node)) {
       const changed = changedUiPropertyInputTypes(node, oldGraphs.get(graph.id)?.nodes.find(before => before.id === node.id));
       if (changed.size) changedPropertyInputs.set(node.id, changed);
@@ -594,7 +624,10 @@ export function synchronizeBlueprintSignatures(project: Project, before?: Projec
     // one history edit may change both ends, regardless of node storage order.
     const links = graph.links.filter(link => {
       const from = nodes.get(link.fromNodeId)?.pins.find(pin => pin.id === link.fromPinId), to = nodes.get(link.toNodeId)?.pins.find(pin => pin.id === link.toPinId);
-      return !!from && !!to && (!changedPropertyInputs.get(link.toNodeId)?.has(link.toPinId) || blueprintPinsCompatible(from, to));
+      if (!from || !to) return false;
+      const changedSource = changedCalls.get(link.fromNodeId)?.has(link.fromPinId), changedTarget = changedCalls.get(link.toNodeId)?.has(link.toPinId);
+      if (changedSource && retargetedCalls.has(link.fromNodeId) || changedTarget && retargetedCalls.has(link.toNodeId)) return false;
+      return !(changedSource || changedTarget || changedPropertyInputs.get(link.toNodeId)?.has(link.toPinId)) || blueprintPinsCompatible(from, to);
     });
     if (links.length !== graph.links.length) graph.links = links;
   }
@@ -702,7 +735,9 @@ export function blueprintNodeSummary(project: Project, graph: BlueprintGraph, no
     return playerPreferences[node.properties.preference as PlayerPreference] ? preferenceInfo(project, node.properties.preference as PlayerPreference).name : '请选择玩家设置';
   }
   if (node.type === 'makeUiTransform') return `界面变换 · ${blueprintTransformFields(node).length} 项可覆盖`;
+  if (node.type === 'playUiAnimationPreset') return `${findUiAnimationPreset(project.ui, String(node.properties.presetId ?? ''))?.name ?? '预设引用已失效'} · ${blueprintInputLabel(project, graph, node, 'componentId', undefined, indexes)}`;
   if (node.type === 'confirmMessage') return `${uiPage(project, String(node.properties.pageId || defaultConfirmationPageId))?.name ?? '缺失确认框'} · ${String(node.properties.message ?? '确认继续吗？')}`;
+  if (isInteractionBlueprintNode(node.type)) return interactionBlueprintSummary(project, node)!;
   if (['playUiAnimation','stopUiAnimationPlayback'].includes(node.type)) {
     const name = project.ui.animations?.find(a=>a.id===node.properties.animationId)?.name ?? '请选择界面动画';
     if (node.type === 'stopUiAnimationPlayback') return name + ' · 停止播放';

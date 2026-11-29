@@ -62,6 +62,7 @@ export const uiPageRuntime = `
         return any(vn_ui_page_modal(page_id) for page_id in vn_ui_visible_page_order())
 
     def vn_ui_page_interactive(page_id):
+        if "vn_ui_preset_close_events" in globals() and vn_ui_preset_close_blocked(("page", page_id, vn_ui_page_token(page_id))): return False
         return vn_ui_page_show_ready(page_id) and vn_ui_page_sessions.get(page_id, {}).get("opening", {}).get("input") != "none"
 
     def vn_ui_page_show_ready(page_id):
@@ -142,11 +143,18 @@ export const uiPageRuntime = `
         for page_id in reversed(vn_ui_visible_page_order()):
             session = vn_ui_page_sessions.get(page_id, {})
             settings = session.get("opening", {})
-            if vn_ui_page_interactive(page_id) and settings.get("closeOnEscape", True):
+            escape = globals().get("vn_ui_overlay_cancellations", {}).get(page_id, {}).get("escape") if settings.get("presentation") == "overlay" else None
+            if vn_ui_page_interactive(page_id) and (settings.get("closeOnEscape", True) if escape is None else escape):
                 return page_id
             if session.get("modal"):
                 break
         return None
+
+    def vn_ui_overlay_backdrop_enabled(page_id, session):
+        if not session or session.get("confirmation"):
+            return False
+        opening = session.get("opening", {})
+        return bool(opening.get("presentation") == "overlay" and opening.get("input") == "block" and globals().get("vn_ui_overlay_cancellations", {}).get(page_id, {}).get("backdrop"))
 
     def vn_ui_pages_enter_scene(scene_id):
         for page_id in list(reversed(vn_ui_page_order)):
@@ -270,7 +278,9 @@ export const uiPageRuntime = `
                 vn_ui_close_page(child, "", "parentClosed", page_task=vn_ui_overlay_task(child, child_session["token"]))
         session = vn_ui_page_sessions[page_id]
         if "vn_component_end_page" in globals():
-            completion = vn_component_end_page(record, completion)
+            updated = vn_component_end_page(record, completion)
+            if "actionId" in completion: updated["actionId"] = completion["actionId"]
+            completion = updated
         mode = vn_ui_open_pages.pop(page_id)
         vn_ui_page_results[page_id] = str(result)
         if mode == "waiting":
@@ -309,9 +319,16 @@ export const uiPageRuntime = `
                 return dict(vn_ui_page_completion(token), token=token)
         return True
 
-    def vn_ui_cancel_page(page_id):
+    def vn_ui_cancel_page(page_id, token=None, method=None):
+        if token is not None and (page_id not in vn_ui_open_pages or not vn_ui_page_interactive(page_id)):
+            return
         if page_id in vn_ui_open_pages:
-            vn_ui_close_page(page_id, "取消", "cancelled")
+            current = vn_ui_page_token(page_id)
+            if token is not None and current != token:
+                return
+            if method == "escape" and vn_ui_page_cancel_target() != page_id or method == "backdrop" and not vn_ui_overlay_backdrop_enabled(page_id, vn_ui_page_sessions.get(page_id)):
+                return
+            vn_ui_close_page(page_id, "取消", "cancelled", page_task=vn_ui_overlay_task(page_id, current))
         elif vn_minigame_owns_page(page_id):
             vn_finish_minigame("cancel")
 

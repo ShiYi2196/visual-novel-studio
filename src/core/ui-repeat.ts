@@ -18,6 +18,7 @@ import { uiAncestors, uiSubtreeIds } from './ui-hierarchy';
 import { resolveUiLayout, uiLayoutValues } from './ui-layout';
 import { projectUiObjectComponents } from './ui-object-projection';
 import { systemRowLists, systemRowPageSizeLimit } from './ui-system-list-schema';
+import { uiValueSourceAtoms } from './ui-value-stack-schema';
 
 export const uiRepeatPartKinds: ReadonlySet<UiComponent['kind']> = new Set(['panel', 'text', 'image', 'progress', 'button']);
 export function uiSystemRepeat(source?: GameListKey): source is typeof systemRowLists[number] {
@@ -59,7 +60,11 @@ export function uiRepeatGrowingText(project: Pick<Project, 'variables'>, compone
   const grows = row.repeat && gameListEntry(row.repeat.source).grows;
   if (!grows) return;
   const parameters = new Set(project.variables.filter(variable => variable.source === grows).map(variable => variable.id));
-  return uiRepeatParts(components, row).find(part => part.id !== row.id && (part.kind === 'text' || part.kind === 'button' && !part.skin?.hideText) && parameters.has(part.propertyControls?.text?.parameterId ?? ''));
+  return uiRepeatParts(components, row).find(part => {
+    if (part.id === row.id || !(part.kind === 'text' || part.kind === 'button' && !part.skin?.hideText)) return false;
+    const control = part.propertyControls?.text;
+    return control?.stack ? uiValueSourceAtoms(control.stack.base).some(atom => atom.kind === 'row' && atom.field === grows || atom.kind === 'variable' && parameters.has(atom.variableId)) : parameters.has(control?.parameterId ?? '');
+  });
 }
 
 export function uiRepeatGrowthChain(components: readonly UiComponent[], row: UiComponent, growing: UiComponent): UiComponent[] {

@@ -5,6 +5,7 @@ export function blueprintInvocationDefaults(graph: BlueprintGraph, byId: Readonl
   const values: Record<string, BlueprintValue | undefined> = {};
   for (const pin of graph.exposedOutputs) values['vn_bp_out_' + graph.id + '_' + pin.id] = pin.defaultValue;
   for (const node of graph.nodes) {
+    if (node.type === 'openDataDialog' || node.type === 'runClickPlan') for (const pin of node.pins.filter(pin => pin.direction === 'output' && pin.dataType !== 'exec')) values['vn_bp_interaction_' + pin.id + '_' + node.id] = undefined;
     if (node.type === 'showUiPage' || node.type === 'confirmMessage') {
       if (node.type === 'showUiPage') { values['vn_bp_page_result_' + node.id] = ''; values['vn_bp_page_reason_' + node.id] = ''; values['vn_bp_page_target_' + node.id] = ''; }
       for (const pin of node.pins.filter(pin => pin.direction === 'output' && pin.id.startsWith('out_'))) values['vn_bp_page_' + pin.id + '_' + node.id] = pin.defaultValue;
@@ -56,6 +57,11 @@ init python:
             values = dict(vn_bp_frame.get("values", {}))
             values[name] = value
             vn_bp_frame = dict(vn_bp_frame, values=values)
+        return value
+
+    def vn_bp_interaction_value(name):
+        value = vn_bp_local(name)
+        if value is None: raise ValueError("当前执行路径没有这个步骤或弹窗的结果。")
         return value
 
     def vn_bp_publish_frame():

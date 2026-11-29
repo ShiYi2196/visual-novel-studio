@@ -31,6 +31,7 @@ const advancedInputIds: Partial<Record<BlueprintNode['type'], readonly string[]>
   showCharacter: ['instanceId', 'useDefaultFraming', 'x', 'y', 'scale', 'layer'],
   showChapter: ['backgroundId', 'titleImageId', 'soundId', 'effect'],
   camera: ['rotation'],
+  playUiAnimationPreset: ['duration', 'speed'],
 };
 const referenceTypes = new Set<BlueprintPin['dataType']>(['asset', 'scene', 'character', 'ui', 'component']);
 
@@ -97,7 +98,7 @@ function estimatedSize(node: BlueprintNode, options: BlueprintNodeLayoutOptions,
       && (pin.name.length > 16 || typeof value === 'string' && value.length > 24);
   });
   const width = hasBothSides && longReference ? 280 : compact ? 232 : smallAction ? 224 : 264;
-  const shortFields = options.parametersCollapsed ? 0 : ['math', 'round'].includes(node.type) ? 28 : ['compare', 'literal'].includes(node.type) ? 56 : 0;
+  const shortFields = options.parametersCollapsed ? 0 : ['math', 'round', 'openDataDialog', 'runClickPlan'].includes(node.type) ? 28 : ['compare', 'literal', 'finishDataDialog'].includes(node.type) ? 56 : 0;
   // Resource selectors and multiline values can exceed the standard data row.
   const complexRows = options.parametersCollapsed ? 0 : dataRows.filter(row => {
     const pin = row.input;

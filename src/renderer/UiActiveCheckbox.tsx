@@ -30,17 +30,17 @@ export function UiComponentActiveToggle({ project, component, label, disabled, d
   project: Project; component: UiComponent; label: string; disabled?: boolean; description?: string; edit: EditUiComponent;
 }) {
   const showSwitches = useShowComponentSwitches();
-  const field = useUiPropertyControlField('active', label);
+  const field = useUiPropertyControlField('active', label, !!disabled, false);
   const preview = useUiPropertyControlPreview(component);
   const source = component.propertyControls?.active;
   const sourceTitle = source ? `启用状态来自「${uiPropertyControlSourceName(project, source)}」` : undefined;
   if (!showSwitches) return null;
   return <div className="field ui-active-property" data-ui-property="active" data-ui-property-bound={field.bound || undefined}
-    title={sourceTitle} tabIndex={field.bound ? field.labelTabIndex : undefined} aria-label={field.bound ? `${label}控制来源` : undefined} onContextMenu={field.onContextMenu} onKeyDown={field.onFieldKeyDown}>
-    <UiActiveCheckbox label={label} checked={preview.active !== false} disabled={disabled || field.bound}
+    title={sourceTitle} tabIndex={field.enabled && !field.disabled ? -1 : undefined} onContextMenu={field.onContextMenu} onKeyDown={field.onFieldKeyDown}>
+    {field.bound ? field.replacement : <UiActiveCheckbox label={label} checked={preview.active !== false} disabled={disabled}
       description={sourceTitle ?? description} onChange={enabled => edit((target, draft) => {
         if (target.propertyControls?.active) return;
         if (setUiAuthorState(target, 'active', enabled) && !enabled) requireProjectFormat(draft, uiConfirmationProjectFormat);
-      }, { separate: true })} />
+      }, { separate: true })} />}
   </div>;
 }

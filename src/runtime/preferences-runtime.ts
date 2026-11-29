@@ -85,7 +85,7 @@ init python:
             raise Exception("玩家设置不存在，请重新选择。")
         kind = info["type"]
         limit = info.get("limit") or {}
-        valid = isinstance(value, bool) if kind == "boolean" else isinstance(value, str) if kind == "string" else not isinstance(value, bool) and isinstance(value, (int, float)) and limit.get("min", 0) <= value and (limit.get("max") is None or value <= limit["max"])
+        valid = isinstance(value, bool) if kind == "boolean" else isinstance(value, str) if kind == "string" else not isinstance(value, bool) and isinstance(value, (int, float)) and __import__("math").isfinite(value) and limit.get("min", 0) <= value and (limit.get("max") is None or value <= limit["max"])
         if not valid or (info.get("options") and value not in info["options"]):
             raise Exception(info["name"] + "的值无效，请检查蓝图输入。")
         available = key != "fullscreen" or not value or renpy.can_fullscreen()
@@ -110,7 +110,14 @@ init python:
         return True
 
     def vn_preference_set(key, value, character_id=None, refresh=True):
-        applied = vn_preference_commit(vn_preference_validate(key, value, character_id))
+        prepared = vn_preference_validate(key, value, character_id)
+        if not prepared[3]: return
+        changes = None
+        if "vn_ui_value_stack" in globals():
+            candidate = (key, (character_id or "") if key == "characterVolume" else None)
+            changes = vn_ui_property_validate_changes({}, preference_values={candidate: value})
+        applied = vn_preference_commit(prepared)
+        if changes: vn_ui_property_changes_applied(changes)
         if refresh and applied:
             renpy.restart_interaction()
 
@@ -133,10 +140,10 @@ init python:
                 return vn_preference_equal(vn_ui_control_get(self.component_id), self.value)
             return vn_preference_option_selected(self.key, self.value, self.character_id)
 
-        def get_sensitive(self, component_available=None):
-            if self.component_id and not (vn_ui_control_available(self.component_id) if component_available is None else component_available):
+        def get_sensitive(self, component_available=None, get=None):
+            if self.component_id and not (vn_ui_control_available(self.component_id, get=get) if component_available is None else component_available):
                 return False
-            if self.component_id and vn_ui_property_control(self.component_id, vn_ui_controls[self.component_id]["primary"]) is not None:
+            if self.component_id and vn_ui_property_control(self.component_id, vn_ui_controls[self.component_id]["primary"], get) is not None:
                 return True
             if self.key == "windowSize":
                 return vn_window_option_available(self.value)
@@ -154,7 +161,7 @@ init python:
             self.alt = info["name"]
 
         def get_adjustment(self):
-            if self.component_id: return vn_ui_control_bar_adjustment(self.component_id, self.changed, self.reverse, self.screen_available)
+            if self.component_id: return vn_ui_control_bar_adjustment(self.component_id, self.changed, self.reverse, self.screen_available, getattr(self, "page_key", None))
             # The adjustment runs 0..1; native text-speed bars put instant text at the right-hand end.
             ratio = vn_preference_ratio(self.key, self.character_id)
             if self.reverse:
@@ -214,20 +221,29 @@ init python:
     config.start_callbacks.append(vn_fit_preferences)
 
     def vn_reset_preferences():
-        # A dynamic input/range can reject an otherwise valid initial value.
-        # Check the complete parameter write before changing mute, display or
-        # any built-in preference; commit this same prepared set afterwards.
-        parameter_reset = vn_parameter_prepare_settings_reset()
+        if "vn_ui_value_stack" in globals():
+            order = ["windowSize"] + [key for key in vn_preference_defaults if key not in ("windowSize", "fullscreen", "characterVolume")] + ["fullscreen"]
+            preferences = [((key, None), vn_preference_defaults[key]) for key in order]
+            preferences.extend((("characterVolume", character_id), vn_preference_defaults["characterVolume"]) for character_id in vn_voice_tags)
+            prepared_preferences = [(key, value, vn_preference_validate(key[0], value, key[1])) for key, value in preferences]
+            candidates = {key: value for key, value, prepared in prepared_preferences if prepared[3]}
+            parameter_reset = vn_parameter_prepare_settings_reset(candidates)
+        else:
+            parameter_reset = vn_parameter_prepare_settings_reset()
+            prepared_preferences = None
         # Unmute first: Ren'Py can raise a zero volume when clearing mute.
         # Applying authored values afterwards preserves an intentional zero.
         for mixer in vn_preference_mixers.values():
             _preferences.set_mute(mixer, False)
         # Set window size before fullscreen because resizing exits fullscreen.
-        for key in ["windowSize"] + [key for key in vn_preference_defaults if key not in ("windowSize", "fullscreen", "characterVolume")]:
-            vn_preference_set(key, vn_preference_defaults[key], refresh=False)
-        vn_preference_set("fullscreen", vn_preference_defaults["fullscreen"], refresh=False)
-        for character_id in vn_voice_tags:
-            vn_preference_set("characterVolume", vn_preference_defaults["characterVolume"], character_id, refresh=False)
+        if prepared_preferences is None:
+            for key in ["windowSize"] + [key for key in vn_preference_defaults if key not in ("windowSize", "fullscreen", "characterVolume")]:
+                vn_preference_set(key, vn_preference_defaults[key], refresh=False)
+            vn_preference_set("fullscreen", vn_preference_defaults["fullscreen"], refresh=False)
+            for character_id in vn_voice_tags:
+                vn_preference_set("characterVolume", vn_preference_defaults["characterVolume"], character_id, refresh=False)
+        else:
+            for key, value, prepared in prepared_preferences: vn_preference_commit(prepared)
         vn_parameter_reset_settings(refresh=False, _prepared=parameter_reset)
         renpy.save_persistent()
         renpy.restart_interaction()

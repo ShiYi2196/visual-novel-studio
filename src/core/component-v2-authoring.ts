@@ -57,6 +57,7 @@ export function renameComponentEventId(project: Project, graphId: string, previo
   const mounts = componentMounts(project, graphId);
   if (mounts.some(({ eventSources }) => eventSources && Object.hasOwn(eventSources, previousId) && Object.hasOwn(eventSources, nextId))) throw new Error('改名会覆盖某个实例已有的事件来源，请先整理该实例。');
   event.id = nextId;
+  if (graph.actionModule?.eventId === previousId) graph.actionModule.eventId = nextId;
   for (const { eventSources: sources } of mounts) {
     if (sources && Object.hasOwn(sources, previousId)) {
       sources[nextId] = sources[previousId];
@@ -92,6 +93,7 @@ export function removeComponentEvent(project: Project, graphId: string, eventId:
   const event = definition.events?.find(item => item.id === eventId);
   if (!event) throw new Error('组件事件已变化，请重新打开。');
   if (definition.events?.length === 1) throw new Error('至少保留一个组件事件；可修改其触发时机与执行入口。');
+  if (graph.actionModule && (graph.actionModule.eventId ?? definition.events?.find(item => item.event === 'click')?.id ?? definition.events?.[0]?.id) === eventId) throw new Error('此事件正在作为动作模块入口，请先选择其他动作入口。');
   definition.events = definition.events?.filter(item => item.id !== eventId);
   const entryId = event.entryNodeId;
   if (entryId && graph.nodes.some(node => node.id === entryId && node.type === 'event') && !definition.events?.some(item => item.entryNodeId === entryId)) {

@@ -48,7 +48,7 @@ function UiConfirmInput({ project, parameter, value, onChange, message = false }
   </div>;
 }
 
-export function UiConfirmBeforeClick({ project, component, edit }: { project: Project; component: UiComponent; edit: EditUiComponent }) {
+export function UiConfirmBeforeClick({ project, component, edit, clickSteps = false }: { project: Project; component: UiComponent; edit: EditUiComponent; clickSteps?: boolean }) {
   const [notice, setNotice] = useState<{ pageId: string; text: string }>();
   const [pending, setPending] = useState<{ from: string; to: string }>();
   const pagePicker = useRef<HTMLSelectElement>(null);
@@ -109,7 +109,7 @@ export function UiConfirmBeforeClick({ project, component, edit }: { project: Pr
     searchKeywords={['确认框 确定 取消 提示文字 界面变换 按钮点击', ...extras.map(parameter => parameter.name)]}>
     <div className="ui-confirm-before-click" data-ui-confirm-before-click>
       <Field label="先询问玩家"><input aria-label="启用执行前二次确认" type="checkbox" checked={!!confirmation} onChange={event => setEnabled(event.target.checked)} /></Field>
-      <p className="muted">确定后才会执行按钮原有的动作和点击蓝图；取消则跳过。</p>
+      <p className="muted">{clickSteps ? '旧确认先于整次点击，包括已有的点击事件和步骤。' : '确定后才会执行按钮原有的动作和点击蓝图；取消则跳过。'}</p>
       {confirmation && <>
         <Field label="确认框页面"><select ref={pagePicker} aria-label="确认框页面" value={pendingPageId ?? pageId} onChange={event => {
           const next = event.target.value;

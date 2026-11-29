@@ -25,7 +25,7 @@ export function hasUiBehaviorRoutes(project: Project, components: readonly UiCom
   for (const component of components) if (!areUiRoutesProjected(component)) {
     for (const behavior of component.scriptBehaviors ?? []) if (behavior.definition) graphIds.add(behavior.graphId);
   }
-  return graphIds.size > 0 && projectGraphs(project).some(graph => graphIds.has(graph.id) && !!Object.keys(graph.componentDefinition?.routes ?? {}).length);
+  return graphIds.size > 0 && projectGraphs(project).some(graph => graphIds.has(graph.id) && !graph.actionModule && !!Object.keys(graph.componentDefinition?.routes ?? {}).length);
 }
 
 export function collectUiBehaviorRoutes(graphs: ReadonlyMap<string, BlueprintGraph>, owner: UiComponent, targets: ReadonlyMap<string, UiComponent>) {
@@ -36,7 +36,7 @@ export function collectUiBehaviorRoutes(graphs: ReadonlyMap<string, BlueprintGra
   for (const behavior of owner.scriptBehaviors ?? []) {
     if (!behavior.definition) continue;
     const graph = graphs.get(behavior.graphId);
-    if (!graph || !graph.componentDefinition?.routes) continue;
+    if (!graph || graph.actionModule || !graph.componentDefinition?.routes) continue;
     const { routes: definitions, targets: kinds } = graph.componentDefinition;
     const invalid = (counts.get(behavior.id) ?? 0) > 1 ? '同一对象上的组件实例标识重复，未应用联动。' : uiBehaviorDefinitionProblem(graph);
     for (const [pinId, source] of Object.entries(definitions)) {

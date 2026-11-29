@@ -214,7 +214,7 @@ function incompatibility(graph: BlueprintGraph, node: BlueprintNode, current: Re
 }
 
 export function reviewBlueprintComponentReferences(project: Project, graph: BlueprintGraph, fragment: BlueprintFragment) {
-  const originals = fragment.version === 5 ? fragment.componentReferences : undefined;
+  const originals = fragment.version === 5 || fragment.version === 6 || fragment.version === 7 ? fragment.componentReferences : undefined;
   const sameProject = fragment.source.projectId === project.id, sameGraph = sameProject && fragment.source.graphId === graph.id;
   const source = sameProject ? projectGraphs(project).find(candidate => candidate.id === fragment.source.graphId) : undefined;
   const current = componentReferences(project, graph, fragment.nodes, node => isComponentBlueprintNode(node.type) ||

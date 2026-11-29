@@ -12,6 +12,7 @@ import { UiControllerSourceSelect, uiControllerSourceLabel } from './UiControlle
 import { BlueprintMemberName, blueprintMemberNameProblem } from './BlueprintMembers';
 import { behaviorImplementation, behaviorTargetName, setUiBehaviorPinRoute, uiBehaviorRouteChoices, uiBehaviorV2UpgradeProblem, upgradeUiBehaviorDefinitionToV2, type UiBehaviorKind } from './ui-behavior-authoring';
 import { ComponentDefinitionEditor } from './ComponentDefinitionEditor';
+import { UiActionModuleFields } from './UiActionModuleFields';
 import type { Commit } from './editor';
 
 export function UiBehaviorDefinitionFields({ project, graph, commit }: { project: Project; graph: BlueprintGraph; commit: Commit }) {
@@ -22,6 +23,7 @@ export function UiBehaviorDefinitionFields({ project, graph, commit }: { project
   const pages = useMemo(() => definition ? uiPages(project) : [], [project, definition]);
   const choices = useMemo(() => definition && graph.exposedInputs.some(pin => pin.dataType === 'component') ? uiBehaviorRouteChoices(project, pageId) : [], [project, pageId, graph.exposedInputs, definition]);
   if (graph.kind !== 'function' || graph.native || graph.uiPageId || graph.uiInstanceId || graph.timeline || graph.timelineComponent || graph.performanceKind || graph.visualComposition || graph.compositionContainer) return null;
+  if (graph.actionModule) return <UiActionModuleFields project={project} graph={graph} commit={commit} />;
   const enabled = !!definition, pins = graph.exposedInputs.filter(pin => pin.dataType === 'component');
   const upgradeProblem = definition?.version === 1 ? uiBehaviorV2UpgradeProblem(project, graph) : undefined;
   const issue = uiBehaviorDefinitionProblem(graph), oldFields = [...new Set([...Object.keys(definition?.targets ?? {}), ...Object.keys(definition?.routes ?? {})])].filter(id => !pins.some(pin => pin.id === id));

@@ -5,6 +5,11 @@ default vn_ui_component_epochs = {}
 default vn_ui_component_observed = {}
 
 init python:
+    def vn_bp_interaction_plan(plan_id, task):
+        if (task or {}).get("componentLease"): raise ValueError("受限组件不能通过步骤预设间接启动未声明的操作。")
+        if not vn_ui_click_plans.get(plan_id, {}).get("reusable"): raise ValueError("请选择存在且已公开的步骤预设。")
+        return plan_id
+
     def vn_bp_page_event_task(page_id, source):
         if source.get("page") != page_id or not vn_bp_task_alive(source): return None
         return {key: source.get(key) for key in ("page", "pageToken", "native", "minigame", "flow")}
@@ -40,6 +45,12 @@ init python:
         if task.get("componentParent") and not vn_bp_task_alive(task["componentParent"]): return False
         if not stage_instance and task.get("componentInstance") and vn_script_instance_graphs.get((task.get("page"),) + tuple(task["componentInstance"])) != task.get("componentGraph"):
             return False
+        if not stage_instance and (task.get("componentInstance") or (None, ""))[-1].startswith("@vn_click/"):
+            lease = task.get("componentLease")
+            if not lease or lease[0] != vn_ui_interface_key(task) + tuple(task["componentInstance"]) or not task.get("componentParent"): return False
+            mount = vn_component_instances.get(lease[0])
+            run = globals().get("vn_ui_click_runs", {}).get((mount or {}).get("clickInvocation"))
+            if not mount or mount["graph"] != task.get("componentGraph") or not run or "result" in run or not any(vn_ui_interaction_key_tuple(key) == lease[0] for key in run.get("moduleRecords", ())): return False
         if task.get("async") and not vn_bp_async_active(vn_bp_async_tasks.get(task["async"], {})):
             return False
         if (task.get("flow") or {}).get("cancelled", False):
@@ -87,6 +98,7 @@ init python:
         vn_ui_lifecycle_tick()
         vn_ui_state_prune()
         vn_bp_async_prune()
+        if "vn_ui_preset_prune" in globals() and vn_ui_preset_playbacks: vn_ui_preset_prune()
         for key, state in list(vn_ui_animations.items()):
             if not vn_bp_task_alive(state.get("task")):
                 vn_ui_animations.pop(key, None)
@@ -128,6 +140,7 @@ init python:
         vn_ui_video_poll()
         vn_ui_spine_poll()
         vn_bp_async_tick()
+        if "vn_ui_preset_close_events" in globals(): vn_ui_preset_close_poll()
         vn_component_poll()
         if "vn_stage_object_view_update" in globals(): vn_stage_object_view_update()
         if vn_bp_wait is not None and not vn_bp_wait_owned(vn_bp_wait):

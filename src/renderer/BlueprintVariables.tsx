@@ -157,14 +157,17 @@ function BlueprintVariablesPanel({ project, graph, pageId, commit, canAddNode, a
     { label: '设置', ariaLabel: '设置 ' + variable.name, title: '添加设置节点：' + variable.name, disabled: !canAddNode, onClick: () => use(variable, 'write', target) },
   ]} />;
   const detail = (id: string, title: string, children: ReactNode, target = currentTarget) => sidebar ? <UiEventDetail key={id} id={id} title={title} kind={blueprintStateScopes[target.scope].name}><div className="ui-event-member-detail blueprint-state-panel">{children}{error && <p className="blueprint-member-error" role="alert">{error}</p>}</div></UiEventDetail> : children;
+  const beginCreating = (target: VariableTarget) => {
+    const newId = targetPrefix(target) + 'new';
+    if (creating && sidebar && creationId === newId) { sidebar.select(creationId); return; }
+    if (!creating || sidebar?.active !== creationId) setPreviousDetail(sidebar?.active);
+    setCreationTarget(target); setName(''); setType('boolean'); setInitial(false); setResetWithSettings(false); if (!setExists) setSetId(sets[0]?.id ?? ''); setQuery(''); setError(''); setCreating(true);
+    sidebar?.select(newId);
+  };
   return <section ref={memberFocus.ref} className={'blueprint-state-panel' + (sidebar ? ' ui-event-member-directory' : '')} aria-label={pageOnly ? '页面状态变量' : '蓝图变量'} data-collapsed={collapse?.collapsed || undefined}>
     <UiLibraryHeading title={pageOnly ? '页面状态' : '变量'} icon={<VariableIcon size={14} />} count={variables.length} collapse={collapse}><button type="button" ref={addButton} className="blueprint-member-add" aria-label={pageOnly ? '新建页面状态' : '新建变量'} title={pageOnly ? '新建页面状态' : '新建变量'} aria-expanded={creationVisible} disabled={!availableOwner || !!owner && variables.length >= 128} onClick={() => {
       if (creationVisible) { cancelCreation(); return; }
-      if (creating && sidebar && creationId === detailId('new')) { sidebar.select(creationId); return; }
-      if (!creating || sidebar?.active !== creationId) setPreviousDetail(sidebar?.active);
-      setCreationTarget(currentTarget);
-      setName(''); setType('boolean'); setInitial(false); setResetWithSettings(false); if (!setExists) setSetId(sets[0]?.id ?? ''); setQuery(''); setError(''); setCreating(true);
-      sidebar?.select(detailId('new'));
+      beginCreating(currentTarget);
     }}><Plus size={15} /><span>新增</span></button></UiLibraryHeading>
     {!sidebar && <p className="blueprint-note">这里新建的变量保存可修改的开关、数值或文字。{pageOnly ? '传入角色、场景等对象时，在“页面输入与结果”添加参数。' : '传入角色、场景等对象时，在“输入与输出”添加参数。'}</p>}
     {!pageOnly && <label className="blueprint-member-field"><span>作用域</span><select aria-label="状态列表作用域" value={scope} onChange={event => { clearSelection(); setScope(event.target.value as BlueprintStateScope); }}>{Object.entries(blueprintStateScopes).map(([key, info]) => <option key={key} value={key}>{info.name}</option>)}</select></label>}
@@ -222,7 +225,8 @@ function BlueprintVariablesPanel({ project, graph, pageId, commit, canAddNode, a
       </>}
     </div>, target);
     })}
-    {sidebar && sidebar.active.startsWith(detailPrefix) && sidebar.active !== creationId && !detailEntries.some(entry => targetPrefix(entry.target) + entry.variable.id === sidebar.active) && detail(sidebar.active, '变量已不存在', <p role="status">这个变量已被删除。请从目录重新选择，或新增变量。</p>)}
+    {sidebar && pageId && sidebar.active === `variable:page:${pageId}:` && detail(sidebar.active, '页面状态', <button type="button" className="small-button" onClick={() => beginCreating({ scope: 'page', pageId })}>新增页面状态</button>, { scope: 'page', pageId })}
+    {sidebar && sidebar.active !== detailPrefix && sidebar.active.startsWith(detailPrefix) && sidebar.active !== creationId && !detailEntries.some(entry => targetPrefix(entry.target) + entry.variable.id === sidebar.active) && detail(sidebar.active, '变量已不存在', <p role="status">这个变量已被删除。请从目录重新选择，或新增变量。</p>)}
     {!sidebar && error && <p className="blueprint-member-error" role="alert">{error}</p>}
     {pending && <StateChangeDialog project={project} pending={pending} error={error} focusPanel={memberFocus.ref.current} onClose={() => setPending(undefined)} onApply={() => {
       const nextVariable = variables.find(variable => variable.id !== pending.variableId);

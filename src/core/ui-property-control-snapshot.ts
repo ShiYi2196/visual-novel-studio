@@ -3,7 +3,8 @@ import { cloneData } from './project-mutation';
 import { uiAssetBinding, uiBoundAssetId } from './ui-asset-binding';
 import { uiControlDefinition, uiControlPrimaryProperty, uiControlEffectiveValue, uiControlRangeFields, uiControlRangeProblem, uiControlValueProblem } from './ui-control-properties';
 import { applyUiPropertySnapshot, uiProperties, uiPropertyFallbacks, uiPropertyValueProblem, type UiProperty } from './ui-properties';
-import { uiPropertyControlDisplayValue, uiPropertyControlFor, uiPropertyControlInitial, uiPropertyControlKey, uiPropertyControlProblem, uiPropertyControlSourceProblem } from './ui-property-control';
+import { sampleUiPropertyValueStack, uiPropertyControlDisplayValue, uiPropertyControlFor, uiPropertyControlInitial, uiPropertyControlKey, uiPropertyControlProblem, uiPropertyControlSourceProblem } from './ui-property-control';
+import type { UiValueSourceContext } from './ui-value-source';
 import { uiSpineSkinProblem } from './ui-spine';
 import { isUiStageDisplayActive, withUiStageDisplayActive } from './ui-stage-display';
 import { uiPageInterface, uiPageInterfaceKnown } from './ui-page-interface';
@@ -13,7 +14,9 @@ import { uiTransformPropertyFields } from './ui-transform-properties';
 export interface UiPropertyControlSnapshot {
   component: UiComponent;
   values: Partial<Record<UiProperty, VariableValue>>;
+  problems?: { property: string; message: string }[];
 }
+type SourceProblems = NonNullable<UiPropertyControlSnapshot['problems']>;
 
 function designTransformValues(project: Project, component: UiComponent): UiPropertyControlSnapshot['values'] {
   const binding = component.transformInput;
@@ -32,11 +35,20 @@ const parameterValue = (parameter: Variable, current?: Readonly<Record<string, V
 /** Validate a current frame independently from the author's initial values.
  * Invalid sources leave the authored field intact; one bad field cannot erase
  * the remaining dialogue frame. Related range fields are checked together. */
-function currentControlValues(project: Project, component: UiComponent, current: Readonly<Record<string, VariableValue>>): UiPropertyControlSnapshot['values'] {
+function currentControlValues(project: Project, component: UiComponent, current: Readonly<Record<string, VariableValue>>, context: UiValueSourceContext, problems: SourceProblems): UiPropertyControlSnapshot['values'] {
   const values: UiPropertyControlSnapshot['values'] = {};
   for (const [name, control] of Object.entries(component.propertyControls ?? {})) {
-    if (!Object.hasOwn(uiProperties, name) || uiPropertyControlSourceProblem(project, component, name, control)) continue;
+    const message = uiPropertyControlSourceProblem(project, component, name, control);
+    if (message || !Object.hasOwn(uiProperties, name)) {
+      if (message && control.stack) problems.push({ property: name, message });
+      continue;
+    }
     const property = uiPropertyControlKey(project, component, name as UiProperty);
+    if (control.stack) {
+      try { values[property] = sampleUiPropertyValueStack(project, component, property, control.stack, context); }
+      catch (error) { problems.push({ property, message: error instanceof Error ? error.message : String(error) }); }
+      continue;
+    }
     const parameter = project.variables.find(parameter => parameter.id === control.parameterId);
     const value = uiPropertyControlDisplayValue(project, property, control, parameter ? parameterValue(parameter, current) : uiPropertyControlInitial(project, control));
     if (!uiPropertyValueProblem(project, property, value)) values[property] = value as VariableValue;
@@ -51,15 +63,29 @@ function currentControlValues(project: Project, component: UiComponent, current:
         const value = values[property];
         if (typeof value === 'number') range[uiControlRangeFields[property]] = value;
       }
-      if (uiControlRangeProblem(definition, range)) for (const property of rangeProperties) delete values[property];
+      const message = uiControlRangeProblem(definition, range);
+      if (message) for (const property of rangeProperties) {
+        if (component.propertyControls?.[property]?.stack) problems.push({ property, message });
+        delete values[property];
+      }
     }
     const primary = uiControlPrimaryProperty(definition), value = values[primary];
     const maxLength = typeof values.maxLength === 'number' ? values.maxLength : component.input?.maxLength ?? 200;
     // A numeric source outside its display range is valid; clamp the private
     // display below, without rewriting either source or authored defaults.
-    if (value !== undefined && uiControlValueProblem({ ...definition, range: undefined }, value, maxLength)) delete values[primary];
+    const message = value !== undefined ? uiControlValueProblem({ ...definition, range: undefined }, value, maxLength) : undefined;
+    if (message) {
+      if (uiPropertyControlFor(project, component, primary)?.control.stack) problems.push({ property: primary, message });
+      delete values[primary];
+    }
   }
-  if (values.spineSkin !== undefined && uiSpineSkinProblem(project.assets.find(asset => asset.id === component.assetId), values.spineSkin)) delete values.spineSkin;
+  if (values.spineSkin !== undefined) {
+    const message = uiSpineSkinProblem(project.assets.find(asset => asset.id === component.assetId), values.spineSkin);
+    if (message) {
+      if (component.propertyControls?.spineSkin?.stack) problems.push({ property: 'spineSkin', message });
+      delete values.spineSkin;
+    }
+  }
   return values;
 }
 
@@ -71,17 +97,28 @@ export function uiPropertyControlDesignSnapshot(project: Project, authored: UiCo
 
 /** A read-only render snapshot. Omitting current values preserves the design
  * canvas's initial-value semantics; supplying them samples story parameters. */
-export function uiPropertyControlSnapshot(project: Project, authored: UiComponent, current?: Readonly<Record<string, VariableValue>>, initial: UiPropertyControlSnapshot['values'] = designTransformValues(project, authored)): UiPropertyControlSnapshot {
-  const values: UiPropertyControlSnapshot['values'] = current === undefined ? { ...initial } : { ...initial, ...currentControlValues(project, authored, current) };
-  if (current === undefined) for (const [name, control] of Object.entries(authored.propertyControls ?? {})) {
-    if (!Object.hasOwn(uiProperties, name) || uiPropertyControlProblem(project, authored, name, control)) continue;
+export function uiPropertyControlSnapshot(project: Project, authored: UiComponent, current?: Readonly<Record<string, VariableValue>>, initial: UiPropertyControlSnapshot['values'] = designTransformValues(project, authored), context?: UiValueSourceContext): UiPropertyControlSnapshot {
+  const problems: SourceProblems = [];
+  const live = current !== undefined || context !== undefined;
+  const values: UiPropertyControlSnapshot['values'] = live ? { ...initial, ...currentControlValues(project, authored, current ?? {}, { ...context, variables: context?.variables ?? current }, problems) } : { ...initial };
+  if (!live) for (const [name, control] of Object.entries(authored.propertyControls ?? {})) {
+    const message = uiPropertyControlProblem(project, authored, name, control);
+    if (message || !Object.hasOwn(uiProperties, name)) {
+      if (message && control.stack) problems.push({ property: name, message });
+      continue;
+    }
     const property = uiPropertyControlKey(project, authored, name as UiProperty);
-    values[property] = uiPropertyControlDisplayValue(project, property, control, uiPropertyControlInitial(project, control)) as VariableValue;
+    if (control.stack) {
+      try { values[property] = sampleUiPropertyValueStack(project, authored, property, control.stack); }
+      catch (error) { problems.push({ property, message: error instanceof Error ? error.message : String(error) }); }
+    } else values[property] = uiPropertyControlDisplayValue(project, property, control, uiPropertyControlInitial(project, control)) as VariableValue;
   }
+  for (const { property } of problems) if (Object.hasOwn(uiProperties, property)) delete values[uiPropertyControlKey(project, authored, property as UiProperty)];
+  const report = problems.length ? { problems } : {};
   const mediaProperty = authored.kind === 'image' ? 'image' : authored.kind === 'video' ? 'video' : undefined;
   const explicitMedia = mediaProperty && uiPropertyControlFor(project, authored, mediaProperty);
   const legacyMedia = explicitMedia ? undefined : uiAssetBinding(project, authored);
-  if (!Object.keys(values).length && !legacyMedia) return { component: authored, values };
+  if (!Object.keys(values).length && !legacyMedia) return { component: authored, values, ...report };
   const copy = cloneData(authored);
   const component = isUiStageDisplayActive(authored) ? withUiStageDisplayActive(copy) : copy;
   if (legacyMedia) component.assetId = uiBoundAssetId(project, authored, parameterValue(legacyMedia, current));
@@ -91,8 +128,8 @@ export function uiPropertyControlSnapshot(project: Project, authored: UiComponen
     if (range) component.controlRange = { ...range };
   }
   for (const [property, value] of Object.entries(values)) applyUiPropertySnapshot(component, property as UiProperty, value!);
-  if (current !== undefined) for (const property of ['hoverTextColor', 'selectedTextColor', 'disabledTextColor', 'hoverBackground', 'pressedBackground', 'selectedBackground', 'disabledBackground'] as const) {
-    if (Object.hasOwn(values, property)) continue;
+  if (live) for (const property of ['hoverTextColor', 'selectedTextColor', 'disabledTextColor', 'hoverBackground', 'pressedBackground', 'selectedBackground', 'disabledBackground'] as const) {
+    if (Object.hasOwn(values, property) || problems.some(problem => problem.property === property)) continue;
     const source = uiPropertyFallbacks(authored, property).find(candidate => Object.hasOwn(values, candidate));
     if (source) applyUiPropertySnapshot(component, property, values[source]!);
   }
@@ -101,7 +138,7 @@ export function uiPropertyControlSnapshot(project: Project, authored: UiComponen
   if (definition) {
     const primary = uiControlPrimaryProperty(definition), value = values[primary];
     if (value !== undefined) values[primary] = uiControlEffectiveValue(definition, value);
-    if ((current === undefined || Object.hasOwn(values, primary)) && uiPropertyControlFor(project, authored, primary)?.control.mode === 'follow') component.readOnly = true;
+    if ((!live || Object.hasOwn(values, primary)) && uiPropertyControlFor(project, authored, primary)?.control.mode === 'follow') component.readOnly = true;
   }
-  return { component, values };
+  return { component, values, ...report };
 }

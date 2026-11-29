@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { ArrowDownToLine, ChevronLeft, X } from 'lucide-react';
 import type { Project } from '../core/model';
 import type { StudioBridge } from '../core/bridge';
-import { draftExtension, extensionIdFromProject, normalizeExtensionSelection, shareableBlueprints, shareableComponents, shareableFlowStyles, shareablePages, shareablePrefabs, type ExtensionSelection } from '../core/extension-authoring';
+import { draftExtension, extensionIdFromProject, normalizeExtensionSelection, shareableAnimationPresets, shareableBlueprints, shareableClickPlans, shareableComponents, shareableFlowStyles, shareablePages, shareablePrefabs, type ExtensionSelection } from '../core/extension-authoring';
 import { logicSummary } from '../core/extension-pages';
 import { bindingAccessNames } from '../core/extension-bindings';
 import { extensionThemeNames, extensionThemeSlots, matchesThemeAsset, readThemeSetting, validThemeNumber } from '../core/extension-theme';
@@ -20,6 +20,8 @@ export function ExtensionAuthor({ project, studio, onClose, blockedReason = '' }
   const pages = useMemo(() => shareablePages(project), [project]), blueprints = useMemo(() => shareableBlueprints(project), [project]);
   const components = useMemo(() => shareableComponents(project), [project]);
   const flowStyles = useMemo(() => shareableFlowStyles(project), [project]);
+  const animationPresets = useMemo(() => shareableAnimationPresets(project), [project]);
+  const clickPlans = useMemo(() => shareableClickPlans(project), [project]);
   const prefabs = useMemo(() => shareablePrefabs(project), [project]);
   const [selection, setSelection] = useState<ExtensionSelection>({ pages: [], blueprints: [] });
   const [name, setName] = useState('');
@@ -56,17 +58,19 @@ export function ExtensionAuthor({ project, studio, onClose, blockedReason = '' }
   const metadata = { id, name, version, author, license, description };
   const draft = useMemo(() => review ? draftExtension(project, selection, metadata) : undefined, [review, project, selection, id, name, version, author, license, description]);
   const carried = draft?.contents?.resources ?? [];
-  const count = (kind: 'page' | 'blueprint' | 'component' | 'asset' | 'theme' | 'flowStyle' | 'prefab' | 'gamePreset' | 'gamePage') => carried.filter(resource => kind === 'component'
+  const count = (kind: (typeof carried)[number]['kind'] | 'component') => carried.filter(resource => kind === 'component'
     ? resource.kind === 'blueprint' && !!resource.graph.componentDefinition : kind === 'blueprint'
       ? resource.kind === 'blueprint' && !resource.graph.componentDefinition : resource.kind === kind).length;
-  const held = ([['page', '个页面'], ['gamePreset', '个玩法预设'], ['gamePage', '个自定义游戏页'], ['component', '个组件'], ['blueprint', '张蓝图'], ['prefab', '个控件预制体'], ['theme', '项基础主题设置'], ['flowStyle', '个节点外观预设'], ['asset', '项素材']] as const).filter(([kind]) => count(kind)).map(([kind, unit]) => `${count(kind)} ${unit}`);
+  const held = ([['page', '个页面'], ['gamePreset', '个玩法预设'], ['gamePage', '个自定义游戏页'], ['component', '个组件'], ['blueprint', '张蓝图'], ['clickPlan', '个点击步骤组合'], ['prefab', '个控件预制体'], ['theme', '项基础主题设置'], ['flowStyle', '个节点外观预设'], ['animationPreset', '个界面动画预设'], ['asset', '项素材']] as const).filter(([kind]) => count(kind)).map(([kind, unit]) => `${count(kind)} ${unit}`);
   const holding = held.length > 1 ? `${held.slice(0, -1).join('、')}和 ${held.at(-1)}` : held[0];
   const gameValues = [...new Set(draft?.contents?.gameData.map(item => gameDataEntry(item.source).name))];
   const selectedThemes = selection.themes ?? [], selectedFlowStyles = selection.flowStyles ?? [], selectedPrefabs = selection.prefabs ?? [];
   const selectedComponents = selection.components ?? [], selectedPresets = selection.gamePresets ?? [];
-  const offered = selection.pages.length + selection.blueprints.length + selectedComponents.length + selectedThemes.length + selectedFlowStyles.length + selectedPrefabs.length + selectedPresets.length;
+  const selectedAnimationPresets = selection.animationPresets ?? [];
+  const selectedClickPlans = selection.clickPlans ?? [];
+  const offered = selection.pages.length + selection.blueprints.length + selectedComponents.length + selectedThemes.length + selectedFlowStyles.length + selectedPrefabs.length + selectedPresets.length + selectedAnimationPresets.length + selectedClickPlans.length;
   const edit = <T,>(set: (value: T) => void) => (value: T) => { set(value); setReview(false); setError(''); };
-  const toggle = (kind: 'pages' | 'blueprints' | 'components', value: string, checked: boolean) => edit(setSelection)({ ...selection, [kind]: checked ? [...(selection[kind] ?? []), value] : (selection[kind] ?? []).filter(item => item !== value) } as ExtensionSelection);
+  const toggle = (kind: 'pages' | 'blueprints' | 'components' | 'animationPresets' | 'clickPlans', value: string, checked: boolean) => edit(setSelection)({ ...selection, [kind]: checked ? [...(selection[kind] ?? []), value] : (selection[kind] ?? []).filter(item => item !== value) } as ExtensionSelection);
 
   const close = () => { if (!busy) onClose(); };
   const save = async () => {
@@ -99,7 +103,7 @@ export function ExtensionAuthor({ project, studio, onClose, blockedReason = '' }
       </fieldset>
       {!!components.length && <fieldset disabled={busy || review}>
         <legend>要分享的组件</legend>
-        <div className="extension-author-items" role="group" aria-label="要分享的组件">{components.map(component => <label key={component.id}><input type="checkbox" checked={selectedComponents.includes(component.id)} onChange={event => toggle('components', component.id, event.target.checked)} />{component.name}<small>{component.implementation === 'script' ? '脚本实现' : '蓝图实现'}</small></label>)}</div>
+        <div className="extension-author-items" role="group" aria-label="要分享的组件">{components.map(component => <label key={component.id}><input type="checkbox" checked={selectedComponents.includes(component.id)} onChange={event => toggle('components', component.id, event.target.checked)} />{component.name}<small>{component.actionModule && '按钮动作模块 · '}{component.implementation === 'script' ? '脚本实现' : '蓝图实现'}</small></label>)}</div>
         <p className="extension-author-count">组件定义作为独立资源分享，挂载页面或其他蓝图用到的定义会自动随依赖带上；安装不会自动挂载到界面。</p>
       </fieldset>}
       {!!blueprints.length && <fieldset disabled={busy || review}>
@@ -130,6 +134,14 @@ export function ExtensionAuthor({ project, studio, onClose, blockedReason = '' }
         <div className="extension-author-items" role="group" aria-label="要分享的节点外观预设">{flowStyles.map(preset => <label key={preset.id}><input type="checkbox" data-extension-flow-style-choice={preset.id} checked={selectedFlowStyles.includes(preset.id)} onChange={event => edit(setSelection)({ ...selection, flowStyles: event.target.checked ? [...selectedFlowStyles, preset.id] : selectedFlowStyles.filter(id => id !== preset.id) })} />{preset.name}</label>)}</div>
         <p className="extension-author-count">只分享预设和它用到的素材，不带走原作剧情或节点分配。接收后可自己选择使用位置。</p>
       </fieldset>}
+      {!!animationPresets.length && <fieldset disabled={busy || review}>
+        <legend>界面动画预设</legend>
+        <div className="extension-author-items" role="group" aria-label="要分享的界面动画预设">{animationPresets.map(preset => <label key={preset.id}><input type="checkbox" checked={selectedAnimationPresets.includes(preset.id)} onChange={event => toggle('animationPresets', preset.id, event.target.checked)} />{preset.name}</label>)}</div>
+      </fieldset>}
+      {!!clickPlans.length && <fieldset disabled={busy || review}>
+        <legend>点击步骤预设</legend>
+        <div className="extension-author-items" role="group" aria-label="要分享的点击步骤预设">{clickPlans.map(plan => <label key={plan.id}><input type="checkbox" checked={selectedClickPlans.includes(plan.id)} onChange={event => toggle('clickPlans', plan.id, event.target.checked)} />{plan.name}</label>)}</div>
+      </fieldset>}
       <label>扩展名称<input required maxLength={120} value={name} onChange={event => edit(setName)(event.target.value)} /></label>
       <label>作者<input required maxLength={120} value={author} onChange={event => edit(setAuthor)(event.target.value)} /></label>
       <label>许可<input required maxLength={2000} value={license} onChange={event => edit(setLicense)(event.target.value)} placeholder="例如：CC BY 4.0，或写明可以怎样使用" /></label>
@@ -139,13 +151,15 @@ export function ExtensionAuthor({ project, studio, onClose, blockedReason = '' }
         <h3>导出预览</h3><p>{name} · v{version}</p>
         {draft?.manifest && <>
           <p>包含 {holding}。不含剧情、角色和作品里的其他内容。</p>
-          {carried.map(resource => resource.kind === 'blueprint' && resource.graph.componentDefinition && <p key={resource.id}>组件“{resource.name}”由{resource.graph.script ? '脚本' : '蓝图'}实现，安装后可在界面对象的组件列表中挂载。</p>)}
+          {carried.map(resource => resource.kind === 'blueprint' && resource.graph.componentDefinition && <p key={resource.id}>{resource.graph.actionModule ? '按钮动作模块' : '组件'}“{resource.name}”由{resource.graph.script ? '脚本' : '蓝图'}实现，{resource.graph.actionModule ? '在按钮的「添加步骤 → 扩展」中可用。' : '安装后可在界面对象的组件列表中挂载。'}</p>)}
           {carried.map(resource => resource.kind === 'page' && resource.content.logic && <p key={resource.id}>{resource.name}带有 {logicSummary(resource.content.logic)}。</p>)}
           {carried.map(resource => resource.kind === 'page' && <ExtensionPageContract key={resource.id} project={project} {...resource} />)}
           {carried.map(resource => resource.kind === 'prefab' && <p key={resource.id}>{resource.name}：{resource.content.components.length} 个控件、{resource.content.exposed.length} 个公开字段、{resource.content.bindings.length} 个变量接口。</p>)}
           {carried.map(resource => resource.kind === 'theme' && <ExtensionThemeDetails key={resource.id} project={project} slot={resource.slot} setting={resource.content} />)}
           {!!count('theme') && <p className="extension-author-count">{themeScope(selectedThemes)}</p>}
           {carried.map(resource => resource.kind === 'flowStyle' && <ExtensionFlowStyleDetails key={resource.id} project={project} preset={resource.content} />)}
+          {carried.map(resource => resource.kind === 'animationPreset' && <p key={resource.id}>界面动画预设 · {resource.name} · {resource.content.duration} 秒 · {resource.content.tracks.length} 条轨道</p>)}
+          {carried.map(resource => resource.kind === 'clickPlan' && <p key={resource.id}>{resource.content.reusable ? '点击步骤预设' : '按钮专用步骤'} · {resource.name} · {resource.content.steps.length} 步</p>)}
           {!!count('flowStyle') && <p className="extension-author-count">{flowStyleScope}</p>}
           {!!draft.manifest.bindings.length && <p>使用扩展的作品需要提供这些参数：{draft.manifest.bindings.map(binding => `${binding.name}（${parameterKindNames[binding.type]}，${bindingAccessNames[binding.access]}）`).join('、')}。</p>}
           {!!gameValues.length && <p>读取游戏数据：{gameValues.join('、')}。对方的作品会自动对应，不需要另外提供。</p>}

@@ -1,4 +1,5 @@
 import type { UiVideoOperation } from './ui-video';
+import type { PreviewPlanOperation } from './ui-click-plan-preview';
 import { blueprintTransformFields } from './blueprint-ui-transform';
 import { confirmationInputPinId, confirmationPageInterface, confirmationPageProblem, defaultConfirmationPageId } from './ui-confirmation';
 import { isUiTransform, type BlueprintValue } from './ui-transform-value';
@@ -69,8 +70,13 @@ export interface PreviewActionContext {
 export const previewActionContext = (project: Project): PreviewActionContext => ({ variables: Object.fromEntries(project.variables.map(v => [v.id, v.initial])), incomplete: false, actors: new Map() });
 
 export type PreviewUiAnimationRequest = { kind:'animateUi'; componentId:string; property:string; value:VariableValue|undefined; duration:VariableValue|undefined; easing:string; wait:VariableValue|undefined };
-export type PreviewUiRequest = {kind:'taskCheckpoint'} | {kind:'awaitTask';handle:string;graphId?:string} | {kind:"stage";action:StageAction} | PreviewUiAnimationRequest | {kind:'playUiClip';animationId:string;playMode:VariableValue|undefined;loops:VariableValue|undefined;speed:VariableValue|undefined;fromCurrent:VariableValue|undefined;wait:VariableValue|undefined} | { kind: 'openPage'; pageId: string; wait: boolean; modal?: boolean; opening?: UiPageOpening; inputs?: Record<string, BlueprintValue>; saveMode?: 'save' | 'load' } | { kind: 'closePage'; pageId: string; result: string; reason: UiPageReason; outputs?: Record<string, BlueprintValue> } | { kind: 'confirm'; pageId: string; message: string; inputs: Record<string, BlueprintValue> } | { kind: 'menu'; screen: string };
-export type PreviewUiResult = string | boolean | UiPageCompletion | undefined;
+type PreviewUiPresetRequest = { kind: 'playUiPreset'; componentId: string; presetId: string; duration: VariableValue | undefined; speed: VariableValue | undefined; wait: VariableValue | undefined };
+type PreviewInteractionRequest = PreviewPlanOperation | {kind:'dataDialog'; pageId:string; inputs:Record<string,BlueprintValue>}
+  | {kind:'finishDialog'; pageId:string; actionId:string; outputs:Record<string,BlueprintValue>}
+  | {kind:'clickPlan'; planId:string; inputs:Record<string,ComponentValue>};
+export type PreviewUiRequest = {kind:'taskCheckpoint'} | {kind:'awaitTask';handle:string;graphId?:string} | {kind:"stage";action:StageAction} | PreviewUiAnimationRequest | PreviewUiPresetRequest | PreviewInteractionRequest | {kind:'playUiClip';animationId:string;playMode:VariableValue|undefined;loops:VariableValue|undefined;speed:VariableValue|undefined;fromCurrent:VariableValue|undefined;wait:VariableValue|undefined} | { kind: 'openPage'; pageId: string; wait: boolean; modal?: boolean; opening?: UiPageOpening; inputs?: Record<string, BlueprintValue>; saveMode?: 'save' | 'load' } | { kind: 'closePage'; pageId: string; result: string; reason: UiPageReason; outputs?: Record<string, BlueprintValue> } | { kind: 'confirm'; pageId: string; message: string; inputs: Record<string, BlueprintValue> } | { kind: 'menu'; screen: string };
+export interface PreviewInteractionCompletion extends UiPageCompletion { actionId?:string; clickPlan?:{status:'completed'|'aborted'; outputs:Record<string,ComponentValue>} }
+export type PreviewUiResult = string | boolean | PreviewInteractionCompletion | undefined;
 export type PreviewActionIterator = Generator<PreviewUiRequest, void, PreviewUiResult>;
 
 interface PreviewPlayback { project: Project; unsupportedTimelines: Set<string> }
@@ -122,7 +128,7 @@ export function expandPreviewActions(project: Project, source: StageAction[], co
 function collectPreviewActions(runner: ReturnType<typeof previewActionRunner>, context: PreviewActionContext): StageAction[] {
   for (let step = runner.iterator.next(); !step.done; step = runner.iterator.next('')) {
     context.incomplete = true;
-    if (step.value.kind === 'awaitTask' || step.value.kind === 'taskCheckpoint' || step.value.kind === 'animateUi' || step.value.kind === 'playUiClip' || step.value.kind === 'confirm' || step.value.kind === 'menu' || step.value.kind === 'openPage' && step.value.wait) { runner.iterator.return(); break; }
+    if (step.value.kind === 'awaitTask' || step.value.kind === 'taskCheckpoint' || step.value.kind === 'animateUi' || step.value.kind === 'playUiClip' || step.value.kind === 'playUiPreset' || step.value.kind === 'confirm' || step.value.kind === 'dataDialog' || step.value.kind === 'finishDialog' || step.value.kind === 'clickPlan' || step.value.kind === 'menu' || step.value.kind === 'openPage' && step.value.wait) { runner.iterator.return(); break; }
   }
   return runner.actions;
 }
@@ -222,7 +228,7 @@ export function previewActionRunner(project: Project, source: StageAction[], con
     }
     activeGraphs.add(id);
     const callLease = context.tasks?.enterCall(graph.id);
-    for (const pin of graph.exposedOutputs) if (pin.defaultValue !== undefined) output[pin.id] = pin.defaultValue;
+    for (const pin of graph.exposedOutputs) if (pin.defaultValue !== undefined && pin.id !== graph.actionModule?.passOutputId) output[pin.id] = pin.defaultValue;
     const frame = context.trace?.frame(id, traceStack, traceOrigin, callNodeId);
     if (frame) traceStack.push(frame);
     observe({ kind: 'enter', graphId: id, nodeId: undefined, reason: callNodeId ? '进入调用模块' : traceOrigin?.trigger ?? '开始执行' });
@@ -326,6 +332,11 @@ export function previewActionRunner(project: Project, source: StageAction[], con
         }
         case 'getInput': resolved = args[String(from.properties.inputId)] ?? context.componentRuntime?.input(graph.id, String(from.properties.inputId)) ?? graph.exposedInputs.find(p => p.id === from.properties.inputId)?.defaultValue; break;
         case 'forLoop': resolved = loopIndices.get(from.id); break;
+        case 'openDataDialog': case 'runClickPlan': {
+          resolved = results.get(from.id)?.[link.fromPinId];
+          if (resolved === undefined) fail('当前执行路径没有这个步骤或弹窗的结果。', from.id);
+          break;
+        }
         case 'showUiPage': case 'confirmMessage': resolved = results.get(from.id)?.[link.fromPinId] ?? from.pins.find(pin => pin.id === link.fromPinId)?.defaultValue ?? (from.type === 'showUiPage' && link.fromPinId === 'result' ? '' : undefined); break;
         case 'makeUiTransform': {
           const fields = blueprintTransformFields(from).map(field => [field, value(from, field)] as const);
@@ -553,6 +564,12 @@ export function previewActionRunner(project: Project, source: StageAction[], con
           if (!context.ui?.setMany?.(componentId, resolved as BlueprintUiPropertyAssignment[])) { rejectPropertyBatch('组件属性列表的目标、来源或数值无效，未修改任何属性。', node.id); return true; }
           break;
         }
+        case 'playUiAnimationPreset': {
+          const before = failures, componentId = value(node, 'componentId'), duration = v('duration', -1), speed = v('speed', 1), wait = v('wait', true);
+          if (failures !== before || typeof componentId !== 'string' || !componentId) { rejectPropertyBatch('动画预设的目标或输入不可用，原播放保持不变。', node.id); return true; }
+          yield { kind: 'playUiPreset', componentId, presetId: String(node.properties.presetId ?? ''), duration, speed, wait };
+          break;
+        }
         case 'playUiAnimation': {
           const playMode = node.properties.playMode ?? 'forward';
           if (typeof playMode !== 'string' || !Object.hasOwn(uiAnimationPlayModes, playMode)) { fail('界面动画播放方向无效。', node.id); return true; }
@@ -727,6 +744,30 @@ export function previewActionRunner(project: Project, source: StageAction[], con
           break;
         }
         case 'preventPageClose': { const pageId = pageTarget(node, uiPageNodePageId(graph, node)); if (!pageId || !context.pageInterface) { fail('页面关闭请求上下文不可用。', node.id); return true; } context.pageInterface.preventClose(pageId); break; }
+        case 'openDataDialog': case 'finishDataDialog': case 'runClickPlan': {
+          const startFailures = failures, finish = node.type === 'finishDataDialog', plan = node.type === 'runClickPlan', prefix = finish ? 'out_' : 'arg_';
+          const argumentsById: Record<string, ComponentValue> = {};
+          for (const pin of node.pins.filter(pin => pin.direction === 'input' && pin.id.startsWith(prefix))) {
+            if (!Object.hasOwn(node.properties, pin.id) && !graph.links.some(link => link.toNodeId === node.id && link.toPinId === pin.id)) continue;
+            const value = plan ? dataValue(node, pin.id) : pageValue(node, pin.id);
+            if (value === undefined) { fail('步骤或弹窗实参缺少可用的值。', node.id); return true; }
+            argumentsById[pin.id.slice(prefix.length)] = value;
+          }
+          if (failures !== startFailures) return true;
+          const pageId = uiPageNodePageId(graph, node);
+          if (finish) { yield { kind:'finishDialog', pageId, actionId:String(node.properties.actionId ?? ''), outputs:pageValues(argumentsById) }; break; }
+          if (plan) {
+            const reply = yield { kind:'clickPlan', planId:String(node.properties.planId ?? ''), inputs:argumentsById };
+            const outcome = typeof reply === 'object' ? reply.clickPlan : undefined;
+            if (!outcome) { fail('按钮步骤没有返回有效的执行结果。', node.id); return true; }
+            results.set(node.id, Object.fromEntries(Object.entries(outcome.outputs).map(([key, value]) => ['out_' + key, value])));
+            return yield* walk(next(outcome.status === 'completed' ? 'exec_out' : 'aborted'));
+          }
+          const reply = yield { kind:'dataDialog', pageId, inputs:pageValues(argumentsById) };
+          if (typeof reply !== 'object' || !['completed','cancelled'].includes(reply.reason)) return true;
+          results.set(node.id, { actionId:reply.actionId ?? '', reason:reply.reason, ...Object.fromEntries(Object.entries(reply.outputs ?? {}).map(([key, value]) => ['out_' + key, value])) });
+          break;
+        }
         case 'confirmMessage': {
           const pageId = uiPageNodePageId(graph, node), problem = confirmationPageProblem(project, pageId);
           if (problem) { fail(problem, node.id); return true; }

@@ -7,11 +7,15 @@ import { gameFlowSchema } from './game-flow-schema';
 import { gamePresetInputSchema, gamePresetOutputSchema, gamePresetSchema } from './game-preset-schema';
 import { storyGroupSchema, storyGroupProblems } from './story-groups-schema';
 import { uiPageOpeningSchema } from './ui-page-opening-schema';
+import { mergeUiPageCancellation, uiPageCancellationSchema } from './ui-page-cancellation-schema';
+import { uiAnimationPresetLibrarySchema } from './ui-animation-preset-schema';
+import { uiActionModuleSchema, uiClickPlanLibrarySchema, uiClickStepsBuiltinType, uiDialogActionsSchema, uiInteractionConfirmationSchema, uiInteractionNodeTypes } from './ui-interaction-stack-schema';
+import { uiValueSourceAtoms, uiValueStackSchema } from './ui-value-stack-schema';
 import { flowTransitionsSchema } from './flow-transition-schema';
 import { actorInstanceError, actorInstanceProblem, parseActorInstance } from './actor-instance-identity';
 import { playerFlowContentSchema } from './player-flow-content-schema';
 import { uiComponentPageProblems } from './ui-component-page';
-import { canStoreUiTemplates, iconScaleFormat, iconScaleVersionMessage, projectContentVersionProblem, projectFormatVersion, uiConfirmationProjectFormat, uiTemplateVersionMessage } from './project-format';
+import { canStoreUiTemplates, iconScaleFormat, iconScaleVersionMessage, projectContentVersionProblem, projectFormatVersion, requireProjectFormat, uiConfirmationProjectFormat, uiTemplateVersionMessage } from './project-format';
 import { projectExtensionsSchema } from './extension-state';
 import { behaviorScriptSchema, uiBehaviorDefinitionSchema, uiComponentKinds, uiScriptBehaviorSchema } from './behavior-script-schema';
 import { nativeBlueprintSchema, runtimeExtensionManifestSchema } from './runtime-extension-schema';
@@ -21,16 +25,21 @@ import { uiStageDisplayAttachmentProblem, uiStageDisplaySchema } from './ui-stag
 import { uiDialogueIndicatorSchema, uiPageAudioSchema, uiPageMediaAttachmentProblem, uiPageSoundSchema } from './ui-page-media-schema';
 import { systemRowData, systemRowLists, systemRowPageSizeLimit } from './ui-system-list-schema';
 import { blueprintValueSchema } from './ui-transform-value';
-import { baseConfirmationInterface, confirmationComponentProblem, confirmBeforeClickSchema, defaultConfirmationPageId, dialogMotionSchema, transformInputSchema, uiConfirmationSchema } from './ui-confirmation-schema';
+import { baseConfirmationInterface, confirmationComponentProblem, confirmBeforeClickSchema, defaultConfirmationPageId, dialogMotionSchema, transformInputSchema } from './ui-confirmation-schema';
 import { buildUiConfirmationLayout } from './ui-confirmation-layout';
+import { applyBlankSystemPrefabs } from './ui-system-prefabs';
 import { stageObjectMountsSchema } from './stage-object-schema';
 import { validUiPrefabFieldPath } from './ui-prefab-field-path';
 
 export { blueprintValueSchema, uiTransformSchema, type BlueprintValue, type PageValue, type UiTransform } from './ui-transform-value';
-export type { ConfirmBeforeClick, UiConfirmation, UiDialogMotion, UiTransformInput, SystemConfirmationKey } from './ui-confirmation-schema';
+export type { ConfirmBeforeClick, UiDialogMotion, UiTransformInput, SystemConfirmationKey } from './ui-confirmation-schema';
+export type { UiActionModule, UiClickLeafStep, UiClickPlan, UiClickPlanInput, UiClickPlanOutput, UiClickStep, UiDialogAction, UiInteractionConfirmation as UiConfirmation } from './ui-interaction-stack-schema';
+export type { UiStackInputs, UiValueAtom, UiValueItemType, UiValueModifier, UiValueSource, UiValueStack, UiValueType } from './ui-value-stack-schema';
 export type { ComponentValue, ComponentField, ComponentEvent, ComponentState, ComponentMessage, ComponentCapabilities, BuiltinComponent } from './component-v2-schema';
 export type { UiBehaviorDefinition, UiBehaviorDefinitionV2 } from './behavior-script-schema';
 export type { StageObjectMount, StageObjectTarget, StageObjectHotspot } from './stage-object-schema';
+export type { UiPageCancellation } from './ui-page-cancellation-schema';
+export type { UiAnimationPreset, UiAnimationPresetTrack, UiAnimationPresetKey, UiAnimationPresetProperty } from './ui-animation-preset-schema';
 
 const id = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/);
 const actorInstanceId = z.string().refine(value => actorInstanceProblem(value) === undefined, actorInstanceError).transform(parseActorInstance).optional();
@@ -413,7 +422,7 @@ export const maxBlueprintInputs = 128;
 export const maxBlueprintOutputs = 32;
 export const blueprintNodeSchema = z.object({
   id,
-  type: z.enum(['event', 'eventClick', 'eventButton', 'eventValueChanged', 'eventTextCommitted', 'eventImage', 'eventVideo', 'eventSpine', 'eventKey', 'eventTimer', 'eventPage', 'getPageInput', 'getPageOutput', 'setPageOutput', 'preventPageClose', 'showUiPage', 'closeUiPage', 'uiComponentRoute', 'makeUiTransform', 'getComponentState', 'setComponentState', 'getComponentEventValue', 'sendComponentMessage', 'eventComponentMessage', 'getComponentVariable', 'setComponentVariable', 'random', 'formatText', 'sequence', 'branch', 'doOnce', 'gate', 'throttle', 'debounce', 'startTask', 'cancelTask', 'waitTask', 'taskStatus', 'compare', 'select', 'switchValue', 'selectByKey', 'not', 'and', 'or', 'xor', 'clamp', 'abs', 'round', 'inRange', 'nearlyEqual', 'mapRange', 'lerp', 'setVariable', 'getVariable', 'getInput', 'literal', 'math', 'delay', 'forLoop', 'callFunction', 'callMacro', 'sceneAction', 'switchScene', 'showBackground', 'showCharacter', 'startDialogue', 'showChapter', 'camera', 'shake', 'savedAction', 'hideCharacter', 'getStageObject', 'getCurrentStageObject', 'getStageObjectProperty', 'setStageObjectProperty', 'animateStageObject', 'hideStageObject', 'playMusic', 'playSound', 'stopMusic', 'setMusicVolume', 'uiAction', 'editUiControlOptions', 'getUiControlOption', 'focusUiComponent', 'setUiControlRange', 'resetUiControlRange', 'setUiProperty', 'getUiProperty', 'getUiDefault', 'resetUiProperty', 'animateUiProperty', 'stopUiAnimation', 'playUiAnimation', 'stopUiAnimationPlayback', 'resetUiComponent', 'playUiVideo', 'pauseUiVideo', 'stopUiVideo', 'playSpine', 'pauseSpine', 'setSpineSpeed', 'setPlayerPreference', 'getPlayerPreference', 'setMinigameValue', 'getMinigameValue', 'finishMinigame', 'confirmMessage', 'effect', 'setOutput', 'return', 'comment']),
+  type: z.enum(['event', 'eventClick', 'eventButton', 'eventValueChanged', 'eventTextCommitted', 'eventImage', 'eventVideo', 'eventSpine', 'eventKey', 'eventTimer', 'eventPage', 'getPageInput', 'getPageOutput', 'setPageOutput', 'preventPageClose', 'showUiPage', 'closeUiPage', 'uiComponentRoute', 'makeUiTransform', 'getComponentState', 'setComponentState', 'getComponentEventValue', 'sendComponentMessage', 'eventComponentMessage', 'getComponentVariable', 'setComponentVariable', 'random', 'formatText', 'sequence', 'branch', 'doOnce', 'gate', 'throttle', 'debounce', 'startTask', 'cancelTask', 'waitTask', 'taskStatus', 'compare', 'select', 'switchValue', 'selectByKey', 'not', 'and', 'or', 'xor', 'clamp', 'abs', 'round', 'inRange', 'nearlyEqual', 'mapRange', 'lerp', 'setVariable', 'getVariable', 'getInput', 'literal', 'math', 'delay', 'forLoop', 'callFunction', 'callMacro', 'sceneAction', 'switchScene', 'showBackground', 'showCharacter', 'startDialogue', 'showChapter', 'camera', 'shake', 'savedAction', 'hideCharacter', 'getStageObject', 'getCurrentStageObject', 'getStageObjectProperty', 'setStageObjectProperty', 'animateStageObject', 'hideStageObject', 'playMusic', 'playSound', 'stopMusic', 'setMusicVolume', 'uiAction', 'editUiControlOptions', 'getUiControlOption', 'focusUiComponent', 'setUiControlRange', 'resetUiControlRange', 'setUiProperty', 'getUiProperty', 'getUiDefault', 'resetUiProperty', 'animateUiProperty', 'stopUiAnimation', 'playUiAnimation', 'playUiAnimationPreset', 'stopUiAnimationPlayback', 'resetUiComponent', 'playUiVideo', 'pauseUiVideo', 'stopUiVideo', 'playSpine', 'pauseSpine', 'setSpineSpeed', 'setPlayerPreference', 'getPlayerPreference', 'setMinigameValue', 'getMinigameValue', 'finishMinigame', 'confirmMessage', ...uiInteractionNodeTypes, 'effect', 'setOutput', 'return', 'comment']),
   name: z.string().min(1).max(120),
   x: z.number().finite(),
   y: z.number().finite(),
@@ -435,6 +444,7 @@ export const blueprintGraphSchema = z.object({
   native: nativeBlueprintSchema.optional(),
   script: behaviorScriptSchema.optional(),
   componentDefinition: uiBehaviorDefinitionSchema.optional(),
+  actionModule: uiActionModuleSchema.optional(),
   localVariables: z.array(blueprintVariableSchema).max(128).optional(),
   description: z.string().max(4000).optional(),
   id,
@@ -456,6 +466,12 @@ export const blueprintGraphSchema = z.object({
   exposedInputs: z.array(blueprintPinSchema.extend({ id })).max(maxBlueprintInputs).default([]),
   exposedOutputs: z.array(blueprintPinSchema.extend({ id })).max(maxBlueprintOutputs).default([]),
   timeline: z.object({ tracks: z.array(z.object({ id, name: z.string().min(1).max(120) })).max(64), clips: z.array(z.object({ nodeId: id, trackId: id })).max(256), tailNodeId: id.optional() }).optional(),
+}).superRefine((graph, context) => {
+  if (!graph.actionModule) return;
+  const { eventId, passOutputId } = graph.actionModule;
+  if (graph.componentDefinition?.version !== 2 || graph.native || graph.script && graph.script.version !== 2) context.addIssue({ code: 'custom', path: ['actionModule'], message: '按钮动作模块需要由第二版组件蓝图或受限脚本实现。' });
+  if (eventId && !(graph.componentDefinition?.version === 2 && graph.componentDefinition.events?.some(event => event.id === eventId))) context.addIssue({ code: 'custom', path: ['actionModule', 'eventId'], message: '动作模块入口不在本组件的事件契约中。' });
+  if (passOutputId && !graph.exposedOutputs.some(port => port.id === passOutputId && port.dataType === 'boolean')) context.addIssue({ code: 'custom', path: ['actionModule', 'passOutputId'], message: '动作模块放行结果必须是本组件声明的开关输出。' });
 });
 export type BlueprintGraph = z.infer<typeof blueprintGraphSchema>;
 
@@ -487,6 +503,7 @@ export const stageViewportSchema = z.strictObject({
 export type StageViewport = z.infer<typeof stageViewportSchema>;
 export const uiPageSettingsSchema = z.object({
   appearance: uiPageAppearanceSchema.optional(),
+  cancellation: uiPageCancellationSchema.optional(),
   dialogMotion: dialogMotionSchema.optional(),
   layout: z.enum(['native', 'custom']).optional(),
   backgroundId: id.optional(), background: color.optional(),
@@ -541,7 +558,13 @@ export type UiLayout = z.infer<typeof uiLayoutSchema>;
 export const uiPropertyControlSchema = z.object({
   mode: z.enum(['follow', 'sync']), parameterId: id.optional(), preference: z.enum(playerPreferenceKeys).optional(),
   preferenceCharacterId: id.optional(), format: uiTextFormatSchema.optional(),
+  stack: uiValueStackSchema.optional(),
 }).superRefine((control, context) => {
+  if (control.stack) {
+    if (control.mode !== 'follow' || control.parameterId !== undefined || control.preference !== undefined || control.preferenceCharacterId !== undefined || control.format !== undefined) context.addIssue({ code: 'custom', path: ['stack'], message: '属性来源堆栈只能单向读取，不能与直连参数、玩家设置或旧文字格式同时存在。' });
+    if (uiValueSourceAtoms(control.stack.base).some(atom => atom.kind === 'stepOutput' || atom.kind === 'planInput')) context.addIssue({ code: 'custom', path: ['stack', 'base'], message: '属性没有点击步骤上下文，请改用页面输入或状态。' });
+    return;
+  }
   if (!!control.parameterId === !!control.preference) context.addIssue({ code: 'custom', message: '属性必须选择一个参数或玩家设置作为来源。' });
   if (control.preference && control.mode !== 'follow') context.addIssue({ code: 'custom', message: '文字显示只能单向读取玩家设置。' });
   if (control.preferenceCharacterId && control.preference !== 'characterVolume') context.addIssue({ code: 'custom', message: '只有角色单独音量需要选择角色。' });
@@ -692,6 +715,12 @@ export const uiComponentSchema = z.object({
   x: z.number().finite(), y: z.number().finite(),
   width: z.number().nonnegative(), height: z.number().nonnegative(),
 }).superRefine((component, context) => {
+  const clickPlans = component.scriptBehaviors?.filter(behavior => behavior.builtin?.type === uiClickStepsBuiltinType);
+  if (clickPlans?.length && (component.kind !== 'button' || clickPlans.length !== 1)) context.addIssue({ code: 'custom', path: ['scriptBehaviors'], message: '一个按钮的点击交互最多挂载一份步骤。' });
+  for (const mount of clickPlans ?? []) {
+    const builtin = mount.builtin!;
+    if (mount.event !== 'click' || builtin.version !== 1 || Object.keys(builtin.fields).length !== 1 || !id.safeParse(builtin.fields.plan).success || builtin.fields.plan === 'constructor' || builtin.fields.plan === 'prototype') context.addIssue({ code: 'custom', path: ['scriptBehaviors', component.scriptBehaviors!.indexOf(mount), 'builtin'], message: '点击步骤必须引用一份有效的步骤资源。' });
+  }
   const confirmationProblem = confirmationComponentProblem(component);
   if (confirmationProblem) context.addIssue({ code: 'custom', path: [confirmationProblem.field], message: confirmationProblem.message });
   const controllerProblem = uiControllerOwnerProblem(component);
@@ -734,6 +763,7 @@ export type FlowStyle = z.infer<typeof flowStyleSchema>;
 export const customUiPageSchema = z.object({
   id, name: z.string().min(1).max(120),
   opening: uiPageOpeningSchema.optional(),
+  cancellation: uiPageCancellationSchema.optional(),
   dialogMotion: dialogMotionSchema.optional(),
   appearance: uiPageAppearanceSchema.optional(),
   components: z.array(uiComponentSchema).max(uiComponentLimit).default([]),
@@ -816,11 +846,13 @@ export const uiPageInterfaceSchema = z.object({
   version: z.number().int().min(1),
   inputs: z.array(uiPageParameterSchema).max(maxBlueprintInputs).default([]),
   outputs: z.array(uiPageParameterSchema).max(maxBlueprintOutputs).default([]),
+  dialogActions: uiDialogActionsSchema.optional(),
   recovery: z.string().optional(),
 });
 export type UiPageInterface = z.infer<typeof uiPageInterfaceSchema>;
 export const themeSchema = z.object({
-  confirmation: uiConfirmationSchema.optional(),
+  confirmation: uiInteractionConfirmationSchema.optional(),
+  clickPlans: uiClickPlanLibrarySchema.optional(),
   prefabs: z.array(uiPrefabSchema).max(256).optional(),
   prefabInstances: z.array(uiPrefabInstanceSchema).max(1024).optional(),
   componentTemplates: z.object({ imageButton: uiTemplateTextStyle.optional(), volumeRow: uiTemplateTextStyle.optional() }).passthrough().optional(),
@@ -839,6 +871,7 @@ export const themeSchema = z.object({
   instances: z.array(uiInstanceSchema).max(64).optional(), activeInstanceId: id.optional(),
   customPages: z.array(customUiPageSchema).max(64).default([]),
   animations: z.array(uiAnimationClipSchema).max(256).optional(),
+  animationPresets: uiAnimationPresetLibrarySchema.optional(),
 });
 export type UiTheme = z.infer<typeof themeSchema>;
 
@@ -1030,6 +1063,7 @@ export function effectiveUiTheme(theme: UiTheme): UiTheme {
       const inherited = resolved.pages[key];
       resolved.pages[key] = { ...inherited, ...settings,
         ...(inherited?.appearance || settings.appearance ? { appearance: { ...inherited?.appearance, ...settings.appearance } } : {}),
+        ...(inherited?.cancellation || settings.cancellation ? { cancellation: mergeUiPageCancellation(inherited?.cancellation, settings.cancellation) } : {}),
       };
     }
   }
@@ -1095,14 +1129,18 @@ export function createProject(name = '未命名作品', options: { confirmationL
   if (options.confirmationLayout) {
     const layout = buildUiConfirmationLayout({ pageId: defaultConfirmationPageId, colors: project.ui, makeId: role => makeId('confirm_' + role) });
     project.ui.components = layout.components;
-    project.ui.pages = { messageBox: { layout: 'custom', dialogMotion: { preset: 'none', duration: .18, windowId: layout.windowRootId } } };
+    project.ui.pages = { messageBox: { layout: 'custom' } };
     project.ui.pageInterfaces = { [defaultConfirmationPageId]: baseConfirmationInterface() };
     project.schemaVersion = uiConfirmationProjectFormat;
   }
   return project;
 }
 
-export function createAuthoringProject(name?: string): Project { return createProject(name, { confirmationLayout: true }); }
+export function createAuthoringProject(name?: string): Project {
+  const project = applyBlankSystemPrefabs(createProject(name), makeId);
+  requireProjectFormat(project, uiConfirmationProjectFormat);
+  return project;
+}
 
 export function targets(node: StoryNode): { port: string; target?: string }[] {
   switch (node.kind) {

@@ -14,7 +14,7 @@ function graphDefinition(project: Project, id: string): BlueprintGraph | undefin
 function componentRow(project: Project, behavior: UiScriptBehavior) {
   const graph = graphDefinition(project, behavior.graphId);
   const definition = componentDefinitionV2(graph);
-  if (!definition || behavior.version !== 2 || behavior.definition !== true || behavior.builtin) return undefined;
+  if (!definition || graph?.actionModule || behavior.version !== 2 || behavior.definition !== true || behavior.builtin) return undefined;
   return {
     id: behavior.id, graphId: behavior.graphId, version: 2, enabled: behavior.enabled !== false,
     inputs: behavior.inputs,

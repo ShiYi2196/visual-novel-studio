@@ -24,7 +24,7 @@ export const uiPropertyBatchRuntime = `    def vn_ui_property_batch_put(values, 
         key = info.get("preference")
         return (key, info.get("characterId") or "" if key == "characterVolume" else None)
 
-    def vn_ui_property_batch_getter(parameter_values, local_values):
+    def vn_ui_property_batch_getter(parameter_values, local_values, owner=None, preference_values=None):
         def condition_value(condition):
             if type(condition) is bool: return condition
             kind = condition["kind"]
@@ -42,8 +42,13 @@ export const uiPropertyBatchRuntime = `    def vn_ui_property_batch_put(values, 
             return left <= right
 
         def get(component_id, property, fallback=None, raw_layout=False):
-            control = vn_ui_property_control(component_id, property)
+            identity_owner = owner if not owner or vn_ui_component_pages.get(component_id) == owner[1] else None
+            control = vn_ui_property_control(component_id, property, get) if owner is not None and "vn_ui_value_stack" in globals() else vn_ui_property_control(component_id, property)
             if control is not None:
+                if control.get("stack"):
+                    return vn_ui_property_control_raw(component_id, property, control, parameter_values, local_values, identity_owner, False, preference_values)
+                if control.get("preference") and preference_values:
+                    return vn_ui_property_control_raw(component_id, property, control, parameter_values, local_values, preference_values=preference_values)
                 return vn_ui_property_control_raw(component_id, property, control, parameter_values, local_values)
             if (component_id, property) in local_values: return local_values[component_id, property]
             override = vn_ui_overrides.get(component_id, {})
@@ -59,25 +64,37 @@ export const uiPropertyBatchRuntime = `    def vn_ui_property_batch_put(values, 
                 return ""
             # Scroll requests are raw here. Reading their effective observation
             # would recursively resolve the old layout instead of this candidate.
-            return vn_ui_get(component_id, property, fallback, raw_layout)
+            return vn_ui_get(component_id, property, fallback, raw_layout) if identity_owner is None else vn_ui_get(component_id, property, fallback, raw_layout, identity_owner)
         return get
 
-    def vn_ui_property_batch_effects(parameter_values, candidates, targets):
+    def vn_ui_property_batch_effects(parameter_values, candidates, targets, preference_values=None):
         import builtins
-        get = vn_ui_property_batch_getter(parameter_values, candidates)
+        get = vn_ui_property_batch_getter(parameter_values, candidates, preference_values=preference_values)
         pages = {page for page in vn_ui_layout_pages if vn_ui_property_page_active(page)}
         # An unopened target must still be able to render when later displayed.
         pages.update(vn_ui_component_pages.get(component_id) for component_id, property in targets)
+        if globals().get("vn_ui_preset_playbacks"): vn_ui_preset_validate_base_writes(pages, parameter_values, candidates, preference_values)
         identities = [identity for page in vn_ui_layout_pages if page in pages for identity in vn_ui_layout_pages[page]]
-        try:
-            layout_rows = vn_ui_layout_resolve(identities, get)
-        except (OverflowError, ValueError):
-            raise Exception("本次设置后的布局计算超出有限数值范围；请缩小位置、尺寸、旋转或缩放。")
         def finite(value):
             if isinstance(value, builtins.dict): return all(finite(item) for item in value.values())
             if isinstance(value, (builtins.tuple, builtins.list)): return all(finite(item) for item in value)
             return not isinstance(value, (int, float)) or __import__("math").isfinite(value)
-        if not finite(layout_rows):
+        try:
+            layout_rows = vn_ui_layout_resolve(identities, get)
+            if not finite(layout_rows): raise ValueError()
+            for page in pages:
+                page_ids = vn_ui_layout_pages.get(page, ())
+                contextual = [control for identity in page_ids for prop, control in vn_ui_property_controls.get(identity, {}).items() if (prop in vn_ui_layout_fields or prop in ("x", "y", "width", "height")) and (control.get("ownerScoped") or control.get("rowRoot")) and vn_ui_property_stack_uses_candidate(control, parameter_values, preference_values)]
+                if not contextual: continue
+                roots = {control["rowRoot"] for control in contextual if control.get("rowRoot")}
+                for owner in vn_ui_property_stack_owners(page_ids[0], {"ownerScoped": True}):
+                    candidate_get = vn_ui_property_batch_getter(parameter_values, candidates, owner, preference_values)
+                    def validate_layout():
+                        if not finite(vn_ui_layout_resolve(page_ids, candidate_get)): raise ValueError()
+                    validate_layout()
+                    for root in roots:
+                        for record in vn_ui_value_stack_rows(root, owner): vn_ui_value_stack_with_row(record, validate_layout)
+        except (OverflowError, ValueError):
             raise Exception("本次设置后的布局计算超出有限数值范围；请缩小位置、尺寸、旋转或缩放。")
         previous_rows = {}
         for page in pages:
@@ -149,6 +166,10 @@ export const uiPropertyBatchRuntime = `    def vn_ui_property_batch_put(values, 
 
         parameter_values, local_values, source_values, preference_values = dict(parameter_inputs or {}), {}, {}, {}
         clear_overrides = set()
+        def candidate_range(component_id, values):
+            if preference_values:
+                return vn_ui_control_range(component_id, parameter_values=parameter_values, local_values=values, preference_values=preference_values)
+            return vn_ui_control_range(component_id, parameter_values=parameter_values, local_values=values)
         def prepare_value(row, value):
             component_id, property, canonical, original, write_mode, control = row
             vn_ui_property_validate_value(component_id, canonical, value)
@@ -180,7 +201,7 @@ export const uiPropertyBatchRuntime = `    def vn_ui_property_batch_put(values, 
                 value = options[int(value)]["value"]
             prepare_value(row, value)
         for component_id, property, canonical, value, write_mode, control in ratios:
-            span = vn_ui_control_range(component_id, parameter_values=parameter_values, local_values=local_values)
+            span = candidate_range(component_id, local_values)
             vn_ui_control_validate_range(component_id, span)
             ratio_ranges[component_id, canonical] = span
         for row in ratios:
@@ -212,15 +233,16 @@ export const uiPropertyBatchRuntime = `    def vn_ui_property_batch_put(values, 
             component_id, property, canonical, original, write_mode, control = row
             info = vn_ui_controls.get(component_id)
             if info and canonical == info["primary"]:
-                value = vn_ui_property_candidate(component_id, canonical, parameter_values, candidates)
-                if not vn_ui_control_valid_value(component_id, value, parameter_values=parameter_values, local_values=candidates):
+                context = {"preference_values": preference_values} if preference_values else {}
+                value = vn_ui_property_candidate(component_id, canonical, parameter_values, candidates, **context)
+                if not vn_ui_control_valid_value(component_id, value, parameter_values=parameter_values, local_values=candidates, **context):
                     raise Exception("控件值的类型、范围、选项或输入长度不符合本次设置后的绑定要求。")
                 if property == "normalizedValue":
-                    span = vn_ui_control_range(component_id, parameter_values=parameter_values, local_values=candidates)
+                    span = candidate_range(component_id, candidates)
                     if span != ratio_ranges[component_id, canonical]:
                         raise Exception("当前值的同步参数同时改变了比例范围；请改用实际当前数值设置。")
-        changes = vn_ui_property_validate_changes(parameter_values, candidates, keys, strict_controls=True)
-        effects = vn_ui_property_batch_effects(parameter_values, candidates, keys)
+        changes = vn_ui_property_validate_changes(parameter_values, candidates, keys, strict_controls=True, preference_values=preference_values)
+        effects = vn_ui_property_batch_effects(parameter_values, candidates, keys, preference_values)
         return (parameter_values, local_values, changes), preferences, clear_overrides, effects
 
     def vn_ui_property_batch_prepare(component_id, writes):

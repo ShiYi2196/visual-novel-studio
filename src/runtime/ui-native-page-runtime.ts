@@ -37,6 +37,8 @@ export function createUiNativePageRuntime(detachedMaster = false): string {
         context = vn_ui_native_page_context(session)
         if context is None:
             return None
+        if session.get("dialogTicket"):
+            return context.scene_lists.get_displayable_by_tag(session["layer"], session["dialogTicket"])
         return context.scene_lists.get_displayable_by_name(session["layer"], tuple(session["screen"]))
 
     def vn_ui_native_page_alive(session):

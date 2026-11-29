@@ -1,9 +1,12 @@
-import type { BlueprintFragment } from './blueprint-clipboard';
+import { pasteBlueprintFragment, type BlueprintFragment } from './blueprint-clipboard';
+import { reviewBlueprintAnimationPresets } from './blueprint-clipboard-animation-presets';
 import { reviewBlueprintComponentReferences } from './blueprint-clipboard-component-references';
+import { reviewBlueprintInteraction } from './blueprint-clipboard-interaction';
 import { blueprintFragmentWarnings } from './blueprint-clipboard-references';
 import { blueprintStatePageId, blueprintStateScopes, blueprintStateVariables, type BlueprintStateScope } from './blueprint-state';
 import { parameterSuits } from './game-data';
 import { variableAssetKind, type BlueprintGraph, type BlueprintNode, type BlueprintVariable, type Project, type Variable } from './model';
+import { requireProjectFormat, uiAnimationPresetProjectFormat, uiInteractionProjectFormat } from './project-format';
 import { uiPages } from './ui-pages';
 
 type TargetVariable = { value: string; id: string; label: string; pageId?: string; type: string; source?: Variable['source'] };
@@ -104,13 +107,27 @@ export function mapBlueprintFragmentVariables(project: Project, graph: Blueprint
 export type BlueprintPasteApproval = { choices: ReadonlyMap<string, string>; reviewKey: string };
 
 export function reviewBlueprintFragmentPaste(project: Project, graph: BlueprintGraph, fragment: BlueprintFragment, choices: ReadonlyMap<string, string>, groups = blueprintVariableMappingGroups(project, graph, fragment)) {
-  const mapped = mapBlueprintFragmentVariables(project, graph, fragment, choices, groups);
+  const animation = reviewBlueprintAnimationPresets(project, mapBlueprintFragmentVariables(project, graph, fragment, choices, groups));
+  const interaction = reviewBlueprintInteraction(project, graph, animation.fragment, animation.aliases, animation.additions);
+  const mapped = interaction.fragment;
   const grouped = new Set(groups.flatMap(group => group.nodeIds));
   const mappedPages = new Set(groups.filter(group => group.scope === 'page' && choices.has(group.key)).flatMap(group => group.nodeIds));
   const componentReview = reviewBlueprintComponentReferences(project, graph, mapped);
-  const warnings = blueprintFragmentWarnings(project, graph, mapped, { grouped, mappedPages }, componentReview);
+  const warnings = [...blueprintFragmentWarnings(project, graph, mapped, { grouped, mappedPages }, componentReview), ...animation.warnings, ...interaction.warnings, ...animation.conflicts, ...interaction.conflicts];
   for (const group of groups) if (group.accessProblem && !choices.has(group.key)) warnings.push(`变量「${group.name}」保留原引用：${group.accessProblem}`);
   const reviewKey = JSON.stringify([warnings, groups.map(group => [group.key, group.currentLabel, group.needsReview, group.problem,
-    choices.get(group.key), choices.has(group.key) ? group.options.find(option => option.value === choices.get(group.key))?.label : null]), componentReview.references]);
-  return { fragment: mapped, groups, warnings, conflicts: componentReview.conflicts, needsReview: !!warnings.length || groups.some(group => group.needsReview), reviewKey };
+    choices.get(group.key), choices.has(group.key) ? group.options.find(option => option.value === choices.get(group.key))?.label : null]), componentReview.references, animation.placements, interaction.placements]);
+  return { fragment: mapped, animationPresets: animation.additions, clickPlans: interaction.additions, groups, warnings, conflicts: [...componentReview.conflicts, ...animation.conflicts, ...interaction.conflicts], needsReview: !!warnings.length || groups.some(group => group.needsReview), reviewKey };
+}
+
+export function pasteReviewedBlueprintFragment(project: Project, graph: BlueprintGraph, review: ReturnType<typeof reviewBlueprintFragmentPaste>, position: { x: number; y: number }) {
+  if (review.conflicts.length) throw new Error(review.conflicts[0]);
+  const additions = structuredClone(review.animationPresets);
+  const plans = structuredClone(review.clickPlans);
+  const inserted = pasteBlueprintFragment(graph, review.fragment, position);
+  if (additions.length) (project.ui.animationPresets ??= []).push(...additions);
+  if (plans.length) (project.ui.clickPlans ??= []).push(...plans);
+  if (review.fragment.version === 6) requireProjectFormat(project, uiAnimationPresetProjectFormat);
+  if (review.fragment.version === 7) requireProjectFormat(project, uiInteractionProjectFormat);
+  return inserted;
 }

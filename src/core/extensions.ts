@@ -17,12 +17,13 @@ import { pageAndBindingFormat, requireProjectFormat } from './project-format';
 import { addGameDataParameter, gameDataEntry, gameDataParameter } from './game-data';
 import { parameterUsages } from './parameter-usages';
 import { parameterKindNames } from './parameter-sets';
-import { collectReferences, gamePageShape, graphShape, projectReferences, type CollectedReference } from './project-references';
+import { collectReferences, gamePageShape, graphShape, projectIdentities, projectReferences, referenceContext, uiClickPlanShape, uiPrefabShape, type CollectedReference, type ReferenceShape } from './project-references';
 import { clearExtensionCreditTarget, managedResourceOrigins, packageResourceOrigins, retainExtensionOrigins, type ExtensionCreditTargets } from './extension-provenance';
 import { uiPrefabUses } from './ui-prefab';
-import { uiPrefabShape } from './project-references';
 import { gamePresetCalls } from './game-presets';
 import { checkedExtensionAppearance } from './extension-bundle';
+import { builtinUiAnimationPresets } from './ui-animation-presets';
+import { assertRetainedInteractionContracts, retainedInteractionConsumers } from './extension-interaction-contracts';
 
 export { extensionCommandSchema, extensionManifestSchema };
 export type { ExtensionCommand, ExtensionManifest, ExtensionSource, InstalledExtension, ProjectExtensions };
@@ -98,6 +99,8 @@ export function extensionResourceModified(project: Project, packageId: string, r
     : resource.kind === 'prefab' ? project.ui.prefabs?.find(prefab => prefab.id === resource.projectId)
     : resource.kind === 'gamePage' ? selfContainedGamePage(project, resource.projectId)
     : resource.kind === 'gamePreset' ? project.gamePresets?.find(preset => preset.id === resource.projectId)
+    : resource.kind === 'animationPreset' ? project.ui.animationPresets?.find(preset => preset.id === resource.projectId)
+    : resource.kind === 'clickPlan' ? project.ui.clickPlans?.find(plan => plan.id === resource.projectId)
     : resource.kind === 'flowStyle' ? project.ui.flowStyles?.find(style => style.id === resource.projectId) : projectGraphs(project).find(graph => graph.id === resource.projectId);
   return !sameProjectValue(live, resource.baseline);
 }
@@ -126,7 +129,8 @@ function checkGraphChanges(project: Project, before: Project, priorGraphs: Reado
   if (parsed?.issues.some(issue => issue.severity === 'error')) throw new Error('剧本中有尚未解决的文字指令，不能确定蓝图是否仍被调用。请修正指令或保留内容并解除关联。');
   for (const { id } of affected) {
     const retainedCaller = ({ location }: BlueprintUsage) => location.kind === 'blueprint' && location.graphId !== id && retained.has(location.graphId);
-    const use = blueprintUsages(project, id).find(usage => usage.location.kind !== 'blueprint' || usage.location.graphId !== id && (removed.has(id) || retainedCaller(usage)))
+    const use = blueprintUsages(project, id).find(usage => usage.clickStep ? removed.has(id)
+      : usage.location.kind !== 'blueprint' || usage.location.graphId !== id && (removed.has(id) || retainedCaller(usage)))
       ?? blueprintUsages(before, id).find(usage => retainedCaller(usage) || usage.location.kind === 'effect')
       ?? (parsed ? blueprintUsages(parsed.project, id).find(usage => ['story', 'scene', 'effect'].includes(usage.location.kind)) : undefined);
     if (use) throw new Error(`蓝图仍被“${use.label}”使用。请先更换引用，或保留内容并解除关联。`);
@@ -175,7 +179,10 @@ function componentDefinitionContract(graph: BlueprintGraph) {
     objects: [...definition.capabilities?.objects ?? []].map(item => ({ fieldId: item.fieldId, access: item.access })).sort((first, second) => first.fieldId.localeCompare(second.fieldId)),
     emits: [...definition.capabilities?.emits ?? []].sort(), receives: [...definition.capabilities?.receives ?? []].sort(), functions: [...definition.capabilities?.functions ?? []].sort(),
   };
-  return { ...legacy, outputs: Object.fromEntries(graph.exposedOutputs.map(pin => [pin.id, { type: pin.dataType, required: !!pin.required }])), fields, events, state, messages, capabilities };
+  return { ...legacy,
+    inputs: Object.fromEntries(graph.exposedInputs.map(pin => [pin.id, { type: pin.dataType, required: !!pin.required, defaultValue: pin.defaultValue }])),
+    outputs: Object.fromEntries(graph.exposedOutputs.map(pin => [pin.id, { type: pin.dataType, required: !!pin.required, ...(graph.actionModule ? { defaultValue: pin.defaultValue } : {}) }])), fields, events, state, messages, capabilities,
+    ...(graph.actionModule ? { actionModule: graph.actionModule } : {}) };
 }
 
 export function componentCapabilityLabels(graph: BlueprintGraph, graphs: readonly BlueprintGraph[] = []): string[] {
@@ -192,6 +199,37 @@ export function componentCapabilityLabels(graph: BlueprintGraph, graphs: readonl
 }
 
 type ManagedBlueprint = Extract<ManagedExtensionResource, { kind: 'blueprint' }>;
+type ManagedAnimationPreset = Extract<ManagedExtensionResource, { kind: 'animationPreset' }>;
+type ManagedClickPlan = Extract<ManagedExtensionResource, { kind: 'clickPlan' }>;
+
+function installClickPlan(project: Project, resource: ManagedClickPlan, previous: ManagedClickPlan | undefined, impacts: string[]) {
+  const catalog = project.ui.clickPlans ?? [], live = catalog.find(plan => plan.id === resource.projectId);
+  const original = resource.baseline.name, stem = previous?.name === resource.name ? previous.baseline.name : original;
+  const taken = new Set(catalog.filter(plan => plan.id !== resource.projectId).map(plan => plan.name));
+  let name = stem, number = 2;
+  while (taken.has(name)) {
+    const suffix = ` ${number++}`;
+    name = `${stem.slice(0, 120 - suffix.length).trimEnd()}${suffix}`;
+  }
+  resource.baseline.name = name;
+  project.ui.clickPlans = live ? catalog.map(plan => plan === live ? structuredClone(resource.baseline) : plan) : [...catalog, structuredClone(resource.baseline)];
+  if (name !== original) impacts.push(`点击步骤“${original}”在作品中使用名称“${name}”，保留已有的同名方案。`);
+}
+
+function installAnimationPreset(project: Project, resource: ManagedAnimationPreset, previous: ManagedAnimationPreset | undefined, impacts: string[]) {
+  const catalog = project.ui.animationPresets ?? [], live = catalog.find(preset => preset.id === resource.projectId);
+  if (!live && catalog.length >= 256) throw new Error('界面动画预设已达 256 个，请先移除未使用的预设后再添加扩展。');
+  const original = resource.baseline.name, stem = previous?.name === resource.name ? previous.baseline.name : original;
+  const taken = new Set([...builtinUiAnimationPresets, ...catalog.filter(preset => preset.id !== resource.projectId)].map(preset => preset.name));
+  let name = stem, number = 2;
+  while (taken.has(name)) {
+    const suffix = ` ${number++}`;
+    name = `${stem.slice(0, 120 - suffix.length).trimEnd()}${suffix}`;
+  }
+  resource.baseline.name = name;
+  project.ui.animationPresets = live ? catalog.map(preset => preset === live ? structuredClone(resource.baseline) : preset) : [...catalog, structuredClone(resource.baseline)];
+  if (name !== original) impacts.push(`界面动画预设“${original}”在作品中使用名称“${name}”，保留已有的同名预设。`);
+}
 
 function nameImportedBlueprint(project: Project, resource: ManagedBlueprint, previous: ManagedBlueprint | undefined, impacts: string[]): void {
   const graph = resource.baseline, { name, callName } = graph;
@@ -240,6 +278,14 @@ function removeLive(project: Project, resource: ManagedExtensionResource) {
   if (resource.kind === 'flowStyle') {
     project.ui.flowStyles = project.ui.flowStyles?.filter(item => item.id !== resource.projectId);
     if (!project.ui.flowStyles?.length) delete project.ui.flowStyles;
+  }
+  if (resource.kind === 'animationPreset') {
+    project.ui.animationPresets = project.ui.animationPresets?.filter(item => item.id !== resource.projectId);
+    if (!project.ui.animationPresets?.length) delete project.ui.animationPresets;
+  }
+  if (resource.kind === 'clickPlan') {
+    project.ui.clickPlans = project.ui.clickPlans?.filter(item => item.id !== resource.projectId);
+    if (!project.ui.clickPlans?.length) delete project.ui.clickPlans;
   }
   if ((resource.kind === 'asset' || resource.kind === 'blueprint' || resource.kind === 'prefab') && project.contentBrowser) {
     for (const key of resource.kind === 'asset' || resource.kind === 'prefab' ? [`${resource.kind}:${resource.projectId}`] : [`blueprint:${resource.projectId}`, `timeline:${resource.projectId}`]) {
@@ -311,6 +357,18 @@ function releaseGameData(project: Project, state: ProjectExtensions, ids: readon
  */
 function assertUnused(project: Project, before: Project, removedIds: Set<string>) {
   if (!removedIds.size) return;
+  const removedPresets = new Map((before.ui.animationPresets ?? []).filter(preset => removedIds.has(preset.id)).map(preset => [preset.id, preset.name]));
+  if (removedPresets.size) {
+    const use = projectReferences(project).find(found => found.kind === 'uiAnimationPreset' && found.role === 'use' && removedPresets.has(found.id)
+      && !(found.path[0] === 'extensions' && (found.path[1] === 'credits' || found.path[1] === 'installed' && found.path[3] === 'idMap')));
+    if (use) throw new Error(`界面动画预设“${removedPresets.get(use.id)}”仍被蓝图、预制体或还原记录引用。请先更换引用，或保留内容并解除关联。`);
+  }
+  const removedPlans = new Map((before.ui.clickPlans ?? []).filter(plan => removedIds.has(plan.id)).map(plan => [plan.id, plan.name]));
+  if (removedPlans.size) {
+    const use = projectReferences(project).find(found => found.kind === 'uiClickPlan' && found.role === 'use' && removedPlans.has(found.id)
+      && !(found.path[0] === 'extensions' && (found.path[1] === 'credits' || found.path[1] === 'installed' && found.path[3] === 'idMap')));
+    if (use) throw new Error(`点击步骤“${removedPlans.get(use.id)}”仍被按钮、蓝图、预制体或还原记录引用。请先更换引用，或保留内容并解除关联。`);
+  }
   const removedStyles = before.ui.flowStyles?.filter(style => removedIds.has(style.id)) ?? [];
   if (removedStyles.length) {
     const { components, instances, customPages } = project.ui;
@@ -321,13 +379,14 @@ function assertUnused(project: Project, before: Project, removedIds: Set<string>
     const uses = uiPrefabUses(project, prefab.id);
     if (uses.length) throw new Error(`预制体仍有 ${uses.length} 个实例：${uses.slice(0, 8).join('、')}。请先解除这些实例的关联。`);
   }
-  const check = (value: unknown): boolean => typeof value === 'string' ? removedIds.has(value) : !!value && typeof value === 'object' && Object.entries(value).some(([key, child]) => removedIds.has(key) || check(child));
+  const undeclared = (id: string) => removedIds.has(id) && !removedPresets.has(id) && !removedPlans.has(id);
+  const check = (value: unknown): boolean => typeof value === 'string' ? undeclared(value) : !!value && typeof value === 'object' && Object.entries(value).some(([key, child]) => undeclared(key) || check(child));
   const { extensions, contentBrowser, ...authored } = project;
   if (check(authored) || check(extensions?.adoptions) || extensions?.installed.some(record => record.resources.some(resource => check(resource.baseline) || (resource.kind === 'page' || resource.kind === 'theme') && check(resource.local) || resource.kind === 'theme' && check(resource.previous)))) throw new Error('仍有界面、蓝图或还原记录引用将要移除的资源。请先更换引用，或选择保留内容并解除关联。');
 }
 
 function keptBindingConflict(project: Project, previous: InstalledExtension, resource: ManagedExtensionResource, manifest: ExtensionManifest, bindings: Record<string, string>) {
-  if (resource.kind === 'asset' || resource.kind === 'theme' || resource.kind === 'flowStyle' || resource.kind === 'gamePreset') return false;
+  if (resource.kind === 'asset' || resource.kind === 'theme' || resource.kind === 'flowStyle' || resource.kind === 'animationPreset' || resource.kind === 'gamePreset') return false;
   const unavailable = new Set<string>(), readOnly = new Set<string>();
   for (const old of previous.manifest.bindings) {
     const target = previous.bindings[old.id], next = manifest.bindings.find(binding => binding.id === old.id);
@@ -335,23 +394,17 @@ function keptBindingConflict(project: Project, previous: InstalledExtension, res
     else if (next.access === 'read' && old.access === 'readWrite') readOnly.add(target);
   }
   if (!unavailable.size && !readOnly.size) return false;
-  const context = { defines: (kind: string, id: string) => kind === 'variable' && unavailable.has(id) };
+  const context = referenceContext(projectIdentities(project), project.variables, project);
+  const saved = context.installationContext?.(previous, context) ?? context;
   const incompatible = (use: CollectedReference) => use.role === 'use' && use.kind === 'variable' && (unavailable.has(use.id) || !!use.writes && readOnly.has(use.id));
-  const graphUses = (graph: Extract<ManagedExtensionResource, { kind: 'blueprint' }>['baseline']) => collectReferences(graph, graphShape, context).some(incompatible);
-  if (resource.kind === 'blueprint') {
-    const current = projectGraphs(project).find(graph => graph.id === resource.projectId);
-    return graphUses(resource.baseline) || !!current && graphUses(current);
-  }
-  if (resource.kind === 'prefab') {
-    const current = project.ui.prefabs?.find(prefab => prefab.id === resource.projectId);
-    return collectReferences(resource.baseline, uiPrefabShape, context).some(incompatible) || !!current && collectReferences(current, uiPrefabShape, context).some(incompatible);
-  }
-  if (resource.kind === 'gamePage') {
-    const current = selfContainedGamePage(project, resource.projectId);
-    return collectReferences(resource.baseline, gamePageShape, context).some(incompatible) || !!current && collectReferences(current, gamePageShape, context).some(incompatible);
-  }
+  const uses = (baseline: unknown, current: unknown, shape: ReferenceShape) => collectReferences(baseline, shape, saved).some(incompatible)
+    || !!current && collectReferences(current, shape, context).some(incompatible);
+  if (resource.kind === 'blueprint') return uses(resource.baseline, projectGraphs(project).find(graph => graph.id === resource.projectId), graphShape);
+  if (resource.kind === 'prefab') return uses(resource.baseline, project.ui.prefabs?.find(prefab => prefab.id === resource.projectId), uiPrefabShape);
+  if (resource.kind === 'clickPlan') return uses(resource.baseline, project.ui.clickPlans?.find(plan => plan.id === resource.projectId), uiClickPlanShape);
+  if (resource.kind === 'gamePage') return uses(resource.baseline, selfContainedGamePage(project, resource.projectId), gamePageShape);
   const pageUses = (page: ExtensionPageContent) => pageUsesParameter(page, incompatible, context);
-  return pageUses(resource.baseline) || !!resource.local && pageUses(resource.local)
+  return pageUsesParameter(resource.baseline, incompatible, saved) || !!resource.local && pageUses(resource.local)
     || adoptions(project, previous.id, resource.id).some(item => !schemeExists(project, item.schemeId) || pageUses(visiblePage(project, item.schemeId, resource.slot)));
 }
 
@@ -497,6 +550,10 @@ function install(project: Project, state: ProjectExtensions, command: Extract<Ex
       project.gamePresets = presets;
     } else if (resource.kind === 'flowStyle') {
       installFlowStyle(project, resource, old?.kind === 'flowStyle' ? old : undefined, impacts);
+    } else if (resource.kind === 'animationPreset') {
+      installAnimationPreset(project, resource, old?.kind === 'animationPreset' ? old : undefined, impacts);
+    } else if (resource.kind === 'clickPlan') {
+      installClickPlan(project, resource, old?.kind === 'clickPlan' ? old : undefined, impacts);
     } else if (resource.kind === 'prefab') {
       const index = project.ui.prefabs?.findIndex(prefab => prefab.id === resource.projectId) ?? -1;
       if (index >= 0) project.ui.prefabs![index] = structuredClone(resource.baseline);
@@ -704,6 +761,7 @@ export function planExtension(original: Project, raw: ExtensionCommand, source?:
     if (!request.success) throw new Error('这项扩展操作的内容不完整或无效，请返回后重新选择。');
     const command = request.data;
     const candidate = structuredClone(original), state: ProjectExtensions = candidate.extensions ??= { formatVersion: 2, installed: [], adoptions: [] };
+    const interactionConsumers = retainedInteractionConsumers(candidate);
     const installed = state.installed.find(item => item.id === command.packageId);
     let changed = true;
     if (command.kind === 'install') {
@@ -729,6 +787,7 @@ export function planExtension(original: Project, raw: ExtensionCommand, source?:
     }
     else uninstall(candidate, original, state, installed, command.kind === 'detach', impacts);
     if (!changed) return { canApply: true, changed: false, impacts, problems: [], candidate: original };
+    assertRetainedInteractionContracts(original, candidate, interactionConsumers, componentDefinitionContract);
     requireProjectFormat(candidate, pageAndBindingFormat(candidate));
     if (!state.installed.length && !state.adoptions.length && !state.credits?.length) delete candidate.extensions;
     const parsed = projectSchema.safeParse(candidate);

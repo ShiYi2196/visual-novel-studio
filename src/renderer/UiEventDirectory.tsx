@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from 'react';
+import { useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import { Film, GitBranch, MousePointer2, Plus, Search } from 'lucide-react';
 import type { BlueprintGraph, BlueprintValue, Project, UiComponent } from '../core/model';
 import type { BlueprintNodeType } from '../core/blueprint';
@@ -12,9 +12,10 @@ import { uiControlDefinition } from '../core/ui-control-properties';
 import { uiControlValue } from '../core/ui-control-value';
 import { findUiControlEvent, ownsUiEventGraph, uiClickHandlers } from '../core/ui-logic';
 import { uiPageAnimations } from '../core/ui-animation-clips';
+import { uiPageInterface, uiPageInterfaceKnown } from '../core/ui-page-interface';
 import { projectGraphs } from '../core/project-resources';
 import { UiLibraryHeading, useUiLibrarySections } from './UiLibraryHeading';
-import { UiEventDetail, useUiEventSidebar } from './UiEventSidebar';
+import { UiEventDetail, useUiEventSidebar, type UiPageSectionFocus } from './UiEventSidebar';
 import { UiGraphVariables } from './UiGraphVariables';
 import { UiPageInterfaceEditor } from './UiPageInterfaceEditor';
 import { UiParameterBindings } from './UiParameterBindings';
@@ -36,6 +37,7 @@ interface Props {
   clickEvent(): void; newClickEvent(): void;
   controlEvent(type: BlueprintNodeType, trigger?: UiDirectoryEventTrigger, independent?: boolean): void;
   createAnimation(): void; openAnimation(id: string): void;
+  openAnimationPresets?(): void;
   notice(message: string): void;
 }
 
@@ -59,7 +61,23 @@ export function UiEventDirectory(props: Props) {
   const animations = uiPageAnimations(project, pageId);
   const graphKey = 'graph:' + (graph?.id ?? 'none');
   const collapse = (id: string) => sidebar.search.trim() ? { ...section(id), collapsed: false } : section(id);
-  return <aside className="ui-event-library ui-event-directory-content" aria-label="我的界面">
+  const library = useRef<HTMLElement>(null), focusedRequest = useRef<UiPageSectionFocus | undefined>(undefined);
+  const focus = sidebar.sectionFocus, folded = focus ? section(focus.section).collapsed : false;
+  useLayoutEffect(() => {
+    if (!focus || focus.pageId !== pageId) return;
+    if (folded) { section(focus.section).reveal(); return; }
+    if (focusedRequest.current !== focus) {
+      focusedRequest.current = focus;
+      const definition = uiPageInterface(project, pageId), firstInput = definition?.inputs[0], firstOutput = definition?.outputs[0], firstState = project.ui.pageVariables?.[pageId]?.[0];
+      sidebar.select(focus.section === 'state' ? `variable:page:${pageId}:${firstState?.id ?? ''}` : !uiPageInterfaceKnown(definition) ? `page-interface:${pageId}:recover` : firstInput ? `page-input:${pageId}:${firstInput.id}` : firstOutput ? `page-output:${pageId}:${firstOutput.id}` : `page-interface:${pageId}:empty`);
+    }
+    let frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => {
+      const target = library.current?.querySelector<HTMLElement>(focus.section === 'interface' ? 'section.ui-page-interface' : 'section.blueprint-state-panel');
+      target?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); target?.querySelector<HTMLElement>('.ui-library-toggle')?.focus({ preventScroll: true }); sidebar.setSectionFocus(undefined);
+    }); });
+    return () => cancelAnimationFrame(frame);
+  }, [focus, folded, pageId, project, sidebar.select, sidebar.setSectionFocus]);
+  return <aside ref={library} className="ui-event-library ui-event-directory-content" aria-label="我的界面">
     <div className="search ui-event-directory-search"><Search size={13}/><input aria-label="搜索我的界面" placeholder="搜索对象、组件、事件…" value={sidebar.search} onChange={event => sidebar.setSearch(event.target.value)}/>{sidebar.search && <button type="button" className="text-button" aria-label="清除目录搜索" onClick={() => sidebar.setSearch('')}>×</button>}</div>
     <nav className="ui-event-directory-links" aria-label="事件图设置">
       <button type="button" className="small-button" aria-pressed={sidebar.active === graphKey} onClick={() => sidebar.select(graphKey)}>本图设置</button>
@@ -78,6 +96,7 @@ export function UiEventDirectory(props: Props) {
     </section>
     <section className="ui-animation-list" data-collapsed={collapse('animations').collapsed || undefined}>
       <UiLibraryHeading title="动画" icon={<Film size={14}/>} count={animations.length} collapse={collapse('animations')}><button type="button" className="text-button" disabled={(project.ui.animations?.length ?? 0) >= 256} onClick={createAnimation}>＋ 新建动画</button></UiLibraryHeading>
+      {props.openAnimationPresets && <div className="ui-event-preset-actions"><button type="button" className="small-button" onClick={props.openAnimationPresets}><Film size={13}/>通用动画预设库</button><button type="button" className="text-button" disabled={!graph} onClick={()=>add('playUiAnimationPreset', component ? {componentId: component.id} : undefined)}>＋ 播放预设节点</button></div>}
       {animations.filter(animation => matches(animation.name)).map(animation => <div key={animation.id} data-ui-animation-id={animation.id}><button type="button" className="text-button" aria-pressed={sidebar.active === 'animation:' + animation.id} title="双击编辑关键帧；可拖入画布播放" draggable onDragStart={event => { event.dataTransfer.setData('application/vns-ui-animation', animation.id); event.dataTransfer.effectAllowed = 'copy'; }} onClick={() => sidebar.select('animation:' + animation.id)} onDoubleClick={() => openAnimation(animation.id)}>{animation.name}</button></div>)}
     </section>
     <UiPageInterfaceEditor key={pageId} project={project} graph={graph} pageId={pageId} commit={commit} add={add} collapse={collapse('interface')}/>
@@ -113,6 +132,7 @@ function ControlDetails({ project, component, input, pageId, graph, add, locate,
     {component.kind === 'button' && (handlers.length > 0 || component.action) && <details className="ui-event-detail-help"><summary>点击后的执行顺序</summary><ol>{handlers.map((handler, index) => { const owner = projectGraphs(project).find(item => item.id === handler.graphId), node = owner?.nodes.find(item => item.id === handler.nodeId); return <li key={index}><button type="button" className="text-button" disabled={!owner} onClick={() => owner && locate(owner.id, node?.id ?? owner.nodes.find(item => item.type === 'event')?.id)}>{owner ? (handler.source === 'event' ? '事件：' : handler.source === 'callback' ? '绑定事件：' : '调用：') + (node?.name ?? owner.name) : '缺失蓝图：' + handler.graphId}</button></li>; })}{component.action && component.action !== 'blueprint' && <li>预设动作：{actionName(component.action)}</li>}</ol>{design && <button type="button" className="text-button" onClick={design}>编辑按钮行为</button>}{handlers.length > 0 && <button type="button" className="text-button" onClick={newClickEvent}>＋ 添加独立点击事件</button>}</details>}
     {inherited.length > 0 && <details className="ui-event-detail-help"><summary>继承或共用的事件</summary><p>新增独立事件只作用于{scope}，原有事件仍会执行。</p>{inherited.map(event => <button type="button" key={event.type + ':' + event.trigger} className="text-button" onClick={() => controlEvent(event.type, event.trigger, true)}>另加{event.name}事件</button>)}</details>}
     <h4>添加控制节点</h4>
+    <button type="button" className="small-button" disabled={!graph} onClick={() => add('playUiAnimationPreset', { componentId: component.id })}><Film size={13}/>播放动画预设</button>
     <div className="ui-event-detail-actions"><button type="button" className="small-button" disabled={!graph} onClick={() => add('getUiProperty', { componentId: component.id })}>读取属性</button><button type="button" className="small-button" disabled={!graph} onClick={() => add('setUiProperty', { componentId: component.id })}>设置属性</button><button type="button" className="small-button" disabled={!graph} onClick={() => add('animateUiProperty', { componentId: component.id })}>属性动画</button><button type="button" className="small-button" disabled={!graph} onClick={() => add('stopUiAnimation', { componentId: component.id })}>停止动画</button></div>
     {value && <details className="ui-event-detail-help" aria-label="控件值绑定" open={!!value.error}>
       <summary>控件值与绑定源</summary>

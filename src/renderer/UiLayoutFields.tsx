@@ -71,15 +71,19 @@ export function UiLayoutTransformLink({ project, component, pageId, edit, disabl
       } else delete target.transformInput;
     }, { separate: true });
   };
+  const openAt = (anchor: HTMLElement, position?: { x: number; y: number }) => {
+    if (disabled) return;
+    const rect = anchor.getBoundingClientRect();
+    setMenu({ owner, anchor, x: position?.x ?? rect.left, y: position?.y ?? rect.bottom });
+  };
   const open = (event: MouseEvent<HTMLDivElement> | KeyboardEvent<HTMLDivElement>) => {
     const target = event.target, card = event.currentTarget.firstElementChild;
     if (disabled || event.defaultPrevented || !(target instanceof Element) || !card?.contains(target) || target.closest('details') !== card) return;
-    if (target.closest('.field, .ui-design-color-field, .field-help, a, label, input, select, textarea, button, [role="button"], [contenteditable="true"]')) return;
-    const anchor = target.closest<HTMLElement>('.ui-transform-link-source') ?? card.querySelector<HTMLElement>(':scope > summary');
+    if (target.closest('.field, .ui-design-color-field, .field-help, a, label, input, select, textarea, button:not(.ui-property-source-badge), [role="button"], [contenteditable="true"]')) return;
+    const anchor = target.closest<HTMLElement>('.ui-property-source-badge, .ui-transform-link-source') ?? card.querySelector<HTMLElement>(':scope > summary');
     if (!anchor) return;
-    const rect = anchor.getBoundingClientRect();
     event.preventDefault(); event.stopPropagation();
-    setMenu({ owner, anchor, x: 'clientX' in event ? event.clientX : rect.left, y: 'clientY' in event ? event.clientY : rect.bottom });
+    openAt(anchor, 'clientX' in event ? { x: event.clientX, y: event.clientY } : undefined);
   };
   const close = () => {
     setMenu(undefined);
@@ -93,7 +97,9 @@ export function UiLayoutTransformLink({ project, component, pageId, edit, disabl
     if (!event.nativeEvent.isComposing && (event.key === 'ContextMenu' || event.shiftKey && event.key === 'F10')) open(event);
   }}>
     <UiPropertyGroup {...groupProps} summary={binding ? [sourceLabel, groupProps.summary].filter(Boolean).join(' · ') : groupProps.summary}>
-      {binding && <span className="ui-transform-link-source" role="note" aria-label="界面变换来源" tabIndex={disabled ? undefined : 0} title="整卡来源；单项属性关联保留">{sourceLabel}</span>}
+      {binding && <span className="ui-transform-link-source ui-property-control-value" role="note" aria-label="界面变换来源" tabIndex={disabled ? undefined : 0} title="整卡来源；单项属性关联保留">
+        <button type="button" className="ui-property-source-badge" aria-label="设置界面变换来源" aria-haspopup="menu" aria-expanded={menu?.owner === owner} disabled={disabled} onClick={event => openAt(event.currentTarget)}><span>{sourceLabel}</span></button>
+      </span>}
       {children}
     </UiPropertyGroup>
     {!disabled && menu?.owner === owner && <ParameterContextMenu x={menu.x} y={menu.y} label="界面变换关联菜单" close={close} actions={[

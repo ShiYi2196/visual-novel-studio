@@ -1,6 +1,5 @@
 import type { UiPreviewActionHandler } from '../core/ui-preview-actions';
 import type { BlueprintUsage } from '../core/blueprint-usages';
-import { addProjectGraphs, projectGraphs } from '../core/project-resources';
 import type { UiAnimationFocus } from './ui-animation-editor-focus';
 import type { BlueprintFocus } from './BlueprintGraphEditor';
 import type { OpenBlueprintGraph } from './blueprint-navigation';
@@ -11,16 +10,14 @@ import type { NumericEditControls } from './NumericEditContext';
 import { UiAddMenu } from './UiAddMenu';
 import { insertUiAuthoringObject, insertUiObjectRecipe, uiObjectRecipes, type UiObjectRecipeKind } from '../core/ui-object-recipes';
 import { uiNativePageKinds, uiSingletonKinds } from '../core/ui-component-catalog';
-import { availableBlueprintName } from '../core/blueprint-names';
 import { lazyWorkspace } from './lazy-workspace';
 import { createUiAuthoringSession, type UiAuthoringSession } from './ui-authoring-session';
 import { useUiPreviewWindow, type UiPreviewWindowControls } from './useUiPreviewWindow';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { Save, ChevronLeft, ChevronRight, Check, Circle, MapPin, Eye } from 'lucide-react';
+import { Save, ChevronLeft, ChevronRight, Check, Circle, Eye } from 'lucide-react';
 import { editableUiComponent, effectiveUiComponents, effectiveUiTheme, localUiComponents, uiComponentLimit, type Diagnostic, type Project, type UiButtonState, type UiComponent } from '../core/model';
 import { requireProjectFormat, uiConfirmationProjectFormat } from '../core/project-format';
 import type { UiAuthorStateProperty } from '../core/ui-author-state';
-import { blueprintNodeDefaults, connectBlueprintPins, createBlueprintGraph } from '../core/blueprint';
 import { isStandaloneNode, standaloneChapter } from '../core/standalone-performance';
 import { expandPreviewActions, previewActionContext } from '../core/preview-actions';
 import { uiSkinAsset, uiStateNames, uiTooltip } from '../core/ui';
@@ -70,7 +67,7 @@ import { uiMainButtons, uiMenuButtons, uiQuickButtons, uiPauseButtons } from '..
 import { mainButtonSlot, materializeMainButton, replacesMainButton } from '../core/ui-native-main';
 import { uiActionAvailable } from '../core/ui-availability';
 import type { PerformanceTarget } from '../core/performance-workspace';
-import { UiPagePicker, UiPageUsageHint } from './UiPagePicker';
+import { UiPagePicker } from './UiPagePicker';
 import type { GameFlowPhase } from '../core/game-flow-schema';
 import { PageConnectionDialog } from './PageConnectionDialog';
 import { UiLayoutToolbar } from './UiLayoutToolbar';
@@ -86,10 +83,8 @@ import { UiStageViewportGuide } from './UiStageViewportGuide';
 import { uiPageTheme } from '../core/ui-page-settings';
 import { uiTitleBackgroundSlot } from '../core/ui-page-media';
 import { setStageViewport } from '../core/stage-viewport';
-import { ensureUiPageEvent, uiEventAuthoringGraph } from '../core/ui-logic';
-import { synchronizeBlueprintSignatures, type BlueprintNodeType } from '../core/blueprint';
+import { ensureUiPageEvent } from '../core/ui-logic';
 import type { UiPageLifecyclePhase } from '../core/ui-page-interface';
-import type { BlueprintValue } from '../core/model';
 import { UiToolbarPopover } from './UiToolbarPopover';
 import { useUiSelection } from './useUiSelection';
 import { useUiMarquee } from './useUiMarquee';
@@ -102,6 +97,7 @@ export { uiPageNames, componentNames, componentName, preferenceNames, bindingNam
 const specialPageKinds = uiNativePageKinds;
 
 const UiLogicEditor = lazyWorkspace('界面事件图', () => import('./UiLogicEditor').then(module => module.UiLogicEditor));
+const UiAnimationPresetEditor = lazyWorkspace('界面动画预设', () => import('./UiAnimationPresetEditor').then(module => module.UiAnimationPresetEditor), 'overlay', props => props.onClose());
 
 export interface UiFocus { target: NonNullable<Diagnostic['ui']>; request: number; field?: 'action'; saveMode?: 'save' | 'load' }
 interface FlowEditorSession {
@@ -117,7 +113,7 @@ export function UiEditor({ textPending = false, authoringSessions, navigation, o
   const [initialSelection] = useState(() => uiSelectionContext(project, selectedId));
   const [page, setPage] = useState<UiComponent['page']>(initialSelection?.page ?? 'main');
   const canvas = useRef<HTMLDivElement>(null);
-  const designLocate = useRef<{ id: string; scope: string } | undefined>(undefined);
+  const [designLocate, setDesignLocate] = useState<{ id: string; objectId?: string; scope: string }>();
   const [previewState, setPreviewState] = useState<UiButtonState>('idle');
   const [hoveredButton, setHoveredButton] = useState<string>();
   const [savePreviewMode, setSavePreviewMode] = useState<'save' | 'load'>(initialSelection?.saveMode ?? 'save');
@@ -127,6 +123,7 @@ export function UiEditor({ textPending = false, authoringSessions, navigation, o
   const [customPageId, setCustomPageId] = useState(initialSelection?.customPageId ?? project.ui.customPages?.[0]?.id ?? '');
   const [pageDialog, setPageDialog] = useState<{ id: string; mode: 'connect' | 'delete' }>();
   const [prefabLibrary, setPrefabLibrary] = useState<{ id?: string }>();
+  const [animationPresetsOpen, setAnimationPresetsOpen] = useState(false);
   const [migrationOpen, setMigrationOpen] = useState(false);
   useEffect(() => { if (prefabFocus) { setPrefabLibrary({ id: prefabFocus.id }); onAdvancedChange?.(false); } }, [prefabFocus]);
   const inspectingDisabled = useRef<UiComponent['page'] | undefined>(undefined);
@@ -178,7 +175,6 @@ export function UiEditor({ textPending = false, authoringSessions, navigation, o
   const canvasScale = viewport.scale;
   const usageIndex = useMemo(() => collectUiPageUsages(project), [project]);
   const pageUsages = activePageId ? usageIndex.get(activePageId) ?? [] : [];
-  const connectionActions = activePageId && <button type="button" className="small-button ui-page-usages" aria-label="页面使用位置" title="查看或添加这个页面的打开位置。只修改外观时保存即可，无需额外设置。" onClick={() => setPageDialog({ id: activePageId, mode: 'connect' })}><MapPin size={14} aria-hidden="true" /><span>页面使用位置</span>{pageUsages.length > 0 && <small>{pageUsages.length}</small>}</button>;
   const connectionDialog = pageDialog && <PageConnectionDialog key={pageDialog.id + pageDialog.mode} project={project} usages={usageIndex.get(pageDialog.id) ?? []} pageId={pageDialog.id} commit={commit} storyPosition={storyPosition} onClose={() => setPageDialog(undefined)} onLocate={onLocatePageUsage} onOpenGameFlow={onOpenGameFlow} onDelete={pageDialog.mode === 'delete' ? () => {
     const nextId = customPages.find(item => item.id !== pageDialog.id)?.id ?? '';
     commit('删除自定义页面', draft => { removeCustomUiPage(draft, pageDialog.id); }, { separate: true });
@@ -203,17 +199,22 @@ export function UiEditor({ textPending = false, authoringSessions, navigation, o
   }, [activeCustomPage, customPages]);
   const observeCanvas = useCallback((element: HTMLDivElement | null) => {
     canvas.current = element;
-    if (!element) return;
-    const request = designLocate.current;
-    if (request && request.scope !== viewKey) designLocate.current = undefined;
-    let first = 0, second = 0;
-    if (request?.scope === viewKey) first = requestAnimationFrame(() => { second = requestAnimationFrame(() => {
-      if (canvas.current !== element || designLocate.current !== request) return;
-      designLocate.current = undefined;
-      element.querySelector<HTMLElement>('[data-component-id="' + CSS.escape(request.id) + '"]')?.scrollIntoView({ block: 'center', inline: 'center' });
+    return () => { if (canvas.current === element) canvas.current = null; };
+  }, []);
+  useEffect(() => {
+    if (!designLocate) return;
+    if (designLocate.scope !== viewKey) { setDesignLocate(undefined); return; }
+    if (advanced) return;
+    let second = 0;
+    const first = requestAnimationFrame(() => { second = requestAnimationFrame(() => {
+      const surface = canvas.current;
+      const find = (id: string) => surface?.querySelector<HTMLElement>('[data-component-id="' + CSS.escape(id) + '"]');
+      const target = find(designLocate.id) ?? (designLocate.objectId ? find(designLocate.objectId) : undefined);
+      target?.scrollIntoView({ block: 'center', inline: 'center' });
+      setDesignLocate(current => current === designLocate ? undefined : current);
     }); });
-    return () => { cancelAnimationFrame(first); cancelAnimationFrame(second); if (canvas.current === element) canvas.current = null; };
-  }, [viewKey, sessions]);
+    return () => { cancelAnimationFrame(first); cancelAnimationFrame(second); };
+  }, [designLocate, viewKey, advanced]);
   const activeInstance = instances.find(instance => instance.id === project.ui.activeInstanceId);
   const localStageRegion = (activeInstance ?? project.ui).pages?.say?.stageViewport;
   const [stageEditScope, setStageEditScope] = useState<string>();
@@ -223,8 +224,9 @@ export function UiEditor({ textPending = false, authoringSessions, navigation, o
   const canAdd = (page !== 'custom' || !!activeCustomPage) && localComponents.length < uiComponentLimit;
   const { locateDesignComponent } = useStableCallbacks({ locateDesignComponent: (id: string) => {
     const components = page === 'custom' ? activeCustomPage?.components ?? [] : effectiveUiComponents(project.ui).filter(component => component.page === page);
-    if (!components.some(component => component.id === id)) return;
-    designLocate.current = { id, scope: viewKey }; select(id); onAdvancedChange?.(false);
+    const component = components.find(component => component.id === id);
+    if (!component) return;
+    setDesignLocate({ id, objectId: component.objectId, scope: viewKey }); select(id); onAdvancedChange?.(false);
   } });
   const pageComponents = useMemo(() => page === 'custom' ? activeCustomPage?.components ?? [] : effectiveUiComponents(project.ui).filter(component => component.page === page), [project.ui, page, activeCustomPage]);
   const objectClickTargets = useMemo(() => new Map(pageComponents.flatMap(component => component.objectId && component.kind === 'button' ? [[component.objectId, component.id] as const] : [])), [pageComponents]);
@@ -585,26 +587,20 @@ export function UiEditor({ textPending = false, authoringSessions, navigation, o
   const defaultButtons = uiMainButtons.map(([action]) => action).filter(action => uiActionAvailable(project.ui, action));
   const createConfirmation = () => createNativeText('创建确认框布局', createUiConfirmationLayout);
   const [pageGraphFocus, setPageGraphFocus] = useState<{ scope: string; focus: BlueprintFocus }>();
-  useEffect(() => setPageGraphFocus(undefined), [blueprintFocus]);
+  const [pageSectionFocus, setPageSectionFocus] = useState<{ scope: string; pageId: string; section: 'interface' | 'state'; request: number }>();
+  useEffect(() => { setPageGraphFocus(undefined); setPageSectionFocus(undefined); }, [blueprintFocus, animationFocus]);
   const openPageGraph = (graphId: string, nodeId?: string) => {
     authoringSession.graphId = graphId; authoringSession.animationId = undefined; authoringSession.timelineVisits = [];
+    setPageSectionFocus(undefined);
     setPageGraphFocus(previous => ({ scope: viewKey, focus: { graphId, nodeId, request: (previous?.focus.request ?? 0) + 1 } }));
     setAdvanced(true);
   };
-  const addPageNode = (type: BlueprintNodeType, properties: Record<string, BlueprintValue> = {}) => {
+  const openPageData = (section: 'interface' | 'state') => {
     if (!activePageId) return;
-    try {
-      let graphId = '', nodeId = '';
-      const result = commit('添加页面蓝图节点', draft => {
-        const graph = uiEventAuthoringGraph(draft, activePageId, page === 'custom' ? activeCustomPage!.name : uiPageNames[page]);
-        if (graph.nodes.length >= 512) throw new Error('节点数量已达到上限。');
-        const node = blueprintNodeDefaults(type); Object.assign(node.properties, properties);
-        node.x = 420; node.y = Math.max(60, ...graph.nodes.filter(item => item.x >= 350).map(item => item.y + 260));
-        graph.nodes.push(node); synchronizeBlueprintSignatures(draft); graphId = graph.id; nodeId = node.id;
-      }, { separate: true });
-      if (result === false) return;
-      if (graphId && nodeId) openPageGraph(graphId, nodeId);
-    } catch (error) { setHierarchyError(error instanceof Error ? error.message : String(error)); }
+    authoringSession.animationId = undefined; authoringSession.timelineVisits = [];
+    setPageGraphFocus(undefined);
+    setPageSectionFocus(previous => ({ scope: viewKey, pageId: activePageId, section, request: (previous?.request ?? 0) + 1 }));
+    setAdvanced(true);
   };
   const editPageEvent = (phase: UiPageLifecyclePhase | 'show') => {
     if (!activePageId) return;
@@ -622,7 +618,7 @@ export function UiEditor({ textPending = false, authoringSessions, navigation, o
     if (stageEditing) { setStageEditScope(undefined); return; }
     select(undefined); setStageEditScope(viewKey);
   } } : undefined;
-  const pageSettingsPanel = <UiPageSettings key={viewKey} project={project} pageId={activePageId ?? ''} components={pageComponents} selectedId={selectedId} commit={commit} assetUrl={assetUrl} usageHint={activePageId && <UiPageUsageHint usages={pageUsages} onOpen={() => setPageDialog({ id: activePageId, mode: 'connect' })} />} onOpenGlobal={onOpenGlobalSettings} onOpenGraph={openPageGraph} onAddNode={addPageNode} onPageEvent={editPageEvent} stageCanvas={stageCanvas} onOpenController={id => { select(id); setAdvanced(false); }} controllerDisabled={saving || textPending} />;
+  const pageSettingsPanel = <UiPageSettings key={viewKey} project={project} pageId={activePageId ?? ''} components={pageComponents} commit={commit} assetUrl={assetUrl} usageCount={pageUsages.length} onOpenUsage={() => { if (activePageId) setPageDialog({ id: activePageId, mode: 'connect' }); }} onDelete={page === 'custom' && activeCustomPage ? () => setPageDialog({ id: activeCustomPage.id, mode: 'delete' }) : undefined} onOpenGlobal={onOpenGlobalSettings} onOpenGraph={openPageGraph} onOpenDefinition={openBlueprint} onOpenPageData={openPageData} onPageEvent={editPageEvent} stageCanvas={stageCanvas} onOpenController={locateDesignComponent} controllerDisabled={saving || textPending} />;
   const hoveredComponent = hoveredButton ? designSnapshots.get(hoveredButton)?.component : undefined;
   const sampleBindings = { speaker, dialogue: line, chapterTitle: previewChapter?.title, chapterSubtitle: previewChapter?.subtitle, chapterTitleImageId: previewChapter?.titleImageId, confirmation: overlayCanvas ? confirmationText : undefined, effectiveStates: designStates };
   const pageInspector = selection.ids.length > 1 && !collectionPart
@@ -632,6 +628,7 @@ export function UiEditor({ textPending = false, authoringSessions, navigation, o
       onPreviewStateChange: setPreviewState, settings: pageSettingsPanel }) : inspector;
   const selectPage = (id: string) => {
     inspectingDisabled.current = undefined;
+    setPageSectionFocus(undefined);
     if (id.startsWith('ui:')) setPage(id.slice(3) as UiComponent['page']);
     else { setPage('custom'); if (id !== 'custom') setCustomPageId(id); }
     select(undefined);
@@ -678,16 +675,18 @@ export function UiEditor({ textPending = false, authoringSessions, navigation, o
       <div className="ui-blueprint-location">
         {advanced && page !== 'custom' && <label className="ui-blueprint-scheme"><span>方案</span><select aria-label="选择界面实例" title={(activeInstance?.name ?? '基础界面') + ' · 选择要编辑并供游戏使用的界面方案'} value={activeInstance?.id ?? ''} onChange={event => { const instanceId = event.target.value || undefined; if (instanceId === project.ui.activeInstanceId) return; commit('切换界面实例', draft => { draft.ui.activeInstanceId = instanceId; }); select(undefined); }}><option value="">基础界面</option>{instances.map(instance => <option key={instance.id} value={instance.id}>{instance.name}</option>)}</select></label>}
         <UiPagePicker project={project} selectedId={activePageId} advanced={advanced} commit={commit} usages={usageIndex} onSelect={selectPage} onChapter={onOpenPerformance} />
-        {!advanced && <UiPageOptions key={viewKey} project={project} page={page} customPageId={activeCustomPage?.id} commit={commit} assetUrl={assetUrl} openBlueprint={openBlueprint} createCustomPage={createCustomPage} createConfirmationPage={createConfirmationDialog} deleteCustomPage={() => { if (activeCustomPage) setPageDialog({ id: activeCustomPage.id, mode: 'delete' }); }} clearSelection={() => select(undefined)} connectionActions={connectionActions} />}
+        {!advanced && <UiPageOptions key={viewKey} project={project} page={page} customPageId={activeCustomPage?.id} commit={commit} createCustomPage={createCustomPage} createConfirmationPage={createConfirmationDialog} deleteCustomPage={() => { if (activeCustomPage) setPageDialog({ id: activeCustomPage.id, mode: 'delete' }); }} clearSelection={() => select(undefined)} />}
       </div>
       <button type="button" className="small-button" disabled={saving || textPending || !activePageId} onClick={() => setPrefabLibrary({})}>预制体库…</button>
       {prefabLibrary && activePageId && <UiPrefabLibrary key={project.id + ':' + activePageId + ':' + (prefabLibrary.id ?? '')} project={project} pageId={activePageId} selectedIds={layoutSelectionIds} commit={commit} onSelect={select} onClose={() => setPrefabLibrary(undefined)} focusId={prefabLibrary.id} disabled={saving || textPending} />}
+      <button type="button" className="small-button" disabled={saving || textPending} onClick={() => setAnimationPresetsOpen(true)}>动画预设…</button>
+      {animationPresetsOpen && <UiAnimationPresetEditor key={project.id} project={project} commit={commit} onClose={() => setAnimationPresetsOpen(false)} disabled={saving || textPending} />}
       <div className="spacer" />{saveControls}
     </div>;
   if (advanced) return <div className="ui-workspace ui-advanced-workspace">
     {connectionDialog}{migrationDialog}{editorHeader}{disabledNote}{legacyNote}{migrationNote}
     {previewError}
-    <UiLogicEditor saving={saving} pageActions={<>{connectionActions}{pageSettingsPanel}</>} onLocateComponent={locateDesignComponent} session={authoringSession} onLocateUsage={onLocateUsage} openBlueprint={openBlueprint} animationFocus={animationFocus} onActiveAnimation={onActiveAnimation} blueprintFocus={pageGraphFocus?.scope === viewKey ? pageGraphFocus.focus : blueprintFocus} onDesign={()=>setAdvanced(false)} onActiveBlueprint={onActiveBlueprint} selectedComponentId={selectedId} onComponentSelect={select} key={(page === 'custom' ? activeCustomPage?.id : page)+'/'+(project.ui.activeInstanceId??'base')} project={project} components={pageComponents} pageId={page === 'custom' ? activeCustomPage?.id ?? '' : 'ui:' + page} commit={commit} assetUrl={assetUrl}/>
+    <UiLogicEditor saving={saving} pageActions={pageSettingsPanel} pageSectionFocus={pageSectionFocus?.scope === viewKey ? pageSectionFocus : undefined} onOpenAnimationPresets={() => setAnimationPresetsOpen(true)} onLocateComponent={locateDesignComponent} session={authoringSession} onLocateUsage={onLocateUsage} openBlueprint={openBlueprint} animationFocus={pageSectionFocus?.scope === viewKey ? undefined : animationFocus} onActiveAnimation={onActiveAnimation} blueprintFocus={pageSectionFocus?.scope === viewKey ? undefined : pageGraphFocus?.scope === viewKey ? pageGraphFocus.focus : blueprintFocus} onDesign={()=>setAdvanced(false)} onActiveBlueprint={onActiveBlueprint} selectedComponentId={selectedId} onComponentSelect={select} key={(page === 'custom' ? activeCustomPage?.id : page)+'/'+(project.ui.activeInstanceId??'base')} project={project} components={pageComponents} pageId={page === 'custom' ? activeCustomPage?.id ?? '' : 'ui:' + page} commit={commit} assetUrl={assetUrl}/>
   </div>;
   const canvasTools = <><UiZoomControls viewport={viewport} />{selectedFlow && <UiFlowPreviewControls key={flowScope} project={project} component={selectedFlow} />}<UiToolbarPopover key={viewKey} label="画布预览" title="画布预览：按钮状态与示例内容（不会保存到游戏）" icon={<Eye size={16} />}>
     <p>只影响设计画布，不修改游戏数据。</p>
@@ -697,7 +696,7 @@ export function UiEditor({ textPending = false, authoringSessions, navigation, o
   </UiToolbarPopover></>;
   return <UiFlowAuthoringStatusContext.Provider value={{ textPending, saving: !!saving }}><UiFlowEditContext.Provider value={flowEditing}><UiCollectionEditProvider key={viewKey} value={collectionEditing}><div className="ui-workspace" onKeyDownCapture={event => {
     const target = event.target as HTMLElement;
-    if (migrationOpen && target.closest('dialog')) return;
+    if (target.closest('dialog')) return;
     if (stageEditing && event.key === 'Escape' && !event.defaultPrevented && !event.nativeEvent.isComposing && !target.closest('input,textarea,select,[contenteditable=true],[popover],[role="dialog"]')) {
       event.preventDefault(); event.stopPropagation(); setStageEditScope(undefined); return;
     }

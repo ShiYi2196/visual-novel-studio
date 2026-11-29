@@ -235,6 +235,8 @@ test('what a page cannot take along is refused with the reason', () => {
   const otherScheme = (project: Project) => { project.ui.instances = [{ id: 'other', name: '另一套', components: [] }]; };
   const fade = (extra: Partial<UiAnimationClip> = {}): UiAnimationClip => ({ id: 'fade', name: '淡入', pageId: 'ui:say', duration: 1, tracks: [], ...extra });
   const counted = (project: Project) => { project.ui.pageVariables = { 'ui:say': [{ id: 'count', name: '次数', type: 'number', initial: 0 }] }; };
+  const readingTool = tool(counted, { id: 'read', type: 'getVariable', properties: { scope: 'page', pageId: 'ui:say', variableId: 'count' } });
+  const pageVariableScope = /蓝图“工具”读写了页面变量；只有页面自己的事件蓝图可以使用页面变量/;
   const speakerBound = pageProject(sayControls()), speaker = addGameDataParameter(speakerBound, 'speaker');
   const cases: [string, ExtensionSource, RegExp][] = [
     ['a text command', page(project => { logic(project, { id: 'command', type: 'sceneAction', properties: { command: '@背景：夜路' } }); }), /事件蓝图“页面逻辑”含有文字指令节点/],
@@ -275,7 +277,9 @@ test('what a page cannot take along is refused with the reason', () => {
       logic(project, { id: 'read', type: 'getVariable', properties: { scope: 'page', variableId: 'count' } }, { id: 'odd', type: 'delay', properties: { futureVariable: 'count' } });
     }), /认不出的引用（properties\.futureVariable：count）/],
     // A page variable, a page animation and a page input belong to the page; a blueprint offered by itself cannot reach them.
-    ['a blueprint of the work using a page variable', tool(counted, { id: 'read', type: 'getVariable', properties: { scope: 'page', pageId: 'ui:say', variableId: 'count' } }), /蓝图“工具”读写了页面变量；只有页面自己的事件蓝图可以使用页面变量/],
+    ['a blueprint of the work using a page variable', readingTool, pageVariableScope],
+    ['a blueprint of the work using a variable of a page offered alongside it',
+      packageSource('sample.refused', '1.0.0', readingTool.project, [...readingTool.manifest.provides, sayPage()]), pageVariableScope],
     ['a blueprint of the work playing a page animation', tool(project => { project.ui.animations = [fade()]; }, { id: 'play', type: 'playUiAnimation', properties: { animationId: 'fade' } }),
       /蓝图“工具”播放或停止了界面动画“淡入”；界面动画只能由它所在页面的事件蓝图控制/],
     ['a blueprint of the work reading a page input', tool(() => undefined, { id: 'read', type: 'getPageInput', properties: { pageId: 'ui:say', parameterId: 'who' } }), /蓝图“工具”读写了页面输入或输出/],

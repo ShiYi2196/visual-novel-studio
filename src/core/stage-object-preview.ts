@@ -53,7 +53,7 @@ export function stageObjectPreviewBindings(project: Project, game: MinigameDefin
     const hostId = stageObjectId(mount.target);
     return mount.components.flatMap(behavior => {
       const graph = graphs.get(behavior.graphId), definition = componentDefinitionV2(graph);
-      if (!graph || !definition || !behavior.definition || behavior.version !== 2 || behavior.builtin || behavior.enabled === false) return [];
+      if (!graph || graph.actionModule || !definition || !behavior.definition || behavior.version !== 2 || behavior.builtin || behavior.enabled === false) return [];
       return (definition.events ?? []).filter(event => stageObjectEventSupported(event.event)).map(event => ({ hostId, behavior, graph, event }));
     });
   });

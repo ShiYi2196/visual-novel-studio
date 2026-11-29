@@ -92,14 +92,17 @@ export function createUiComponentStateRuntime(project: Project): string {
                 if identity not in leases: leases[identity] = vn_ui_component_epochs.get(identity, 0)
         return dict(task, componentLeases=tuple(leases.items()))
 
-    def vn_ui_component_task_alive(task):
+    def vn_ui_component_task_alive(task, get=None):
         if task is None: return True
         leases = task.get("componentLeases")
         if leases is None:
             legacy = (task.get("componentInstance") or (task.get("buttonId"),))[0]
             leases = ((identity, 0) for identity in vn_ui_component_lineages.get(legacy) or (legacy,)) if legacy else ()
+        if get is None and task.get("page") and "vn_ui_value_stack" in globals():
+            get = vn_ui_value_stack_explicit_get(vn_ui_interface_key(task))
+        get = get or vn_ui_get
         for identity, epoch in leases:
-            if not vn_ui_component_lineages.get(identity) or vn_ui_component_epochs.get(identity, 0) != epoch or not vn_ui_get(identity, "active"):
+            if not vn_ui_component_lineages.get(identity) or vn_ui_component_epochs.get(identity, 0) != epoch or not get(identity, "active"):
                 return False
         return True
 

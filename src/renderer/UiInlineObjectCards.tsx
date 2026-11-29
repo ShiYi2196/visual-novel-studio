@@ -11,7 +11,7 @@ import { uiInspectorSearchLabels, uiObjectMemberSearchLabels } from '../core/ui-
 import { uiInspectorStyleSection } from '../core/ui-inspector-appearance';
 import { uiInspectorUsesTextSection } from '../core/ui-inspector-content';
 import { uiClickComponentHasOwnAppearance } from '../core/ui-click-component';
-import { uiPropertyControlFor } from '../core/ui-property-control';
+import { uiPropertyControlFor, uiPropertyControlSourceName } from '../core/ui-property-control';
 import { collectionComponentAtSize } from '../core/ui-collection-layout';
 import { resolveUiLayout } from '../core/ui-layout';
 import { addUiObjectComponent, addUiObjectInputReceiver, addUiObjectPageMedia, addUiObjectStageDisplay, moveUiObjectComponent, removeUiObjectComponent, setUiObjectStageDisplayFit, uiObjectComponentOptions, uiObjectInputReceiverProblem, uiObjectMembers, uiObjectRemovalProblem, uiObjectStageDisplayProblem } from '../core/ui-objects';
@@ -21,7 +21,7 @@ import { uiComponentCatalog } from '../core/ui-component-catalog';
 import { isUiStageDisplayActive } from '../core/ui-stage-display';
 import { componentName, componentNames, uiStageDisplayName } from '../core/ui-names';
 import { UiPropertyGroup } from './UiPropertyGroup';
-import { UiPropertyControlProvider, UiPropertyControlRepairs } from './UiPropertyControl';
+import { UiPropertyControlProvider, UiPropertyControlRepairs, useUiPropertySourceCardCommand } from './UiPropertyControl';
 import { UiInspectorContent, inspectorCollectionKinds, uiInspectorContentSummary } from './UiInspectorContent';
 import { UiCommonAppearance } from './UiCommonAppearance';
 import { UiTextStyleFields } from './UiTextStyleFields';
@@ -57,14 +57,17 @@ export interface UiMenuItem {
   onSelect: () => void;
 }
 
-export function UiDropdownMenu({ label, items, disabled = false, className = '' }: {
+export function UiDropdownMenu({ label, items, disabled = false, className = '', propertySources = false }: {
   label: string;
   items: readonly UiMenuItem[];
   disabled?: boolean;
   className?: string;
+  propertySources?: boolean;
 }) {
   const detailsRef = useRef<HTMLDetailsElement>(null);
   const [open, setOpen] = useState(false);
+  const sources = useUiPropertySourceCardCommand();
+  const entries: readonly UiMenuItem[] = propertySources && sources ? [sources, ...items] : items;
 
   useEffect(() => {
     if (!open) return;
@@ -116,7 +119,7 @@ export function UiDropdownMenu({ label, items, disabled = false, className = '' 
       if (disabled) event.preventDefault();
     }}><MoreHorizontal size={14} aria-hidden="true" /></summary>
     <div className="ui-card-menu-items" role="menu" aria-label={label}>
-      {items.map(item => <div key={item.key}>
+      {entries.map(item => <div key={item.key}>
         {item.dividerBefore && <hr className="ui-card-menu-divider" />}
         <button type="button" role="menuitem" className={item.danger ? 'danger-text' : item.active ? 'active' : undefined} disabled={item.disabled} title={item.title} aria-label={item.label} onClick={event => {
           event.stopPropagation();
@@ -489,7 +492,7 @@ function UiInlineMemberCard({
   const controlledInput = inputDriven ? display : undefined;
   const visibilityDriven = controllerLinks.some(({ route }) => (route.kind === 'display' || route.kind === 'pageInput') && route.property === 'visible');
   const visibleControl = uiPropertyControlFor(project, member, 'visible');
-  const visibleSummary = visibilityDriven ? `来自${controllerTitle}` : visibleControl ? `${visibleControl.control.mode === 'sync' ? '同步' : '跟随'}：${project.variables.find(item => item.id === visibleControl.control.parameterId)?.name ?? '参数已删除'}` : member.visible === false ? '默认隐藏' : member.visibleWhen ? '按条件显示' : '始终显示';
+  const visibleSummary = visibilityDriven ? `来自${controllerTitle}` : visibleControl ? `${visibleControl.control.mode === 'sync' ? '同步' : '跟随'}：${uiPropertyControlSourceName(project, visibleControl.control)}` : member.visible === false ? '默认隐藏' : member.visibleWhen ? '按条件显示' : '始终显示';
   const stageDisplay = member.stageDisplay;
   const pageMedia = isUiPageMedia(member);
   const clickReceiver = member.kind === 'button';
@@ -612,7 +615,7 @@ function UiInlineMemberCard({
     </UiPropertyGroup>
     <div className="ui-card-header-menu">
       <UiComponentActiveToggle project={project} component={member} label={`启用${displayName}组件`} disabled={cardDisabled} edit={edit} />
-      <UiDropdownMenu label={`${displayName}组件操作`} items={menuItems} disabled={disabled} />
+      <UiDropdownMenu label={`${displayName}组件操作`} items={menuItems} disabled={disabled} propertySources />
     </div>
   </div></UiPropertyControlProvider>;
 }

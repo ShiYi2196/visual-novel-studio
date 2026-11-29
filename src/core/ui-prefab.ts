@@ -23,8 +23,16 @@ import { uiStageDisplayPlacementProblems, uiStageDisplayTransferProblems } from 
 import { uiPageMediaProblems } from './ui-page-media';
 import { uiPageMediaPlacementProblems } from './ui-page-media-transfer';
 import { isConfirmationPage } from './ui-confirmation';
+import { adaptSystemConfirmationPrefab, isSystemConfirmationWindow, systemLibraryPrefab } from './ui-system-prefabs';
 import { uiActionHostProblem } from './ui-availability';
 import { uiBuiltinFieldProblem, uiBuiltinPrefabPublicField } from './ui-builtin-components';
+import { findUiAnimationPreset } from './ui-animation-presets';
+import { isExternalPopupPort, uiPrefabClickPlanProblems } from './ui-prefab-interaction';
+import { uiClickPlanComponentProblems, uiClickPlanProblems } from './ui-click-steps-validation';
+import { findUiClickPlan, isUiClickStepsMount } from './ui-click-steps';
+import { dataDialogNodeTransferProblem, isDataDialogTransferNode } from './ui-interaction-transfer';
+
+export const uiPrefabPartReference = (kind: CollectedReference['kind']) => ['component', 'galleryGroup', 'uiScriptBehavior', 'graph', 'graphNode', 'graphLink', 'graphVariable', 'timelineTrack', 'uiAnimation', 'uiAnimationTrack', 'uiAnimationKey'].includes(kind);
 
 export function uiPrefabPage(project: Project, pageId: string) {
   if (!pageId.startsWith('ui:')) {
@@ -77,7 +85,7 @@ export function uiPrefabProblems(project: Project, prefab: UiPrefab): string[] {
   const bindings = new Map(prefab.bindings.map(binding => [binding.id, binding]));
   const definitions = new Map([...projectGraphs(project), ...prefab.graphs].map(graph => [graph.id, graph]));
   for (const component of prefab.components) for (const behavior of component.scriptBehaviors ?? []) {
-    if (behavior.builtin) {
+    if (behavior.builtin && !isUiClickStepsMount(behavior)) {
       const problem = uiBuiltinFieldProblem(project, component, behavior.builtin, prefab.components);
       if (problem) problems.add(`内置组件“${behavior.builtin.type}”：${problem}`);
     }
@@ -117,14 +125,22 @@ export function uiPrefabProblems(project: Project, prefab: UiPrefab): string[] {
     const problem = behaviorScriptProblem(graph);
     if (problem) problems.add(`行为“${graph.name}”：${problem}`);
   }
-  for (const found of collectReferences(prefab, uiPrefabShape, context)) {
+  const references = collectReferences(prefab, uiPrefabShape, context);
+  for (const problem of uiPrefabClickPlanProblems(project, references, { context, remappedGraphs: new Set(prefab.graphs.map(graph => graph.id)) })) problems.add(problem);
+  for (const graph of prefab.graphs) for (const node of graph.nodes) if (isDataDialogTransferNode(node)) {
+    const problem = dataDialogNodeTransferProblem(project, graph, node, graph.links);
+    if (problem) problems.add(`预制体的蓝图“${graph.name}”：${problem}`);
+  }
+  for (const found of references) {
     if (found.role !== 'use') continue;
     if (found.kind === 'pageInput' && found.path[0] === 'components' && found.path[2] === 'confirmBeforeClick') continue;
-    if (found.kind === 'pageVariable' || found.kind === 'pageInput' || found.kind === 'pageOutput') {
+    const caller = found.path[0] === 'graphs' && typeof found.path[1] === 'number' ? prefab.graphs[found.path[1]] : undefined;
+    if ((found.kind === 'pageVariable' || found.kind === 'pageInput' || found.kind === 'pageOutput') && !isExternalPopupPort(project, caller, found)) {
       problems.add('预制体不能隐式读取原页面的变量或输入、结果；请改为显式绑定作品变量或蓝图输入。');
       continue;
     }
-    if (internal.has(found.id) && !['variable', 'asset', 'character', 'graphInput', 'graphOutput'].includes(found.kind)) continue;
+    if (found.kind === 'uiAnimationPreset' && !findUiAnimationPreset(project.ui, found.id)) problems.add(`界面动画预设“${found.id}”已不存在。请在预制体的蓝图中重新选择预设。`);
+    if (internal.has(found.id) && uiPrefabPartReference(found.kind)) continue;
     if (found.kind === 'component' && found.path[0] === 'components' && found.path[2] === 'dialogueIndicator' && found.path[3] === 'targetId') {
       problems.add('对白继续提示的台词目标不在预制体中。请把目标文字的所属对象纳入同一个预制体，或先解除提示目标。');
     } else if (found.kind === 'component' || found.kind === 'uiAnimation') problems.add(`预制体引用了外部${found.kind === 'component' ? '控件' : '动画'}“${found.id}”，请把它一起纳入根控件。`);
@@ -141,15 +157,18 @@ export function uiPrefabProblems(project: Project, prefab: UiPrefab): string[] {
     if (found.kind === 'graph' && !projectGraphs(project).some(graph => graph.id === found.id)) problems.add(`共用蓝图“${found.id}”已不存在。`);
     if (found.kind === 'character' && found.path[0] === 'components' && found.path[2] === 'controller' && !project.characters.some(character => character.id === found.id)) problems.add('页面控制器引用的角色已不存在。');
   }
-  const shared = new Set(collectReferences(prefab, uiPrefabShape, context).filter(found => found.role === 'use' && found.kind === 'graph' && !internal.has(found.id)).map(found => found.id));
+  const shared = new Set(references.filter(found => found.role === 'use' && found.kind === 'graph' && !internal.has(found.id)).map(found => found.id));
   for (const id of shared) {
     const graph = projectGraphs(project).find(graph => graph.id === id);
     if (!graph) continue;
     const nativeProblem = nativeBlueprintProblem(project, graph);
     if (nativeProblem) problems.add(`共用高级代码入口“${graph.name}”：${nativeProblem}`);
     if (graph.uiPageId) problems.add(`共用蓝图“${graph.name}”属于特定页面；请改为独立蓝图或控件事件。`);
-    for (const found of collectReferences(graph, graphShape, context)) if (found.role === 'use') {
-      if (['component', 'uiAnimation', 'pageVariable', 'pageInput', 'pageOutput'].includes(found.kind)) problems.add(`共用蓝图“${graph.name}”依赖固定控件或页面数据，不能让多个实例共用。`);
+    const sharedReferences = collectReferences(graph, graphShape, context);
+    for (const problem of uiPrefabClickPlanProblems(project, sharedReferences, { context, remappedGraphs: new Set(prefab.graphs.map(graph => graph.id)) })) problems.add(problem);
+    for (const found of sharedReferences) if (found.role === 'use') {
+      if (['component', 'uiAnimation', 'pageVariable', 'pageInput', 'pageOutput'].includes(found.kind) && !isExternalPopupPort(project, graph, found)) problems.add(`共用蓝图“${graph.name}”依赖固定控件或页面数据，不能让多个实例共用。`);
+      if (found.kind === 'uiAnimationPreset' && !findUiAnimationPreset(project.ui, found.id)) problems.add(`共用蓝图“${graph.name}”使用的界面动画预设“${found.id}”已不存在。`);
       if (found.kind === 'graph') shared.add(found.id);
     }
   }
@@ -235,8 +254,10 @@ export function createUiPrefab(project: Project, pageId: string, selectedIds: re
     }
   }
   source.bindings = prefabBindingsFor(project, source);
+  const planProblems = uiPrefabClickPlanProblems(project, collectReferences(source, uiPrefabShape, context), { context, remappedGraphs: carried });
+  if (planProblems.length) throw new Error(planProblems.join('\n'));
   const ids = new Map(uiPrefabInternalIds(source).map(id => [id, makeId('prefab_part')]));
-  const created = rewriteReferences(source, uiPrefabShape, found => ['variable', 'asset', 'character', 'graphInput', 'graphOutput'].includes(found.kind) ? undefined : ids.get(found.id), uiPrefabContext(project, source));
+  const created = rewriteReferences(source, uiPrefabShape, found => uiPrefabPartReference(found.kind) ? ids.get(found.id) : undefined, uiPrefabContext(project, source));
   for (const graph of created.graphs) {
     delete graph.uiPageId;
     delete graph.uiInstanceId;
@@ -265,6 +286,9 @@ function retainCapturedPrefabOrigins(project: Project, prefab: UiPrefab, capture
 }
 
 export function uiControllerPrefabPageProblem(prefab: UiPrefab, page: UiComponent['page'], target?: { project: Project; pageId: string }): string | undefined {
+  const official = systemLibraryPrefab(prefab.id);
+  if (isSystemConfirmationWindow(prefab) && page !== 'messageBox' && !(target && isConfirmationPage(target.project, target.pageId))) return '确认框窗口需要系统确认页或等待交互的叠加弹窗。';
+  if (official?.page && official.page !== page && !(official.id === 'messageBox' && target && isConfirmationPage(target.project, target.pageId))) return `“${official.name}”需要对应系统页的上下文。`;
   if (!prefab.controllerOnly) return;
   const confirmation = page === 'custom' && target ? isConfirmationPage(target.project, target.pageId) : undefined;
   for (const slot of prefab.components[0]?.controller?.openSlots ?? []) {
@@ -288,10 +312,11 @@ export function validatePrefabBindings(project: Project, prefab: UiPrefab, bindi
 
 export function materializeUiPrefab(project: Project, prefab: UiPrefab, instance: Pick<UiPrefabInstance, 'ids' | 'bindings' | 'pageId' | 'uiInstanceId'>): UiPrefab {
   validatePrefabBindings(project, prefab, instance.bindings);
-  const rewrite = (found: CollectedReference) => found.kind === 'variable' ? instance.bindings[found.id] : ['asset', 'character', 'graphInput', 'graphOutput'].includes(found.kind) ? undefined : instance.ids[found.id];
+  const rewrite = (found: CollectedReference) => found.kind === 'variable' ? instance.bindings[found.id] : uiPrefabPartReference(found.kind) ? instance.ids[found.id] : undefined;
   const placed = rewriteReferences(cloneData(prefab), uiPrefabShape, rewrite, uiPrefabContext(project, prefab));
   const parsedPage = instance.pageId.startsWith('ui:') ? uiPageSchema.parse(instance.pageId.slice(3)) : 'custom';
   placed.components = prepareUiComponentsForPaste(placed.components, parsedPage);
+  adaptSystemConfirmationPrefab(prefab, placed.components, instance.pageId, 'instance');
   for (const component of placed.components) component.nativeSlot = nativeSlotForCopy(component);
   for (const graph of placed.graphs) {
     graph.uiPageId = instance.pageId;
@@ -314,6 +339,24 @@ export function materializeUiPrefab(project: Project, prefab: UiPrefab, instance
   return placed;
 }
 
+export function uiPrefabInteractionPlacementProblem(project: Project, prefab: UiPrefab, pageId: string): string | undefined {
+  for (const item of prefab.components) {
+    const problem = uiClickPlanComponentProblems(project, pageId, item)[0];
+    if (problem) return `按钮“${item.name || item.id}”：${problem.message}`;
+  }
+  for (const graph of prefab.graphs) for (const node of graph.nodes) {
+    if (isDataDialogTransferNode(node)) {
+      const problem = dataDialogNodeTransferProblem(project, graph, node, graph.links, pageId);
+      if (problem) return problem;
+    } else if (node.type === 'runClickPlan') {
+      const plan = findUiClickPlan(project.ui, String(node.properties.planId ?? ''));
+      if (!plan?.reusable) return '该蓝图使用了不可复用或不存在的点击步骤预设。';
+      const problem = uiClickPlanProblems(project, plan, { pageId })[0];
+      if (problem) return problem.message;
+    }
+  }
+}
+
 export function instantiateUiPrefab(project: Project, prefabId: string, pageId: string, bindings: Record<string, string>): string {
   const prefab = project.ui.prefabs?.find(prefab => prefab.id === prefabId);
   if (!prefab) throw new Error('预制体已不存在。');
@@ -326,6 +369,8 @@ export function instantiateUiPrefab(project: Project, prefabId: string, pageId: 
   const ids = Object.fromEntries(uiPrefabInternalIds(prefab).map(id => [id, makeId('prefab_item')]));
   const instance: UiPrefabInstance = { id: makeId('prefab_instance'), prefabId, pageId, uiInstanceId: owner.instanceId, rootId: ids[prefab.rootId], ids, bindings: { ...bindings }, baseline: cloneData(prefab) };
   const placed = materializeUiPrefab(project, prefab, instance);
+  const interactionProblem = uiPrefabInteractionPlacementProblem(project, placed, pageId);
+  if (interactionProblem) throw new Error(interactionProblem);
   const root = placed.components.find(component => component.id === instance.rootId)!;
   root.x += .02; root.y += .02;
   const peers = uiPageComponents(project, pageId);

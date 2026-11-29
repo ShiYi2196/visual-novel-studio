@@ -8,14 +8,17 @@
  * with the project schema, so an identity field added to the model without a
  * shape fails the suite.
  */
-import { by, collectReferences, define, json, lazy, list, maybe, none, object, pageAddress, record, use, visitReferences, visitShape, writes, type CollectedReference, type ReferenceContext, type ReferencePath, type ReferenceShape } from './reference-shapes';
+import { by, collectReferences, define, json, lazy, list, maybe, none, object, ownedIdentity, pageAddress, record, rewriteReferences, use, visitReferences, visitShape, withReferenceContext, writes, type CollectedReference, type ReferenceContext, type ReferenceOwner, type ReferencePath, type ReferenceShape } from './reference-shapes';
 import { blueprintNodeShape, pageInputValueShape, pinShape } from './blueprint-node-references';
 import { themeSettingShape } from './extension-theme';
 import { defaultConfirmationPageId } from './ui-confirmation-schema';
 import { behaviorScriptBlueprintCalls, compileBehaviorScript, remapBehaviorScriptBlueprintCalls } from './behavior-script';
 import { uiAttachedBuiltinDescription } from './ui-builtin-description';
+import { componentIdentitySchema } from './component-v2-schema';
+import { graphOwners, inPageScope, interactionLinkShape, interactionReferenceContext, pageOwners, uiActionModuleShape, uiClickPlanBaselineShape, uiClickPlanShape, uiConfirmationRouteShape, uiDialogActionShape, uiValueStackShape, withGraphReferenceScope } from './ui-interaction-references';
 
 export * from './reference-shapes';
+export { uiClickPlanShape, uiClickPlanBaselineShape, uiValueStackShape } from './ui-interaction-references';
 
 export const referenceKindNames = {
   project: '作品', asset: '素材', character: '角色', expression: '表情', characterFeature: '角色功能', displayPreset: '站位预设', actorMotion: '角色动画',
@@ -23,8 +26,9 @@ export const referenceKindNames = {
   chapter: '章节', scene: '小章节', node: '剧情节点', line: '台词', port: '剧情出口', storyGroup: '剧情组', flowGroup: '剧情图分组',
   graph: '蓝图', graphNode: '蓝图节点', graphLink: '蓝图连线', graphInput: '蓝图输入', graphOutput: '蓝图输出', graphVariable: '蓝图变量', timelineTrack: '时间轴轨道',
   component: '界面控件', uiScheme: '界面方案', uiPrefab: '预制体', uiPrefabInstance: '预制体实例', uiScriptBehavior: '组件挂载实例', customPage: '自定义页面', builtinPage: '系统页面', pageInput: '页面输入', pageOutput: '页面输出', pageVariable: '页面变量',
-  flowStyle: '节点外观预设', uiAnimation: '界面动画', uiAnimationTrack: '动画轨道', uiAnimationKey: '动画关键帧', galleryGroup: '图鉴分组',
+  flowStyle: '节点外观预设', uiAnimation: '界面动画', uiAnimationPreset: '界面动画预设', builtinUiAnimationPreset: '官方界面动画预设', uiAnimationTrack: '动画轨道', uiAnimationKey: '动画关键帧', galleryGroup: '图鉴分组',
   gameFlowStep: '游戏流程步骤', visualInstance: '画面对象', visualParameter: '组合变量', audioInstance: '音频片段',
+  uiClickPlan: '按钮步骤计划', uiClickStep: '计划内步骤', uiClickPlanInput: '步骤计划输入', uiClickPlanOutput: '步骤计划结果', uiDialogAction: '弹窗结果', componentEvent: '组件事件',
 } as const;
 export type ReferenceKind = keyof typeof referenceKindNames;
 
@@ -38,12 +42,13 @@ export type ReferenceScope = 'project' | 'owner' | 'contract' | 'engine';
 export const referenceScopes: Record<ReferenceKind, ReferenceScope> = {
   project: 'project', asset: 'project', character: 'project', variable: 'project', parameterSet: 'project', effect: 'project', textPreset: 'project',
   minigame: 'project', gamePreset: 'project', folder: 'project', chapter: 'project', scene: 'project', node: 'project', storyGroup: 'project', graph: 'project',
-  component: 'project', uiScheme: 'project', uiPrefab: 'project', uiPrefabInstance: 'project', customPage: 'project', flowStyle: 'project', uiAnimation: 'project',
+  component: 'project', uiScheme: 'project', uiPrefab: 'project', uiPrefabInstance: 'project', customPage: 'project', flowStyle: 'project', uiAnimation: 'project', uiAnimationPreset: 'project',
   expression: 'owner', characterFeature: 'owner', displayPreset: 'owner', actorMotion: 'owner', line: 'owner', port: 'owner', flowGroup: 'owner', graphNode: 'owner', graphLink: 'owner',
   graphVariable: 'owner', timelineTrack: 'owner', pageVariable: 'owner', uiAnimationTrack: 'owner', uiAnimationKey: 'owner', galleryGroup: 'owner', uiScriptBehavior: 'owner',
   gameFlowStep: 'owner', visualInstance: 'owner', visualParameter: 'owner', audioInstance: 'owner',
   graphInput: 'contract', graphOutput: 'contract', pageInput: 'contract', pageOutput: 'contract',
-  builtinPage: 'engine',
+  builtinPage: 'engine', builtinUiAnimationPreset: 'engine',
+  uiClickPlan: 'project', uiClickStep: 'owner', uiClickPlanInput: 'contract', uiClickPlanOutput: 'contract', uiDialogAction: 'contract', componentEvent: 'contract',
 };
 
 /** Values typed by the thing they are passed to: an asset, a character, a scene, a control or a page. */
@@ -52,6 +57,11 @@ export const passedValue = maybe('asset', 'character', 'scene', 'component', 'cu
 const asset = use('asset'), variable = use('variable'), graph = use('graph'), character = use('character'), component = use('component');
 const storyNode = use('node'), scene = use('scene');
 const componentLiteral = none('组件契约中的文字或有限值，不是工程标识');
+const graphInput = ownedIdentity('graphInput', graphOwners);
+const inTargetGraph = (shape: ReferenceShape, key: 'graphId' | 'blueprintId') => withReferenceContext(shape, (value, _path, context) => {
+  const id = value && typeof value === 'object' && (value as Record<string, unknown>)[key];
+  return { ...context, interactionScope: { ...context.interactionScope, graphId: typeof id === 'string' ? id : undefined } };
+});
 const componentLiteralValue: ReferenceShape = { t: 'custom', shape: componentLiteral, manual: true, visit(value, path, walk, replace) {
   visitShape(Array.isArray(value) ? list(componentLiteral) : componentLiteral, value, path, walk, replace);
 } };
@@ -69,8 +79,8 @@ const textPresentation = object({ ...textStyleFields, presetId: use('textPreset'
 const positions = record(maybe('node', 'flowGroup'));
 
 /** An interface parameter is a pin with an identity callers rely on; its default is typed like any pin's. */
-const interfaceParameters = (kind: 'graphInput' | 'graphOutput' | 'pageInput' | 'pageOutput'): ReferenceShape => list({ t: 'custom', shape: object({ id: define(kind) }), visit: (value, path, walk, replace) => visitShape(pinShape, value, path, walk, replace) });
-export const pageInterfaceShape = object({ inputs: interfaceParameters('pageInput'), outputs: interfaceParameters('pageOutput') });
+const interfaceParameters = (kind: 'graphInput' | 'graphOutput' | 'pageInput' | 'pageOutput'): ReferenceShape => list({ t: 'custom', shape: object({ id: ownedIdentity(kind, kind === 'pageInput' || kind === 'pageOutput' ? pageOwners : graphOwners, 'define') }), visit: (value, path, walk, replace) => visitShape(pinShape, value, path, walk, replace) });
+export const pageInterfaceShape = object({ inputs: interfaceParameters('pageInput'), outputs: interfaceParameters('pageOutput'), dialogActions: list(uiDialogActionShape) });
 
 const playerFlowContent = object({
   scriptViews: record(undefined, positions),
@@ -86,11 +96,11 @@ const uiStyle = object({ fontAssetId: asset, captionParts: list(object({ fontAss
 const controllerSources = {
   action: object({ blueprintId: graph, characterId: character }), preference: object({ characterId: character }),
   input: object({ parameterId: writes('variable') }), display: object({ parameterId: variable }),
-  pageInput: object({ pageId: pageAddress, parameterId: use('pageInput') }),
-  pageOutput: object({ pageId: pageAddress, parameterId: writes('pageOutput') }),
+  pageInput: inPageScope(object({ pageId: pageAddress, parameterId: ownedIdentity('pageInput', pageOwners) }), stored => String(stored.pageId || '')),
+  pageOutput: inPageScope(object({ pageId: pageAddress, parameterId: ownedIdentity('pageOutput', pageOwners, 'use', true) }), stored => String(stored.pageId || '')),
 };
 const confirmBeforeClick: ReferenceShape = {
-  t: 'custom', shape: object({ pageId: pageAddress, inputs: record(use('pageInput')) }), before: true,
+  t: 'custom', shape: inPageScope(object({ pageId: pageAddress, inputs: record(ownedIdentity('pageInput', pageOwners)) }), stored => String(stored.pageId || defaultConfirmationPageId)), before: true,
   visit(value, path, walk) {
     if (!value || typeof value !== 'object' || !('inputs' in value)) return;
     const inputs = value.inputs;
@@ -114,24 +124,28 @@ const variableReference = (field: string, many = false): ReferenceShape => ({
 export const builtinComponentShape: ReferenceShape = { t: 'custom', shape: object({ type: componentLiteral, fields: record(none('内置组件描述的字段名称')) }), visit(value, path, walk) {
   if (!value || typeof value !== 'object' || !('type' in value) || typeof value.type !== 'string' || !('fields' in value) || !value.fields || typeof value.fields !== 'object' || Array.isArray(value.fields)) return;
   const description = uiAttachedBuiltinDescription(value.type), fields = value.fields as Record<string, unknown>;
+  if (value.type === 'clickSteps') {
+    visitShape(use('uiClickPlan'), fields.plan, [...path, 'fields', 'plan'], walk, replacement => { fields.plan = replacement; });
+    return;
+  }
   for (const [fieldId, field] of Object.entries(description?.fields ?? {})) {
     const type = field.type === 'list' ? field.itemType : field.type;
     const reference = type === 'asset' ? asset : type === 'variable' ? field.access === 'readWrite' ? writes('variable') : variable : type === 'component' || type === 'object' ? component : undefined;
     visitShape(reference ? field.type === 'list' ? list(reference) : reference : componentLiteralValue, fields[fieldId], [...path, 'fields', fieldId], walk, replacement => { fields[fieldId] = replacement; });
   }
 } };
-export const uiScriptBehaviorShape = object({ id: define('uiScriptBehavior'), graphId: graph, sourceId: component, enabled: none('组件启用开关'),
-  eventSources: record(none('组件定义内的事件名称'), component),
+export const uiScriptBehaviorShape = inTargetGraph(object({ id: define('uiScriptBehavior'), graphId: graph, sourceId: component, enabled: none('组件启用开关'),
+  eventSources: record(ownedIdentity('componentEvent', graphOwners), component),
   builtin: builtinComponentShape,
-  inputs: record(use('graphInput'), by('source', {
+  inputs: record(graphInput, by('source', {
     source: object({ source: none('本次事件的触发对象') }), messageName: object({ source: none('本次事件的消息名称') }),
     component: object({ componentId: component }), object: object({ objectId: component }), asset: object({ assetId: asset }),
     parameter: object({ parameterId: variable }), variable: variableReference('variableId'),
-    pageInput: object({ pageId: pageAddress, parameterId: use('pageInput') }),
+    pageInput: inPageScope(object({ pageId: pageAddress, parameterId: ownedIdentity('pageInput', pageOwners) }), stored => String(stored.pageId || '')),
     list: by('itemType', { asset: object({ values: list(asset) }), component: object({ values: list(component) }), object: object({ values: list(component) }),
       variable: variableReference('values', true), string: object({ values: componentLiteralValue }), number: object({ values: componentLiteralValue }), boolean: object({ values: componentLiteralValue }), uiTransform: object({ values: componentLiteralValue }) }),
     constant: object({ value: componentLiteralValue }),
-  })) });
+  })) }), 'graphId');
 export const componentShape = object({
   id: define('component'), parentId: component, objectId: component, assetId: asset, posterId: asset, skin,
   active: none('对象或组件的启用开关'), visible: none('对象或组件的显隐开关'),
@@ -139,7 +153,7 @@ export const componentShape = object({
   controller: object({ enabled: none('控制器启用开关'), routes: list(by('kind', controllerSources, object({ targetId: component }))), openSlots: list(by('kind', controllerSources)) }),
   scriptBehaviors: list(uiScriptBehaviorShape),
   // A property that follows a parameter reads it; one kept in sync also writes the player's change back.
-  propertyControls: record(undefined, by('mode', { follow: object({ parameterId: variable }), sync: object({ parameterId: writes('variable') }) }, object({ preferenceCharacterId: character }))),
+  propertyControls: record(undefined, by('mode', { follow: object({ parameterId: variable, stack: uiValueStackShape }), sync: object({ parameterId: writes('variable') }) }, object({ preferenceCharacterId: character }))),
   visibleWhen: conditionShape, enabledWhen: conditionShape, selectedWhen: conditionShape,
   list: object({
     pageSkin: skin, slotActionSkin: skin, slotSaveSkin: skin, autoSlotSkin: skin, numberSkin: skin, flowEndSkin: skin, flowChapterSkin: skin,
@@ -155,7 +169,7 @@ export const componentShape = object({
   // A control bound to a parameter stores what the player enters into it.
   blueprintId: graph, parameterId: writes('variable'), assetParameterId: variable,
   events: object({ beforeClick: graph, onClick: graph, onShow: graph }),
-  transformInput: object({ pageId: pageAddress, parameterId: use('pageInput') }), confirmBeforeClick,
+  transformInput: inPageScope(object({ pageId: pageAddress, parameterId: ownedIdentity('pageInput', pageOwners) }), stored => String(stored.pageId || '')), confirmBeforeClick,
   hoverSoundId: asset, clickSoundId: asset, preferenceCharacterId: character,
   slider: object({ trackId: asset, fillId: asset, thumb: skin }),
   selector: object({ popupBackgroundId: asset, arrowId: asset, itemSkin: skin }),
@@ -179,7 +193,7 @@ export const actionShape: ReferenceShape = lazy(() => by('kind', {
   audioClip: object({ instanceId: define('audioInstance'), assetId: asset }),
   animate: object({ characterId: character }),
   effect: object({ effectId: use('effect') }),
-  blueprint: object({ blueprintId: graph, inputs: record(use('graphInput'), passedValue) }),
+  blueprint: inTargetGraph(object({ blueprintId: graph, inputs: record(graphInput, passedValue) }), 'blueprintId'),
   chapter: object({ backgroundId: asset, titleImageId: asset, soundId: asset }),
   characterFeature: object({ characterId: character, featureId: use('characterFeature') }),
 }));
@@ -201,7 +215,7 @@ const componentScriptShape: ReferenceShape = {
 
 const componentFieldsShape: ReferenceShape = {
   t: 'custom',
-  shape: record(use('graphInput'), by('type', {
+  shape: record(graphInput, by('type', {
     string: object({ defaultValue: componentLiteralValue }), number: object({ defaultValue: componentLiteralValue }), boolean: object({ defaultValue: componentLiteralValue }),
     enum: object({ defaultValue: componentLiteralValue }), color: object({ defaultValue: componentLiteralValue }), uiTransform: object({ defaultValue: componentLiteralValue }),
     asset: object({ defaultValue: asset }), component: object({ defaultValue: component }), object: object({ defaultValue: component }),
@@ -210,7 +224,7 @@ const componentFieldsShape: ReferenceShape = {
       string: object({ defaultValue: componentLiteralValue }), number: object({ defaultValue: componentLiteralValue }), boolean: object({ defaultValue: componentLiteralValue }), uiTransform: object({ defaultValue: componentLiteralValue }) }),
   }, object({ type: componentLiteral, description: componentLiteral, group: componentLiteral, width: componentLiteral,
     assetKind: componentLiteral, variableType: componentLiteral, access: componentLiteral, targetKind: componentLiteral, itemType: componentLiteral,
-    options: list(object({ value: componentLiteral, label: componentLiteral })), visibleWhen: object({ fieldId: use('graphInput') }) }))),
+    options: list(object({ value: componentLiteral, label: componentLiteral })), visibleWhen: object({ fieldId: graphInput }) }))),
   visit(value, path, walk) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return;
     const fields = value as Record<string, { type?: string; visibleWhen?: { fieldId: string; equals: unknown } }>;
@@ -225,23 +239,23 @@ const componentFieldsShape: ReferenceShape = {
   },
 };
 
-export const graphShape: ReferenceShape = { t: 'custom', shape: object({
+export const graphShape: ReferenceShape = withGraphReferenceScope({ t: 'custom', shape: object({
   // `'base'` means the base interface rather than a scheme.
   id: define('graph'), uiPageId: pageAddress, uiInstanceId: maybe('uiScheme'),
   native: object({ entryId: none('高级代码包的公开入口标识') }),
-  script: componentScriptShape,
-  componentDefinition: object({ targets: record(use('graphInput'), none('组件目标的固定种类，不是工程标识')),
-    routes: record(use('graphInput'), by('kind', controllerSources)),
+  script: componentScriptShape, actionModule: uiActionModuleShape,
+  componentDefinition: object({ targets: record(graphInput, none('组件目标的固定种类，不是工程标识')),
+    routes: record(graphInput, by('kind', controllerSources)),
     fields: componentFieldsShape,
-    events: list(object({ id: none('组件事件的局部名称'), event: componentLiteral, entryNodeId: use('graphNode'), scriptFunction: none('受限脚本内的函数名称'), message: componentLiteral })),
+    events: list(object({ id: ownedIdentity('componentEvent', graphOwners, 'define'), event: componentLiteral, entryNodeId: use('graphNode'), scriptFunction: none('受限脚本内的函数名称'), message: componentLiteral })),
     state: list(object({ id: none('组件实例状态的局部名称'), name: componentLiteral, description: componentLiteral, type: componentLiteral, itemType: componentLiteral, initial: componentLiteralValue })),
     messages: list(object({ name: componentLiteral, description: componentLiteral, payloadType: componentLiteral })),
-    capabilities: object({ variables: list(object({ fieldId: use('graphInput'), access: componentLiteral })), objects: list(object({ fieldId: use('graphInput'), access: componentLiteral })), functions: list(graph), emits: list(componentLiteral), receives: list(componentLiteral) }),
+    capabilities: object({ variables: list(object({ fieldId: graphInput, access: componentLiteral })), objects: list(object({ fieldId: graphInput, access: componentLiteral })), functions: list(graph), emits: list(componentLiteral), receives: list(componentLiteral) }),
   }),
   localVariables: list(object({ id: define('graphVariable') })),
   nodes: list(lazy(() => blueprintNodeShape({ action: actionShape, controllerRoute: by('kind', controllerSources) }))),
   // Pin names belong to the node or to the called graph's contract and are kept as written.
-  links: list(object({ id: define('graphLink'), fromNodeId: use('graphNode'), toNodeId: use('graphNode') })),
+  links: list(interactionLinkShape),
   exposedInputs: interfaceParameters('graphInput'), exposedOutputs: interfaceParameters('graphOutput'),
   timeline: object({ tracks: list(object({ id: define('timelineTrack') })), clips: list(object({ nodeId: use('graphNode'), trackId: use('timelineTrack') })), tailNodeId: use('graphNode') }),
 }), visit(value, path, walk) {
@@ -252,15 +266,18 @@ export const graphShape: ReferenceShape = { t: 'custom', shape: object({
     const type = stored.componentDefinition.fields?.[pin.id]?.type ?? pin.dataType;
     if (['string', 'number', 'boolean', 'enum', 'color', 'uiTransform'].includes(type)) visitShape(componentLiteralValue, pin.defaultValue, [...path, 'exposedInputs', index, 'defaultValue'], walk);
   }
-} };
+} });
 
 export const assetShape = object({ id: define('asset') });
 const pageAppearance = object({ fontAssetId: asset, hoverSoundId: asset, clickSoundId: asset });
 const dialogMotion = object({ windowId: component, preset: none('进出场动效类型'), duration: none('进出场动效时长') });
-export const pageSettingsShape = object({ appearance: pageAppearance, backgroundId: asset, stageViewport: object({ objectId: component }), dialogMotion });
+const cancellation = object({ escape: none('页面自己的快捷取消开关'), backdrop: none('页面自己的遮罩取消开关') });
+export const pageSettingsShape = object({ appearance: pageAppearance, backgroundId: asset, stageViewport: object({ objectId: component }), dialogMotion, cancellation });
 const pages = record(undefined, pageSettingsShape);
 export const flowStyleShape = object({ id: define('flowStyle'), skin, style: uiStyle });
-export const customPageShape = object({ id: define('customPage'), appearance: pageAppearance, components: list(componentShape), backgroundId: asset, onShowBlueprintId: graph, dialogMotion });
+export const customPageShape = object({ id: define('customPage'), appearance: pageAppearance, components: list(componentShape), backgroundId: asset, onShowBlueprintId: graph, dialogMotion, cancellation });
+const uiPresetCurveFields = { name: none('预设的显示名称'), duration: none('预设秒数'), tracks: list(object({ property: none('目标无关的相对变换维度'), keys: list(object({ time: none('预设内秒数'), value: none('相对数值'), easing: none('曲线') })) })) };
+export const uiAnimationPresetShape = object({ id: define('uiAnimationPreset'), ...uiPresetCurveFields });
 export const textPresetShape = object({ id: define('textPreset'), style: object(textStyleFields) });
 
 const flowchart = object({ styleId: use('flowStyle') });
@@ -312,8 +329,8 @@ const characterShape = object({
   features: list(object({ id: define('characterFeature'), actions: list(actionShape) })),
 });
 const gameFlowStep = by('kind', {
-  page: object({ pageId: pageAddress, inputs: record(use('pageInput'), passedValue) }),
-  blueprint: object({ graphId: graph, inputs: record(use('graphInput'), passedValue) }),
+  page: inPageScope(object({ pageId: pageAddress, inputs: record(ownedIdentity('pageInput', pageOwners), passedValue) }), stored => String(stored.pageId || '')),
+  blueprint: inTargetGraph(object({ graphId: graph, inputs: record(graphInput, passedValue) }), 'graphId'),
   video: object({ assetId: asset }),
 }, object({ id: define('gameFlowStep') }));
 const flowKey = maybe('gameFlowStep');
@@ -324,7 +341,7 @@ const contentKey: ReferenceShape = { t: 'custom', visit(value, path, walk, repla
   const at = value.indexOf(':');
   if (at < 0) return;
   const prefix = value.slice(0, at), id = value.slice(at + 1);
-  const kind: ReferenceKind | undefined = prefix === 'asset' ? 'asset' : prefix === 'character' ? 'character' : prefix === 'prefab' ? 'uiPrefab' : prefix === 'blueprint' || prefix === 'timeline' ? 'graph' : prefix === 'variable' ? 'variable' : undefined;
+  const kind: ReferenceKind | undefined = prefix === 'asset' ? 'asset' : prefix === 'character' ? 'character' : prefix === 'prefab' ? 'uiPrefab' : prefix === 'blueprint' || prefix === 'timeline' ? 'graph' : prefix === 'variable' ? 'variable' : prefix === 'clickPlan' ? 'uiClickPlan' : undefined;
   if (kind && id) walk.visit({ kind, id, role: 'use', path, replace: next => replace(prefix + ':' + next) });
 } };
 
@@ -333,10 +350,10 @@ const schemeParameters = object({ menuBackgroundId: asset, menuMusicId: asset, f
 
 export const themeShape = object({
   prefabs: list(lazy(() => storedUiPrefabShape)), prefabInstances: list(lazy(() => uiPrefabInstanceShape)),
-  pageInterfaces: record(pageAddress, pageInterfaceShape),
-  pageVariables: record(pageAddress, list(object({ id: define('pageVariable') }))),
+  pageInterfaces: record(pageAddress, inPageScope(pageInterfaceShape, (_value, path) => String(path.at(-1)))),
+  pageVariables: record(pageAddress, inPageScope(list(object({ id: ownedIdentity('pageVariable', pageOwners, 'define') })), (_value, path) => String(path.at(-1)))),
   flowStyles: list(flowStyleShape),
-  confirmation: object({ routes: record(undefined, object({ pageId: pageAddress, enabled: none('系统确认开关'), message: none('系统确认文案') })),
+  confirmation: object({ routes: record(undefined, uiConfirmationRouteShape),
     cancelOnEscape: none('快捷取消开关'), cancelOnBackdrop: none('遮罩取消开关') }),
   menuMusicId: asset, hoverSoundId: asset, clickSoundId: asset, menuBackgroundId: asset, fontAssetId: asset, continueIndicatorId: asset,
   chapterTransition: object({ overlayId: asset, maskId: asset, dissolveId: asset }),
@@ -345,12 +362,13 @@ export const themeShape = object({
     hiddenComponentIds: list(component), parameters: schemeParameters, pages })),
   activeInstanceId: use('uiScheme'),
   customPages: list(customPageShape),
+  animationPresets: list(uiAnimationPresetShape), clickPlans: list(uiClickPlanShape),
   animations: list(object({ id: define('uiAnimation'), pageId: pageAddress, uiInstanceId: maybe('uiScheme'),
     tracks: list(object({ id: define('uiAnimationTrack'), componentId: component, keys: list(object({ id: define('uiAnimationKey') })) })) })),
 });
 
 /** A page's own logic as a package carries it, in the shapes the theme keeps it in for a page in use. */
-export const pageVariableShape = object({ id: define('pageVariable') });
+export const pageVariableShape = object({ id: ownedIdentity('pageVariable', pageOwners, 'define') });
 export const uiAnimationShape = object({ id: define('uiAnimation'), pageId: pageAddress, uiInstanceId: maybe('uiScheme'),
   tracks: list(object({ id: define('uiAnimationTrack'), componentId: component, keys: list(object({ id: define('uiAnimationKey') })) })) });
 export const uiPrefabShape = object({
@@ -359,20 +377,21 @@ export const uiPrefabShape = object({
 });
 function prefabStorageShape(snapshot: boolean): ReferenceShape {
   return { t: 'custom', shape: uiPrefabShape, manual: true, visit(value, path, walk, replace) {
-    const internal = new Set(collectReferences(value, uiPrefabShape, walk.context).filter(found => found.role === 'define' && found.kind !== 'uiPrefab').map(found => `${found.kind}:${found.id}`));
-    visitShape(uiPrefabShape, value, path, { context: walk.context, visit(found) {
-      if (internal.has(`${found.kind}:${found.id}`)) return;
+    const address = (found: CollectedReference) => JSON.stringify([found.kind, found.id, found.owner?.kind, found.owner?.id]);
+    const internal = new Set(collectReferences(value, uiPrefabShape, walk.context).filter(found => found.role === 'define' && found.kind !== 'uiPrefab').map(address));
+    visitShape(uiPrefabShape, value, path, { ...walk, visit(found) {
+      if (internal.has(address(found))) { walk.literal?.(found.path, found.key); return; }
       walk.visit(snapshot && found.kind === 'uiPrefab' && found.role === 'define' ? { ...found, role: 'use' } : found);
     } }, replace);
   } };
 }
 export const storedUiPrefabShape = prefabStorageShape(false);
 export const uiPrefabSnapshotShape = prefabStorageShape(true);
-export const uiPrefabInstanceShape = object({
+export const uiPrefabInstanceShape = inPageScope(object({
   id: define('uiPrefabInstance'), prefabId: use('uiPrefab'), rootId: component, pageId: pageAddress, uiInstanceId: maybe('uiScheme'),
   ids: record(none('预制体内部标识'), maybe('component', 'graph', 'graphNode', 'graphLink', 'graphVariable', 'timelineTrack', 'galleryGroup', 'uiScriptBehavior', 'uiAnimation', 'uiAnimationTrack', 'uiAnimationKey')),
   bindings: record(none('预制体变量入口'), variable), baseline: uiPrefabSnapshotShape,
-});
+}), stored => typeof stored.pageId === 'string' ? stored.pageId : undefined);
 const pageLogicShape = object({ graphs: list(graphShape), variables: list(pageVariableShape), animations: list(uiAnimationShape) });
 export const gamePresetShape = withGamePresetInputs(object({
   id: define('gamePreset'),
@@ -399,7 +418,10 @@ export const gamePresetShape = withGamePresetInputs(object({
     })),
   }),
 }), 'inputs');
-export const gamePageShape = object({ page: customPageShape, logic: pageLogicShape, pageInterface: pageInterfaceShape, prefabInstances: list(uiPrefabInstanceShape) });
+export const gamePageShape = inPageScope(object({ page: customPageShape, logic: pageLogicShape, pageInterface: pageInterfaceShape, prefabInstances: list(uiPrefabInstanceShape) }), stored => {
+  const page = stored.page;
+  return page && typeof page === 'object' && 'id' in page && typeof page.id === 'string' ? page.id : undefined;
+});
 
 /**
  * Records kept for installed extensions hold copies of the same resources.
@@ -409,30 +431,32 @@ const managedPage = object({ components: list(componentShape), settings: pageSet
 const packageName = none('扩展自己的工程里的编号');
 const packageManifestShape = object({ bindings: list(object({ id: packageName })), provides: list(object({ id: packageName, scheme: packageName })) });
 const extensionStateShape = object({
-  installed: list(object({
+  installed: list(withReferenceContext(object({
     manifest: packageManifestShape,
     development: object({ release: packageManifestShape }),
-    idMap: record(undefined, maybe('asset', 'graph', 'component', 'graphNode', 'uiScheme', 'uiScriptBehavior', 'uiAnimation', 'pageVariable', 'uiAnimationTrack', 'uiAnimationKey', 'flowStyle', 'uiPrefab', 'customPage', 'gamePreset')),
+    idMap: record(undefined, maybe('asset', 'graph', 'component', 'graphNode', 'uiScheme', 'uiScriptBehavior', 'uiAnimation', 'uiAnimationPreset', 'uiClickPlan', 'pageVariable', 'uiAnimationTrack', 'uiAnimationKey', 'flowStyle', 'uiPrefab', 'customPage', 'gamePreset')),
     bindings: record(packageName, variable),
     // Game values the content reads, by the work's parameter that supplies each.
     gameData: object({ parameters: record(packageName, variable), added: list(variable) }),
     resources: list(by('kind', {
       // A page's own identity names nothing in the work; its controls and logic do.
-      page: object({ projectId: none('页面记录自身的编号'), baseline: managedPage, local: managedPage }),
+      page: inPageScope(object({ projectId: none('页面记录自身的编号'), baseline: managedPage, local: managedPage }), stored => typeof stored.slot === 'string' ? 'ui:' + stored.slot : undefined),
       theme: object({ projectId: none('主题记录自身的编号'), baseline: themeSettingShape, local: themeSettingShape, previous: themeSettingShape }),
       blueprint: object({ projectId: graph, baseline: graphShape }),
       prefab: object({ projectId: use('uiPrefab'), baseline: uiPrefabSnapshotShape }),
       flowStyle: object({ projectId: use('flowStyle'), baseline: flowStyleShape }),
+      animationPreset: object({ projectId: use('uiAnimationPreset'), baseline: object({ id: use('uiAnimationPreset'), ...uiPresetCurveFields }) }),
+      clickPlan: object({ projectId: use('uiClickPlan'), baseline: uiClickPlanBaselineShape }),
       gamePreset: object({ projectId: use('gamePreset'), baseline: gamePresetShape }),
       gamePage: object({ projectId: use('customPage'), baseline: gamePageShape }),
       asset: object({ projectId: asset, baseline: assetShape }),
     }, object({ sources: list(object({ id: none('来源包的编号') })) }))),
-  })),
+  }), (value, _path, context) => context.installationContext?.(value, context) ?? context)),
   // `'base'` means the base interface rather than a scheme.
-  adoptions: list(object({ schemeId: maybe('uiScheme'),
-    interfaceChanges: object({ inputs: list(use('pageInput')), outputs: list(use('pageOutput')) }),
-    previous: object({ components: list(componentShape), maskedIds: list(component), settings: pageSettingsShape, effective: managedPage, logic: pageLogicShape, prefabInstances: list(uiPrefabInstanceShape) }) })),
-  credits: list(object({ id: none('来源包的编号'), resourceIds: list(maybe('asset', 'graph', 'component', 'uiAnimation', 'flowStyle', 'uiPrefab', 'customPage', 'gamePreset')),
+  adoptions: list(inPageScope(object({ schemeId: maybe('uiScheme'),
+    interfaceChanges: object({ inputs: list(ownedIdentity('pageInput', pageOwners)), outputs: list(ownedIdentity('pageOutput', pageOwners)) }),
+    previous: object({ components: list(componentShape), maskedIds: list(component), settings: pageSettingsShape, effective: managedPage, logic: pageLogicShape, prefabInstances: list(uiPrefabInstanceShape) }) }), stored => typeof stored.slot === 'string' ? 'ui:' + stored.slot : undefined)),
+  credits: list(object({ id: none('来源包的编号'), resourceIds: list(maybe('asset', 'graph', 'component', 'uiAnimation', 'uiAnimationPreset', 'uiClickPlan', 'flowStyle', 'uiPrefab', 'customPage', 'gamePreset')),
     pages: list(object({ schemeId: maybe('uiScheme'), slot: none('页面槽位') })), themes: list(none('基础主题项')) })),
 });
 
@@ -489,13 +513,19 @@ export function referenceContext(identities: ReadonlyMap<ReferenceKind, Readonly
     }
     presetFields.set(preset.id, fields);
   }
+  const pagePorts = new Map<string, Map<string, string>>();
+  for (const [page, definition] of Object.entries(project?.ui?.pageInterfaces ?? {})) {
+    if (definition.version !== undefined && definition.version !== 1) continue;
+    const ports = new Map<string, string>();
+    for (const direction of ['inputs', 'outputs'] as const) for (const port of definition[direction] ?? []) ports.set(direction + ':' + port.id, port.dataType);
+    pagePorts.set(page, ports);
+  }
   const pagePortType = (pageId: string, direction: 'inputs' | 'outputs', id: string) => {
     if (pageId === defaultConfirmationPageId && id === (direction === 'inputs' ? 'message' : 'confirmed')) return direction === 'inputs' ? 'string' : 'boolean';
-    const definition = project?.ui?.pageInterfaces?.[pageId];
-    if (!definition || definition.version !== undefined && definition.version !== 1) return;
-    return definition[direction]?.find(port => port.id === id)?.dataType;
+    return pagePorts.get(pageId)?.get(direction + ':' + id);
   };
   return {
+    ...interactionReferenceContext(project),
     defines: (kind, id) => (kind !== 'uiScheme' || id !== 'base') && (identities.get(kind)?.has(id) ?? false),
     isAssetParameter: id => assetParameters.has(id),
     gamePresetPage: id => presets.get(id),
@@ -508,6 +538,38 @@ export function referenceContext(identities: ReadonlyMap<ReferenceKind, Readonly
 /** Everything a project declares or uses, including values typed by what they are passed to. */
 export function projectReferences(project: { variables: readonly { id: string; type: string }[] } & NonNullable<Parameters<typeof referenceContext>[2]>): CollectedReference[] {
   return collectReferences(project, projectShape, referenceContext(projectIdentities(project), project.variables, project));
+}
+
+type ReferenceProject = Parameters<typeof projectReferences>[0];
+const snapshotProjectShape = withReferenceContext(projectShape, (value, _path, context) => {
+  if (!value || typeof value !== 'object' || !('variables' in value) || !Array.isArray(value.variables)) return context;
+  const project = value as ReferenceProject;
+  return referenceContext(projectIdentities(project), project.variables, project);
+});
+export const projectRecoverySnapshotShape = object({ project: snapshotProjectShape, uiDraft: snapshotProjectShape });
+export const uiDraftReferencesShape = object({ base: snapshotProjectShape, value: snapshotProjectShape });
+
+export interface ScopedReferenceTarget { kind: ReferenceKind; id: string; owner?: ReferenceOwner }
+const sameOwner = (first?: ReferenceOwner, second?: ReferenceOwner) => first?.kind === second?.kind && first?.id === second?.id;
+export function referenceNamesTarget(found: CollectedReference, target: ScopedReferenceTarget): boolean {
+  if (found.kind !== target.kind || found.id !== target.id) return false;
+  if (target.owner) return sameOwner(found.owner, target.owner) || !!found.possibleOwners?.some(owner => sameOwner(owner, target.owner));
+  return !found.owner && !found.possibleOwners?.length;
+}
+export function scopedReferenceUses(project: ReferenceProject, target: ScopedReferenceTarget, uiDraft?: ReferenceProject): CollectedReference[] {
+  const references = uiDraft ? collectReferences({ project, uiDraft }, projectRecoverySnapshotShape) : projectReferences(project);
+  return references.filter(found => found.role === 'use' && referenceNamesTarget(found, target));
+}
+export function rewriteScopedProjectIdentity<T extends ReferenceProject>(project: T, target: ScopedReferenceTarget, nextId: string): T {
+  if (target.id === nextId) return project;
+  if (!componentIdentitySchema.safeParse(nextId).success || referenceScopes[target.kind] === 'engine') throw new Error('不能使用此标识。');
+  if (target.owner?.kind === 'page' && target.owner.id === defaultConfirmationPageId && (target.kind === 'pageInput' && target.id === 'message' || target.kind === 'pageOutput' && target.id === 'confirmed')) throw new Error('系统确认框固定的输入和结果标识不能重命名。');
+  if (['pageInput', 'pageOutput', 'pageVariable', 'graphInput', 'graphOutput', 'componentEvent', 'uiDialogAction', 'uiClickPlanInput', 'uiClickPlanOutput', 'uiClickStep'].includes(target.kind) && !target.owner) throw new Error('请先指定该标识所属的页面、蓝图或按钮步骤。');
+  const references = projectReferences(project), existing = references.filter(found => referenceNamesTarget(found, target));
+  if (!existing.some(found => found.role === 'define') || references.some(found => found.role === 'define' && referenceNamesTarget(found, { ...target, id: nextId }))) throw new Error('原标识已不存在，或新标识已被同一作用域使用。');
+  if (existing.some(found => found.possibleOwners?.length)) throw new Error('这份按钮步骤由多个页面共享，不能只重写其中一页的结果。请先分离所用步骤。');
+  const context = referenceContext(projectIdentities(project), project.variables, project);
+  return rewriteReferences(project, projectShape, found => referenceNamesTarget(found, target) ? nextId : undefined, context);
 }
 
 export interface UndescribedIdentity { path: ReferencePath; id: string; key?: true }

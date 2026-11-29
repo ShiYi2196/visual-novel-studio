@@ -2,8 +2,9 @@ import { declaredUiComponents, makeId, projectSchema, uiComponentSchema, uiPrefa
 import { sameProjectValue } from './project-history';
 import { collectReferences, componentShape, projectReferences, rewriteReferences, uiPrefabShape } from './project-references';
 import { cloneData } from './project-mutation';
+import { adaptSystemConfirmationPrefab } from './ui-system-prefabs';
 import { captureUiSelection } from './ui-component-clipboard';
-import { materializeUiPrefab, prefabBindingsFor, uiControllerPrefabPageProblem, uiControllerPrefabSlots, uiPrefabContext, uiPrefabPage, uiPrefabProblems, unwiredUiPrefabController, validatePrefabBindings } from './ui-prefab';
+import { materializeUiPrefab, prefabBindingsFor, uiControllerPrefabPageProblem, uiControllerPrefabSlots, uiPrefabContext, uiPrefabInteractionPlacementProblem, uiPrefabPage, uiPrefabPartReference, uiPrefabProblems, unwiredUiPrefabController, validatePrefabBindings } from './ui-prefab';
 import { availableBlueprintName } from './blueprint-names';
 import { validateProject } from './validate';
 import { pageAndBindingFormat, requireProjectFormat } from './project-format';
@@ -303,7 +304,7 @@ function outsideUses(project: Project, instance: UiPrefabInstance, removed: Set<
   const ownedGraphs = new Set(instance.baseline.graphs.map(graph => instance.ids[graph.id])), ownedClips = new Set(instance.baseline.animations.map(clip => instance.ids[clip.id]));
   const ownedControls = new Set(instance.baseline.components.map(component => instance.ids[component.id]));
   return projectReferences(project).flatMap(found => {
-    if (found.role !== 'use' || !removed.has(found.id) || found.path[0] === 'contentBrowser') return [];
+    if (found.role !== 'use' || !removed.has(found.id) || found.path[0] === 'contentBrowser' || !uiPrefabPartReference(found.kind)) return [];
     if (found.path[0] === 'extensions' && !found.path.includes('scriptBehaviors')) return [];
     if (found.path[0] === 'ui' && found.path[1] === 'prefabInstances' && typeof found.path[2] === 'number' && project.ui.prefabInstances?.[found.path[2]]?.id === instance.id) return [];
     if (found.path[0] === 'blueprints' && typeof found.path[1] === 'number' && ownedGraphs.has(project.blueprints[found.path[1]].id)) return [];
@@ -553,6 +554,11 @@ export function planUiPrefabUpdate(project: Project, instanceId: string, binding
     const mediaProblems = uiPageMediaChangeProblems(project.ui, draft.ui, instance.pageId, instance.uiInstanceId ?? 'base');
     if (mediaProblems.length) throw new Error(`不能更新预制体实例：${mediaProblems.join('；')}`);
     draft.blueprints = graphs; draft.ui.animations = animations;
+    const interactionProblem = uiPrefabInteractionPlacementProblem(owningProject(draft, instance), {
+      ...incoming, components: components.filter(item => incoming.components.some(part => part.id === item.id)),
+      graphs: graphs.filter(item => incoming.graphs.some(part => part.id === item.id)),
+    }, instance.pageId);
+    if (interactionProblem) throw new Error(interactionProblem);
     instance.ids = Object.fromEntries(uiPrefabInternalIds(prefab).map(id => [id, mapped[id]]));
     instance.bindings = { ...nextBindings }; instance.baseline = cloneData(prefab);
     for (const graph of incoming.graphs) {
@@ -593,7 +599,8 @@ export function updateUiPrefabFromInstance(project: Project, instanceId: string)
   }
   const source: UiPrefab = { ...cloneData(prefab), revision: prefab.revision + 1, rootId: instance.rootId, components: captured.components, graphs, animations: captured.animations, bindings: [], exposed: [] };
   for (const id of uiPrefabInternalIds(source)) if (!inverse.has(id)) inverse.set(id, makeId('prefab_part'));
-  const next = rewriteReferences(source, uiPrefabShape, found => found.kind === 'variable' ? variableIds.get(found.id) : ['graphInput', 'graphOutput'].includes(found.kind) ? undefined : inverse.get(found.id), uiPrefabContext(project, source));
+  const next = rewriteReferences(source, uiPrefabShape, found => found.kind === 'variable' ? variableIds.get(found.id) : uiPrefabPartReference(found.kind) ? inverse.get(found.id) : undefined, uiPrefabContext(project, source));
+  adaptSystemConfirmationPrefab(prefab, next.components, instance.pageId, 'source');
   const previousRoot = prefab.components.find(component => component.id === prefab.rootId)!, root = next.components.find(component => component.id === next.rootId)!;
   root.x = previousRoot.x; root.y = previousRoot.y; delete root.editor;
   next.exposed = cloneData(prefab.exposed);

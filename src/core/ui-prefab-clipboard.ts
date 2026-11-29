@@ -3,11 +3,12 @@ import { makeId, projectSchema, type Project, type UiPrefabInstance } from './mo
 import { cloneData } from './project-mutation';
 import { rewriteReferences, componentShape, graphShape, uiAnimationShape, projectIdentities, referenceContext } from './project-references';
 import { requireMovableUiSelection, requireUiSelectionObjectOwners, type UiSelectionClipboard } from './ui-component-clipboard';
-import { uiPrefabPage } from './ui-prefab';
+import { uiPrefabPage, uiPrefabPartReference } from './ui-prefab';
+import { assertUiSelectionInteraction } from './ui-prefab-interaction';
 import { prepareUiComponentsForPaste } from './ui-component-page';
 import { componentEvents, validateSharedCallbacks } from './ui-clipboard-events';
 import { keepParameterLink } from './extension-pages';
-import { collectReferences } from './project-references';
+import { collectReferences, type CollectedReference } from './project-references';
 import { validateProject } from './validate';
 import { pageAndBindingFormat, requireProjectFormat } from './project-format';
 import { uiPageComponents } from './ui-logic';
@@ -15,6 +16,7 @@ import { remapUiControllerTargets } from './ui-controller-schema';
 import { uiTransformInputProblem } from './ui-confirmation-validation';
 
 export function pasteUiPrefabSelection(project: Project, source: UiSelectionClipboard, pageId: string): string[] {
+  if (source.projectId !== project.id) throw new Error('请在原工程中粘贴，以保留预制体引用的素材、参数和蓝图。');
   requireUiSelectionObjectOwners(source.components);
   const instances = source.prefabInstances ?? [];
   const draft = cloneData(project), owner = uiPrefabPage(draft, pageId), identities = projectIdentities(draft), context = referenceContext(identities, draft.variables, draft);
@@ -26,6 +28,7 @@ export function pasteUiPrefabSelection(project: Project, source: UiSelectionClip
   const described = [...source.components.flatMap(component => collectReferences(component, componentShape, context)), ...source.events.flatMap(graph => collectReferences(graph, graphShape, context)), ...source.animations.flatMap(animation => collectReferences(animation, uiAnimationShape, context))];
   for (const found of described) if (found.role === 'define' && !['graphInput', 'graphOutput'].includes(found.kind)) declare(found.id);
   const samePlace = source.pageId === pageId && source.instanceId === owner.instanceId;
+  assertUiSelectionInteraction(draft, source, pageId, samePlace, source.cut === true);
   if (source.pageId !== pageId) for (const component of source.components) if (component.transformInput) {
     const problem = uiTransformInputProblem(draft, pageId, component.transformInput);
     if (problem) throw new Error(`“${component.name || component.id}”不能跨页面粘贴：${problem}请先解除位置与大小的整卡关联。`);
@@ -53,7 +56,7 @@ export function pasteUiPrefabSelection(project: Project, source: UiSelectionClip
     draft.ui.animations = draft.ui.animations?.filter(animation => !source.animations.some(item => item.id === animation.id));
     draft.ui.prefabInstances = draft.ui.prefabInstances?.filter(instance => !instances.some(item => item.id === instance.id));
   }
-  const rename = (found: { id: string; kind: string }) => ['variable', 'asset', 'character', 'graphInput', 'graphOutput'].includes(found.kind) ? undefined : remap.get(found.id);
+  const rename = (found: CollectedReference) => uiPrefabPartReference(found.kind) ? remap.get(found.id) : undefined;
   const prepared = prepareUiComponentsForPaste(source.components.map(component => {
     const controller = remapUiControllerTargets(component, controllerTargets, pageTargets);
     return rewriteReferences(controller ? { ...component, controller } : component, componentShape,

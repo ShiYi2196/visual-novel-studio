@@ -18,7 +18,7 @@ export function UiDesignColorField({ label, value, onChange, source, onReset, ca
   const valid = (text: string) => (allowAlpha ? /^#[0-9a-f]{6}([0-9a-f]{2})?$/i : /^#[0-9a-f]{6}$/i).test(text);
   const alpha = allowAlpha && normalized.length === 9 ? Number.parseInt(normalized.slice(7), 16) : 255;
   const changed = (color: string) => { const next = color.toLowerCase(); setDraft(next); if (next !== normalized) onChange(next); };
-  return <div className="ui-design-color-field" data-ui-design-field={property} data-ui-property={control.enabled ? property : undefined} data-ui-property-bound={control.bound || undefined} onContextMenu={control.onContextMenu} onKeyDown={control.onFieldKeyDown}>
+  return <div className="ui-design-color-field" data-ui-design-field={property} data-ui-property={control.enabled ? property : undefined} data-ui-property-host={control.fieldId} data-ui-property-bound={control.bound || undefined} data-ui-property-stack-open={!!control.layer || undefined} onContextMenu={control.onContextMenu} onKeyDown={control.onFieldKeyDown}>
     <div className="ui-design-field-heading"><label htmlFor={control.bound ? undefined : id} tabIndex={control.labelTabIndex}>{label}</label>
       {!control.bound && onReset && canReset && <button type="button" className="ui-design-reset" title={`恢复${label}`} aria-label={`恢复${label}`} disabled={disabled} onClick={onReset}><RotateCcw size={12} aria-hidden="true" /></button>}
     </div>
@@ -37,5 +37,6 @@ export function UiDesignColorField({ label, value, onChange, source, onReset, ca
       {allowAlpha && <button type="button" className="ui-design-transparent" aria-label={`${label}无填充`} title="设为透明" disabled={disabled || alpha === 0} onClick={() => changed('#00000000')}>无</button>}
     </div>}
     {!control.bound && source && <small className="ui-design-source" data-ui-design-source={property}>{source}</small>}
+    {control.layer}
   </div>;
 }

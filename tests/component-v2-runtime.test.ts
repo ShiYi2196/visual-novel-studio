@@ -1495,7 +1495,7 @@ test('control source writes enforce variable capabilities while real player inpu
 vn_component_definitions["counter"]["capabilities"]["objects"][0]["access"] = "write"
 vn_parameter_info["caption"] = dict(type="string", persistent=False)
 renpy.store.vn_var_caption = "original"
-vn_ui_controls["left"] = dict(primary="stringValue", type="string", parameterId="caption", textInput=False, pageId="inventory")
+vn_ui_controls["left"] = dict(primary="stringValue", type="string", parameterId="caption", textInput=False, pageId="inventory", handlers=[("events", "changed")])
 vn_ui_overrides["left"] = dict(stringValue="kept")
 before = copy.deepcopy(vn_ui_overrides)
 try: vn_ui_control_assign("left", "stringValue", "forbidden", "source")
@@ -1503,12 +1503,19 @@ except Exception as error: assert "变量" in str(error) and "能力" in str(err
 else: raise AssertionError("undeclared input source accepted")
 assert renpy.store.vn_var_caption == "original" and vn_ui_overrides == before
 owner = vn_bp_task
-events = []
-vn_ui_control_emit = lambda identity, key, payload: events.append((identity, payload, vn_bp_task))
+events, handlers = [], []
+vn_ui_focus_snapshot = lambda: None
+def vn_script_emit(identity, event, payload, page, page_task=None):
+    events.append((identity, event, payload, page, page_task, vn_bp_task))
+def vn_run_blueprint(graph, node, values, page_id=None, page_task=None):
+    handlers.append((graph, node, values, page_id, page_task))
 _vn_ui_control_set_checked("left", "player")
 assert renpy.store.vn_var_caption == "player" and "stringValue" not in vn_ui_overrides["left"]
 assert vn_bp_task is owner
-assert events[0][1] == dict(previous="kept", value="player") and not events[0][2].get("componentLease")
+payload = dict(previous="kept", value="player")
+player_task = dict(page="inventory", pageToken=1)
+assert events == [("left", "valueChanged", payload, "inventory", player_task, player_task)]
+assert handlers == [("events", "changed", {"changed": payload}, "inventory", player_task)]
 vn_component_set_active(record["key"], False)
 try: vn_ui_control_assign("left", "stringValue", "stale", "override")
 except Exception as error: assert "实例" in str(error), str(error)

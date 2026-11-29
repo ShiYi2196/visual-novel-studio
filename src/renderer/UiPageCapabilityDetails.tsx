@@ -1,11 +1,6 @@
-import { useMemo } from 'react';
-import { ArrowLeftRight } from 'lucide-react';
-import type { Project } from '../core/model';
 import { gameData, gameListData, gameLists } from '../core/game-data';
-import { uiPageCapabilities, type UiPageCapabilities, type UiPageCapability } from '../core/ui-page-capabilities';
+import type { UiPageCapabilities, UiPageCapability } from '../core/ui-page-capabilities';
 import { uiPageParameterTypes } from '../core/ui-page-interface';
-import { UiPropertyGroup } from './UiPropertyGroup';
-import { useUiInspectorGroupActive } from './UiInspectorContext';
 import './ui-page-capabilities.css';
 
 function Configured({ entries, empty }: { entries: UiPageCapability[]; empty: string }) {
@@ -39,16 +34,4 @@ export function UiPageCapabilityDetails({ value, pageId }: { value: UiPageCapabi
         {!!value.outputs.length && <p>只交给等待关闭的调用方；取消时使用默认值，不广播事件。</p>}
       </section></> : <p role="status">此页面接口版本不受支持，未解读其输入与结果。</p>}
   </div>;
-}
-
-function CurrentPageCapabilities({ project, pageId }: { project: Project; pageId: string }) {
-  const active = useUiInspectorGroupActive();
-  const value = useMemo(() => active ? uiPageCapabilities(project, pageId) : undefined, [project, pageId, active]);
-  return value && <UiPageCapabilityDetails value={value} pageId={pageId} />;
-}
-
-export function UiPageCapabilitiesGroup({ project, pageId }: { project: Project; pageId: string }) {
-  return <UiPropertyGroup id="page-capabilities" title="页面数据与操作" icon={<ArrowLeftRight size={15} />} summary="接收、操作与返回" searchKeywords="能接收 发出 操作 游戏数据 变量 接口 发言人 台词 结果 绑定" lazy>
-    <CurrentPageCapabilities project={project} pageId={pageId} />
-  </UiPropertyGroup>;
 }

@@ -1,5 +1,5 @@
 import { editableUiComponent, effectiveUiComponents, uiComponentLimit, variableAssetKind, type GameDataKey, type GameListKey, type Project, type UiComponent, type UiPropertyControl, type Variable, type VariableValue } from './model';
-import { uiProperties, uiPropertyApplies, uiPropertyPinType, uiPropertyValueProblem, type UiProperty } from './ui-properties';
+import { uiProperties, uiPropertyApplies, uiPropertyDefault, uiPropertyPinType, uiPropertyValueProblem, type UiProperty } from './ui-properties';
 import { isUiControlRangeProperty, isUiControlValueProperty, uiControlDefinition, uiControlPrimaryProperty, uiControlRangeFields, uiControlRangeProblem, uiControlValueProblem } from './ui-control-properties';
 import { uiControlPropertyAssignmentProblem } from './ui-control-authoring';
 import { detachUiParameterBinding, listUiParameterBindings } from './ui-parameter-links';
@@ -7,7 +7,10 @@ import { gameData, gameDataEntry, gameDataParameter, type GameDataEntry } from '
 import { uiRepeatDataProblem, uiRepeatSiblings, uiRepeatSource } from './ui-repeat';
 import { playerPreferences, preferenceInfo } from './preferences';
 import { formatUiText, uiTextFormatProblem } from './ui-text-format';
-import { requireProjectFormat } from './project-format';
+import { requireProjectFormat, uiInteractionProjectFormat } from './project-format';
+import { cloneData } from './project-mutation';
+import { evaluateUiValueStack, UiValueSourceUnavailableError, uiValueComponentPageId, uiValueSourceDesignContext, uiValueStackProblem, type UiValueSourceContext } from './ui-value-source';
+import { uiValueSourceAtoms, type UiValueStack, type UiValueType } from './ui-value-stack-schema';
 
 export type { UiPropertyControl } from './model';
 export const uiPropertyControlModes = { default: '默认设置', follow: '单向跟随参数', sync: '与参数双向同步' } as const;
@@ -15,6 +18,24 @@ const supportedAssets = new Set(['image', 'audio', 'video']);
 const known = (property: string): property is UiProperty => Object.hasOwn(uiProperties, property);
 
 export function uiPropertyControlSourceName(project: Project, control: UiPropertyControl): string {
+  if (control.stack) {
+    const source = control.stack.base;
+    switch (source.kind) {
+      case 'design': return '设计值';
+      case 'literal': return '固定值';
+      case 'resource': return '资源 · ' + source.id;
+      case 'pageInput': return '页面输入 · ' + source.parameterId;
+      case 'pageState': return '页面状态 · ' + source.variableId;
+      case 'variable': return project.variables.find(variable => variable.id === source.variableId)?.name ?? '作品参数已删除';
+      case 'preference': return playerPreferences[source.key]?.name ?? '玩家设置已删除';
+      case 'row': return '列表行 · ' + gameDataEntry(source.field).name;
+      case 'select': return '条件二选一';
+      case 'template': return '文字模板';
+      case 'planInput': return '步骤预设输入 · ' + source.inputId;
+      case 'stepOutput': return '前序步骤输出 · ' + source.outputId;
+      case 'system': return '系统上下文 · ' + source.field;
+    }
+  }
   if (control.preference) return (Object.hasOwn(playerPreferences, control.preference) ? preferenceInfo(project, control.preference).name : '玩家设置已删除') + (control.preferenceCharacterId ? ' · ' + (project.characters.find(character => character.id === control.preferenceCharacterId)?.name ?? '角色已删除') : '');
   return project.variables.find(variable => variable.id === control.parameterId)?.name ?? '参数已删除';
 }
@@ -40,6 +61,25 @@ export function uiPropertyControlKey(project: Project, component: UiComponent, p
   return definition ? uiControlPrimaryProperty(definition) : property;
 }
 
+export function uiPropertyValueStackType(property: UiProperty): UiValueType { return uiProperties[property].color ? 'color' : uiPropertyPinType(property); }
+
+export function readUiPropertyValueStack(project: Project, component: UiComponent, property: UiProperty, stack: UiValueStack, context?: UiValueSourceContext): VariableValue {
+  const linked = uiPropertyControlFor(project, component, property)?.control;
+  const message = uiPropertyControlSourceProblem(project, component, property, linked?.stack === stack ? linked : { mode: 'follow', stack });
+  if (message) throw new Error(message);
+  return sampleUiPropertyValueStack(project, component, property, stack, context);
+}
+
+export function sampleUiPropertyValueStack(project: Project, component: UiComponent, property: UiProperty, stack: UiValueStack, context?: UiValueSourceContext): VariableValue {
+  const design = uiValueSourceAtoms(stack.base).some(atom => atom.kind === 'design') ? uiPropertyDefault(project, component, property) : undefined;
+  const source = context ? { ...context, design: context.design ?? design } : uiValueSourceDesignContext(project, { component, design });
+  const value = evaluateUiValueStack(project, stack, source);
+  if (typeof value === 'object') throw new Error('这项组件属性不接受结构化值。');
+  const problem = uiPropertyValueProblem(project, property, value);
+  if (problem) throw new Error(problem);
+  return value;
+}
+
 /** Reading the source never validates a changing value, rewrites a key or migrates old graphs. */
 export function uiPropertyControlFor(project: Project, component: UiComponent, property: UiProperty): { property: UiProperty; control: UiPropertyControl } | undefined {
   const key = uiPropertyControlKey(project, component, property), entries = component.propertyControls;
@@ -55,15 +95,21 @@ export function uiPropertyControlSourceProblem(project: Project, component: UiCo
   const key = uiPropertyControlKey(project, component, property), info = uiProperties[key];
   if (!info.writable || !info.bindable || !uiPropertyApplies(component, property, project) || !uiPropertyApplies(component, key, project)) return '当前控件不支持关联这项属性：' + uiProperties[property].name;
   if (!control || !['follow', 'sync'].includes(control.mode)) return '属性控制方式无效，请重新选择默认设置、单向跟随或双向同步。';
+  const aliases = Object.keys(component.propertyControls ?? {}).filter(candidate => known(candidate) && uiPropertyControlKey(project, component, candidate) === key);
+  if (aliases.length > 1) return '同一当前值有多项参数关联，请重新选择这一项的控制来源。';
+  if (aliases.some(candidate => !uiPropertyApplies(component, candidate as UiProperty, project))) return '保存的当前值属性不适用于此控件，请重新选择这一项的控制来源。';
+  if (control.stack) {
+    if (control.mode !== 'follow' || control.parameterId !== undefined || control.preference !== undefined || control.preferenceCharacterId !== undefined || control.format !== undefined) return '来源堆栈只能单向跟随，不能与直连参数、双向同步或旧文字格式并用。';
+    const type = uiPropertyValueStackType(key);
+    if (control.stack.type !== type) return `来源类型与“${info.name}”不符，需要 ${type}。`;
+    return uiValueStackProblem(project, control.stack, { designType: type, assetKind: info.resource, pageId: uiValueComponentPageId(project, component), rowList: uiRepeatSource(project, component) });
+  }
   if (!!control.parameterId === !!control.preference) return '请选择一个来源参数或玩家设置。';
   if (control.format) {
     if (key !== 'text' || control.mode !== 'follow') return '显示格式只用于文字的单向跟随，不能反向写回来源。';
     const problem = uiTextFormatProblem(control.format); if (problem) return problem;
   }
   if (control.preferenceCharacterId && control.preference !== 'characterVolume') return '只有角色单独音量需要选择角色。';
-  const aliases = Object.keys(component.propertyControls ?? {}).filter(candidate => known(candidate) && uiPropertyControlKey(project, component, candidate) === key);
-  if (aliases.length > 1) return '同一当前值有多项参数关联，请重新选择这一项的控制来源。';
-  if (aliases.some(candidate => !uiPropertyApplies(component, candidate as UiProperty, project))) return '保存的当前值属性不适用于此控件，请重新选择这一项的控制来源。';
   if (info.resource && !supportedAssets.has(info.resource)) return '参数集目前不支持此素材类型，请使用默认设置或蓝图。';
   if (control.preference) {
     if (!Object.hasOwn(playerPreferences, control.preference)) return '玩家设置已不存在，请重新选择来源。';
@@ -92,6 +138,9 @@ const readable = (source: GameDataKey, list: GameListKey | undefined) => { const
 function initialControlValue(project: Project, component: UiComponent, property: UiProperty) {
   const linked = uiPropertyControlFor(project, component, property);
   if (!linked || uiPropertyControlSourceProblem(project, component, property, linked.control)) return;
+  if (linked.control.stack) {
+    try { return sampleUiPropertyValueStack(project, component, property, linked.control.stack); } catch { return; }
+  }
   const value = uiPropertyControlDisplayValue(project, property, linked.control, uiPropertyControlInitial(project, linked.control));
   return uiPropertyValueProblem(project, property, value) ? undefined : value;
 }
@@ -101,7 +150,11 @@ export function uiPropertyControlProblem(project: Project, component: UiComponen
   const sourceProblem = uiPropertyControlSourceProblem(project, component, property, control);
   if (sourceProblem || !known(property)) return sourceProblem;
   const key = uiPropertyControlKey(project, component, property);
-  const initial = uiPropertyControlDisplayValue(project, key, control, uiPropertyControlInitial(project, control))!;
+  let initial: VariableValue;
+  if (control.stack) {
+    try { initial = sampleUiPropertyValueStack(project, component, key, control.stack); }
+    catch (error) { return error instanceof UiValueSourceUnavailableError ? undefined : '属性来源的初始值不适用：' + (error instanceof Error ? error.message : String(error)); }
+  } else initial = uiPropertyControlDisplayValue(project, key, control, uiPropertyControlInitial(project, control))!;
   // A source parameter can exceed a slider's display range. Clamping belongs
   // to presentation and must never rewrite or disqualify that source value.
   let valueProblem = uiPropertyValueProblem(project, key, initial);
@@ -165,11 +218,12 @@ export function uiPropertyControlChange(project: Project, component: UiComponent
   const key = known(property) ? uiPropertyControlKey(project, component, property) : property;
   const controls = { ...component.propertyControls };
   for (const candidate of Object.keys(controls)) if (candidate === key || known(candidate) && uiPropertyControlKey(project, component, candidate) === key) delete controls[candidate];
-  if (control) controls[key] = { ...control, ...(control.format ? { format: { ...control.format } } : {}) };
+  if (control) controls[key] = { ...control, ...(control.format ? { format: { ...control.format } } : {}), ...(control.stack ? { stack: cloneData(control.stack) } : {}) };
   const next = { ...component, propertyControls: controls };
   if (control) {
     const problem = uiPropertyControlProblem(project, next, property, control);
     if (problem) return { controls, problem };
+    if (control.stack?.base.kind === 'design' && !control.stack.modifiers?.length) delete controls[key];
   }
   const lengthWorsened = key === 'maxLength' && linkedInputOverflow(project, next) > linkedInputOverflow(project, component);
   for (const [candidate, existing] of Object.entries(controls)) {
@@ -213,5 +267,6 @@ export function setUiPropertyControl(project: Project, componentId: string, page
   const editable = standard ? editableUiComponent(project.ui, componentId)! : component;
   if (Object.keys(next).length) editable.propertyControls = next;
   else delete editable.propertyControls;
-  if (control && uiPropertyControlRequiresFormat12(project, key, control)) requireProjectFormat(project, 12);
+  if (next[key]?.stack) requireProjectFormat(project, uiInteractionProjectFormat);
+  else if (control && uiPropertyControlRequiresFormat12(project, key, control)) requireProjectFormat(project, 12);
 }

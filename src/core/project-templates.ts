@@ -1,4 +1,4 @@
-import { createAuthoringProject, makeId, type Project } from './model';
+import { createProject, makeId, type Project } from './model';
 import { endingPerformanceNodes } from './ending-migration';
 import type { LegacyUiMigrationPlan } from './ui-project-migration';
 
@@ -30,7 +30,7 @@ export function legacyTemplateUiCount(project: Project): number {
 
 /** An editable, self-contained example using ordinary story nodes. */
 export function createBranchingProject(name: string): Project {
-  const project = createAuthoringProject(name);
+  const project = createProject(name, { confirmationLayout: true });
   const chapterId = project.chapters[0].id;
   const sceneId = project.scenes[0].id;
   project.chapters[0].name = '第一章：雨中的车站';

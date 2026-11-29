@@ -3,9 +3,10 @@ import type { ComponentField } from './component-v2-schema';
 import type { UiProperty } from './ui-properties';
 import type { ProjectFormatVersion } from './project-format';
 import type { UiComponentEventDefinition } from './ui-component-catalog';
+import { uiClickStepsBuiltinType } from './ui-interaction-stack-schema';
 
 export type UiBuiltinRenderRoute = 'text' | 'button' | 'image' | 'video' | 'spine' | 'container' | 'progress' | 'input' | 'collection' | 'context';
-type UiBuiltinOverlayRoute = 'cornerBadge';
+type UiBuiltinMountRoute = 'cornerBadge' | 'buttonSteps';
 export type UiBuiltinPage = UiComponent['page'];
 
 export interface UiBuiltinFieldDescription extends ComponentField {
@@ -28,8 +29,8 @@ export interface UiBuiltinComponentDescription {
   allowedHostKinds?: readonly UiComponent['kind'][];
   attachable?: boolean;
   minimumProjectFormat: ProjectFormatVersion;
-  editor: { route: UiBuiltinRenderRoute | UiBuiltinOverlayRoute };
-  player: { route: UiBuiltinRenderRoute | UiBuiltinOverlayRoute };
+  editor: { route: UiBuiltinRenderRoute | UiBuiltinMountRoute };
+  player: { route: UiBuiltinRenderRoute | UiBuiltinMountRoute };
 }
 
 export const uiBuiltinAllowedPages = ['main', 'say', 'choice', 'save', 'preferences', 'pause', 'voiceSettings', 'history', 'gallery', 'musicRoom', 'voiceCollection', 'chapterSelect', 'chapterTitle', 'messageBox', 'staff', 'keyboard', 'flowchart', 'gameOver', 'custom'] as const satisfies readonly UiBuiltinPage[];
@@ -48,8 +49,16 @@ export const uiBuiltinCornerBadge: UiBuiltinComponentDescription = {
   editor: { route: 'cornerBadge' }, player: { route: 'cornerBadge' },
 };
 
-export const uiAttachableBuiltinDescriptions: readonly UiBuiltinComponentDescription[] = [uiBuiltinCornerBadge];
+export const uiBuiltinClickSteps: UiBuiltinComponentDescription = {
+  type: uiClickStepsBuiltinType, version: 1, name: '点击步骤', description: '在按钮功能区按顺序配置点击操作与弹窗结果。',
+  fields: { plan: { type: 'string', name: '步骤方案' } },
+  events: [], allowedPages: uiBuiltinAllowedPages, allowedHostKinds: ['button'], attachable: true, minimumProjectFormat: 25,
+  editor: { route: 'buttonSteps' }, player: { route: 'buttonSteps' },
+};
+
+export const uiMountedBuiltinDescriptions: readonly UiBuiltinComponentDescription[] = [uiBuiltinCornerBadge, uiBuiltinClickSteps];
+export const uiAttachableBuiltinDescriptions = uiMountedBuiltinDescriptions.filter(description => description.editor.route !== 'buttonSteps');
 
 export function uiAttachedBuiltinDescription(type: string): UiBuiltinComponentDescription | undefined {
-  return uiAttachableBuiltinDescriptions.find(description => description.type === type);
+  return uiMountedBuiltinDescriptions.find(description => description.type === type);
 }

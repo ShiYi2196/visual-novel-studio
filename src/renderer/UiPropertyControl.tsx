@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Link2 } from 'lucide-react';
 import { blueprintInputValue } from '../core/blueprint';
@@ -11,11 +11,15 @@ import { listUiParameterBindings } from '../core/ui-parameter-links';
 import { uiProperties, uiPropertyApplies, uiPropertyDefault, type UiProperty } from '../core/ui-properties';
 import { isUiControlValueProperty } from '../core/ui-control-properties';
 import { uiControlBindingName } from '../core/ui-control-authoring';
-import { setUiPropertyControl, uiPropertyControlCandidates, uiPropertyControlChange, uiPropertyControlFor, uiPropertyControlKey, uiPropertyControlModes, uiPropertyControlProblem, uiPropertyControlProblems, uiPropertyControlSourceName, uiPropertyGameDataOffers } from '../core/ui-property-control';
+import { readUiPropertyValueStack, setUiPropertyControl, uiPropertyControlCandidates, uiPropertyControlChange, uiPropertyControlFor, uiPropertyControlKey, uiPropertyControlModes, uiPropertyControlProblem, uiPropertyControlProblems, uiPropertyControlSourceName, uiPropertyGameDataOffers, uiPropertyValueStackType } from '../core/ui-property-control';
 import { playerPreferenceKeys, preferenceInfo, type PlayerPreference } from '../core/preferences';
 import type { UiTextFormat } from '../core/ui-text-format';
 import { UiTextFormatFields } from './UiTextFormatFields';
 import { uiPropertyControlDesignSnapshot, type UiPropertyControlSnapshot } from '../core/ui-property-control-snapshot';
+import { uiRepeatSource } from '../core/ui-repeat';
+import type { UiValueAtom, UiValueStack } from '../core/ui-value-stack-schema';
+import { UiValueSourceUnavailableError } from '../core/ui-value-source';
+import { assertUnlocked, templatePage } from '../core/ui-component-templates';
 import { NumberInput } from './NumberInput';
 import { SpineSpeedValueInput } from './SpineSpeedInput';
 import { NumericEditContext } from './NumericEditContext';
@@ -24,13 +28,14 @@ import { UiPropertyGroup } from './UiPropertyGroup';
 import { useUiInspectorGroupActive } from './UiInspectorContext';
 import { ParameterBehaviorFields } from './ParameterBehaviorFields';
 import { AssetReferenceInput } from './AssetReferenceInput';
+import { UiValueSourceEditor, uiValueSourceCommand, uiValueSourceOptions, uiValueStackSourceLabel } from './UiValueSourceEditor';
 import type { Commit } from './editor';
 import './ui-property-control.css';
 
 type Mode = keyof typeof uiPropertyControlModes;
 type GraphReference = { graphId: string; graphName: string; nodeId?: string; property: UiProperty; managed: boolean; reason?: string };
 type FocusReturn = { returnFocus?: HTMLElement; returnFallback?: HTMLElement };
-type DialogRequest = FocusReturn & { property?: string; label?: string };
+type DialogRequest = FocusReturn & { property?: string; label?: string; fieldId?: string };
 type MenuRequest = DialogRequest & { label: string; x: number; y: number };
 type NewParameter = { name: string; initial: VariableValue; setId: string; kind: ParameterKind; behavior: ParameterDefaults };
 /** A game value the work has no parameter for yet; choosing it adds one. */
@@ -40,10 +45,15 @@ const preferenceChoice = 'preference:';
 type DisplayOptions = Pick<UiPropertyControl, 'preference' | 'preferenceCharacterId' | 'format'>;
 type ControlContext = {
   project: Project; component: UiComponent; pageId: string; disabled: boolean; properties: UiProperty[];
+  stackProperties: UiProperty[];
   externallyDriven: ReadonlySet<UiProperty>;
   preview: UiPropertyControlSnapshot;
   references: () => GraphReference[];
   openMenu: (request: MenuRequest) => void; openDialog: (request: DialogRequest) => void;
+  stackTarget?: DialogRequest;
+  openStack: (request: DialogRequest) => void;
+  closeStack: (restore?: boolean) => void;
+  applyStack: (property: UiProperty, stack: UiValueStack | undefined) => boolean;
   apply: (property: string, mode: Mode, parameterId: string, create?: NewParameter | NewGameData, display?: DisplayOptions) => boolean;
   onOpenGraph?: (id: string, nodeId?: string) => void; onParameter?: (id: string) => void;
 };
@@ -69,14 +79,19 @@ function restoreFocus(element?: HTMLElement, fallback?: HTMLElement) {
     && !item.closest('[hidden], [inert], fieldset:disabled') && item.getClientRects().length && getComputedStyle(item).visibility !== 'hidden');
   target?.focus({ preventScroll: true });
 }
+function restorePropertyFocus(request?: DialogRequest) {
+  const host = request?.fieldId ? document.querySelector<HTMLElement>(`[data-ui-property-host="${CSS.escape(request.fieldId)}"]`) : request?.returnFallback;
+  const fallback = host?.querySelector<HTMLElement>('button[data-ui-property-source-badge]:not(:disabled)') ?? host?.querySelector<HTMLElement>('.field-label, .ui-design-field-heading > label');
+  restoreFocus(request?.returnFocus, fallback ?? request?.returnFallback);
+}
 
 function propertyFieldOrigin(event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>): Element | undefined {
   const target = event.target;
   // Resource browsers use React portals, and nested fields may have their own
   // menus. Only the field physically owning this value may handle the event.
   if (event.defaultPrevented || !(target instanceof Element) || !event.currentTarget.contains(target)
-    || target.closest('.field, .ui-design-color-field') !== event.currentTarget) return;
-  const action = target.closest('.field-help, a, summary, button:not(.ui-asset-thumbnail), [role="button"]:not(.ui-asset-thumbnail)');
+    || target.closest('[data-ui-property-stack]') || target.closest('.field, .ui-design-color-field') !== event.currentTarget) return;
+  const action = target.closest('.field-help, a, summary, button:not(.ui-asset-thumbnail, .ui-property-source-badge), [role="button"]:not(.ui-asset-thumbnail, .ui-property-source-badge)');
   if (action && event.currentTarget.contains(action)) return;
   return target;
 }
@@ -124,6 +139,7 @@ export function UiPropertyControlProvider({ project, component, pageId, commit, 
   externallyDriven?: readonly UiProperty[];
 }) {
   const [menu, setMenu] = useState<MenuRequest>(), [dialog, setDialog] = useState<DialogRequest>(), [notice, setNotice] = useState('');
+  const [stackTarget, setStackTarget] = useState<DialogRequest>();
   const identity = JSON.stringify([project.id, project.ui.activeInstanceId, pageId, component.id, component.kind]);
   const current = useRef({ identity, disabled }); current.current = { identity, disabled };
   const externallyDriven = useMemo(() => new Set(drivenProperties?.map(property => uiPropertyControlKey(project, component, property))), [drivenProperties, project, component]);
@@ -132,17 +148,43 @@ export function UiPropertyControlProvider({ project, component, pageId, commit, 
     let cached: GraphReference[] | undefined;
     return () => cached ??= graphReferences(project, component, pageId);
   }, [project, component, pageId]);
-  const properties = useMemo(() => [...new Set((Object.keys(uiProperties) as UiProperty[]).filter(property => {
+  const stackProperties = useMemo(() => [...new Set((Object.keys(uiProperties) as UiProperty[]).filter(property => {
     const info = uiProperties[property];
     const key = uiPropertyControlKey(project, component, property);
-    return !externallyDriven.has(property) && !externallyDriven.has(key) && info.writable && info.bindable && uiPropertyApplies(component, property, project) && !!parameterKindFor(key);
+    return !externallyDriven.has(property) && !externallyDriven.has(key) && info.writable && info.bindable && uiPropertyApplies(component, property, project) && uiPropertyApplies(component, key, project);
   }).map(property => uiPropertyControlKey(project, component, property)))], [project, component, externallyDriven]);
+  const properties = useMemo(() => stackProperties.filter(property => !!parameterKindFor(property)), [stackProperties]);
   const preview = useMemo(() => uiPropertyControlDesignSnapshot(project, component), [project, component]);
-  useEffect(() => { setMenu(undefined); setDialog(undefined); setNotice(''); }, [identity]);
-  useEffect(() => { if (disabled) { setMenu(undefined); setDialog(undefined); } }, [disabled]);
+  useEffect(() => { setMenu(undefined); setDialog(undefined); setStackTarget(undefined); setNotice(''); }, [identity]);
+  useEffect(() => { if (disabled) { setMenu(undefined); setDialog(undefined); setStackTarget(undefined); } }, [disabled]);
   const canWrite = () => current.current.identity === identity && !current.current.disabled;
   const driven = (property?: string) => !!property && isProperty(property) && latestDriven.current.has(uiPropertyControlKey(project, component, property));
-  const openDialog = (request: DialogRequest) => { if (canWrite() && !driven(request.property)) { setMenu(undefined); setDialog(request); setNotice(''); } };
+  const openDialog = (request: DialogRequest) => { if (canWrite() && !driven(request.property)) { setMenu(undefined); setStackTarget(undefined); setDialog(request); setNotice(''); } };
+  const openStack = (request: DialogRequest) => {
+    if (!canWrite() || driven(request.property)) return;
+    setMenu(undefined); setDialog(undefined); setStackTarget(request); setNotice('');
+    if (request.fieldId) requestAnimationFrame(() => {
+      const field = document.getElementById(request.fieldId ?? '');
+      (field?.querySelector<HTMLElement>('[data-ui-value-base]') ?? field?.querySelector<HTMLElement>('button:not(:disabled)'))?.focus({ preventScroll: true });
+    });
+  };
+  const closeStack = (focus = true) => {
+    setStackTarget(undefined);
+    if (focus) requestAnimationFrame(() => restorePropertyFocus(stackTarget));
+  };
+  const applyStack: ControlContext['applyStack'] = (property, stack) => {
+    if (!canWrite() || driven(property)) return false;
+    let applied = false;
+    const result = commit(stack ? '设置属性来源与叠加' : '恢复属性默认控制', draft => {
+      if (!canWrite() || driven(property) || draft.id !== project.id || draft.ui.activeInstanceId !== project.ui.activeInstanceId) return;
+      const page = templatePage(draft, pageId), target = page?.components.find(item => item.id === component.id);
+      if (!page || !target) return;
+      assertUnlocked(page, target);
+      setUiPropertyControl(draft, component.id, pageId, property, stack ? { mode: 'follow', stack } : undefined);
+      applied = true;
+    }, { separate: true });
+    return result !== false && applied;
+  };
   const apply: ControlContext['apply'] = (property, mode, parameterId, create, display) => {
     if (!canWrite() || driven(property)) return false;
     let applied = false;
@@ -166,18 +208,19 @@ export function UiPropertyControlProvider({ project, component, pageId, commit, 
     if (applied) setNotice(mode === 'default' ? '已恢复默认设置，原设计值与内容来源保留。' : '已更新此属性的控制来源，保存界面后生效。');
     return applied;
   };
-  const context: ControlContext = { project, component, pageId, disabled, properties, externallyDriven, preview, references, apply, openDialog, onOpenGraph, onParameter,
+  const context: ControlContext = { project, component, pageId, disabled, properties, stackProperties, externallyDriven, preview, references, apply, applyStack, openDialog, openStack, closeStack, stackTarget, onOpenGraph, onParameter,
     openMenu: request => { if (canWrite() && !driven(request.property)) { setMenu(request); setDialog(undefined); } },
   };
   const closeMenu = (focus = false) => {
     setMenu(undefined);
-    if (focus) requestAnimationFrame(() => restoreFocus(menu?.returnFocus, menu?.returnFallback));
+    if (focus) requestAnimationFrame(() => restorePropertyFocus(menu));
   };
   return <Context.Provider value={context}>
     {children}
     {!disabled && notice && <p className="ui-property-control-notice" role="status">{notice}</p>}
     {!disabled && menu && !driven(menu.property) && <PropertyMenu context={context} request={menu} close={closeMenu} onFailure={error => setNotice(error instanceof Error ? error.message : String(error))} />}
     {!disabled && dialog && !driven(dialog.property) && <PropertyDialog key={`${identity}/${dialog.property ?? 'choose'}`} context={context} request={dialog} close={() => setDialog(undefined)} />}
+    {!disabled && stackTarget && !stackTarget.fieldId && <PropertyStackDialog key={identity} context={context} request={stackTarget} />}
   </Context.Provider>;
 }
 
@@ -186,36 +229,52 @@ export function useUiPropertyControlPreview(component: UiComponent) {
   return context?.component === component ? context.preview.component : component;
 }
 
+export function useUiPropertySourceCardCommand() {
+  const context = useContext(Context);
+  if (!context?.stackProperties.length) return undefined;
+  return {
+    key: 'property-sources', label: uiValueSourceCommand, disabled: context.disabled,
+    onSelect: () => context.openStack({ returnFocus: document.activeElement instanceof HTMLElement ? document.activeElement : undefined }),
+  };
+}
+
 /** Fields opt in with a registry key, never by their translated label. */
-export function useUiPropertyControlField(property?: UiProperty, label?: string, readOnly = false): {
-  enabled: boolean; bound: boolean; disabled: boolean; replacement: ReactNode | null;
+export function useUiPropertyControlField(property?: UiProperty, label?: string, readOnly = false, inline = true): {
+  enabled: boolean; bound: boolean; disabled: boolean; replacement: ReactNode | null; layer: ReactNode | null; fieldId?: string;
   onContextMenu: (event: MouseEvent<HTMLElement>) => void; onFieldKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
   labelTabIndex: 0 | undefined; sourceDescription: string | undefined;
 } {
   const context = useContext(Context);
+  const fieldId = useId();
   const disabled = readOnly || !!context?.disabled;
   const externallyDriven = !!context && !!property && context.externallyDriven.has(uiPropertyControlKey(context.project, context.component, property));
   const entry = context && property && !externallyDriven ? uiPropertyControlFor(context.project, context.component, property) : undefined;
+  const key = property && context ? uiPropertyControlKey(context.project, context.component, property) : undefined;
   const enabled = !externallyDriven && !!context && !!property && (!!entry || uiProperties[property].writable && uiPropertyApplies(context.component, property, context.project));
   const name = label ?? (property ? propertyName(property) : '属性');
   const problem = context && entry ? uiPropertyControlProblem(context.project, context.component, entry.property, entry.control) : undefined;
   const parameter = entry ? context?.project.variables.find(item => item.id === entry.control.parameterId) : undefined;
   const preview = entry && context ? context.preview.values[entry.property] : undefined;
   const previewText = parameter && context && preview !== undefined ? `预览值：${parameterDisplayValue(context.project, parameter, preview)}${entry && uiProperties[entry.property].unit ? `（${uiProperties[entry.property].unit}）` : ''}${preview !== parameter.initial ? `；参数初始值：${parameterDisplayValue(context.project, parameter)}` : ''}` : '';
-  const sourceDescription = entry ? problem ?? [modeDescription[entry.control.mode], previewText].filter(Boolean).join('\n') : undefined;
+  const sourceDescription = entry ? problem ?? [entry.control.stack ? '单向读取基础来源，再按顺序应用修改器。' : modeDescription[entry.control.mode], previewText].filter(Boolean).join('\n') : undefined;
+  const expanded = !!context && context.stackTarget?.fieldId === fieldId && !!key;
   const openMenu = (host: HTMLElement, origin: Element, point?: { x: number; y: number }) => {
     if (!context || !property || !enabled || disabled) return;
     const label = host.querySelector<HTMLElement>('.field-label, .ui-design-field-heading > label') ?? host;
     const control = origin.closest<HTMLElement>('input, textarea, select, button, [contenteditable]:not([contenteditable="false"]), [tabindex]');
     const anchor = control && host.contains(control) ? control : label;
     const rect = anchor.getBoundingClientRect();
-    context.openMenu({ property, label: name, x: point?.x ?? rect.left, y: point?.y ?? rect.bottom, returnFocus: anchor, returnFallback: label });
+    context.openMenu({ property, fieldId: inline ? fieldId : undefined, label: name, x: point?.x ?? rect.left, y: point?.y ?? rect.bottom, returnFocus: anchor, returnFallback: label });
   };
   return {
-    enabled, bound: !!entry, disabled, labelTabIndex: enabled && !disabled ? 0 : undefined, sourceDescription,
-    replacement: entry && context ? <span className={`ui-property-control-value${problem ? ' has-problem' : ''}`} role="note" aria-label={`${name}控制来源`} title={sourceDescription} tabIndex={disabled ? undefined : 0}>
-      {entry.control.mode === 'sync' ? '双向' : '跟随'}：{uiPropertyControlSourceName(context.project, entry.control)}
-    </span> : null,
+    enabled, bound: !!entry, disabled, fieldId: enabled && inline ? fieldId : undefined, labelTabIndex: enabled && !disabled ? 0 : undefined, sourceDescription,
+    replacement: entry && context ? <PropertyStackBadge context={context} control={entry.control} name={name} description={sourceDescription} problem={problem} fieldId={inline ? fieldId : undefined} property={property!} expanded={expanded} disabled={disabled} compact={!inline} /> : null,
+    layer: expanded && context && key && !disabled ? <div id={fieldId} className="ui-property-stack-layer" data-ui-property-stack={key} onKeyDown={event => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229) return;
+      event.preventDefault(); event.stopPropagation(); context.closeStack();
+    }}><PropertyStackFields context={context} property={key} name={name} />
+      <button type="button" className="text-button ui-property-stack-close" onClick={() => context.closeStack()}>收起</button>
+    </div> : null,
     onContextMenu: event => {
       if (!enabled || disabled) return;
       const target = propertyFieldOrigin(event); if (!target) return;
@@ -223,12 +282,106 @@ export function useUiPropertyControlField(property?: UiProperty, label?: string,
       openMenu(event.currentTarget, target, { x: event.clientX, y: event.clientY });
     },
     onFieldKeyDown: event => {
-      if (!enabled || disabled || !(event.key === 'ContextMenu' || event.shiftKey && event.key === 'F10')) return;
+      if (!enabled || disabled || event.nativeEvent.isComposing || event.keyCode === 229 || !(event.key === 'ContextMenu' || event.shiftKey && event.key === 'F10')) return;
       const target = propertyFieldOrigin(event); if (!target) return;
       event.preventDefault(); event.stopPropagation();
       openMenu(event.currentTarget, target);
     },
   };
+}
+
+function PropertyStackBadge({ context, control, name, description, problem, fieldId, property, expanded, disabled, compact }: {
+  context: ControlContext; control: UiPropertyControl; name: string; description?: string; problem?: string;
+  fieldId?: string; property: UiProperty; expanded: boolean; disabled: boolean; compact?: boolean;
+}) {
+  const rowOptions = useMemo(() => control.stack ? uiValueSourceOptions({ project: context.project, pageId: context.pageId, rowList: uiRepeatSource(context.project, context.component) }) : [], [context.project, context.pageId, context.component, control.stack]);
+  const count = control.stack?.modifiers?.length ?? 0;
+  const label = control.stack ? uiValueStackSourceLabel(context.project, control.stack, rowOptions)
+    : `${control.mode === 'sync' ? '同步' : '跟随'}：${uiPropertyControlSourceName(context.project, control)}`;
+  return <span className={`ui-property-control-value${compact ? ' ui-property-control-compact' : ''}${problem ? ' has-problem' : ''}`} role="note" aria-label={`${name}控制来源`} title={[label, description].filter(Boolean).join('\n')} tabIndex={disabled ? undefined : -1}>
+    <button type="button" className="ui-property-source-badge" data-ui-property-source-badge aria-label={`${name}来源与叠加${compact ? `：${label}${count ? `，${count} 项修改器` : ''}` : ''}`} aria-haspopup={compact ? 'dialog' : undefined} aria-expanded={compact ? undefined : expanded} aria-controls={expanded ? fieldId : undefined} disabled={disabled}
+      onClick={event => {
+        event.preventDefault(); event.stopPropagation();
+        if (expanded) { context.closeStack(false); return; }
+        const button = event.currentTarget;
+        const fallback = button.closest('[data-ui-property]')?.querySelector<HTMLElement>('.field-label, .ui-design-field-heading > label') ?? undefined;
+        context.openStack({ property, fieldId, label: name, returnFocus: button, returnFallback: fallback });
+      }}>{compact ? <Link2 size={12} aria-hidden="true" /> : <><span>{label}</span>{count > 0 && <small>＋{count}</small>}</>}</button>
+  </span>;
+}
+
+function legacyStack(context: ControlContext, property: UiProperty, control: UiPropertyControl): UiValueStack | undefined {
+  if (control.mode !== 'follow' || control.stack) return control.stack;
+  const parameter = context.project.variables.find(item => item.id === control.parameterId);
+  const preference = control.preference && playerPreferenceKeys.includes(control.preference) ? control.preference : undefined;
+  const info = preference ? preferenceInfo(context.project, preference) : parameter;
+  const base: UiValueAtom | undefined = preference ? { kind: 'preference', key: preference, ...(control.preferenceCharacterId ? { characterId: control.preferenceCharacterId } : {}) }
+    : parameter ? { kind: 'variable', variableId: parameter.id } : undefined;
+  if (!base) return undefined;
+  const format = property === 'text' && (control.format || info?.type === 'number' || info?.type === 'boolean') ? control.format ?? { version: 1 as const } : undefined;
+  return { version: 1, type: uiPropertyValueStackType(property), base, ...(format ? { modifiers: [{ id: 'legacy_format', kind: 'format', format }] } : {}) };
+}
+
+function PropertyStackFields({ context, property, name, request }: { context: ControlContext; property: UiProperty; name: string; request?: DialogRequest }) {
+  const { project, component, pageId } = context;
+  const old = uiPropertyControlFor(project, component, property)?.control;
+  const openDirect = () => context.openDialog({ ...(request ?? context.stackTarget), property, label: name });
+  const rowList = useMemo(() => uiRepeatSource(project, component), [project, component]);
+  const oldProblem = old && !old.stack ? uiPropertyControlProblem(project, component, property, old) : undefined;
+  if (old?.mode === 'sync') return <div className="ui-property-stack-direct">
+    {oldProblem && <p className="ui-value-source-problem" role="status">原关联需要修复：{oldProblem}</p>}
+    <p>与「{uiPropertyControlSourceName(project, old)}」双向同步。双向同步需要直连可写参数，不叠加修改器。</p>
+    <button type="button" className="text-button" onClick={openDirect}>编辑双向同步…</button>
+  </div>;
+  const info = uiProperties[property], stack = old && legacyStack(context, property, old);
+  const design = uiPropertyDefault(project, component, property);
+  const choices = info.options && Object.entries(info.options).map(([id, label]) => ({ id, label }));
+  return <>
+    {old && !old.stack && <div className="ui-property-stack-direct">
+      {oldProblem ? <p className="ui-value-source-problem" role="status">原关联需要修复：{oldProblem}</p> : <p>原关联继续生效；调整来源或添加修改器后才采用新堆栈。</p>}
+      <button type="button" className="text-button" onClick={openDirect}>编辑原关联…</button>
+    </div>}
+    <UiValueSourceEditor inline project={project} pageId={pageId} rowList={rowList} label={name} type={uiPropertyValueStackType(property)} value={stack} staticValue={design} assetKind={info.resource} choices={choices}
+      allowDesign disabled={context.disabled} onChange={next => context.applyStack(property, next)} preview={value => {
+        const control = { mode: 'follow' as const, stack: value };
+        const edited = uiPropertyControlChange(project, component, property, control);
+        if (edited.problem) return { value: design, problem: edited.problem };
+        const candidate = { ...component, propertyControls: edited.controls };
+        try {
+          return { value: uiPropertyControlDesignSnapshot(project, candidate).values[property] ?? readUiPropertyValueStack(project, candidate, property, value) };
+        } catch (error) {
+          return { value: design, problem: error instanceof UiValueSourceUnavailableError ? '当前缺少运行时实参，预览沿用设计值。' : error instanceof Error ? error.message : String(error) };
+        }
+      }} />
+  </>;
+}
+
+function PropertyStackDialog({ context, request }: { context: ControlContext; request: DialogRequest }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const composing = useRef(false);
+  const [picked, setPicked] = useState(request.property);
+  const properties = context.stackProperties;
+  const property = picked && isProperty(picked) && properties.includes(picked) ? picked : properties[0];
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    element?.showModal();
+    return () => element?.close();
+  }, []);
+  return createPortal(<dialog ref={dialog} className="dialog ui-property-control-dialog" aria-label="设置属性来源与叠加" onCancel={event => {
+    event.preventDefault(); event.stopPropagation(); if (!composing.current) context.closeStack();
+  }} onCompositionStartCapture={() => { composing.current = true; }} onCompositionEndCapture={() => { composing.current = false; }} onKeyDown={event => {
+    event.stopPropagation();
+    if (!event.nativeEvent.isComposing && event.keyCode !== 229 && ['F5', 'F6'].includes(event.key)) event.preventDefault();
+  }}>
+    <h2>属性来源与叠加</h2><p className="ui-property-control-owner">{componentName(context.component)}</p>
+    {property ? <>
+      <label className="ui-property-control-form-row">属性<select autoFocus aria-label="选择来源属性" value={property} onChange={event => setPicked(event.currentTarget.value)}>
+        {properties.map(item => <option key={item} value={item}>{propertyName(item)}</option>)}
+      </select></label>
+      <PropertyStackFields key={property} context={context} property={property} name={propertyName(property)} request={request} />
+    </> : <p className="ui-property-control-notice">当前组件没有可配置来源的属性。</p>}
+    <footer><button type="button" className="primary" onClick={() => context.closeStack()}>完成</button></footer>
+  </dialog>, document.body);
 }
 
 function PropertyMenu({ context, request, close, onFailure }: { context: ControlContext; request: MenuRequest; close: (focus?: boolean) => void; onFailure: (error: unknown) => void }) {
@@ -238,6 +391,7 @@ function PropertyMenu({ context, request, close, onFailure }: { context: Control
   const key = property && isProperty(property) ? uiPropertyControlKey(context.project, context.component, property) : undefined;
   const entry = key ? uiPropertyControlFor(context.project, context.component, key) : undefined;
   const canAssociate = key ? context.properties.includes(key) || !!entry : !property && context.properties.length > 0;
+  const canStack = key ? context.stackProperties.includes(key) : !property && context.stackProperties.length > 0;
   const references = context.references().filter(item => item.property === key);
   const graphs = [...new Map(references.map(reference => [reference.graphId, reference])).values()];
   useLayoutEffect(() => {
@@ -279,6 +433,7 @@ function PropertyMenu({ context, request, close, onFailure }: { context: Control
     <span className="ui-property-control-menu-title">{request.label}</span>
     {property && <button type="button" role="menuitem" title="解除此项关联，保留原设计值" onClick={() => { try { if (context.apply(property, 'default', '')) close(true); } catch (error) { onFailure(error); close(true); } }}><span className="ui-property-control-menu-icon">{!entry && key && <Check size={13} />}</span>默认设置</button>}
     <button type="button" role="menuitem" disabled={!canAssociate} title={!canAssociate ? '此属性目前不支持参数关联。' : undefined} onClick={() => context.openDialog(request)}><span className="ui-property-control-menu-icon"><Link2 size={13} /></span>{property ? '关联参数…' : '关联其他属性…'}</button>
+    {canStack && <button type="button" role="menuitem" onClick={() => context.openStack(request)}><span className="ui-property-control-menu-icon" />{uiValueSourceCommand}</button>}
     {context.onOpenGraph && graphs.length > 0 && <div className="ui-property-control-menu-graphs" role="group" aria-label="关联蓝图">
       {graphs.map(graph => <button key={graph.graphId} type="button" role="menuitem" onClick={() => { close(); context.onOpenGraph?.(graph.graphId, graph.nodeId); }}>{graphs.length === 1 ? '查看关联蓝图' : `查看关联蓝图：${graph.graphName}`}</button>)}
     </div>}
@@ -290,14 +445,14 @@ function PropertyDialog({ context, request, close }: { context: ControlContext; 
   const [property, setProperty] = useState(request.property ?? context.properties[0] ?? 'visible');
   const entry = isProperty(property) ? uiPropertyControlFor(project, component, property) : undefined;
   const saved = entry?.control ?? component.propertyControls?.[property];
-  const [mode, setMode] = useState<Mode>(saved?.mode === 'sync' || saved?.mode === 'follow' ? saved.mode : 'default');
+  const [mode, setMode] = useState<Mode>(!saved?.stack && (saved?.mode === 'sync' || saved?.mode === 'follow') ? saved.mode : 'default');
   const [parameterId, setParameterId] = useState(saved?.preference ? preferenceChoice + saved.preference : saved?.parameterId ?? '');
   const [format, setFormat] = useState<UiTextFormat | undefined>(saved?.format);
   const [preferenceCharacterId, setPreferenceCharacterId] = useState(saved?.preferenceCharacterId ?? '');
   const [creating, setCreating] = useState(false), [name, setName] = useState(''), [initial, setInitial] = useState<VariableValue>(''), [setId, setSetId] = useState(storyParametersId), [error, setError] = useState('');
   const [behavior, setBehavior] = useState<ParameterDefaults>({ persistent: false, resetWithSettings: false });
   const dialog = useRef<HTMLDialogElement>(null);
-  const returnFocus = useRef({ anchor: request.returnFocus, label: request.returnFallback ?? request.returnFocus?.closest('[data-ui-property]')?.querySelector<HTMLElement>('.field-label, .ui-design-field-heading > label') });
+  const returnFocus = useRef({ ...request, returnFallback: request.returnFallback ?? request.returnFocus?.closest('[data-ui-property]')?.querySelector<HTMLElement>('.field-label, .ui-design-field-heading > label') ?? undefined });
   const shouldRestoreFocus = useRef(true);
   const key = isProperty(property) ? uiPropertyControlKey(project, component, property) : undefined;
   const info = key ? uiProperties[key] : undefined, kind = key ? parameterKindFor(key) : undefined;
@@ -329,12 +484,12 @@ function PropertyDialog({ context, request, close }: { context: ControlContext; 
   const originalSource = key ? designSource(project, component, key) : undefined;
   const pickProperty = (next: string) => {
     const control = isProperty(next) ? uiPropertyControlFor(project, component, next)?.control : undefined;
-    setProperty(next); setMode(control?.mode ?? 'default'); setParameterId(control?.preference ? preferenceChoice + control.preference : control?.parameterId ?? ''); setFormat(control?.format); setPreferenceCharacterId(control?.preferenceCharacterId ?? ''); setCreating(false); setError('');
+    setProperty(next); setMode(!control?.stack ? control?.mode ?? 'default' : 'default'); setParameterId(control?.preference ? preferenceChoice + control.preference : control?.parameterId ?? ''); setFormat(control?.format); setPreferenceCharacterId(control?.preferenceCharacterId ?? ''); setCreating(false); setError('');
   };
   useEffect(() => {
     const element = dialog.current; element?.showModal();
     return () => { element?.close(); requestAnimationFrame(() => {
-      if (shouldRestoreFocus.current) restoreFocus(returnFocus.current.anchor, returnFocus.current.label ?? undefined);
+      if (shouldRestoreFocus.current) restorePropertyFocus(returnFocus.current);
     }); };
   }, []);
   const startCreating = () => {

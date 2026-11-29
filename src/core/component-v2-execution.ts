@@ -8,7 +8,7 @@ import { uiScriptComponentWriteGroups, type UiPropertyWriteGroup } from './ui-sc
 import { componentRuntimeLeaseAlive, copyComponentRuntimeValue, enqueueComponentRuntimeMessage, setComponentRuntimeState, type ComponentRuntimeLease, type ComponentRuntimeSnapshot } from './component-v2-state';
 import { projectGraphs } from './project-resources';
 
-export const componentClosingOperations = ['showUiPage', 'closeUiPage', 'preventPageClose', 'delay', 'confirmMessage', 'uiAction', 'switchScene', 'startDialogue', 'sceneAction', 'savedAction', 'effect', 'showBackground', 'showCharacter', 'hideCharacter', 'showChapter', 'camera', 'shake', 'animateUiProperty', 'playUiAnimation', 'startTask', 'debounce', 'waitTask', 'finishMinigame'] as const;
+export const componentClosingOperations = ['showUiPage', 'closeUiPage', 'preventPageClose', 'delay', 'confirmMessage', 'openDataDialog', 'finishDataDialog', 'runClickPlan', 'uiAction', 'switchScene', 'startDialogue', 'sceneAction', 'savedAction', 'effect', 'showBackground', 'showCharacter', 'hideCharacter', 'showChapter', 'camera', 'shake', 'animateUiProperty', 'playUiAnimation', 'playUiAnimationPreset', 'startTask', 'debounce', 'waitTask', 'finishMinigame'] as const;
 
 export function componentVariableCapabilities(project: Project, graph: BlueprintGraph, inputs: Readonly<Record<string, ComponentValue>>): NonNullable<ScriptCapabilities['variables']> {
   const capabilities: NonNullable<ScriptCapabilities['variables']> = {};

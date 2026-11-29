@@ -17,6 +17,7 @@ import { isUiPageInterfaceNode, uiPageInterface, uiPageNodeContractId, uiPageNod
 import { uiPages } from './ui-pages';
 import { builtinUiPageId } from './ui-page-catalog';
 import { confirmationPageProblem, defaultConfirmationPageId } from './ui-confirmation';
+import { builtinUiAnimationPresets, findUiAnimationPreset } from './ui-animation-presets';
 
 const byId = <Item extends { id: string }>(items: readonly Item[]) => new Map(items.map(item => [item.id, item]));
 const scopeNames = { project: '作品变量', player: '本机变量', call: '调用局部变量', page: '页面变量' } as const;
@@ -152,6 +153,13 @@ function inspectReferences(project: Project, graph: BlueprintGraph, nodes: reado
     if (typeof properties.pageId === 'string' && !node.pins.some(pin => pin.id === 'pageId') && !reviewed?.mappedPages?.has(node.id)) page('page', properties.pageId);
     if (isBlueprintModuleReference(node.type)) module('module', properties.graphId);
     if (node.type === 'effect') reference('effect', '演出效果', properties.effectId, effects.get(String(properties.effectId)));
+    if (node.type === 'playUiAnimationPreset') {
+      const carried = (fragment?.version === 6 || fragment?.version === 7) && fragment.animationPresets.some(preset => preset.id === properties.presetId);
+      if (!carried) {
+        const preset = findUiAnimationPreset(project.ui, String(properties.presetId ?? ''));
+        reference('uiPreset', '界面动画预设', properties.presetId, preset, foreign && !builtinUiAnimationPresets.some(item => item.id === properties.presetId));
+      }
+    }
     if (node.type === 'playUiAnimation' || node.type === 'stopUiAnimationPlayback') {
       const animation = project.ui.animations?.find(item => item.id === properties.animationId);
       reference('animation', '界面动画', properties.animationId, animation);

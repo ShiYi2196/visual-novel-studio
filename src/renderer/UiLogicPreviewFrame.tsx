@@ -3,6 +3,8 @@ import { nativeConfirmationSlots } from '../core/ui-native-confirmation';
 import { uiControllerPageOutput } from '../core/ui-controller-page-ports';
 import { uiButtonAccessibleName } from '../core/ui-names';
 import { uiGeometryContains, type UiLayoutGeometry } from '../core/ui-layout';
+import { uiBackdropContentIds } from '../core/ui-page-backdrop';
+import { uiPageComponents } from '../core/ui-logic';
 import { uiPointerInPlane, useUiLayoutWheel } from './useUiLayoutWheel';
 import { UiPreviewFocusContext, withUiProgrammaticFocus, type UiPreviewFocusRestore } from './UiPreviewFocusContext';
 import { UiHistoryPreview } from './UiHistoryPreview';
@@ -108,9 +110,10 @@ export function UiLogicPreviewFrame({ project, previewProject, preview, assetUrl
       const hovered = layer.components.find(row => row.visible && (row.state === 'hover' || row.state === 'pressed') && row.component.kind === 'button');
       const cancelBackdrop = (event: React.MouseEvent<HTMLElement>) => {
         if (!layer.backdropCancel || !layer.interactive || layer.closing || layer.closeRequested) return;
-        const window = layer.components.find(row => row.visible && row.component.id === layer.confirmationWindowId);
         const point = uiPointerInPlane(event.currentTarget, event.clientX, event.clientY, project.width);
-        if (window?.geometry && point && uiGeometryContains(window.geometry, point)) return;
+        const content = new Set(uiBackdropContentIds(uiPageComponents(layerProject, layer.pageId), project));
+        if (layer.confirmationWindowId) content.add(layer.confirmationWindowId);
+        if (point && layer.components.some(row => content.has(row.component.id) && row.visible && row.geometry && uiGeometryContains(row.geometry, point))) return;
         onEvent({ kind: 'confirmBackdrop', requestId: layer.instance });
       };
       const isClickDecoration = (c: UiComponent) => !!c.objectRoot || !!c.objectId && !uiObjectComponentHasInput(c) || clickHosts.has(c.id) || !!c.parentId && (c.templatePart === 'icon' || c.templatePart === 'title') && (clickHosts.has(c.parentId) || componentsById.get(c.parentId)?.kind === 'button');
@@ -133,9 +136,9 @@ export function UiLogicPreviewFrame({ project, previewProject, preview, assetUrl
             const view = layer.systemRepeats.get(row.id);
             if (!view) return null;
             const identity = { pageInstance: layer.instance, rowId: row.id, generation: view.generation };
-            return <UiRepeatPreview key={row.id + ':' + layer.instance} project={layerProject} components={authored} row={row} geometry={geometry} areaGeometry={area.geometry} records={view.records} values={preview.variables} assetUrl={assetUrl} scale={scale} instance={layer.instance} generation={view.generation} saveMode={layer.saveMode} pagination={{ page: view.page, manualPage: view.manualPage, pageCount: view.pageCount, disabled: state === 'disabled', onPage: page => onEvent({ kind: 'repeatPage', ...identity, page }) }} onActivate={(componentId, recordKey) => onEvent({ kind: 'repeatRecord', ...identity, componentId, recordKey })} />;
+            return <UiRepeatPreview key={row.id + ':' + layer.instance} project={layerProject} components={authored} row={row} geometry={geometry} areaGeometry={area.geometry} records={view.records} values={preview.variables} valueContext={layer.repeatContext} assetUrl={assetUrl} scale={scale} instance={layer.instance} generation={view.generation} saveMode={layer.saveMode} pagination={{ page: view.page, manualPage: view.manualPage, pageCount: view.pageCount, disabled: state === 'disabled', onPage: page => onEvent({ kind: 'repeatPage', ...identity, page }) }} onActivate={(componentId, recordKey) => onEvent({ kind: 'repeatRecord', ...identity, componentId, recordKey })} />;
           }
-          return <UiRepeatPreview key={row.id + ':' + layer.instance} project={layerProject} components={authored} row={row} geometry={geometry} areaGeometry={area.geometry} records={preview.repeatPreview[row.repeat.source]} values={preview.variables} assetUrl={assetUrl} scale={scale} instance={layer.instance} generation={preview.repeatPreview.choiceGeneration} onActivate={(componentId, recordKey) => onEvent({ kind: 'record', componentId, pageInstance: layer.instance, recordKey, generation: preview.repeatPreview.choiceGeneration })} />;
+          return <UiRepeatPreview key={row.id + ':' + layer.instance} project={layerProject} components={authored} row={row} geometry={geometry} areaGeometry={area.geometry} records={preview.repeatPreview[row.repeat.source]} values={preview.variables} valueContext={layer.repeatContext} assetUrl={assetUrl} scale={scale} instance={layer.instance} generation={preview.repeatPreview.choiceGeneration} onActivate={(componentId, recordKey) => onEvent({ kind: 'record', componentId, pageInstance: layer.instance, recordKey, generation: preview.repeatPreview.choiceGeneration })} />;
         }
         if (collectionSupports(component)) component = collectionComponentAtSize(project, component, geometry);
         return <div key={component.id} data-ui-clipped={geometry?.clippedOut || undefined} data-preview-component={component.id} data-preview-native={nativeIds.has(component.id)||undefined} data-ui-click-decoration={isClickDecoration(component) || undefined} className={'ui-component ' + component.kind}

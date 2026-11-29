@@ -7,6 +7,7 @@ export const settingsTopics = [
   { section: 'project', label: '画面高度', keywords: '画面纵向尺寸', selector: 'input.settings-project-height' },
   { section: 'project', label: '故事入口', keywords: '主线 开始游戏 默认起点 段落', selector: '[aria-label="故事入口"]' },
   { section: 'interface', label: '全局主题与玩家设置', keywords: '全局界面 游戏皮肤 对白 字体 主题 音量 玩家初始值', selector: 'h3' },
+  { section: 'interface', label: '系统确认项与提示语', keywords: '二次确认 确认框 退出游戏 返回标题 覆盖存档 删除存档 读取存档 恢复初始设置', selector: '[data-ui-inspector-group="系统确认项与提示语"] > summary' },
   { section: 'resources', label: '素材导入方式', keywords: '复制 引用 资源管理', selector: '[aria-label="素材导入方式"]' },
   { section: 'resources', label: '项目资源文件夹', keywords: '素材位置 相对路径 目录 同步', selector: '[aria-label="项目资源文件夹"]' },
   { section: 'play', label: '试玩方式', keywords: '预览 F5 窗口 内嵌 编辑器内 独立窗口', selector: '.settings-play-mode select' },

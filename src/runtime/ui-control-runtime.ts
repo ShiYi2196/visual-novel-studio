@@ -32,32 +32,46 @@ ${uiControlOptionsRuntime}
         get = get or vn_ui_get
         if component_id is None:
             return True
-        return vn_ui_control_binding_active(component_id, get) and vn_ui_component_available(component_id, layout_rows, get) and not get(component_id, "readOnly") and vn_ui_property_user_writable(component_id, vn_ui_controls[component_id]["primary"])
+        return vn_ui_control_binding_active(component_id, get) and vn_ui_component_available(component_id, layout_rows, get) and not get(component_id, "readOnly") and vn_ui_property_user_writable(component_id, vn_ui_controls[component_id]["primary"], get)
 
-    def vn_ui_control_source(component_id):
+    def vn_ui_control_owner_get(owner):
+        if owner is None or "vn_ui_value_stack" not in globals(): return None
+        return vn_ui_value_stack_explicit_get(owner)
+
+    def vn_ui_control_source(component_id, owner=None):
         info = vn_ui_controls[component_id]
-        if info.get("route") and not vn_ui_control_binding_active(component_id): return info["initial"]
+        if info.get("route") and not vn_ui_control_binding_active(component_id, vn_ui_control_owner_get(owner)): return info["initial"]
         if info.get("pageOutput"):
-            return vn_ui_controller_page_read(info["pageOutput"], "outputs")
+            return vn_ui_controller_page_read(info["pageOutput"], "outputs", owner)
         return vn_parameter_get(info["parameterId"]) if info.get("parameterId") else vn_preference_get(info["preference"], info.get("characterId"))
 
     vn_ui_control_range_fields = {"minimum": "min", "maximum": "max", "step": "step"}
 
-    def vn_ui_control_range(component_id, overrides=None, parameter_values=None, local_values=None):
+    def vn_ui_control_range(component_id, overrides=None, parameter_values=None, local_values=None, owner=None, strict=False, preference_values=None):
         info = vn_ui_controls.get(component_id)
         if not info or info["type"] != "number": raise Exception("范围只适用于已绑定的数值控件。")
         values = vn_ui_overrides.get(component_id, {}) if overrides is None else overrides
         result = {}
-        controlled = False
+        controlled, stack_fields = False, []
+        get = vn_ui_control_owner_get(owner)
         for prop, field in vn_ui_control_range_fields.items():
-            control = vn_ui_property_control(component_id, prop)
+            control = vn_ui_property_control(component_id, prop, get)
             if control is not None:
                 controlled = True
-                result[field] = vn_ui_property_control_raw(component_id, prop, control, parameter_values, local_values)
+                if control.get("stack"):
+                    stack_fields.append((prop, field))
+                    result[field] = vn_ui_property_control_raw(component_id, prop, control, parameter_values, local_values, owner, "available" if parameter_values is not None and strict is False else strict, preference_values)
+                else: result[field] = vn_ui_property_control_raw(component_id, prop, control, parameter_values, local_values, preference_values=preference_values)
             elif local_values is not None and (component_id, prop) in local_values: result[field] = local_values[component_id, prop]
             else: result[field] = values.get(prop, info["range"][field])
         if controlled:
-            vn_ui_control_validate_range(component_id, result)
+            try: vn_ui_control_validate_range(component_id, result)
+            except Exception as problem:
+                if not stack_fields or strict is not False or parameter_values is not None: raise
+                for prop, field in stack_fields:
+                    vn_ui_value_stack_diagnostic(component_id, prop, problem)
+                    result[field] = info["range"][field]
+                vn_ui_control_validate_range(component_id, result)
         return result
 
     def vn_ui_control_validate_range(component_id, span):
@@ -89,13 +103,15 @@ ${uiControlOptionsRuntime}
         renpy.retain_after_load()
         renpy.restart_interaction()
 
-    def vn_ui_control_get(component_id, span=None):
+    def vn_ui_control_get(component_id, span=None, owner=None):
         info = vn_ui_controls[component_id]
         override = vn_ui_overrides.get(component_id, {})
-        control = vn_ui_property_control(component_id, info["primary"])
-        value = vn_ui_property_control_read(component_id, info["primary"], control) if control is not None else override[info["primary"]] if info["primary"] in override else vn_ui_control_source(component_id)
+        control = vn_ui_property_control(component_id, info["primary"], vn_ui_control_owner_get(owner))
+        if control is not None:
+            value = vn_ui_property_control_read(component_id, info["primary"], control, owner=owner, strict=False) if control.get("stack") or owner is not None else vn_ui_property_control_read(component_id, info["primary"], control)
+        else: value = override[info["primary"]] if info["primary"] in override else vn_ui_control_source(component_id, owner)
         if info["type"] != "number": return value
-        span = vn_ui_control_range(component_id) if span is None else span
+        span = vn_ui_control_range(component_id, owner=owner) if span is None else span
         if control is not None: vn_ui_control_validate_range(component_id, span)
         if info.get("instantAtEnd"):
             if value == 0: return 0 if span["min"] == 0 else span["max"]
@@ -131,29 +147,30 @@ ${uiControlOptionsRuntime}
             value = max(start, min(span["max"], value))
         return value
 
-    def vn_ui_slider_sample(component_id):
-        span = vn_ui_control_range(component_id)
-        value = vn_ui_control_get(component_id, span)
+    def vn_ui_slider_sample(component_id, owner=None):
+        span = vn_ui_control_range(component_id, owner=owner)
+        value = vn_ui_control_get(component_id, span, owner)
         travel = vn_ui_control_travel(component_id, span)
         return value, vn_ui_range_ratio(value, *travel)
 
-    def vn_ui_control_ratio(component_id):
-        return vn_ui_slider_sample(component_id)[1]
+    def vn_ui_control_ratio(component_id, owner=None):
+        return vn_ui_slider_sample(component_id, owner)[1]
 
     def vn_ui_range_ratio(value, start, travel, instant):
         if travel == 0: return 0
         return 1 if instant and value == 0 else max(0.0, min(1.0, (value - start) / travel))
 
-    def vn_ui_control_from_ratio(component_id, ratio):
-        return vn_ui_range_from_ratio(vn_ui_control_range(component_id), ratio, vn_ui_controls[component_id].get("instantAtEnd", False))
+    def vn_ui_control_from_ratio(component_id, ratio, owner=None):
+        return vn_ui_range_from_ratio(vn_ui_control_range(component_id, owner=owner), ratio, vn_ui_controls[component_id].get("instantAtEnd", False))
 
-    def vn_ui_control_bar_adjustment(component_id, changed, reverse=False, screen_available=None):
+    def vn_ui_control_bar_adjustment(component_id, changed, reverse=False, screen_available=None, page_key=None):
         # One synchronous read; bindings are still validated by the usual
         # getters, and no values are retained across input or parameter writes.
-        span = vn_ui_control_range(component_id)
+        owner = vn_ui_control_key_owner(page_key)
+        span = vn_ui_control_range(component_id, owner=owner)
         start, travel, instant = vn_ui_range_travel(span, vn_ui_controls[component_id].get("instantAtEnd", False))
-        ratio = vn_ui_range_ratio(vn_ui_control_get(component_id, span), start, travel, instant)
-        available = vn_ui_control_available(component_id) if screen_available is None else screen_available
+        ratio = vn_ui_range_ratio(vn_ui_control_get(component_id, span, owner), start, travel, instant)
+        available = vn_ui_control_available(component_id, get=vn_ui_control_owner_get(owner)) if screen_available is None else screen_available
         return ui.adjustment(adjustable=available and travel > 0, range=1.0, value=1.0 - ratio if reverse else ratio, changed=changed, step=min(1.0, span["step"] / travel) if travel else 1.0)
 
     def vn_ui_control_event_page(component_id):
@@ -163,79 +180,108 @@ ${uiControlOptionsRuntime}
     def vn_ui_control_event_key(component_id):
         if component_id is None: return None
         page = vn_ui_control_event_page(component_id)
-        page_key = vn_ui_controller_page_key(page) if page else None
-        if page and page_key is None: return None
+        if "vn_ui_value_stack" in globals():
+            page_key = vn_ui_value_stack_owner(vn_ui_controls[component_id]["pageId"], False)
+            if not page_key: return False
+        else:
+            page_key = vn_ui_controller_page_key(page) if page else None
+            if page and page_key is None: return None
         kind = vn_ui_controls.get(component_id, {}).get("route")
         owner = vn_ui_route_owner(component_id, kind) if kind else None
         leases = vn_ui_component_bind_task({}, component_id, owner)["componentLeases"]
         return ("component", page_key, leases)
 
+    def vn_ui_control_key_owner(page_key):
+        if "vn_ui_value_stack" not in globals(): return None
+        return page_key[1] if isinstance(page_key, tuple) and len(page_key) == 3 and page_key[0] == "component" else page_key
+
+    def vn_ui_control_key_get(page_key):
+        return vn_ui_control_owner_get(vn_ui_control_key_owner(page_key))
+
+    def vn_ui_control_key_task(component_id, page_key, create_native=False):
+        page = vn_ui_controls[component_id]["pageId"]
+        owner = vn_ui_control_key_owner(page_key)
+        if owner is False: return None
+        if owner is not None:
+            record = vn_ui_interface_records.get(owner)
+            task = record.get("task") if record and not record.get("closing") and not record.get("closeRequest") else None
+            return vn_bp_page_event_task(page, task) if task and vn_ui_interface_key(task) == owner else None
+        return vn_bp_task_create(page) if create_native else vn_bp_task_create(page, create_native=False)
+
     def vn_ui_control_output_current(component_id, page_key):
         page = vn_ui_control_event_page(component_id)
+        owner = vn_ui_control_key_owner(page_key)
+        if owner is not None and vn_ui_control_key_task(component_id, page_key) is None: return False
         if isinstance(page_key, tuple) and len(page_key) == 3 and page_key[0] == "component":
-            if not vn_ui_component_task_alive(dict(componentLeases=page_key[2])): return False
+            leases = dict(componentLeases=page_key[2])
+            if owner is not None:
+                if not vn_ui_component_task_alive(leases, vn_ui_control_owner_get(owner)): return False
+            elif not vn_ui_component_task_alive(leases): return False
             page_key = page_key[1]
+        if owner is not None: return not page or page == owner[1]
         return not page or page_key is not None and page_key == vn_ui_controller_page_key(page)
 
     def vn_ui_control_bar_changed(component_id, ratio, reverse=False, page_key=None):
         if not vn_ui_control_output_current(component_id, page_key): return
-        if not vn_ui_control_available(component_id): return
+        owner = vn_ui_control_key_owner(page_key)
+        if not vn_ui_control_available(component_id, get=vn_ui_control_owner_get(owner)): return
         ratio = max(0.0, min(1.0, 1.0 - ratio if reverse else ratio))
-        span = vn_ui_control_range(component_id)
+        span = vn_ui_control_range(component_id, owner=owner)
         start, travel, instant = vn_ui_range_travel(span, vn_ui_controls[component_id].get("instantAtEnd", False))
         if travel == 0: return
         # No writes or callbacks occur after the fresh availability check.
         # Reuse it within this action instead of resolving the page twice.
-        _vn_ui_control_set_checked(component_id, vn_ui_range_user_value(span, ratio, vn_ui_controls[component_id].get("instantAtEnd", False)))
+        _vn_ui_control_set_checked(component_id, vn_ui_range_user_value(span, ratio, vn_ui_controls[component_id].get("instantAtEnd", False)), page_key)
 
-    def vn_ui_control_property(component_id, property):
+    def vn_ui_control_property(component_id, property, owner=None):
         info = vn_ui_controls[component_id]
-        if property == info["primary"]: return vn_ui_control_get(component_id)
-        if property == "normalizedValue": return vn_ui_control_ratio(component_id)
-        if property in vn_ui_control_range_fields: return vn_ui_control_range(component_id)[vn_ui_control_range_fields[property]]
+        if property == info["primary"]: return vn_ui_control_get(component_id, owner=owner)
+        if property == "normalizedValue": return vn_ui_control_ratio(component_id, owner)
+        if property in vn_ui_control_range_fields: return vn_ui_control_range(component_id, owner=owner)[vn_ui_control_range_fields[property]]
         if property in ("sourceMinimum", "sourceMaximum", "sourceStep"): return info["sourceRange"][{"sourceMinimum": "min", "sourceMaximum": "max", "sourceStep": "step"}[property]]
         if property == "optionCount": return len(vn_ui_control_options(component_id))
         if property in ("optionIndex", "optionLabel"):
-            value = vn_ui_control_get(component_id)
+            value = vn_ui_control_get(component_id, owner=owner)
             options = vn_ui_control_options(component_id)
             index = next((i for i, option in enumerate(options) if vn_preference_equal(option["value"], value)), -1)
             return index if property == "optionIndex" else options[index]["label"] if index >= 0 else ""
         if property == "focused":
             current, active = renpy.get_editable_input_value()
-            return bool(active and isinstance(current, VnParameterInput) and current.component_id == component_id and vn_input_available(component_id))
+            return bool(active and isinstance(current, VnParameterInput) and current.component_id == component_id and (owner is None or owner == vn_ui_control_key_owner(getattr(current, "page_key", None))) and vn_input_value_available(current))
 
-    def vn_ui_control_valid_value(component_id, value, source_read=False, parameter_values=None, local_values=None):
+    def vn_ui_control_valid_value(component_id, value, source_read=False, parameter_values=None, local_values=None, owner=None, strict=False, preference_values=None):
         info = vn_ui_controls[component_id]
         kind = info["type"]
         valid = isinstance(value, bool) if kind == "boolean" else isinstance(value, str) if kind == "string" else not isinstance(value, bool) and isinstance(value, (int, float)) and __import__("math").isfinite(value)
-        span = vn_ui_control_range(component_id, parameter_values=parameter_values, local_values=local_values) if info.get("range") else None
+        span = vn_ui_control_range(component_id, parameter_values=parameter_values, local_values=local_values, owner=owner, strict=strict, preference_values=preference_values) if info.get("range") else None
         if valid and span and not source_read: valid = span["min"] <= value <= span["max"]
         if valid and info.get("choice"): valid = any(vn_preference_equal(value, option["value"]) for option in vn_ui_control_options(component_id))
-        if valid and info["textInput"]: valid = len(value) <= vn_ui_property_candidate(component_id, "maxLength", parameter_values, local_values)
+        if valid and info["textInput"]: valid = len(value) <= vn_ui_property_candidate(component_id, "maxLength", parameter_values, local_values, owner, preference_values, "available" if parameter_values is not None else False)
         return bool(valid)
 
-    def vn_ui_control_assign(component_id, property, value, write_mode="override"):
+    def vn_ui_control_assign(component_id, property, value, write_mode="override", owner=None):
         info = vn_ui_controls[component_id]
         if "vn_component_require_property_write" in globals():
             vn_component_require_property_write(component_id, property)
         if write_mode not in ("source", "override"): raise Exception("请选择临时覆盖或修改绑定源。")
-        control = vn_ui_property_control(component_id, property)
+        get = vn_ui_control_owner_get(owner)
+        control = vn_ui_property_control(component_id, property, get)
         if control is not None and control["mode"] == "follow":
             raise Exception("此控件值正单向跟随参数；请修改来源参数或切换控制方式。")
         if property == "normalizedValue":
-            value = vn_ui_control_from_ratio(component_id, value)
+            value = vn_ui_control_from_ratio(component_id, value, owner)
         elif property == "optionIndex":
             options = vn_ui_control_options(component_id)
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not __import__("math").isfinite(value) or int(value) != value or not 0 <= value < len(options):
                 raise Exception("选项索引必须指向现有选项；-1 只表示当前值没有匹配项。")
             value = options[int(value)]["value"]
-        if not vn_ui_control_valid_value(component_id, value): raise Exception("控件值的类型、范围、选项或输入长度不符合绑定要求。")
+        if not vn_ui_control_valid_value(component_id, value, owner=owner): raise Exception("控件值的类型、范围、选项或输入长度不符合绑定要求。")
         if control is not None:
             vn_ui_property_apply([(component_id, info["primary"], value)])
             return
         override = dict(vn_ui_overrides.get(component_id, {}))
         if write_mode == "source":
-            if not vn_ui_control_binding_active(component_id): raise Exception("该输入的控制器已停用，无法写入绑定源。")
+            if not vn_ui_control_binding_active(component_id, get): raise Exception("该输入的控制器已停用，无法写入绑定源。")
             output = info.get("pageOutput")
             if output:
                 if vn_ui_controller_page_task(output["pageId"]) is None:
@@ -253,55 +299,60 @@ ${uiControlOptionsRuntime}
 
     def vn_ui_control_set(component_id, value, page_key=None):
         if not vn_ui_control_output_current(component_id, page_key): return
-        if not vn_ui_control_available(component_id): return
-        _vn_ui_control_set_checked(component_id, value)
+        if not vn_ui_control_available(component_id, get=vn_ui_control_key_get(page_key)): return
+        _vn_ui_control_set_checked(component_id, value, page_key)
 
-    def _vn_ui_control_set_checked(component_id, value):
+    def _vn_ui_control_set_checked(component_id, value, page_key=None):
         global vn_bp_task
+        task = vn_ui_control_key_task(component_id, page_key, create_native=True)
+        if task is None: return
+        owner = vn_ui_control_key_owner(page_key)
         previous_task = vn_bp_task
         try:
-            vn_bp_task = vn_bp_task_create(vn_ui_controls[component_id]["pageId"])
-            previous = vn_ui_control_get(component_id)
-            vn_ui_control_assign(component_id, vn_ui_controls[component_id]["primary"], value, "source")
-            current = vn_ui_control_get(component_id)
+            vn_bp_task = task
+            previous = vn_ui_control_get(component_id, owner=owner)
+            vn_ui_control_assign(component_id, vn_ui_controls[component_id]["primary"], value, "source", owner)
+            current = vn_ui_control_get(component_id, owner=owner)
             renpy.restart_interaction()
             if not vn_preference_equal(previous, current):
-                vn_ui_control_emit(component_id, "handlers", {"value": current, "previous": previous})
+                vn_ui_control_emit(component_id, "handlers", {"value": current, "previous": previous}, page_key, task)
         finally:
             vn_bp_task = previous_task
 
-    def vn_ui_slider_options(component_id, authored):
+    def vn_ui_slider_options(component_id, authored, get=None):
         if component_id is None: return authored
+        get = get or vn_ui_get
         result = dict(authored)
         for field in ("trackHeight", "thumbWidth", "thumbHeight", "reverse", "showLabel", "trackColor", "fillColor", "thumbColor"):
-            result[field] = vn_ui_get(component_id, "slider" + field[0].upper() + field[1:])
-        result["trackPath"] = vn_bp_optional_asset(vn_ui_get(component_id, "sliderTrackImage"), "image")
-        result["fillPath"] = vn_bp_optional_asset(vn_ui_get(component_id, "sliderFillImage"), "image")
+            result[field] = get(component_id, "slider" + field[0].upper() + field[1:])
+        result["trackPath"] = vn_bp_optional_asset(get(component_id, "sliderTrackImage"), "image")
+        result["fillPath"] = vn_bp_optional_asset(get(component_id, "sliderFillImage"), "image")
         thumb = dict(authored.get("thumb") or {})
         for state, property in (("idle", "sliderThumbImage"), ("hover", "sliderHoverThumbImage"), ("pressed", "sliderPressedThumbImage"), ("disabled", "sliderDisabledThumbImage")):
-            thumb[state] = vn_bp_optional_asset(vn_ui_get(component_id, property), "image")
+            thumb[state] = vn_bp_optional_asset(get(component_id, property), "image")
         result["thumb"] = thumb
         return result
 
-    def vn_ui_control_commit(component_id, method):
-        if method in ("enter", "focusLost") and vn_ui_control_available(component_id):
-            vn_ui_control_emit(component_id, "commits", {"value": vn_ui_control_get(component_id), "method": method})
+    def vn_ui_control_commit(component_id, method, page_key=None):
+        if method in ("enter", "focusLost") and vn_ui_control_output_current(component_id, page_key) and vn_ui_control_available(component_id, get=vn_ui_control_key_get(page_key)):
+            vn_ui_control_emit(component_id, "commits", {"value": vn_ui_control_get(component_id, owner=vn_ui_control_key_owner(page_key)), "method": method}, page_key)
 
-    def vn_ui_control_emit(component_id, handler_key, payload):
+    def vn_ui_control_emit(component_id, handler_key, payload, page_key=None, task=None):
         focus = vn_ui_focus_snapshot()
         info = vn_ui_controls[component_id]
         owner = vn_ui_route_owner(component_id, info["route"]) if info.get("route") else None
-        task = vn_ui_component_bind_task(vn_bp_task_create(info["pageId"]), component_id, owner)
-        vn_script_emit(component_id, "valueChanged" if handler_key == "handlers" else "textCommitted", payload, vn_ui_controls[component_id]["pageId"])
+        task = vn_ui_component_bind_task(task or vn_ui_control_key_task(component_id, page_key, create_native=True), component_id, owner)
+        if task is None: return
+        vn_script_emit(component_id, "valueChanged" if handler_key == "handlers" else "textCommitted", payload, info["pageId"], page_task=task)
         for graph_id, node_id in vn_ui_controls[component_id][handler_key]:
             if not vn_bp_task_alive(task):
                 break
-            vn_run_blueprint(graph_id, node_id, {node_id: payload}, page_id=vn_ui_controls[component_id]["pageId"])
+            vn_run_blueprint(graph_id, node_id, {node_id: payload}, page_id=info["pageId"], page_task=task)
         # Ren'Py clears parent focus when a callback context returns. Preserve
         # input continuity if the source is still available on the same screen.
         # Only resolve layout when focus actually needs restoring. A callback
         # can change geometry or close the page, so this check must remain fresh.
-        if focus is not None and renpy.display.focus.get_focused() is None and vn_ui_control_available(component_id):
+        if focus is not None and renpy.display.focus.get_focused() is None and vn_ui_control_available(component_id, get=vn_ui_control_key_get(page_key)):
             vn_ui_restore_focus(focus)
 `;
 }

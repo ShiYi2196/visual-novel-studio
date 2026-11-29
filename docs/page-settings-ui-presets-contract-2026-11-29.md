@@ -1,0 +1,15 @@
+# 页面设置与通用界面动画预设：公共契约
+
+本契约的工程基准为 `6608a22`。`UiAnimationClip` 仍是有页面、轨道目标、绝对值的单页编排；下述 `UiAnimationPreset` 是独立的、可跨页面和作品复用的相对曲线。
+
+## 数据与接口
+
+- `src/core/ui-animation-preset-schema.ts` 导出 `uiAnimationPresetSchema`、`uiAnimationPresetProperties`、`UiAnimationPreset`、`UiAnimationPresetTrack`、`UiAnimationPresetKey`、`UiAnimationPresetProperty`。`ui.animationPresets?: UiAnimationPreset[]` 仅存作者预设。单个预设为 `{ id, name, duration, tracks: [{ property, keys: [{ time, value, easing }] }] }`，不存页面、对象、轨道 ID、素材或脚本。`duration` 和 `time` 均为**秒**；每种属性最多一条轨道，同轨的时间严格递增且不超过预设时长。`easing: 'linear'|'easein'|'easeout'|'ease'` 为到达该帧的曲线。没有 0 秒关键帧时从中性值开始；最后一帧之后保持。
+- `src/core/ui-animation-presets.ts` 导出 `builtinUiAnimationPresets`、`uiAnimationPresets(theme)`、`findUiAnimationPreset(theme, id)`、`sampleUiAnimationPreset(preset, time)`（返回仅含所用轨道的相对值）、`applyUiAnimationPresetValue(property, base, relative)`、`uiAnimationPresetPlaybackDuration(preset, duration?, speed?)`。内置 ID：`builtin_fade_in`、`builtin_fade_out`、`builtin_scale_in`、`builtin_scale_out`、`builtin_slide_up`、`builtin_slide_down`、`builtin_shake`。`builtin_` 为预留前缀，项目数据不得冒用；官方曲线不可原地改写，可另存为作者预设。
+- `playUiAnimationPreset`：`properties.presetId` 为静态预设标识；输入 `componentId`（组件引用）、`duration`（缺省或 -1 沿用预设，0 为立刻到末帧）、`speed`（有限正数，默认 1）、`wait`（开关，默认 true）；执行线沿用标准动作的 `exec_in/exec_out`。有效播放秒数 = 选定时长 ÷ 倍速；传给采样器的曲线时间 = `preset.duration * clamp(elapsed / effectiveDuration, 0, 1)`，有效时长 0 时直接取末帧。无效数字不静默转成默认。预设文件内的秒数不因调用方变速而改变。
+- `x`、`y` 分别为父内容区宽、高比例偏移，`layoutRotation` 为顺时针度数，均**加**到原值，中性为 0；`scaleX`、`scaleY`、`opacity` 均**乘**原值，中性为 1。`opacity` 系数限定 0～1。两轴分别计算，保留设计缩放、镜像和原轴心，不改 `pivot/anchor`；无轨道的属性原样不动。
+- 预设必须是实例级**显示修饰层**。底值来自同实例现有的、去掉预设修饰的有效属性（含整卡变换、关联、已有绝对动画/运行时覆盖）；每次读取再合成，不把显示结果写进对象、变量或关联源。自然结束保持相对末帧，不阻止底值变化。对同一页面实例同一对象再次播放时**替换整份旧预设**（旧等待者释放），不以旧末帧为底；不同对象/实例互不抢占。销毁对象/页面清除修饰，回滚/读档使用所存实例和计时进度。取消关闭或阻止退出时移除本次关闭请求施加的退场修饰，不能把后启动的独立播放误删。禁止同时发出多份关闭完成回调。
+- `getUiProperty` 在 TS 预演与 Python 中都读取上述有效底值，不因作品保存了预设而切换为显示值；实际绘制、布局几何与命中观察读取合成后的显示值。新播放须在替换旧实例或释放旧等待者之前验证数值与几何可计算；有限输入相乘或换算像素后溢出同样拒绝，旧播放保持原状。
+- `src/core/ui-page-cancellation.ts` 导出 `resolveUiPageCancellation(theme, pageId, options?)`，选项 `{ confirmation?: boolean; opening?: {closeOnEscape?: boolean; presentation?: 'page'|'overlay'} }`；返回 `{escape:boolean,backdrop:boolean}`。页面级数据 `ui.pages.messageBox.cancellation`（可在方案内覆盖）或 `customPage.cancellation` 形如 `{escape?: boolean, backdrop?: boolean}`；逐项优先，显式 false/true 均保留，清空表示恢复继承，末项清除后删除对象。内置页面沿方案链逐项合并。确认宿主未配置时沿用旧语义：ESC = 旧全局 `cancelOnEscape`（默认 true）并且原 `opening.closeOnEscape`（默认 true），遮罩 = 旧全局 `cancelOnBackdrop`（默认 false）。普通页面宿主未配置时仍使用原实际 `opening.closeOnEscape`、不截获遮罩（历史全局默认仅供确认宿主）；以确认方式打开同一自定义页时才切换至确认宿主回退。普通页上的遮罩取消仅用于拦截输入的叠加弹窗。没有取消动作、输入穿透、读写锁或已有显式遮罩动作等宿主交互限制仍须单独判断，不由默认值绕过。
+- 新能力按需要求工程格式 24：真正存储作者预设、页面级显式取消覆盖或出现 `playUiAnimationPreset` 节点。仅列出官方预设、打开编辑器、空数组不升版；旧格式的特殊弹窗动效、系统确认路由和单页动画不迁移、不改写。作品持久变量表无变化。
+- 自定义预设属于项目资源，引用种类 `uiAnimationPreset`，扩展安装资源种类 `animationPreset`；已知官方引用为引擎资源 `builtinUiAnimationPreset`，不参与重命名或收包。`uiAnimationPresetShape` 用于包内完整预设。预制体和包里的图沿用同一节点引用声明；跨项目带依赖、冲突或缺失须明确处置，不能只按显示名匹配。

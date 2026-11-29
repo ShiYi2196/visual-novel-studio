@@ -10,9 +10,10 @@
  * `sceneAction.command` (names in command text), `event.uiParameterBinding`
  * (a checksum of the graph that owns it) and the `*Recovery` snapshots.
  */
-import { by, define, json, list, maybe, none, object, pageAddress, pageValue, stageObjectAddress, use, visitShape, writes, type ReferenceShape } from './reference-shapes';
+import { by, define, json, list, maybe, none, object, ownedIdentity, pageAddress, pageValue, record, stageObjectAddress, uiAnimationPresetAddress, use, visitShape, writes, type ReferenceShape } from './reference-shapes';
 import { defaultConfirmationPageId } from './ui-confirmation-schema';
 import { builtinUiPageId } from './ui-page-catalog';
+import { graphOwners, interactionNodeContract, interactionPinShape, interactionValueShape, pageOwners } from './ui-interaction-references';
 
 const component = use('component'), graph = use('graph'), nodeIdentity = define('graphNode');
 /** `''` means every scheme and `'base'` the base interface; neither is a scheme. */
@@ -34,9 +35,10 @@ const fixed: Readonly<Record<string, Readonly<Record<string, ReferenceShape>>>> 
   eventClick: controlEvent, eventButton: controlEvent, eventValueChanged: controlEvent, eventTextCommitted: controlEvent, eventImage: controlEvent, eventVideo: controlEvent, eventSpine: controlEvent,
   eventKey: pageSettings, eventTimer: pageSettings, eventPage: pageSettings, preventPageClose: pageSettings, showUiPage: pageSettings, closeUiPage: pageSettings,
   confirmMessage: { pageId: pageAddress },
+  openDataDialog: { pageId: pageAddress }, finishDataDialog: { pageId: pageAddress, actionId: ownedIdentity('uiDialogAction', pageOwners) }, runClickPlan: { planId: use('uiClickPlan') },
   getStageObject: { stageObjectId: stageObjectAddress },
   getComponentState: { stateId: none('组件定义中的私有状态名称') }, setComponentState: { stateId: none('组件定义中的私有状态名称') },
-  getComponentVariable: { fieldId: use('graphInput') }, setComponentVariable: { fieldId: use('graphInput') },
+  getComponentVariable: { fieldId: ownedIdentity('graphInput', graphOwners) }, setComponentVariable: { fieldId: ownedIdentity('graphInput', graphOwners) },
   eventComponentMessage: pageSettings,
   uiComponentRoute: pageSettings,
   getPageInput: { ...pageSettings, parameterId: use('pageInput') },
@@ -44,9 +46,10 @@ const fixed: Readonly<Record<string, Readonly<Record<string, ReferenceShape>>>> 
   // State kept per page names the page it belongs to.
   throttle: pageSettings, doOnce: pageSettings, gate: pageSettings,
   startTask: { ...pageSettings, ...call }, debounce: { ...pageSettings, ...call }, waitTask: call, callFunction: call, callMacro: call,
-  getInput: { inputId: use('graphInput') }, setOutput: { outputId: use('graphOutput') },
+  getInput: { inputId: ownedIdentity('graphInput', graphOwners) }, setOutput: { outputId: ownedIdentity('graphOutput', graphOwners, 'use', true) },
   effect: { effectId: use('effect') },
   playUiAnimation: { animationId: use('uiAnimation') }, stopUiAnimationPlayback: { animationId: use('uiAnimation') },
+  playUiAnimationPreset: { presetId: uiAnimationPresetAddress, componentId: component },
   // A fixed character's expression and position may be stored by identity or by name.
   showCharacter: { expressionId: maybe('expression'), presetId: maybe('displayPreset'), actorMotion, actorExitMotion: actorMotion },
   hideCharacter: { actorMotion },
@@ -67,6 +70,17 @@ export function blueprintNodeShape(shapes: { action: ReferenceShape; controllerR
       if (!isRecord(node)) return;
       visitShape(nodeIdentity, node.id, [...path, 'id'], walk, next => { node.id = next; });
       const properties = node.properties, type = String(node.type), pins = Array.isArray(node.pins) ? node.pins : [];
+      const target = interactionNodeContract(node, walk.context.interactionScope?.pages?.[0]), pinAddress = target && interactionPinShape(target);
+      const port = (id: string) => {
+        if (!target || !id.startsWith('arg_') && !id.startsWith('out_')) return;
+        const direction = id.startsWith('arg_') ? 'inputs' : 'outputs', key = id.slice(4);
+        if (target.owner.kind === 'uiClickPlan') {
+          const declared = walk.context.clickPlanPort?.(target.owner.id, direction, key);
+          return declared && { ...declared, variableWrite: direction === 'inputs' && !!walk.context.interactionVariableWrite?.('planInput', target.owner.id, key) };
+        }
+        const type = (direction === 'inputs' ? walk.context.pageInputType : walk.context.pageOutputType)?.(target.owner.id, key);
+        return type ? { type, itemType: undefined, variableWrite: false } : undefined;
+      };
       const confirmationPageId = type === 'confirmMessage' && isRecord(properties) ? String(properties.pageId || defaultConfirmationPageId) : undefined;
       const contractType = (id: string) => confirmationPageId === undefined ? undefined
         : id === 'message' ? 'string'
@@ -75,18 +89,27 @@ export function blueprintNodeShape(shapes: { action: ReferenceShape; controllerR
       const settings = new Map<string, ReferenceShape>();
       pins.forEach((pin, index) => {
         if (!isRecord(pin) || typeof pin.id !== 'string') return;
-        const declared = contractType(pin.id), dataType = String(pin.dataType);
-        const shape = declared !== undefined || confirmationPageId !== undefined && /^(arg_|out_)/.test(pin.id) ? pageInputValueShape(declared ?? dataType)
+        const pinId = pin.id, declared = contractType(pinId), parameter = port(pinId), dataType = String(pin.dataType);
+        const shape = target && /^(arg_|out_)/.test(pinId) ? interactionValueShape(parameter?.type ?? dataType, parameter?.itemType, parameter?.variableWrite)
+          : declared !== undefined || confirmationPageId !== undefined && /^(arg_|out_)/.test(pinId) ? pageInputValueShape(declared ?? dataType)
           : Object.hasOwn(typedValue, dataType) ? typedValue[dataType] : undefined;
+        if (pinAddress) visitShape(pinAddress, pinId, [...path, 'pins', index, 'id'], walk, next => { pin.id = next; });
         if (!shape) return;
-        settings.set(pin.id, shape);
+        settings.set(pinId, shape);
         visitShape(shape, pin.defaultValue, [...path, 'pins', index, 'defaultValue'], walk, next => { pin.defaultValue = next; });
       });
       if (!isRecord(properties)) return;
       // A fixed meaning wins over what the pin's type alone would say.
       settings.set('uiInstanceId', scheme);
       for (const [key, shape] of Object.entries(fixed[type] ?? {})) settings.set(key, shape);
+      const pages = typeof properties.pageId === 'string' && properties.pageId ? [{ kind: 'page' as const, id: properties.pageId }] : pageOwners(walk.context);
+      if (type === 'finishDataDialog' && target) settings.set('actionId', ownedIdentity('uiDialogAction', () => [target.owner]));
+      if (type === 'getPageInput' || type === 'getPageOutput' || type === 'setPageOutput') {
+        const declared = typeof properties.interfacePageId === 'string' && properties.interfacePageId ? [{ kind: 'page' as const, id: properties.interfacePageId }] : pages;
+        settings.set('parameterId', ownedIdentity(type === 'getPageInput' ? 'pageInput' : 'pageOutput', () => declared, 'use', type === 'setPageOutput'));
+      }
       if (variableNodes.has(type)) { settings.set('variableId', variable(type, properties.scope)); settings.set('pageId', pageValue); }
+      if (variableNodes.has(type) && properties.scope === 'page' && type !== 'branch') settings.set('variableId', ownedIdentity('pageVariable', () => pages, 'use', type === 'setVariable'));
       if ((type === 'branch' || type === 'setVariable' && !['call', 'page'].includes(String(properties.scope))) && walk.context.isAssetParameter?.(String(properties.variableId))) settings.set('value', use('asset'));
       if (type === 'savedAction') settings.set('action', saved);
       if (type === 'uiComponentRoute' && controllerRoute) settings.set('route', controllerRoute);
@@ -97,9 +120,14 @@ export function blueprintNodeShape(shapes: { action: ReferenceShape; controllerR
           else if (dataType) settings.delete(key);
         }
       }
+      if (target) for (const key of Object.keys(properties)) {
+        const parameter = port(key);
+        if (parameter) settings.set(key, interactionValueShape(parameter.type, parameter.itemType, parameter.variableWrite));
+      }
       for (const [key, shape] of settings) {
         if (Object.hasOwn(properties, key)) visitShape(shape, properties[key], [...path, 'properties', key], walk, next => { properties[key] = next; });
       }
+      if (pinAddress) visitShape(record(pinAddress), properties, [...path, 'properties'], walk);
     },
   };
 }

@@ -4,7 +4,7 @@ import type { ComponentField, ComponentValue, BuiltinComponent } from './compone
 import { uiComponentCatalog, type UiComponentEventDefinition } from './ui-component-catalog';
 import { uiProperties, uiPropertyApplies, type UiProperty } from './ui-properties';
 import type { ProjectFormatVersion } from './project-format';
-import { uiAttachableBuiltinDescriptions, uiBuiltinAllowedPages, uiBuiltinCornerBadge, type UiBuiltinComponentDescription, type UiBuiltinFieldDescription, type UiBuiltinRenderRoute } from './ui-builtin-description';
+import { uiMountedBuiltinDescriptions, uiBuiltinAllowedPages, uiBuiltinCornerBadge, type UiBuiltinComponentDescription, type UiBuiltinFieldDescription, type UiBuiltinRenderRoute } from './ui-builtin-description';
 
 export { uiAttachableBuiltinDescriptions, uiBuiltinCornerBadge } from './ui-builtin-description';
 export type { UiBuiltinComponentDescription, UiBuiltinFieldDescription, UiBuiltinPage, UiBuiltinRenderRoute } from './ui-builtin-description';
@@ -98,7 +98,7 @@ export const uiBuiltinAdapters = {
 
 export const uiBuiltinComponentDescriptions: ReadonlyMap<string, UiBuiltinComponentDescription> = new Map([
   ...Object.values(uiBuiltinAdapters).map(description => [description.type, description] as const),
-  ...uiAttachableBuiltinDescriptions.map(description => [description.type, description] as const),
+  ...uiMountedBuiltinDescriptions.map(description => [description.type, description] as const),
 ]);
 export function uiBuiltinDescription(type: string): UiBuiltinComponentDescription | undefined {
   return uiBuiltinComponentDescriptions.get(type);
@@ -134,6 +134,7 @@ export function uiBuiltinFieldProblem(project: Project, owner: UiComponent, moun
   if (!uiBuiltinAcceptsHost(description, owner)) return `内置组件“${description.name}”不支持此挂载对象。`;
   if ((owner.scriptBehaviors?.filter(behavior => behavior.builtin?.type === mount.type).length ?? 0) > 1) return `同一个挂载对象只能添加一个“${description.name}”。`;
   for (const key of Object.keys(mount.fields)) if (!Object.hasOwn(description.fields, key)) return `字段“${key}”不在内置组件“${description.name}”的描述中。`;
+  if (description.editor.route === 'buttonSteps' && (typeof mount.fields.plan !== 'string' || !mount.fields.plan.trim())) return '点击步骤需要指定步骤方案。';
   for (const [id, field] of Object.entries(description.fields)) {
     const value = mount.fields[id] ?? field.defaultValue;
     if (value === undefined) continue;

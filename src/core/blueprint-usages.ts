@@ -4,6 +4,9 @@ import { textCommandAction } from './text-script';
 import { gameFlowPhaseNames, type GameFlowPhase } from './game-flow-schema';
 import { uiPageNames } from './ui-names';
 import { collectReferences, graphShape } from './project-references';
+import type { UiClickLeafStep } from './ui-interaction-stack-schema';
+
+type ClickStepAddress = { planId: string; stepId: string; branch?: { parentId: string; value: string | boolean } };
 
 export type BlueprintUsageLocation =
   | { kind: 'blueprint'; graphId: string; nodeId: string }
@@ -12,12 +15,14 @@ export type BlueprintUsageLocation =
   | { kind: 'character'; characterId: string; featureId?: string }
   | { kind: 'effect'; effectId: string }
   | { kind: 'minigame'; minigameId: string }
+  | ({ kind: 'clickPlan' } & ClickStepAddress)
   | { kind: 'ui'; target: NonNullable<Diagnostic['ui']> }
   | { kind: 'gameFlow'; phase: GameFlowPhase; stepId: string };
 export interface BlueprintUsage {
   key: string; label: string; location: BlueprintUsageLocation;
   /** Explicit arguments only: inherited defaults must not masquerade as overrides. */
   inputs?: Record<string, BlueprintValue>; linkedInputs?: string[]; outputOnly?: boolean;
+  clickStep?: ClickStepAddress;
 }
 
 /** Authored direct call sites and event bindings, not an assertion that every site is reachable. */
@@ -77,6 +82,7 @@ export function blueprintUsages(project: Project, graphId: string, options: { in
     key: `stage-component:${definition.id}:${behavior.id}`, label: `${definition.name} / 舞台组件：${behavior.name || target?.name || behavior.graphId}`,
     location: { kind: 'minigame', minigameId: definition.id }, linkedInputs: Object.keys(behavior.inputs),
   });
+  const planMounts = new Map<string, { label: string; target: NonNullable<Diagnostic['ui']> }>();
   const component = (c: UiComponent, prefix: string, label: string, uiTarget: NonNullable<Diagnostic['ui']>) => {
     const usage: BlueprintUsage = { key: prefix + ':' + c.id, label: label + ' / ' + (c.name || c.text || c.id), location: { kind: 'ui', target: { ...uiTarget, componentId: c.id } } };
     if (c.action === 'blueprint') add(c.blueprintId, { ...usage, key: usage.key + ':action', label: usage.label + ' / 点击动作' });
@@ -84,6 +90,10 @@ export function blueprintUsages(project: Project, graphId: string, options: { in
       add(route.blueprintId, { ...usage, key: `${usage.key}:controller:${index}`, label: `${usage.label} / 页面控制器：第 ${index + 1} 项` });
     }
     for (const [event, name] of [['beforeClick', '点击前'], ['onClick', '点击时'], ['onShow', '显示时']] as const) add(c.events?.[event], { ...usage, key: usage.key + ':' + event, label: usage.label + ' / ' + name });
+    for (const mount of c.scriptBehaviors ?? []) {
+      const planId = mount.builtin?.type === 'clickSteps' && mount.builtin.fields.plan;
+      if (typeof planId === 'string' && !planMounts.has(planId)) planMounts.set(planId, { label: usage.label, target: { ...uiTarget, componentId: c.id } });
+    }
     if (options.includeMounts === false) return;
     for (const behavior of c.scriptBehaviors ?? []) add(behavior.graphId, { ...usage, key: usage.key + ':behavior:' + behavior.id, label: usage.label + ' / ' + (behavior.name || (behavior.definition ? target?.name || '缺失的组件定义' : '脚本挂载')), inputs: Object.fromEntries(Object.entries(behavior.inputs).flatMap(([id, input]) => {
       if (input.source === 'constant') return Array.isArray(input.value) ? [] : [[id, input.value]];
@@ -100,6 +110,32 @@ export function blueprintUsages(project: Project, graphId: string, options: { in
     const target: NonNullable<Diagnostic['ui']> = { page: 'custom', customPageId: page.id }, prefix = 'page:' + page.id;
     add(page.onShowBlueprintId, { key: prefix + ':show', label: page.name + ' / 页面显示时', location: { kind: 'ui', target } });
     for (const c of page.components) component(c, prefix, page.name, target);
+  }
+  for (const plan of project.ui.clickPlans ?? []) {
+    const mount = planMounts.get(plan.id), prefix = `${mount ? mount.label + ' / ' : ''}点击步骤「${plan.name}」`;
+    const call = (step: UiClickLeafStep, position: string, branch?: ClickStepAddress['branch'], disabled = false) => {
+      if (step.kind !== 'blueprint' && step.kind !== 'module') return;
+      if (step.graphId !== graphId || step.kind === 'module' && options.includeMounts === false) return;
+      const inputs: Record<string, BlueprintValue> = {}, linkedInputs: string[] = [];
+      for (const [id, stack] of Object.entries(step.inputs ?? {})) {
+        const base = stack.base;
+        if (stack.modifiers?.some(modifier => modifier.enabled !== false)) linkedInputs.push(id);
+        else if (base.kind === 'literal' && !Array.isArray(base.value)) inputs[id] = base.value;
+        else if (base.kind === 'resource') inputs[id] = base.id;
+        else linkedInputs.push(id);
+      }
+      const clickStep = { planId: plan.id, stepId: step.id, ...(branch ? { branch } : {}) };
+      usages.push({ key: `click-step:${plan.id}:${step.id}`, label: `${prefix} / ${position} · ${step.kind === 'module' ? '动作模块' : '调用蓝图'}${disabled || step.enabled === false ? '（已停用）' : ''}`,
+        location: mount ? { kind: 'ui', target: mount.target } : { kind: 'clickPlan', ...clickStep }, clickStep, inputs, linkedInputs });
+    };
+    plan.steps.forEach((step, index) => {
+      const position = `第 ${index + 1} 步`;
+      call(step, position);
+      if (step.kind === 'condition' || step.kind === 'dialog') for (const branch of step.branches ?? []) {
+        const name = typeof branch.value === 'boolean' ? branch.value ? '满足' : '不满足' : branch.value;
+        branch.steps.forEach((child, childIndex) => call(child, `${position} / 分支「${name}」/ 第 ${childIndex + 1} 步`, { parentId: step.id, value: branch.value }, step.enabled === false));
+      }
+    });
   }
   for (const phase of ['beforeTitle', 'beforeNewGame'] as const) {
     const steps = phase === 'beforeTitle' ? project.gameFlow?.beforeTitle.steps : project.gameFlow?.beforeNewGame;

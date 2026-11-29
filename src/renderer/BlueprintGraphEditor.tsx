@@ -1,6 +1,8 @@
 import { behaviorScriptPins, compileBehaviorScript, defaultBehaviorScript } from '../core/behavior-script';
 import { BehaviorScriptEditor } from './BehaviorScriptEditor';
 import { UiBehaviorDefinitionFields } from './UiBehaviorDefinitionFields';
+import { interactionBlueprintPins, isInteractionBlueprintNode } from '../core/blueprint-interaction';
+import { dataDialogActions, isConfirmationPage } from '../core/ui-confirmation';
 import { componentBlueprintNodeAvailable, componentBlueprintPins, initializeComponentBlueprintNode, isComponentBlueprintNode } from '../core/component-v2-blueprint';
 import { componentDefinitionV2 } from '../core/component-v2-contract';
 import { isStageObjectBlueprintNode } from '../core/stage-object-blueprint';
@@ -22,8 +24,7 @@ import { BlueprintUsageList, BlueprintInterfaceChangeDialog, BlueprintInterfaceM
 import { inspectBlueprintInterfaceChange, applyBlueprintInterfaceChange, type BlueprintInterfaceChange } from '../core/blueprint-interface';
 import type { BlueprintUsage } from '../core/blueprint-usages';
 import { BlueprintEncapsulationDialog } from './BlueprintEncapsulationDialog';
-import { pasteBlueprintFragment } from '../core/blueprint-clipboard';
-import { reviewBlueprintFragmentPaste } from '../core/blueprint-clipboard-mapping';
+import { pasteReviewedBlueprintFragment, reviewBlueprintFragmentPaste } from '../core/blueprint-clipboard-mapping';
 import { assertBlueprintFragmentCalls, assertBlueprintFragmentIntact } from '../core/blueprint-clipboard-integrity';
 import { isBlueprintCanvasTarget, useBlueprintClipboard } from './useBlueprintClipboard';
 import { ParameterContextMenu } from './ParameterContextMenu';
@@ -82,6 +83,7 @@ import { BlueprintNameField } from './BlueprintNaming';
 import { blueprintContext } from '../core/blueprint-context';
 import { blueprintCapabilityCheck, blueprintCapabilityNames, blueprintCapabilitySummary } from '../core/blueprint-capabilities';
 import { blueprintActorInputSnapshot, blueprintActorMotionFields, BlueprintActorInputMessages, BlueprintInlineValue, BlueprintNodeFields } from './BlueprintNodeFields';
+import { BlueprintClickPlanSourceButton } from './BlueprintInteractionFields';
 import { BlueprintUiPropertyFields } from './BlueprintUiPropertyFields';
 import { addInteractionBlueprintExample, addParallelMotionExample } from '../core/blueprint-examples';
 import { prepareBlueprintInsertion, type BlueprintWireOrigin } from '../core/blueprint-insertion';
@@ -251,16 +253,15 @@ function GraphEditor({ onRememberView, onLocateUsage, onOpenGraph, hideGraphPick
         if (!target) throw new Error('目标蓝图已变化，未粘贴片段。');
         return target;
       };
-      let inserted: ReturnType<typeof pasteBlueprintFragment> | undefined, mapped = fragment;
+      let inserted: ReturnType<typeof pasteReviewedBlueprintFragment> | undefined, mapped = fragment;
       const accepted = commitCanvas('粘贴蓝图片段', draft => {
         const current = projectReadSnapshot(draft), target = findTarget(current);
         if ((!target.componentDefinition || target.kind !== 'function') && fragment.nodes.some(node => node.type === 'uiComponentRoute')) throw new Error('页面功能接线只能粘贴到已开启界面组件定义的函数蓝图。');
         const reviewed = reviewBlueprintFragmentPaste(current, target, fragment, approval.choices);
         if (reviewed.reviewKey !== approval.reviewKey) throw new Error('目标引用已变化，未粘贴片段。请核对最新的变量和提示再确认。');
-        if (reviewed.conflicts.length) throw new Error(reviewed.conflicts[0]);
         mapped = reviewed.fragment;
         assertBlueprintFragmentCalls(current, target, mapped);
-        inserted = pasteBlueprintFragment(findTarget(draft), mapped, position);
+        inserted = pasteReviewedBlueprintFragment(draft, findTarget(draft), reviewed, position);
       }, { separate: true }, (before, after) => {
         assertBlueprintFragmentIntact(findTarget(before), findTarget(projectReadSnapshot(after)), mapped, inserted!);
         return inserted!.nodeIds;
@@ -496,6 +497,12 @@ function GraphEditor({ onRememberView, onLocateUsage, onOpenGraph, hideGraphPick
     if (value === undefined) delete node.properties[key]; else node.properties[key] = value;
   });
   const defaultSelections = (node: BlueprintNode) => {
+    if (node.type === 'runClickPlan') node.properties.planId = project.ui.clickPlans?.find(plan => plan.reusable)?.id ?? '';
+    if (node.type === 'finishDataDialog' && graph?.uiPageId && isConfirmationPage(project, graph.uiPageId)) {
+      node.properties.pageId = graph.uiPageId;
+      const options = dataDialogActions(project, graph.uiPageId);
+      node.properties.actionId = (options.find(action => action.role === 'accept') ?? options[0])?.id ?? '';
+    }
     if (['eventKey', 'eventTimer', 'eventPage', 'getPageInput', 'getPageOutput', 'setPageOutput', 'preventPageClose', 'showUiPage', 'closeUiPage'].includes(node.type)) node.properties.pageId = project.ui.customPages[0]?.id ?? uiPages(project).find(page => !page.disabled && !page.openProblem)?.id ?? '';
     if (node.type === 'eventSpine') node.properties.componentId = allUiComponents(project).find(c => c.kind === 'spine')?.id ?? '';
     if (node.type === 'eventVideo') node.properties.componentId = allUiComponents(project).find(c => c.kind === 'video')?.id ?? '';
@@ -530,6 +537,7 @@ function GraphEditor({ onRememberView, onLocateUsage, onOpenGraph, hideGraphPick
         if (node.type === 'playSpine') node.properties.animation = project.assets.find(item => item.id === component.assetId)?.spine?.animations[0]?.name ?? '';
       }
     }
+    if(node.type==='playUiAnimationPreset'&&!graph?.componentDefinition)node.properties.componentId=(graph?.uiPageId?uiPageComponents(project,graph.uiPageId):allUiComponents(project))[0]?.id??'';
     if(['playUiAnimation','stopUiAnimationPlayback'].includes(node.type))node.properties.animationId=(uiWorkspace?uiPageAnimations(project,uiWorkspace.pageId):project.ui.animations)?.[0]?.id??'';
     if(uiWorkspace){
       const eventPageId=graph?.uiPageId??uiWorkspace.pageId,components=uiPageComponents(project,eventPageId),component=components.find(c=>c.id===uiWorkspace.selectedComponentId)??components[0];
@@ -538,7 +546,7 @@ function GraphEditor({ onRememberView, onLocateUsage, onOpenGraph, hideGraphPick
       if (node.type === 'eventVideo') Object.assign(node.properties, { componentId: (component?.kind === 'video' ? component : components.find(c => c.kind === 'video'))?.id ?? '', uiInstanceId: graph?.uiInstanceId ?? '' });
       if (node.type === 'eventImage') Object.assign(node.properties, { componentId: (component?.kind === 'image' ? component : components.find(c => c.kind === 'image'))?.id ?? '', uiInstanceId: graph?.uiInstanceId ?? '' });
       if(['eventClick','eventButton'].includes(node.type))Object.assign(node.properties,{componentId:components.find(c=>c.id===component?.id&&c.kind==='button')?.id??components.find(c=>c.kind==='button')?.id??'',uiInstanceId:graph?.uiInstanceId??''});
-      if(['getUiProperty','setUiProperty','getUiDefault','resetUiProperty','animateUiProperty','stopUiAnimation','resetUiComponent'].includes(node.type))node.properties.componentId=component?.id??'';
+      if(['getUiProperty','setUiProperty','getUiDefault','resetUiProperty','animateUiProperty','playUiAnimationPreset','stopUiAnimation','resetUiComponent'].includes(node.type))node.properties.componentId=component?.id??'';
     }
   };
   const prepareNode = (type: BlueprintNodeType, called?: BlueprintGraph, properties?: Record<string, BlueprintValue>) => {
@@ -546,6 +554,7 @@ function GraphEditor({ onRememberView, onLocateUsage, onOpenGraph, hideGraphPick
     if (called) { node.name = called.name; node.properties.graphId = called.id; node.pins = callablePins(called); }
     if (isComponentBlueprintNode(type)) initializeComponentBlueprintNode(node, type, project, graph);
     if (properties) Object.assign(node.properties, properties);
+    if (isInteractionBlueprintNode(type) && graph) node.pins = interactionBlueprintPins(node, project, graph) ?? node.pins;
     if (isComponentBlueprintNode(type)) node.pins = componentBlueprintPins(project, graph, node) ?? node.pins;
     return node;
   };
@@ -808,7 +817,9 @@ function GraphEditor({ onRememberView, onLocateUsage, onOpenGraph, hideGraphPick
     switch (selected.type) {
       case 'uiComponentRoute': return <><BlueprintNodeFields key={selected.id} surface="inspector" project={project} graph={graph} node={selected} edit={edit => editSelected('修改页面功能接线', edit)} />{inputField('target')}</>;
       case 'eventClick': case 'eventButton': case 'eventValueChanged': case 'eventTextCommitted': case 'eventImage': case 'eventVideo': case 'eventSpine': case 'eventKey': case 'eventTimer': return <BlueprintNodeFields surface="inspector" project={project} graph={graph} node={selected} edit={edit => editSelected('修改事件参数', edit)} />;
-      case 'eventPage': case 'getPageInput': case 'getPageOutput': case 'setPageOutput': case 'preventPageClose': case 'showUiPage': case 'closeUiPage': case 'confirmMessage': case 'makeUiTransform': return <><BlueprintNodeFields surface="inspector" project={project} graph={graph} node={selected} edit={edit => editSelected('修改节点设置', edit)} />{selected.pins.filter(pin => pin.direction === 'input' && pin.dataType !== 'exec').map(pin => graph.links.some(link => link.toNodeId === selected.id && link.toPinId === pin.id) ? inputField(pin.id) : <Field key={pin.id} label={pin.name}><BlueprintInlineValue project={project} graph={graph} node={selected} pin={pin} edit={edit => editSelected('修改节点参数', edit)} /></Field>)}</>;
+      case 'eventPage': case 'getPageInput': case 'getPageOutput': case 'setPageOutput': case 'preventPageClose': case 'showUiPage': case 'closeUiPage': case 'confirmMessage': case 'makeUiTransform': case 'openDataDialog': case 'finishDataDialog': case 'runClickPlan': return <><BlueprintNodeFields key={selected.id} surface="inspector" project={project} graph={graph} node={selected} edit={edit => editSelected('修改节点设置', edit)} />
+        {selected.type === 'runClickPlan' && <BlueprintClickPlanSourceButton key={`${selected.id}:${selected.properties.planId}`} project={project} graph={graph} node={selected} commit={commitCanvas} commitProblem={() => commitFailure.current} openGraph={id => chooseGraph(id, true)} />}
+        {selected.pins.filter(pin => pin.direction === 'input' && pin.dataType !== 'exec').map(pin => graph.links.some(link => link.toNodeId === selected.id && link.toPinId === pin.id) ? inputField(pin.id) : <Field key={pin.id} label={pin.name}><BlueprintInlineValue project={project} graph={graph} node={selected} pin={pin} edit={edit => editSelected('修改节点参数', edit)} /></Field>)}</>;
       case 'focusUiComponent': case 'setUiControlRange': case 'resetUiControlRange': case 'editUiControlOptions': case 'getUiControlOption': return <><BlueprintNodeFields surface="inspector" project={project} graph={graph} node={selected} edit={edit => editSelected('修改控件操作', edit)} />{selected.pins.filter(pin => pin.direction === 'input' && pin.dataType !== 'exec').map(pin => graph.links.some(link => link.toNodeId === selected.id && link.toPinId === pin.id) ? inputField(pin.id) : <Field key={pin.id} label={pin.name}><BlueprintInlineValue project={project} graph={graph} node={selected} pin={pin} onLocateComponent={viewActions.locateComponent} edit={edit => editSelected('修改控件操作', edit)} /></Field>)}</>;
       case 'random': case 'formatText': return <>{selected.pins.filter(pin => pin.direction === 'input' && pin.dataType !== 'exec').map(pin => graph.links.some(l=>l.toNodeId===selected.id&&l.toPinId===pin.id)?inputField(pin.id):<Field key={pin.id} label={pin.name}><BlueprintInlineValue project={project} graph={graph} node={selected} pin={pin} edit={edit => editSelected('修改节点参数', edit)} /></Field>)}</>;
       case 'throttle': case 'startTask': case 'debounce': case 'waitTask': case 'cancelTask': case 'taskStatus': return <><BlueprintNodeFields surface="inspector" project={project} graph={graph} node={selected} edit={edit => editSelected('修改任务定义', edit)} />{selectedCall && <button className="text-button" onClick={() => chooseGraph(selectedCall.id, true)}>{'编辑“' + selectedCall.name + '”'}</button>}{selected.pins.filter(pin => pin.direction === 'input' && pin.dataType !== 'exec').map(pin => inputField(pin.id))}</>;
@@ -857,6 +868,7 @@ function GraphEditor({ onRememberView, onLocateUsage, onOpenGraph, hideGraphPick
       case 'setUiProperty': return <>{inputField('componentId', '界面组件', { type: 'component' })}<BlueprintUiPropertyFields surface="inspector" project={project} graph={graph} node={selected} edit={edit => editSelected('修改组件属性', edit)} onLocateNode={viewActions.locateNode} onDisconnect={pinId => editGraph('断开属性数据线', target => { target.links = target.links.filter(link => link.toNodeId !== selected.id || link.toPinId !== pinId); })} /></>;
       case 'getUiProperty': case 'getUiDefault': case 'resetUiProperty': return <>{inputField('componentId', '界面组件', { type: 'component' })}<BlueprintNodeFields surface="inspector" project={project} graph={graph} node={selected} edit={edit => editSelected('修改组件属性', edit)} /></>;
       case 'playUiAnimation': case 'stopUiAnimationPlayback': return <><BlueprintNodeFields surface="inspector" project={project} graph={graph} node={selected} edit={edit=>editSelected('修改界面动画调用',edit)}/>{selected.type==='playUiAnimation'?<>{inputField('loops','循环次数（0为无限）',{type:'number'})}{inputField('speed','播放速度',{type:'number'})}{inputField('fromCurrent','沿用当前进度',{type:'boolean'})}{inputField('wait','等待结束',{type:'boolean'})}<p className="muted">往返一次包含正放和倒放。沿用当前进度只作用于仍完整播放的同一动画；轨道被替换或动画已停止时从方向起点播放。无限循环等待至停止或替换。</p></>:<>{inputField('finish','到达方向终点',{type:'boolean'})}<p className="muted">正放落在末帧，倒放和往返落在首帧。</p></>}{onOpenUiAnimation&&project.ui.animations?.some(a=>a.id===selected.properties.animationId)&&<button className="small-button" onClick={()=>onOpenUiAnimation(String(selected.properties.animationId),selected.id)}>编辑控件动画</button>}</>;
+      case 'playUiAnimationPreset': return <><BlueprintNodeFields surface="inspector" project={project} graph={graph} node={selected} edit={edit=>editSelected('修改动画预设调用',edit)}/>{selected.pins.filter(pin=>pin.direction==='input'&&pin.dataType!=='exec').map(pin=>inputField(pin.id))}</>;
       case 'animateUiProperty': case 'stopUiAnimation': return <>{inputField('componentId','界面组件',{type:'component'})}<BlueprintNodeFields surface="inspector" project={project} graph={graph} node={selected} edit={edit=>editSelected('修改控件动画',edit)}/>{selected.type==='animateUiProperty'?<>{inputField('value','目标值',{type:'number'})}{inputField('duration','持续秒数',{type:'number'})}{inputField('wait','等待结束',{type:'boolean'})}</>:inputField('finish','到达目标值',{type:'boolean'})}</>;
       case 'resetUiComponent': return inputField('componentId', '界面组件', { type: 'component' });
       case 'playUiVideo': return <>{inputField('componentId', '视频组件', { type: 'component', componentKind: 'video' })}{inputField('restart', '重新开始', { type: 'boolean' })}</>;
@@ -1195,6 +1207,7 @@ function GraphEditor({ onRememberView, onLocateUsage, onOpenGraph, hideGraphPick
           {id:'read',name:'读取控件属性',category:'当前控件',hint:'读取显示状态、文字或位置，连接到判断和计算。',choose:()=>addNode('getUiProperty',undefined,componentDrop.position,{componentId:componentDrop.id})},
           {id:'write',name:'设置控件属性',category:'当前控件',hint:'接入执行线，修改这个控件的显示状态、文字或位置。',choose:()=>addNode('setUiProperty',undefined,componentDrop.position,{componentId:componentDrop.id})},
           {id:'animate',name:'控件属性动画',category:'当前控件',hint:'让这个控件移动、改变大小或淡入淡出。',choose:()=>addNode('animateUiProperty',undefined,componentDrop.position,{componentId:componentDrop.id})},
+            {id:'preset',name:'播放界面动画预设',category:'当前控件',hint:'让此对象播放可复用的淡入、缩放或其他动画。',choose:()=>addNode('playUiAnimationPreset',undefined,componentDrop.position,{componentId:componentDrop.id})},
           {id:'stop',name:'停止控件动画',category:'当前控件',hint:'保留当前值，或立即完成这个控件的动画。',choose:()=>addNode('stopUiAnimation',undefined,componentDrop.position,{componentId:componentDrop.id})}
         ]}/>}{memberDrop && memberDrop.graphId === graph.id && <NodePicker x={memberDrop.x} y={memberDrop.y} title={memberDrop.access.name + ' · 选择操作'} ariaLabel="蓝图成员操作" description={blueprintMemberTypes[memberDrop.access.dataType].name + ' · Ctrl 拖动读取，Alt 拖动设置'} onClose={() => setMemberDrop(undefined)} items={memberDrop.access.actions.map(action => ({ id: action.action + '-member', name: action.label, category: memberDrop.reference.kind === 'variable' ? '变量' : '页面结果', hint: action.hint, choose: () => addMember(memberDrop.reference, action.action, memberDrop.position, memberDrop.graphId) }))} />}{memberDragging && <div className="blueprint-member-drop-hint" aria-live="polite">松开鼠标，在这里使用成员<span>读取值连接彩色数据线；设置值还需要白色执行线</span></div>}<div className="blueprint-canvas-legend"><i className="exec" />执行<i className="data" />数据<span>左键框选节点与连线（碰到即选） · Ctrl 多选 · 中键平移 · Delete 删除</span></div></div>, propertiesPanel)}<div className="blueprint-status" role="status"><span>{message || `${graph.nodes.length} 个节点 · ${graph.links.length} 条连线`}</span><button onClick={() => setHelpOpen(!helpOpen)}>入门帮助</button></div>
     </>}

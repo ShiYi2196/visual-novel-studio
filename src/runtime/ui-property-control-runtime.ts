@@ -3,48 +3,62 @@ import { uiProperties, type UiProperty } from '../core/ui-properties';
 import { uiPropertyControlKey, uiPropertyControlSourceProblem } from '../core/ui-property-control';
 import { projectUiObjectComponents } from '../core/ui-object-projection';
 import { uiControllerRouteGuards } from '../core/ui-controller-routes';
-import { pythonLiteral } from './literals';
+import { uiValueSourceAtoms } from '../core/ui-value-stack-schema';
+import { gameDataEntry } from '../core/game-data';
+import { uiRepeatRow } from '../core/ui-repeat';
+import { pythonBlockLiteral, pythonLiteral } from './literals';
 import { createUiTextFormatRuntime } from './ui-text-format-runtime';
+import { createUiValueStackRuntime } from './ui-value-stack-runtime';
 
 /** Parameter controls share one write boundary with blueprints, input and animations. */
 export function createUiPropertyControlRuntime(project: Project): string {
-  const records = Object.fromEntries(projectUiObjectComponents(declaredUiComponents(project)).filter(component => Object.keys(component.propertyControls ?? {}).length).map(component => {
+  const components = projectUiObjectComponents(declaredUiComponents(project));
+  const records = Object.fromEntries(components.filter(component => Object.keys(component.propertyControls ?? {}).length).map(component => {
     const entries = Object.entries(component.propertyControls ?? {}).map(([property, control]) => {
       const key = Object.hasOwn(uiProperties, property) ? uiPropertyControlKey(project, component, property as UiProperty) : property;
       const routed = uiControllerRouteGuards(component).some(({ route }) => route.kind === 'display' && route.property === key);
-      return [key, { ...control, property: key, ...(routed ? { routed: true } : {}), problem: uiPropertyControlSourceProblem(project, component, property, control) }];
+      const atoms = control.stack ? uiValueSourceAtoms(control.stack.base) : [];
+      const parameters = [...new Set(atoms.flatMap(atom => atom.kind === 'variable' ? [atom.variableId] : []))];
+      const preferences = atoms.flatMap(atom => atom.kind === 'preference' ? [[atom.key, atom.key === 'characterVolume' ? atom.characterId ?? '' : null]] : []);
+      const rowScoped = atoms.some(atom => atom.kind === 'row') || project.variables.some(variable => parameters.includes(variable.id) && variable.source && gameDataEntry(variable.source).list);
+      const rowRoot = rowScoped ? uiRepeatRow(components, component)?.id : undefined;
+      const ownerScoped = atoms.some(atom => atom.kind === 'pageInput' || atom.kind === 'pageState');
+      return [key, { ...control, property: key, ...(routed ? { routed: true } : {}), ...(control.stack ? { parameters, preferences, rowScoped, rowRoot, ownerScoped } : {}), problem: uiPropertyControlSourceProblem(project, component, property, control) }];
     });
     // Conflicting aliases retain an explicit diagnostic on their canonical entry.
     return [component.id, Object.fromEntries(entries)];
   }));
-  return `${createUiTextFormatRuntime()}    vn_ui_property_controls = ${pythonLiteral(records)}
+  return `${createUiTextFormatRuntime()}${createUiValueStackRuntime(project)}    vn_ui_property_controls = ${pythonBlockLiteral(records, 1)}
     vn_ui_property_active_components = frozenset(${pythonLiteral(allUiComponents(project).map(component => component.id))})
     vn_ui_parameter_readers = {}
     for vn_pc_component, vn_pc_entries in vn_ui_property_controls.items():
         for vn_pc_property, vn_pc_control in vn_pc_entries.items():
             if isinstance(vn_pc_control.get("parameterId"), str):
                 vn_ui_parameter_readers.setdefault(vn_pc_control["parameterId"], []).append((vn_pc_component, vn_pc_property))
+            for vn_pc_parameter in vn_pc_control.get("parameters", ()):
+                vn_ui_parameter_readers.setdefault(vn_pc_parameter, []).append((vn_pc_component, vn_pc_property))
 
-    def vn_ui_property_control(component_id, property):
+    def vn_ui_property_control(component_id, property, get=None):
         entries = vn_ui_property_controls.get(component_id)
         if not entries: return None
         info = vn_ui_controls.get(component_id)
         key = info["primary"] if info and property in vn_ui_control_value_properties else property
         control = entries.get(key)
-        if control is not None and control.get("routed") and not vn_ui_route_active(component_id, "display", key): return None
-        if control is not None and control.get("problem"):
+        if control is not None and control.get("routed"):
+            if not (vn_ui_route_active(component_id, "display", key) if get is None else vn_ui_route_active(component_id, "display", key, get)): return None
+        if control is not None and control.get("problem") and not control.get("stack"):
             raise Exception("控件属性参数关联无效：" + control["problem"])
         return control
 
-    def vn_ui_property_user_writable(component_id, property):
-        control = vn_ui_property_control(component_id, property)
+    def vn_ui_property_user_writable(component_id, property, get=None):
+        control = vn_ui_property_control(component_id, property, get)
         return control is None or control["mode"] != "follow"
 
     def vn_ui_property_values_equal(left, right):
         return left == right and isinstance(left, bool) == isinstance(right, bool)
 
-    def vn_ui_property_validate_value(component_id, property, value):
-        if property in vn_ui_controller_page_inputs.get(component_id, {}) and vn_ui_route_active(component_id, "pageInput", property):
+    def vn_ui_property_validate_value(component_id, property, value, from_stack=False, owner=None):
+        if property in vn_ui_controller_page_inputs.get(component_id, {}) and (vn_ui_route_active(component_id, "pageInput", property, vn_ui_value_stack_explicit_get(owner)) if from_stack and owner is not None else vn_ui_route_active(component_id, "pageInput", property)):
             raise Exception("此属性跟随本次打开的页面输入，不能覆盖。")
         info = vn_ui_property_info.get(property)
         if not info or property not in vn_ui_allowed_properties.get(component_id, ()):
@@ -57,19 +71,21 @@ export function createUiPropertyControlRuntime(project: Project): string {
         valid = isinstance(value, bool) if kind == "boolean" else isinstance(value, str) if kind == "string" else not isinstance(value, bool) and isinstance(value, (int, float))
         if valid and kind == "number":
             valid = (info.get("min") is None or value >= info["min"]) and (info.get("max") is None or value <= info["max"]) and __import__("math").isfinite(value) and (not info.get("integer") or int(value) == value)
-        if valid and kind == "string" and info.get("max") is not None: valid = len(value) <= info["max"]
+        if valid and kind == "string" and info.get("max") is not None: valid = (vn_ui_value_stack_text_length(value) if from_stack else len(value)) <= info["max"]
         if valid and info.get("options"): valid = value in info["options"]
         if valid and info.get("color"): valid = __import__("re").fullmatch(r"#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?", value) is not None
         if not valid:
             raise Exception(info.get("invalidMessage") or "“" + info["name"] + "”的属性值类型、范围或格式不符合要求。")
         if info.get("resource") and value: vn_bp_asset(value, info["resource"])
 
-    def vn_ui_property_control_source_value(control, parameter_values=None):
+    def vn_ui_property_control_source_value(control, parameter_values=None, preference_values=None):
         parameter_id = control.get("parameterId")
         info = vn_parameter_info.get(parameter_id)
         if control.get("preference"):
-            value = vn_preference_get(control["preference"], control.get("preferenceCharacterId"))
-            source_type = vn_preference_info[control["preference"]]["type"]
+            key, character = control["preference"], control.get("preferenceCharacterId")
+            candidate = (key, character or "" if key == "characterVolume" else None)
+            value = preference_values[candidate] if preference_values and candidate in preference_values else vn_preference_get(key, character)
+            source_type = vn_preference_info[key]["type"]
         else:
             if info is None:
                 raise Exception("控件属性的来源参数已不存在，请重新选择来源。")
@@ -83,32 +99,63 @@ export function createUiPropertyControlRuntime(project: Project): string {
             if limit is not None: value = value[:int(limit)]
         return value
 
-    def vn_ui_property_control_raw(component_id, property, control=None, parameter_values=None, local_values=None):
-        control = vn_ui_property_control(component_id, property) if control is None else control
-        value = vn_ui_property_control_source_value(control, parameter_values)
-        vn_ui_property_validate_value(component_id, control["property"], value)
-        if control["property"] == "spineSkin" and value:
-            source = vn_ui_property_candidate(component_id, "spineAsset", parameter_values, local_values)
-            asset = vn_spine_assets.get(source)
-            if not asset or value not in asset["spine"]["skins"]:
-                raise Exception("来源参数指定的皮肤不属于当前骨骼素材。")
-        return value
+    def vn_ui_property_stack_owners(component_id, control):
+        if not control.get("ownerScoped") and not control.get("rowRoot"): return (None,)
+        page = vn_ui_component_pages[component_id]
+        return tuple(owner for owner in vn_ui_interface_records if owner[1] == page and vn_ui_value_stack_owner_alive(owner)) or (False,)
 
-    def vn_ui_property_control_read(component_id, property, control=None, parameter_values=None, local_values=None):
+    def vn_ui_property_stack_uses_candidate(control, parameter_values, preference_values):
+        return any(identity in parameter_values for identity in control.get("parameters", ())) or bool(preference_values and any(tuple(key) in preference_values for key in control.get("preferences", ())))
+
+    def vn_ui_property_stack_value(component_id, control, parameter_values=None, owner=None, preference_values=None):
+        if control.get("problem"): raise VnUiValueStackError(control["problem"])
+        page = vn_ui_component_pages[component_id]
+        if owner is None and control.get("ownerScoped"):
+            owner = vn_ui_value_stack_owner(page)
+        context = dict(owner=owner, design=vn_ui_defaults[component_id].get(control["property"]), parameter_values=parameter_values or {}, preference_values=preference_values or {})
+        if control.get("rowRoot"): context["row"] = vn_ui_value_stack_current_row(control["rowRoot"])
+        return vn_ui_value_stack(control["stack"], context)
+
+    def vn_ui_property_control_raw(component_id, property, control=None, parameter_values=None, local_values=None, owner=None, strict=True, preference_values=None):
+        control = vn_ui_property_control(component_id, property, vn_ui_value_stack_explicit_get(owner) if owner is not None and "vn_ui_value_stack" in globals() else None) if control is None else control
+        stack = control.get("stack")
+        try:
+            value = vn_ui_property_stack_value(component_id, control, parameter_values, owner, preference_values) if stack else vn_ui_property_control_source_value(control, parameter_values, preference_values)
+            vn_ui_property_validate_value(component_id, control["property"], value, bool(stack), owner)
+            if control["property"] == "spineSkin" and value:
+                source = vn_ui_property_candidate(component_id, "spineAsset", parameter_values, local_values, owner, preference_values, strict)
+                asset = vn_spine_assets.get(source)
+                if not asset or value not in asset["spine"]["skins"]:
+                    raise Exception("来源参数指定的皮肤不属于当前骨骼素材。")
+            return value
+        except Exception as problem:
+            if not stack: raise
+            if strict is True or strict == "available" and not isinstance(problem, VnUiValueStackUnavailable): raise
+            if not isinstance(problem, VnUiValueStackUnavailable) and strict is False:
+                vn_ui_value_stack_diagnostic(component_id, control["property"], problem)
+            return vn_ui_defaults[component_id].get(control["property"])
+
+    def vn_ui_property_control_read(component_id, property, control=None, parameter_values=None, local_values=None, owner=None, strict=True, preference_values=None):
         control = vn_ui_property_control(component_id, property) if control is None else control
-        value = vn_ui_property_control_raw(component_id, property, control, parameter_values, local_values)
+        value = vn_ui_property_control_raw(component_id, property, control, parameter_values, local_values, owner, strict, preference_values)
         info = vn_ui_controls.get(component_id)
-        if info and control["property"] == info["primary"] and not vn_ui_control_valid_value(component_id, value, source_read=True, parameter_values=parameter_values, local_values=local_values):
-            raise Exception("控件属性的来源参数不符合当前选项或输入长度要求。")
+        if info and control["property"] == info["primary"]:
+            try:
+                valid = vn_ui_control_valid_value(component_id, value, source_read=True, parameter_values=parameter_values, local_values=local_values, owner=owner, strict=strict, preference_values=preference_values) if control.get("stack") or owner is not None else vn_ui_control_valid_value(component_id, value, source_read=True, parameter_values=parameter_values, local_values=local_values)
+                if not valid: raise Exception("控件属性的来源参数不符合当前选项或输入长度要求。")
+            except Exception as problem:
+                if not control.get("stack") or strict is not False: raise
+                vn_ui_value_stack_diagnostic(component_id, control["property"], problem)
+                return vn_ui_defaults[component_id].get(control["property"])
         return value
 
-    def vn_ui_property_candidate(component_id, property, parameter_values=None, local_values=None):
+    def vn_ui_property_candidate(component_id, property, parameter_values=None, local_values=None, owner=None, preference_values=None, strict="available"):
         control = vn_ui_property_control(component_id, property)
         if control is not None:
-            return vn_ui_property_control_raw(component_id, property, control, parameter_values, local_values)
+            return vn_ui_property_control_raw(component_id, property, control, parameter_values, local_values, owner, strict if control.get("stack") else True, preference_values)
         key = (component_id, property)
         if local_values is not None and key in local_values: return local_values[key]
-        return vn_ui_get(component_id, property)
+        return vn_ui_get(component_id, property) if owner is None else vn_ui_get(component_id, property, owner=owner)
 
     def vn_ui_property_page_active(page_id):
         if page_id in vn_ui_open_pages: return True
@@ -118,7 +165,26 @@ export function createUiPropertyControlRuntime(project: Project): string {
         context = vn_minigame_context or {}
         return vn_minigame_finished is None and vn_minigames.get(context.get("minigameId"), {}).get("uiPageId") == page_id
 
-    def vn_ui_property_validate_changes(parameter_values, local_values=None, targets=(), strict_controls=False):
+    def vn_ui_property_stack_validate_change(component_id, property, control, parameters, local_values, preferences):
+        before = after = vn_ui_defaults[component_id].get(property)
+        changed = False
+        info = vn_ui_controls.get(component_id)
+        for owner in vn_ui_property_stack_owners(component_id, control):
+            rows = vn_ui_value_stack_rows(control.get("rowRoot"), owner) if control.get("rowScoped") else ()
+            for row in rows or (None,):
+                def candidate():
+                    value = vn_ui_property_control_read(component_id, property, control, parameters, local_values, owner, "available", preferences)
+                    if info and info.get("range") and property in vn_ui_control_range_fields:
+                        span = vn_ui_control_range(component_id, parameter_values=parameters, local_values=local_values, owner=owner, strict="available", preference_values=preferences)
+                        vn_ui_control_validate_range(component_id, span)
+                    return value, vn_ui_property_control_raw(component_id, property, control, owner=owner, strict=False)
+                value, previous = vn_ui_value_stack_with_row(row, candidate) if row is not None else candidate()
+                if not changed:
+                    before, after = previous, value
+                    changed = not vn_ui_property_values_equal(before, after)
+        return before, after
+
+    def vn_ui_property_validate_changes(parameter_values, local_values=None, targets=(), strict_controls=False, preference_values=None):
         local_values = local_values or {}
         targets = set(targets)
         affected = set(local_values) | targets
@@ -126,13 +192,23 @@ export function createUiPropertyControlRuntime(project: Project): string {
         for parameter_id in parameter_values:
             for component_id, property in vn_ui_parameter_readers.get(parameter_id, ()):
                 if component_id not in vn_ui_property_active_components: continue
-                if vn_ui_property_control(component_id, property) is None: continue
-                if property == "active":
+                control = vn_ui_property_control(component_id, property)
+                if control is None: continue
+                if property == "active" or control.get("stack"):
                     affected.add((component_id, property))
                     continue
                 page = vn_ui_component_pages[component_id]
                 if page not in pages: pages[page] = vn_ui_property_page_active(page)
                 if pages[page]: affected.add((component_id, property))
+        if preference_values:
+            for component_id in vn_ui_property_active_components:
+                for property, control in vn_ui_property_controls.get(component_id, {}).items():
+                    keys = control.get("preferences", ())
+                    if control.get("preference"):
+                        key = control["preference"]
+                        keys = [(key, (control.get("preferenceCharacterId") or "") if key == "characterVolume" else None)]
+                    if not any(tuple(key) in preference_values for key in keys): continue
+                    if vn_ui_property_control(component_id, property) is not None: affected.add((component_id, property))
         # Changing the asset must also validate a retained parameter skin,
         # even when the batch never writes that parameter itself.
         for component_id, property in tuple(affected):
@@ -143,8 +219,11 @@ export function createUiPropertyControlRuntime(project: Project): string {
         for component_id, property in affected:
             control = vn_ui_property_control(component_id, property)
             if control is not None:
-                value = vn_ui_property_control_raw(component_id, property, control, parameter_values, local_values)
-                previous = vn_ui_property_control_source_value(control)
+                if control.get("stack"):
+                    previous, value = vn_ui_property_stack_validate_change(component_id, property, control, parameter_values, local_values, preference_values)
+                else:
+                    value = vn_ui_property_control_raw(component_id, property, control, parameter_values, local_values, preference_values=preference_values)
+                    previous = vn_ui_property_control_source_value(control)
             else:
                 value = local_values[component_id, property]
                 previous = vn_ui_get(component_id, property)
@@ -159,7 +238,7 @@ export function createUiPropertyControlRuntime(project: Project): string {
             # Native state/version checks still run, while membership reads
             # the complete candidate asset instead of the old live source.
             if validate_media: vn_ui_spine_validate_change(component_id, property, "" if property == "spineSkin" else value)
-            if property == "spineSkin" and value:
+            if property == "spineSkin" and value and not (control and control.get("stack")):
                 asset = vn_spine_assets.get(vn_ui_property_candidate(component_id, "spineAsset", parameter_values, local_values))
                 if not asset or value not in asset["spine"]["skins"]:
                     raise Exception("当前骨骼素材没有所选皮肤；空值表示默认皮肤。")
@@ -171,11 +250,17 @@ export function createUiPropertyControlRuntime(project: Project): string {
             if not info: continue
             properties = {prop for identity, prop in affected if identity == component_id}
             if info.get("range") and properties.intersection(vn_ui_control_range_fields):
-                vn_ui_control_validate_range(component_id, vn_ui_control_range(component_id, parameter_values=parameter_values, local_values=local_values))
+                if any((vn_ui_property_control(component_id, prop) or {}).get("stack") for prop in vn_ui_control_range_fields):
+                    for owner in vn_ui_property_stack_owners(component_id, {"ownerScoped": True}):
+                        vn_ui_control_validate_range(component_id, vn_ui_control_range(component_id, parameter_values=parameter_values, local_values=local_values, owner=owner, strict="available", preference_values=preference_values))
+                else: vn_ui_control_validate_range(component_id, vn_ui_control_range(component_id, parameter_values=parameter_values, local_values=local_values))
             if properties.intersection((info["primary"], "maxLength")):
                 control = vn_ui_property_control(component_id, info["primary"])
                 if control is not None:
-                    vn_ui_property_control_read(component_id, info["primary"], control, parameter_values, local_values)
+                    if control.get("stack"):
+                        if (component_id, info["primary"]) not in affected:
+                            vn_ui_property_stack_validate_change(component_id, info["primary"], control, parameter_values, local_values, preference_values)
+                    else: vn_ui_property_control_read(component_id, info["primary"], control, parameter_values, local_values)
                 elif strict_controls:
                     value = vn_ui_property_candidate(component_id, info["primary"], parameter_values, local_values)
                     if not vn_ui_control_valid_value(component_id, value, source_read=True, parameter_values=parameter_values, local_values=local_values):

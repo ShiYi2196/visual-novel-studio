@@ -48,7 +48,7 @@ export function uiBehaviorDefinitionProblem(graph: BlueprintGraph): string | und
 }
 
 export function isUiBehaviorDefinition(graph: BlueprintGraph | undefined): boolean {
-  return !!graph?.componentDefinition && graph.kind === 'function' && !graph.native && !graph.uiPageId && !graph.uiInstanceId && !isTimelineResource(graph);
+  return !!graph?.componentDefinition && !graph.actionModule && graph.kind === 'function' && !graph.native && !graph.uiPageId && !graph.uiInstanceId && !isTimelineResource(graph);
 }
 
 export function uiBehaviorDefinitions(project: Project): BlueprintGraph[] {
@@ -80,6 +80,7 @@ export function setUiBehaviorDefinition(project: Project, graphId: string, enabl
     graph.componentDefinition ??= { version: 1 };
     requireProjectFormat(project, graph.componentDefinition.version === 2 ? componentV2ProjectFormat : uiBehaviorProjectFormat);
   } else if (graph.componentDefinition) {
+    if (graph.actionModule) throw new Error('按钮动作模块使用此组件定义，不能取消。');
     if (uiContentMatches(project, host => !!host.scriptBehaviors?.some(instance => instance.definition && instance.graphId === graphId))
       || project.minigames.some(minigame => minigame.stageObjects?.some(object => object.components.some(instance => instance.graphId === graphId)))) throw new Error('页面、舞台对象、预制体或可恢复的扩展记录仍有挂载实例，不能取消该定义。');
     if (Object.keys(graph.componentDefinition.targets ?? {}).length || Object.keys(graph.componentDefinition.routes ?? {}).length) throw new Error('请先移除该定义的目标类型和页面功能，再取消定义。');

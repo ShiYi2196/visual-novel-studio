@@ -43,7 +43,7 @@ export const uiBehaviorImplementation = (graph: BlueprintGraph) => graph.script 
 
 export function uiBehaviorInstanceDisplay(instance: UiScriptBehavior, resource?: BlueprintGraph) {
   const legacy = !instance.definition;
-  const graph = resource && (legacy ? resource.kind === 'function' && !resource.native && resource.script : isUiBehaviorDefinition(resource)) ? resource : undefined;
+  const graph = resource && !resource.actionModule && (legacy ? resource.kind === 'function' && !resource.native && resource.script : isUiBehaviorDefinition(resource)) ? resource : undefined;
   const resourceName = graph?.name ?? (legacy ? '缺失的脚本' : '缺失的组件定义');
   const name = !legacy && instance.name?.trim() || resourceName;
   return { legacy, graph, resourceName, name, label: name === resourceName ? name : `${name}（${resourceName}）`, type: legacy ? '旧版脚本挂载' : graph ? uiBehaviorImplementation(graph) : '缺失的组件定义' };

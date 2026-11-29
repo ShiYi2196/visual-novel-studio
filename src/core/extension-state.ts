@@ -3,6 +3,8 @@ import { assetSchema, blueprintGraphSchema, blueprintVariableSchema, customUiPag
 import { builtinUiPages, type BuiltinUiPage } from './ui-page-catalog';
 import { extensionThemeAssetKinds, extensionThemeSlots, matchesThemeAsset, validThemeNumber } from './extension-theme';
 import { gamePresetSchema } from './game-preset-schema';
+import { customUiAnimationPresetSchema } from './ui-animation-preset-schema';
+import { uiClickPlanSchema } from './ui-interaction-stack-schema';
 
 const safeKey = (key: string) => !['__proto__', 'prototype', 'constructor'].includes(key);
 export const packageIdSchema = z.string().max(80).regex(/^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/).refine(safeKey);
@@ -34,6 +36,8 @@ const provided = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('component'), id: projectId, name }),
   z.strictObject({ kind: z.literal('prefab'), id: projectId, name }),
   z.strictObject({ kind: z.literal('flowStyle'), id: projectId, name }),
+  z.strictObject({ kind: z.literal('animationPreset'), id: projectId, name }),
+  z.strictObject({ kind: z.literal('clickPlan'), id: projectId, name }),
   z.strictObject({ kind: z.literal('gamePreset'), id: projectId, name }),
   z.strictObject({ kind: z.literal('theme'), id: localExtensionId, name, slot: themeSlot }),
 ]);
@@ -116,6 +120,8 @@ const managedResource = z.discriminatedUnion('kind', [
   z.strictObject({ ...entry, kind: z.literal('asset'), baseline: z.lazy(() => assetSchema) }),
   z.strictObject({ ...entry, kind: z.literal('theme'), slot: themeSlot, baseline: themeSetting, local: themeSetting.optional(), previous: themeSetting.optional() }),
   z.strictObject({ ...entry, kind: z.literal('flowStyle'), baseline: storedFlowStyle }),
+  z.strictObject({ ...entry, kind: z.literal('animationPreset'), baseline: customUiAnimationPresetSchema }),
+  z.strictObject({ ...entry, kind: z.literal('clickPlan'), baseline: uiClickPlanSchema }),
   z.strictObject({ ...entry, kind: z.literal('gamePreset'), baseline: gamePresetSchema }),
   z.strictObject({ ...entry, kind: z.literal('gamePage'), baseline: extensionGamePageSchema }),
 ]);
@@ -143,7 +149,7 @@ export type InstalledExtension = z.infer<typeof installed>;
 const positions = z.array(z.number().int().nonnegative()).max(4096);
 const adoption = z.strictObject({
   packageId: packageIdSchema, resourceId: localExtensionId, schemeId: projectId, slot,
-  interfaceChanges: z.strictObject({ inputs: z.array(projectId).max(128), outputs: z.array(projectId).max(32), created: z.boolean().optional() }).optional(),
+  interfaceChanges: z.strictObject({ inputs: z.array(projectId).max(128), outputs: z.array(projectId).max(32), dialogActions: z.literal(true).optional(), created: z.boolean().optional() }).optional(),
   // What the scheme itself held for this page, and for a derived scheme what it showed with inheritance applied.
   previous: z.strictObject({ components, positions, maskedIds: z.array(projectId).max(4096), settings: settings.optional(), effective: page.optional(), prefabInstances: prefabInstances.optional(),
     // The scheme's own logic for the page exactly as it was, with where its graphs and animations sat among the work's.
@@ -174,6 +180,7 @@ export const projectExtensionsSchema = z.strictObject({
       const held = item.resources.find(resource => resource.id === offered.id);
       const componentGraph = offered.kind === 'component' && held?.kind === 'blueprint' && !!held.baseline.componentDefinition;
       if (!componentGraph && (held?.kind !== offered.kind || held.kind === 'theme' && offered.kind === 'theme' && held.slot !== offered.slot)) issue('扩展提供的内容缺少对应的资源记录。');
+      if (offered.kind === 'clickPlan' && held?.kind === 'clickPlan' && held.baseline.reusable !== true) issue('扩展清单只能直接提供可重复使用的点击步骤预设。');
     }
     for (const resource of item.resources) {
       const presetPageId = resource.kind === 'gamePreset' ? resource.baseline.pageId : undefined;
@@ -192,6 +199,7 @@ export const projectExtensionsSchema = z.strictObject({
     const { previous } = item, held = previous.logic;
     const owned = item.interfaceChanges, source = state.installed.find(entry => entry.id === item.packageId)?.resources.find(resource => resource.kind === 'page' && resource.id === item.resourceId);
     if (owned && (!unique([...owned.inputs, ...owned.outputs]) || source?.kind !== 'page' || (['inputs', 'outputs'] as const).some(direction => owned[direction].some(id => !(source.local ?? source.baseline).pageInterface?.[direction].some(parameter => parameter.id === id))))) issue('扩展页面新增接口的来源记录不一致。');
+    if (owned?.dialogActions && (source?.kind !== 'page' || !(source.local ?? source.baseline).pageInterface?.dialogActions?.length)) issue('扩展页面弹窗动作的来源记录不一致。');
     if (item.slot !== 'say' && (previous.settings?.stageViewport !== undefined || previous.effective?.settings.stageViewport !== undefined)) issue('演出区域只能保存在对话页的还原记录。');
     if (previous.positions.length !== previous.components.length || [...previous.components, ...(previous.effective?.components ?? [])].some(control => control.page !== item.slot)
       || held && (held.graphPositions.length !== held.graphs.length || held.animationPositions.length !== held.animations.length || !logicBelongs(held, item.slot, item.schemeId))

@@ -3,7 +3,9 @@ import { gameAssetPolicy } from './game-asset-policy';
 import { gamePresetCall, gamePresetProblem } from './game-presets';
 import { uiSpineSpeedProblem } from './ui-spine';
 import { uiControlDefinition, uiControlRangeProblem } from './ui-control-properties';
-import { uiPropertyControlProblems } from './ui-property-control';
+import { uiPropertyControlProblem } from './ui-property-control';
+import { uiClickStepsMount } from './ui-click-steps';
+import { uiInteractionDiagnostics } from './ui-interaction-diagnostics';
 import { uiPropertyControlDesignSnapshot } from './ui-property-control-snapshot';
 import { projectGraphs } from './project-resources';
 import { uiHierarchyProblems } from './ui-hierarchy';
@@ -494,6 +496,7 @@ export function validatePlaybackProject(project: Project): Diagnostic[] {
   for (const item of [...project.chapters, ...project.scenes, ...project.nodes]) if (item.flowchart?.styleId && !project.ui.flowStyles?.some(s => s.id === item.flowchart?.styleId)) add('流程图样式已不存在：' + item.name, project.nodes.some(n => n.id === item.id) ? item.id : undefined);
   const schemes = new Map<string | undefined, UiComponent[]>([[undefined, project.ui.components]]);
   for (const instance of project.ui.instances ?? []) schemes.set(instance.id, effectiveUiComponents({ ...project.ui, activeInstanceId: instance.id }));
+  out.push(...uiInteractionDiagnostics(project, schemes));
   const interfaces = [...schemes.values(), ...project.ui.customPages.map(p => p.components)];
   for (const components of interfaces) for (const problem of uiHierarchyProblems(components)) add('界面子对象：' + problem.message);
   for (const components of interfaces) for (const problem of uiPageMediaProblems(components)) add(problem.message);
@@ -511,6 +514,8 @@ export function validatePlaybackProject(project: Project): Diagnostic[] {
     for (const component of components) {
       if (component.scriptBehaviors?.some(behavior => behavior.event === 'click')) mountedPages.add(component.page);
       if (component.kind !== 'button' || component.action || component.events?.beforeClick || component.recordAction && !uiRecordActionProblem(components, component)) continue;
+      const steps = uiClickStepsMount(component);
+      if (steps && steps.enabled !== false) continue;
       if (component.clickMode !== 'replace' && (component.events?.onClick || clickEvents.get(component.id)?.some(({ graph, node }) => uiGraphOnPage(scoped, graph, customPageId ?? 'ui:' + component.page) && uiEventInActiveInstance(scoped, node)))) continue;
       unbound.add(component);
     }
@@ -571,7 +576,10 @@ export function validatePlaybackProject(project: Project): Diagnostic[] {
     for (const id of [c.slider?.trackId, c.slider?.fillId, c.selector?.popupBackgroundId, c.selector?.arrowId]) if (id) asset(id, 'image');
     if (c.preferenceCharacterId && !characters.has(c.preferenceCharacterId)) add('玩家设置引用的配音角色不存在。');
     if (c.parameterId && !variables.has(c.parameterId)) add('控件绑定的参数已不存在，请在组件设置中重新选择。');
-    for (const problem of uiPropertyControlProblems(project, c)) out.push({ severity: 'error', code: 'ui.property-control.source', message: problem.message, help: '右键属性名称，重新选择关联参数或恢复默认设置；原默认值与关联记录均已保留。' });
+    for (const [property, control] of Object.entries(c.propertyControls ?? {})) if (!control.stack) {
+      const problem = uiPropertyControlProblem(project, c, property, control);
+      if (problem) out.push({ severity: 'error', code: 'ui.property-control.source', message: problem, help: '右键属性名称，重新选择关联参数或恢复默认设置；原默认值与关联记录均已保留。' });
+    }
     { const problem = uiAssetBindingProblem(project, c); if (problem) add(problem); }
     if (c.parameterId && variables.get(c.parameterId)?.type === 'asset') add(`设置控件不能绑定${parameterTypeName(variables.get(c.parameterId)!)}参数“${variables.get(c.parameterId)!.name}”，请在组件设置中重新选择。`);
     if (c.controlRange || ['preference', 'preferenceChoice'].includes(c.kind)) {

@@ -147,9 +147,9 @@ label vn_confirm_prompt(message, page_id="ui:messageBox", inputs=None):
     return _return if inputs is not None else (isinstance(_return, dict) and _return.get("confirmed", False))
 
 screen vn_preference_slider(key, character_id, caption, width, height, font_size, text_color, font, options, identity, parameter_id=None, component_id=None, layout_rows=None):
-    $ screen_available = vn_ui_control_available(component_id, layout_rows)
     $ page_key = vn_ui_control_event_key(component_id)
-    $ options = vn_ui_slider_options(component_id, options)
+    $ screen_available = page_key is not False and vn_ui_control_available(component_id, layout_rows, vn_ui_control_key_get(page_key))
+    $ options = vn_ui_slider_options(component_id, options, vn_ui_control_key_get(page_key))
     $ title_height = min(int(height * 0.45), 32) if options.get("showLabel", True) else 0
     $ readout_width = int(width * ${volumeReadoutFraction}) if component_id and options.get("showPercentage") else 0
     $ readout_gap = min(${volumeReadoutLayout.gap}, max(0, width - readout_width - ${volumeReadoutLayout.minTrack})) if readout_width else 0
@@ -161,7 +161,7 @@ screen vn_preference_slider(key, character_id, caption, width, height, font_size
     $ bar_y = title_height + int((height - title_height - thumb_height) / 2)
     $ thumb = options.get("thumb") or {}
     if component_id:
-        $ sampled_value, ratio = vn_ui_slider_sample(component_id)
+        $ sampled_value, ratio = vn_ui_slider_sample(component_id, vn_ui_control_key_owner(page_key))
     else:
         $ ratio = vn_parameter_ratio(parameter_id) if parameter_id else vn_preference_ratio(key, character_id)
     $ ratio = 1.0 - ratio if options.get("reverse", False) else ratio
@@ -205,13 +205,15 @@ screen vn_preference_slider(key, character_id, caption, width, height, font_size
             text readout substitute False id (identity + "_percentage") font font size readout_size color text_color xpos (track_width + readout_gap) xsize readout_width text_align 1.0 ycenter (title_height + (height - title_height) // 2)
 
 screen vn_preference_choice(key, character_id, options, skin, x, y, width, height, font_size, text_color, surface, font, identity, component_id=None, layout_rows=None):
-    $ screen_available = vn_ui_control_available(component_id, layout_rows)
-    $ caption = vn_ui_control_property(component_id, "optionLabel") or str(vn_ui_control_get(component_id)) if component_id else vn_preference_caption(key, character_id, options["options"])
+    $ page_key = vn_ui_control_event_key(component_id)
+    $ owner = vn_ui_control_key_owner(page_key)
+    $ screen_available = page_key is not False and vn_ui_control_available(component_id, layout_rows, vn_ui_control_owner_get(owner))
+    $ caption = vn_ui_control_property(component_id, "optionLabel", owner) or str(vn_ui_control_get(component_id, owner=owner)) if component_id else vn_preference_caption(key, character_id, options["options"])
     vn_skin_button:
         id (identity + "_choice")
         alt caption
-        action Function(vn_ui_control_show_popup, key=key, character_id=character_id, options=options, x=x, y=y, width=width, button_height=height, font_size=font_size, text_color=text_color, surface=surface, font=font, component_id=component_id)
-        sensitive ((not component_id or bool(vn_ui_control_options(component_id))) and screen_available and (True if component_id and vn_ui_property_control(component_id, vn_ui_controls[component_id]["primary"]) is not None else (not _preferences.fullscreen and renpy.get_renderer_info().get("resizable", False)) if key == "windowSize" else VnSetPreference(key, vn_preference_get(key, character_id), character_id, component_id).get_sensitive(screen_available)))
+        action Function(vn_ui_control_show_popup, key=key, character_id=character_id, options=options, x=x, y=y, width=width, button_height=height, font_size=font_size, text_color=text_color, surface=surface, font=font, component_id=component_id, page_key=page_key)
+        sensitive ((not component_id or bool(vn_ui_control_options(component_id))) and screen_available and (True if component_id and vn_ui_property_control(component_id, vn_ui_controls[component_id]["primary"], vn_ui_control_owner_get(owner)) is not None else (not _preferences.fullscreen and renpy.get_renderer_info().get("resizable", False)) if key == "windowSize" else VnSetPreference(key, vn_preference_get(key, character_id), character_id, component_id).get_sensitive(screen_available, vn_ui_control_owner_get(owner))))
         xysize (width, height)
         padding (8, 2)
         background vn_ui_surface(skin, "idle", width, height, surface)
@@ -229,11 +231,11 @@ screen vn_preference_choice(key, character_id, options, skin, x, y, width, heigh
 screen vn_preference_popup(key, character_id, options, x, y, width, button_height, font_size, text_color, surface, font, component_id=None, source_task=None):
     modal True
     zorder 180
-    $ source_available = not component_id or (component_id in vn_ui_controls and vn_ui_controls[component_id].get("choice") and source_task is not None and vn_bp_task_alive(source_task) and vn_ui_control_available(component_id))
+    $ source_available = not component_id or (vn_ui_controls.get(component_id, {}).get("choice") and vn_ui_control_option_scope_available(component_id, source_task))
     # Re-anchor the standard popup to the current transformed screen bounds,
     # including a source moved by a background layout animation while it is open.
     if component_id and source_available:
-        $ x, y, width, button_height = tuple(int(round(value)) for value in vn_ui_layout_row(component_id)["bounds"])
+        $ x, y, width, button_height = tuple(int(round(value)) for value in vn_ui_layout_row(component_id, vn_ui_control_key_get(vn_ui_control_option_scope_key(source_task)))["bounds"])
     $ choice_options = (vn_ui_control_options(component_id) if source_available else []) if component_id else options["options"]
     $ options_key = vn_ui_control_options_key(component_id) if component_id and source_available else None
     $ item_height = max(5, int(options.get("itemHeight", 40)))

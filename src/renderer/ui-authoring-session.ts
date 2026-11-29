@@ -2,6 +2,7 @@ import type { TimelineVisit } from '../core/timeline-navigation';
 import type { BlueprintFocus } from './BlueprintGraphEditor';
 import type { BlueprintCanvasLocation } from './blueprint-navigation';
 import type { UiAnimationFocus } from './ui-animation-editor-focus';
+import type { UiPageSectionFocus } from './UiEventSidebar';
 
 export interface UiAuthoringSession {
   graphId?: string;
@@ -20,6 +21,7 @@ export interface UiAuthoringSession {
   preferences: { autoConnect: boolean; environmentOnly: boolean };
   handledFocus?: BlueprintFocus;
   handledAnimationFocus?: UiAnimationFocus;
+  handledPageSectionRequest?: UiPageSectionFocus;
 }
 export function createUiAuthoringSession(): UiAuthoringSession {
   return { timelineVisits: [], graphs: new Map(), query: '', moduleLibrary: { expanded: false, query: '' }, sidebar: { directoryScroll: { current: 0 }, detailScroll: new Map(), drafts: new Map(), graphDetails: new Map() }, preferences: { autoConnect: true, environmentOnly: true } };

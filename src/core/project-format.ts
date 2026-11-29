@@ -4,6 +4,8 @@ import type { ProjectExtensions } from './extension-state';
 import type { BlueprintGraph, BlueprintNode, Character, EffectDefinition, MinigameDefinition, Scene, StageAction, StoryNode, UiAnimationClip, UiComponent, UiPageInterface, UiPageSettings, UiPrefab, UiPrefabInstance, UiTheme, Variable } from './model';
 import type { GameFlow } from './game-flow-schema';
 import { defaultConfirmationPageId } from './ui-confirmation-schema';
+import { uiClickStepsBuiltinType, uiInteractionNodeTypes } from './ui-interaction-stack-schema';
+import type { UiPageCancellation } from './ui-page-cancellation-schema';
 import { actionHasActorMotion, characterHasActorMotion, nodeHasActorMotion } from './actor-motion-format';
 import type { GamePreset } from './game-preset-schema';
 import { usesExtendedGamePresetLayout } from './game-preset-layout';
@@ -22,8 +24,10 @@ export const uiPageMediaProjectFormat = 20;
 export const uiPolishProjectFormat = 21;
 export const uiConfirmationProjectFormat = 22;
 export const componentV2ProjectFormat = 23;
-export const latestProjectFormat = componentV2ProjectFormat;
-export const projectFormatVersion = z.literal([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, uiControllerProjectFormat, uiControllerReuseProjectFormat, uiStageDisplayProjectFormat, uiCaptionProjectFormat, uiBehaviorProjectFormat, authorWorkflowProjectFormat, uiPageMediaProjectFormat, uiPolishProjectFormat, uiConfirmationProjectFormat, componentV2ProjectFormat]);
+export const uiAnimationPresetProjectFormat = 24;
+export const uiInteractionProjectFormat = 25;
+export const latestProjectFormat = uiInteractionProjectFormat;
+export const projectFormatVersion = z.literal([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, uiControllerProjectFormat, uiControllerReuseProjectFormat, uiStageDisplayProjectFormat, uiCaptionProjectFormat, uiBehaviorProjectFormat, authorWorkflowProjectFormat, uiPageMediaProjectFormat, uiPolishProjectFormat, uiConfirmationProjectFormat, componentV2ProjectFormat, uiAnimationPresetProjectFormat, uiInteractionProjectFormat]);
 export type ProjectFormatVersion = z.infer<typeof projectFormatVersion>;
 export const uiTemplateVersionMessage = '此工程使用了控件模板或可装卸组件，需要工程格式 2。请在支持该格式的编辑器中保存。';
 export const iconScaleVersionMessage = '此工程的游戏图标缩放超出 10%～200%，需要工程格式 3。请在支持该格式的编辑器中保存。';
@@ -36,7 +40,7 @@ export const uiControllerReuseVersionMessage = '此作品使用了待接控制�
 export const uiStageDisplayVersionMessage = '此作品使用了演出显示组件或联动槽位，需要工程格式 16。请使用支持该格式的编辑器。';
 
 type ProjectContent = {
-  ui: Pick<UiTheme, 'pages' | 'instances' | 'prefabs' | 'prefabInstances'> & Partial<Pick<UiTheme, 'components' | 'customPages' | 'confirmation' | 'animations' | 'pageInterfaces'>>;
+  ui: Pick<UiTheme, 'pages' | 'instances' | 'prefabs' | 'prefabInstances' | 'animationPresets' | 'clickPlans'> & Partial<Pick<UiTheme, 'components' | 'customPages' | 'confirmation' | 'animations' | 'pageInterfaces'>>;
   gameFlow?: GameFlow;
   extensions?: ProjectExtensions;
   blueprints?: BlueprintGraph[];
@@ -108,6 +112,8 @@ export function usesAuthorWorkflows(project: ProjectContent, before?: ProjectCon
 }
 
 export function withAuthorWorkflowFormat<T extends ProjectContent & { schemaVersion: ProjectFormatVersion }>(project: T, before?: T): T {
+  if (project.schemaVersion < uiInteractionProjectFormat && project !== before && usesUiInteractionFeatures(project, before)) return { ...project, schemaVersion: uiInteractionProjectFormat };
+  if (project.schemaVersion < uiAnimationPresetProjectFormat && project !== before && usesUiAnimationPresetFeatures(project, before)) return { ...project, schemaVersion: uiAnimationPresetProjectFormat };
   if (project.schemaVersion < componentV2ProjectFormat && project !== before && usesComponentV2Features(project)) return { ...project, schemaVersion: componentV2ProjectFormat };
   if (project.schemaVersion < uiConfirmationProjectFormat && project !== before) {
     const changed = <Key extends keyof ProjectContent>(key: Key): ProjectContent[Key] | undefined => project[key] !== before?.[key] ? project[key] : undefined;
@@ -221,7 +227,59 @@ export function usesComponentV2Features(project: ProjectContent): boolean {
       || input.source === 'constant' && typeof input.value === 'object')), { graph: graphUses });
 }
 
+const hasCancellation = (page?: { cancellation?: UiPageCancellation }) => page?.cancellation?.escape !== undefined || page?.cancellation?.backdrop !== undefined;
+const hasPresetGraph = (graph: BlueprintGraph) => graph.nodes.some(node => node.type === 'playUiAnimationPreset');
+const hasPresetPrefab = (prefab: UiPrefab) => prefab.graphs.some(hasPresetGraph);
+const hasPresetSnapshot = (page?: { settings?: UiPageSettings; logic?: { graphs: BlueprintGraph[] }; prefabInstances?: UiPrefabInstance[] }) =>
+  !!page && (hasCancellation(page.settings) || !!page.logic?.graphs.some(hasPresetGraph) || !!page.prefabInstances?.some(instance => hasPresetPrefab(instance.baseline)));
+
+export function usesUiAnimationPresetFeatures(project: ProjectContent, before?: ProjectContent): boolean {
+  if (project.blueprints !== before?.blueprints && project.blueprints?.some(hasPresetGraph) || project.timelinePresets !== before?.timelinePresets && project.timelinePresets?.some(hasPresetGraph)) return true;
+  const { ui, extensions } = project;
+  const priorUi = before?.ui;
+  if (ui !== priorUi && (ui.animationPresets?.length || ui.pages !== priorUi?.pages && Object.values(ui.pages ?? {}).some(hasCancellation)
+    || ui.instances !== priorUi?.instances && ui.instances?.some(instance => Object.values(instance.pages ?? {}).some(hasCancellation))
+    || ui.customPages !== priorUi?.customPages && ui.customPages?.some(hasCancellation)
+    || ui.prefabs !== priorUi?.prefabs && ui.prefabs?.some(hasPresetPrefab)
+    || ui.prefabInstances !== priorUi?.prefabInstances && ui.prefabInstances?.some(instance => hasPresetPrefab(instance.baseline)))) return true;
+  if (!extensions || extensions === before?.extensions) return false;
+  return extensions.installed.some(item => item.development?.release.provides.some(resource => resource.kind === 'animationPreset') || item.resources.some(resource => resource.kind === 'animationPreset' || resource.kind === 'blueprint' && hasPresetGraph(resource.baseline)
+    || resource.kind === 'page' && (hasPresetSnapshot(resource.baseline) || hasPresetSnapshot(resource.local))
+    || resource.kind === 'gamePage' && (hasPresetSnapshot(resource.baseline) || hasCancellation(resource.baseline.page))
+    || resource.kind === 'prefab' && hasPresetPrefab(resource.baseline)))
+    || extensions.adoptions.some(item => hasPresetSnapshot(item.previous) || hasPresetSnapshot(item.previous.effective));
+}
+
+const interactionNodes = new Set<string>(uiInteractionNodeTypes);
+const hasInteractionGraph = (graph: BlueprintGraph) => !!graph.actionModule || graph.nodes.some(node => interactionNodes.has(node.type));
+const hasInteractionComponent = (component: UiComponent) => !!component.scriptBehaviors?.some(mount => mount.builtin?.type === uiClickStepsBuiltinType)
+  || !!component.propertyControls && Object.values(component.propertyControls).some(control => !!control.stack);
+const hasDialogActions = (definition?: UiPageInterface) => !!definition?.dialogActions?.length;
+const isClickPlanResource = (resource: { kind: string }) => resource.kind === 'clickPlan';
+
+export function usesUiInteractionFeatures(project: ProjectContent, before?: ProjectContent): boolean {
+  const { ui, extensions } = project, prior = before?.ui;
+  if (ui.clickPlans !== prior?.clickPlans && ui.clickPlans?.length || ui.pageInterfaces !== prior?.pageInterfaces && Object.values(ui.pageInterfaces ?? {}).some(hasDialogActions)
+    || ui.confirmation !== prior?.confirmation && Object.values(ui.confirmation?.routes ?? {}).some(route => route?.when || route?.acceptActionId || route?.inputs && Object.keys(route.inputs).length)) return true;
+  const changedExtensions = extensions !== before?.extensions ? extensions : undefined;
+  if (changedExtensions && (changedExtensions.installed.some(item => item.manifest.provides.some(isClickPlanResource) || item.development?.release.provides.some(isClickPlanResource)
+    || item.resources.some(resource => isClickPlanResource(resource) || resource.kind === 'page' && (hasDialogActions(resource.baseline.pageInterface) || hasDialogActions(resource.local?.pageInterface))
+      || resource.kind === 'gamePage' && hasDialogActions(resource.baseline.pageInterface))) || changedExtensions.adoptions.some(item => hasDialogActions(item.previous.effective?.pageInterface)))) return true;
+  if (ui === prior && project.blueprints === before?.blueprints && project.timelinePresets === before?.timelinePresets && !changedExtensions) return false;
+  return uiContentMatches({
+    ui: {
+      components: ui.components !== prior?.components ? ui.components : undefined, customPages: ui.customPages !== prior?.customPages ? ui.customPages : undefined,
+      instances: ui.instances !== prior?.instances ? ui.instances : undefined, prefabs: ui.prefabs !== prior?.prefabs ? ui.prefabs : undefined,
+      prefabInstances: ui.prefabInstances !== prior?.prefabInstances ? ui.prefabInstances : undefined,
+    },
+    extensions: changedExtensions, blueprints: project.blueprints !== before?.blueprints ? project.blueprints : undefined,
+    timelinePresets: project.timelinePresets !== before?.timelinePresets ? project.timelinePresets : undefined,
+  }, hasInteractionComponent, { graph: hasInteractionGraph });
+}
+
 export function pageAndBindingFormat(project: ProjectContent): ProjectFormatVersion {
+  if (usesUiInteractionFeatures(project)) return uiInteractionProjectFormat;
+  if (usesUiAnimationPresetFeatures(project)) return uiAnimationPresetProjectFormat;
   if (usesComponentV2Features(project)) return componentV2ProjectFormat;
   if (usesUiConfirmationFeatures(project)) return uiConfirmationProjectFormat;
   if (usesUiPolishFeatures(project)) return uiPolishProjectFormat;
@@ -266,6 +324,8 @@ export function pageAndBindingFormat(project: ProjectContent): ProjectFormatVers
 export function projectContentVersionProblem(project: ProjectContent & { schemaVersion: ProjectFormatVersion }): string | undefined {
   const minimum = pageAndBindingFormat(project);
   if (project.schemaVersion >= minimum) return;
+  if (minimum === uiInteractionProjectFormat) return '此作品使用了按钮步骤、动态属性来源、动作模块或多结果弹窗，需要工程格式 25。请使用支持该格式的编辑器。';
+  if (minimum === uiAnimationPresetProjectFormat) return '此作品使用了通用界面动画预设或页面取消方式覆盖，需要工程格式 24。请使用支持该格式的编辑器。';
   if (minimum === componentV2ProjectFormat) return '此作品使用了第二版组件、多事件、实例状态或舞台对象试点，需要工程格式 23。请使用支持该格式的编辑器。';
   if (minimum === uiConfirmationProjectFormat) return '此作品使用了自定义确认框、界面变换或组件显隐与启停，需要工程格式 22。请使用支持该格式的编辑器。';
   if (minimum === uiPolishProjectFormat) return '此作品使用了页面交互音效、可视化页面接线节点或扩展玩法填写页，需要工程格式 21。请使用支持该格式的编辑器。';
@@ -318,6 +378,8 @@ export function checkProjectFormatError(error: unknown) {
   if (!(error instanceof z.ZodError)) return;
   for (const issue of error.issues) {
     const path = issue.path;
+    if (path.some(key => ['clickPlans', 'stack', 'dialogActions', 'actionModule', 'acceptActionId'].includes(String(key))) || path.includes('confirmation') && path.some(key => key === 'inputs' || key === 'when')) throw new UnsupportedProjectFormatError(`按钮步骤、属性来源或弹窗接口无效或暂不支持（${path.join('.')}），原文件和备份保持不变。`);
+    if (path.some(key => key === 'animationPresets' || key === 'cancellation')) throw new UnsupportedProjectFormatError(`通用界面动画预设或页面取消配置无效或暂不支持（${path.join('.')}），原文件和备份保持不变。`);
     if (path.some(key => ['confirmBeforeClick', 'confirmation', 'dialogMotion', 'transformInput'].includes(String(key))) || path.includes('pageInterfaces') && path.includes('defaultValue') || path.includes('components') && ['active', 'visible'].includes(String(path.at(-1))) && typeof path.at(-2) === 'number') throw new UnsupportedProjectFormatError(`确认框、界面变换或组件状态配置无效或暂不支持（${path.join('.')}），原文件和备份保持不变。`);
     if (path.includes('pageAudio') || path.includes('dialogueIndicator') || path.includes('pageSound')) throw new UnsupportedProjectFormatError(`页面媒体组件配置无效或暂不支持（${path.join('.')}），原文件和备份保持不变。`);
     if (path.some(key => ['gamePresets', 'presetInputs', 'presetOutputs', 'actorMotion', 'actorExitMotion', 'actorMotions', 'defaultActorMotions'].includes(String(key)))) throw new UnsupportedProjectFormatError(`玩法预设或角色动画记录无效或暂不兼容（${path.join('.')}），原文件和备份保持不变。`);

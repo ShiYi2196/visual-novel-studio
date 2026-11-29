@@ -1,7 +1,7 @@
 import { allUiComponents, type Project } from './model';
 import type { ExtensionCredit, ExtensionOrigin, ExtensionPageContent, ExtensionPageSlot, InstalledExtension, ManagedExtensionResource, ProjectExtensions } from './extension-state';
 import type { PackageResource } from './extension-package';
-import { visiblePage } from './extension-pages';
+import { pageSettings, visiblePage } from './extension-pages';
 import { projectGraphs } from './project-resources';
 import { extensionThemeSlots, type ExtensionThemeSlot } from './extension-theme';
 import { builtinUiPages } from './ui-page-catalog';
@@ -43,17 +43,16 @@ function inheritedPageContributes(project: Project, lineage: string[], index: nu
   const identities = new Set(pageContentIdentities(content));
   if (pageContentIdentities(inherited).some(id => identities.has(id))) return true;
   const descendants = lineage.slice(0, index).map(id => project.ui.instances?.find(scheme => scheme.id === id));
+  const overrides = descendants.map(scheme => pageSettings(scheme?.pages?.[slot]));
   const inheritedControls = new Set(inherited.components.map(control => control.id));
-  if (descendants.every(scheme => !scheme?.components.some(control => control.page === slot)
-    && !Object.values(scheme?.pages?.[slot] ?? {}).some(value => value !== undefined)
+  if (descendants.every((scheme, index) => !scheme?.components.some(control => control.page === slot)
+    && !Object.keys(overrides[index]).length
     && !scheme?.hiddenComponentIds?.some(id => inheritedControls.has(id)))) return true;
-  const overrides = descendants.map(scheme => scheme?.pages?.[slot]);
   for (const key of Object.keys(inherited.settings) as (keyof typeof inherited.settings)[]) {
     if (key === 'layout' || inherited.settings[key] === undefined) continue;
-    if (key === 'appearance') {
-      const appearance = inherited.settings.appearance!;
-      if ((Object.keys(appearance) as (keyof typeof appearance)[]).some(field => appearance[field] !== undefined && !overrides.some(settings => settings?.appearance?.[field] !== undefined))) return true;
-    } else if (!overrides.some(settings => settings?.[key] !== undefined)) return true;
+    if (key === 'appearance' || key === 'cancellation') {
+      if (Object.keys(inherited.settings[key] ?? {}).some(field => !overrides.some(settings => Object.hasOwn(settings[key] ?? {}, field)))) return true;
+    } else if (!overrides.some(settings => settings[key] !== undefined)) return true;
   }
   const contract = project.ui.pageInterfaces?.['ui:' + slot];
   if (!contract) return false;
@@ -139,7 +138,7 @@ export function retainResourceOrigins(project: Project, resource: PackageResourc
 }
 
 export function shippedExtensionOrigins(project: Project): ExtensionOrigin[] {
-  const shipped = new Set([...project.assets, ...projectGraphs(project), ...allUiComponents(project), ...project.ui.customPages, ...(project.gamePresets ?? []), ...(project.ui.flowStyles ?? []), ...(project.ui.animations ?? [])].map(item => item.id));
+  const shipped = new Set([...project.assets, ...projectGraphs(project), ...allUiComponents(project), ...project.ui.customPages, ...(project.gamePresets ?? []), ...(project.ui.flowStyles ?? []), ...(project.ui.animations ?? []), ...(project.ui.animationPresets ?? []), ...(project.ui.clickPlans ?? [])].map(item => item.id));
   for (const instance of project.ui.prefabInstances ?? []) if (shipped.has(instance.rootId)) shipped.add(instance.prefabId);
   const sources: ExtensionOrigin[] = [];
   for (const record of project.extensions?.installed ?? []) for (const resource of record.resources) {

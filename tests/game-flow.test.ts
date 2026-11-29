@@ -29,7 +29,12 @@ test('new pages own only their internal events, while external calls expose resu
   assert.equal(events.nodes.some(n => n.type === 'showUiPage'), false);
   assert.equal(events.nodes.filter(n => n.type === 'eventClick').length, 1);
   const { titleObject, titleText, closeObject, closeInput, closeText } = defaultPageParts(page);
-  assert.deepEqual(page.components.filter(item => !item.objectId).map(item => item.id), [titleObject.id, closeObject.id]);
+  const background = page.components.find(item => item.objectRoot && item.name === '页面背景');
+  assert.ok(background);
+  assert.deepEqual(page.components.filter(item => !item.objectId).map(item => item.id), [titleObject.id, closeObject.id, background.id]);
+  assert.deepEqual([background.x, background.y, background.width, background.height, background.layer], [0, 0, 1, 1, -1]);
+  assert.equal(page.components.find(item => item.objectId === background.id && item.kind === 'image')?.style?.background, p.ui.background);
+  assert.equal(Object.hasOwn(page, 'background'), false);
   assert.equal(titleText.text, page.name);
   assert.equal(closeText.text, '关闭');
   assert.equal(closeInput.text, '');

@@ -4,7 +4,7 @@ import { blueprintNodeDefaults, createBlueprintGraph } from '../src/core/bluepri
 import { captureBlueprintFragment, parseBlueprintFragment, pasteBlueprintFragment, serializeBlueprintFragment } from '../src/core/blueprint-clipboard';
 import { blueprintUiPropertyPins, setBlueprintUiPropertyRows } from '../src/core/blueprint-ui-property-batch';
 import { buildExtension } from '../src/core/extension-authoring';
-import { createAuthoringProject, createProject, projectSchema, type BlueprintNode, type UiComponent } from '../src/core/model';
+import { createProject, projectSchema, type BlueprintNode, type UiComponent } from '../src/core/model';
 import { projectDraftSchema, projectRecoveryOptionsSchema } from '../src/core/project-draft-schema';
 import { pageAndBindingFormat, withAuthorWorkflowFormat } from '../src/core/project-format';
 import { mergeUiDraft } from '../src/core/ui-draft';
@@ -70,7 +70,7 @@ test('batch writes use the declared target property, not pin IDs, text values or
 });
 
 test('a package from a format-22 work requires only the features of its exported page', () => {
-  const author = createAuthoringProject(), component = notice(); author.ui.components.push(component);
+  const author = createProject('旧格式22作品', { confirmationLayout: true }), component = notice(); author.ui.components.push(component);
   (author.ui.pages ??= {}).main = { layout: 'custom' };
   const metadata = { id: 'test.selected-format', name: '导出内容判版', version: '1.0.0', author: '测试', license: 'CC0' };
   const exportMain = () => {

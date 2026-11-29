@@ -17,12 +17,16 @@ export function developmentSettingsFromSource(source: ExtensionSource) {
   const pages = source.manifest.provides.filter(item => item.kind === 'page');
   if (pages.some(item => item.scheme && item.scheme !== (source.project.ui.activeInstanceId ?? 'base')) || new Set(pages.map(item => item.slot)).size !== pages.length) return undefined;
   const components = source.manifest.provides.flatMap(item => item.kind === 'component' ? [item.id] : []);
+  const animationPresets = source.manifest.provides.flatMap(item => item.kind === 'animationPreset' ? [item.id] : []);
+  const clickPlans = source.manifest.provides.flatMap(item => item.kind === 'clickPlan' ? [item.id] : []);
   const selection: ExtensionSelection = {
     pages: pages.map(item => item.slot),
     blueprints: source.manifest.provides.flatMap(item => item.kind === 'blueprint' ? [item.id] : []),
     ...(components.length ? { components } : {}),
     themes: source.manifest.provides.flatMap(item => item.kind === 'theme' ? [item.slot] : []),
     flowStyles: source.manifest.provides.flatMap(item => item.kind === 'flowStyle' ? [item.id] : []),
+    ...(animationPresets.length ? { animationPresets } : {}),
+    ...(clickPlans.length ? { clickPlans } : {}),
     prefabs: source.manifest.provides.flatMap(item => item.kind === 'prefab' ? [item.id] : []),
     gamePresets: source.manifest.provides.flatMap(item => item.kind === 'gamePreset' ? [item.id] : []),
   };

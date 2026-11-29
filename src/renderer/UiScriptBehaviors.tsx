@@ -95,7 +95,7 @@ export function UiScriptBehaviors({ project, component, peers, pageId, commit, d
   const inactiveOwner = useMemo(() => uiInspectorInactiveSource(project, component, peers), [project, component, peers]);
   const definitions = useMemo(() => uiBehaviorDefinitions(project), [project]);
   const graphs = useMemo(() => new Map(projectGraphs(project).map(item => [item.id, item])), [project]);
-  const instances = attached.filter(instance => instance.builtin || instance.definition).map(instance => ({ instance, ...uiBehaviorInstanceDisplay(instance, graphs.get(instance.graphId)) }));
+  const instances = attached.filter(instance => instance.builtin ? uiBuiltinDescription(instance.builtin.type)?.editor.route !== 'buttonSteps' : instance.definition).map(instance => ({ instance, ...uiBehaviorInstanceDisplay(instance, graphs.get(instance.graphId)) }));
   const context = useMemo(() => uiBehaviorPageContext(project, peers, pageId), [project, peers, pageId]);
   const textTargets = useMemo(() => attached.some(item => { const graph = graphs.get(item.graphId); return graph && behaviorScriptTextWriteInputs(graph).size; }) ? context.textTargets() : undefined, [attached, context, graphs]);
   const problems = useMemo(() => uiScriptBehaviorProblems(project, component, peers), [project, component, peers]);

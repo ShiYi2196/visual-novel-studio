@@ -29,17 +29,26 @@ import { blueprintInputValue, blueprintScreens } from './blueprint';
 import { componentBlueprintPins } from './component-v2-blueprint';
 import { blueprintStaticInput, unknownBlueprintValue, type StaticValueContext } from './blueprint-static-values';
 import { extensionThemeNames, isMediaThemeSlot, matchesThemeAsset, readThemeSetting, themeSettingShape, validThemeNumber, type ExtensionThemeSlot, type ExtensionThemeValue } from './extension-theme';
-import { uiPrefabContext, uiPrefabProblems } from './ui-prefab';
+import { uiPrefabContext, uiPrefabPartReference, uiPrefabProblems } from './ui-prefab';
 import { behaviorScriptProblem } from './behavior-script';
 import { uiStageDisplayTransferProblems } from './ui-stage-display-transfer';
 import { confirmationPageInterface, confirmationPageProblem, defaultConfirmationPageId } from './ui-confirmation';
 import { confirmationCallProblem, dialogMotionWindowProblem, uiTransformInputProblem } from './ui-confirmation-validation';
+import { customUiAnimationPresetSchema, isBuiltinUiAnimationPresetId, type UiAnimationPreset } from './ui-animation-preset-schema';
+import { uiClickPlanLibrarySchema, uiClickPlanSchema, type UiClickPlan } from './ui-interaction-stack-schema';
+import { uiClickPlanShape } from './ui-interaction-references';
+import { uiClickPlanProblems } from './ui-click-steps-validation';
+import { uiClickPlanRows } from './ui-click-steps';
+import { uiActionModuleProblem } from './ui-action-module';
+import { clickPlanNodeTransferProblem, dataDialogTransferContract, dataDialogTransferPageId, dataDialogTransferProblem, dataDialogNodeTransferProblem, isDataDialogTransferNode } from './ui-interaction-transfer';
 
 export interface ExtensionSource { manifest: ExtensionManifest; project: Project }
 export type PackageResource = (
   | { kind: 'page'; id: string; name: string; slot: ExtensionPageSlot; content: ExtensionPageContent }
   | { kind: 'theme'; id: string; name: string; slot: ExtensionThemeSlot; content: ExtensionThemeValue }
   | { kind: 'flowStyle'; id: string; name: string; content: FlowStyle }
+  | { kind: 'animationPreset'; id: string; name: string; content: UiAnimationPreset }
+  | { kind: 'clickPlan'; id: string; name: string; content: UiClickPlan }
   | { kind: 'gamePreset'; id: string; name: string; content: GamePreset }
   | { kind: 'gamePage'; id: string; name: string; content: ExtensionGamePage }
   | { kind: 'prefab'; id: string; name: string; content: UiPrefab }
@@ -69,7 +78,7 @@ export function packagePageInterface(project: Project, slot: ExtensionPageSlot):
     && [...(component.controller?.routes ?? []), ...(component.controller?.openSlots ?? [])].some(route =>
       (route.kind === 'pageInput' || route.kind === 'pageOutput') && route.pageId === pageId));
   const definition = authored || usesFixedPorts ? uiPageInterface(project, pageId) : undefined;
-  return definition && (definition.inputs.length || definition.outputs.length || !uiPageInterfaceKnown(definition) || definition.recovery !== undefined) ? definition : undefined;
+  return definition && (definition.inputs.length || definition.outputs.length || definition.dialogActions !== undefined || !uiPageInterfaceKnown(definition) || definition.recovery !== undefined) ? definition : undefined;
 }
 
 const engineTheme = createProject().ui;
@@ -98,7 +107,7 @@ export function selfContainedPage(project: Project, scheme: string | undefined, 
       ...(builtinUiPages[slot].overStage || own.background || theme.background === engineTheme.background ? {} : { background: theme.background }),
     }),
     ...(pageInterface ? { pageInterface: structuredClone(pageInterface) } : {}),
-    ...(logic.graphs.length || logic.animations.length ? { logic } : {}),
+    ...(logic.graphs.length || logic.variables.length || logic.animations.length ? { logic } : {}),
   };
 }
 
@@ -117,7 +126,7 @@ export function selfContainedGamePage(project: Project, pageId: string): Extensi
 /** Identities that would point at nothing, or at the wrong thing, if copied unnoticed. */
 const guardedKinds = (Object.keys(referenceScopes) as ReferenceKind[]).filter(kind => kind === 'graphNode' || referenceScopes[kind] === 'project' && kind !== 'project');
 /** Kinds whose uses stay inside the resource that declares them, or name something the editor provides. */
-const selfContained = new Set<ReferenceKind>(['builtinPage', 'graphInput', 'graphOutput', 'graphNode', 'graphLink', 'graphVariable', 'timelineTrack', 'visualInstance', 'visualParameter', 'audioInstance', 'galleryGroup']);
+const selfContained = new Set<ReferenceKind>(['builtinPage', 'builtinUiAnimationPreset', 'graphInput', 'graphOutput', 'graphNode', 'graphLink', 'graphVariable', 'timelineTrack', 'visualInstance', 'visualParameter', 'audioInstance', 'galleryGroup']);
 const controlEvents = new Set(['eventClick', 'eventButton', 'eventValueChanged', 'eventTextCommitted', 'eventImage', 'eventVideo', 'eventSpine']);
 const pageEvents = new Set(['eventKey', 'eventTimer', 'eventPage']);
 const parameterNodes = new Set(['getPageInput', 'getPageOutput', 'setPageOutput']);
@@ -147,6 +156,8 @@ export function packageContents(source: ExtensionSource, authoring = false): Pac
   };
   const assets = new Map(project.assets.map(asset => [asset.id, asset]));
   const flowStyles = new Map(project.ui.flowStyles?.map(style => [style.id, style]));
+  const animationPresets = new Map(project.ui.animationPresets?.map(preset => [preset.id, preset]));
+  const clickPlans = new Map(project.ui.clickPlans?.map(plan => [plan.id, plan]));
   const variables = new Map(project.variables.map(variable => [variable.id, variable]));
   const actualAccess = new Map<string, ExtensionBinding['access']>();
   const files = new Map(manifest.files.map(file => [file.path, file.sha256]));
@@ -154,13 +165,35 @@ export function packageContents(source: ExtensionSource, authoring = false): Pac
     const named: { id: string; name?: string }[] | undefined = kind === 'asset' ? project.assets : kind === 'graph' ? projectGraphs(project) : kind === 'variable' ? project.variables
       : kind === 'character' ? project.characters : kind === 'scene' ? project.scenes : kind === 'node' ? project.nodes : kind === 'customPage' ? project.ui.customPages
       : kind === 'uiScheme' ? project.ui.instances : kind === 'effect' ? project.effects : kind === 'textPreset' ? project.textPresets : kind === 'minigame' ? project.minigames
-      : kind === 'flowStyle' ? project.ui.flowStyles : kind === 'uiAnimation' ? project.ui.animations : kind === 'chapter' ? project.chapters : undefined;
+      : kind === 'flowStyle' ? project.ui.flowStyles : kind === 'uiAnimation' ? project.ui.animations : kind === 'uiAnimationPreset' ? project.ui.animationPresets
+      : kind === 'uiClickPlan' ? project.ui.clickPlans : kind === 'chapter' ? project.chapters : undefined;
     return `${referenceKindNames[kind]}“${named?.find(item => item.id === id)?.name || id}”`;
   };
   const add = (resource: PackageResource) => {
     if (byId.has(resource.id)) { problems.add(`扩展内有两项内容使用了相同的编号“${resource.id}”。`); return false; }
     byId.set(resource.id, resource); resources.push(resource);
     return true;
+  };
+  const includeAnimationPreset = (id: string, missing: string, offeredName?: string) => {
+    const preset = animationPresets.get(id);
+    if (!preset) { problems.add(missing); return; }
+    const checked = customUiAnimationPresetSchema.safeParse(preset);
+    if (!checked.success) { problems.add(`界面动画预设“${preset.name}”无效：${checked.error.issues[0].message}`); return; }
+    if (!authoring && offeredName !== undefined && checked.data.name !== offeredName) {
+      problems.add(`清单里的界面动画预设名称“${offeredName}”与扩展内的“${checked.data.name}”不一致。`); return;
+    }
+    add({ kind: 'animationPreset', id, name: checked.data.name, content: checked.data });
+  };
+  const includeClickPlan = (id: string, missing: string, offeredName?: string) => {
+    const plan = clickPlans.get(id);
+    if (!plan) { problems.add(missing); return; }
+    const checked = uiClickPlanSchema.safeParse(plan);
+    if (!checked.success) { problems.add(`点击步骤“${plan.name}”不兼容：${checked.error.issues[0].message}。`); return; }
+    if (offeredName !== undefined && !checked.data.reusable) { problems.add(`点击步骤“${plan.name}”需要先另存为可复用预设，才能单独提供。`); return; }
+    if (!authoring && offeredName !== undefined && checked.data.name !== offeredName) {
+      problems.add(`清单里的点击步骤预设名称“${offeredName}”与扩展内的“${checked.data.name}”不一致。`); return;
+    }
+    add({ kind: 'clickPlan', id, name: checked.data.name, content: checked.data });
   };
 
   for (const binding of manifest.bindings) {
@@ -193,7 +226,7 @@ export function packageContents(source: ExtensionSource, authoring = false): Pac
     if (offered.scheme && !project.ui.instances?.some(scheme => scheme.id === offered.scheme)) { problems.add(`${label}所在的界面方案不存在。`); continue; }
     const content = selfContainedPage(project, offered.scheme, offered.slot), address = 'ui:' + offered.slot;
     const stageOnly = offered.slot === 'say' && !!content.settings.stageViewport && !content.components.length;
-    const nativeInterface = content.settings.layout === 'native' && !content.components.length && !!(content.pageInterface?.inputs.length || content.pageInterface?.outputs.length);
+    const nativeInterface = content.settings.layout === 'native' && !content.components.length && !!(content.pageInterface?.inputs.length || content.pageInterface?.outputs.length || content.pageInterface?.dialogActions?.length);
     if (content.settings.layout !== 'custom' && !stageOnly && !nativeInterface) problems.add(`${label}还在使用${pageName(offered.slot)}的原生布局；请先在界面里把它转为自定义布局。`);
     if (!content.components.length && !stageOnly && !nativeInterface) problems.add(`${label}没有控件。`);
     const controls = new Set(content.components.map(component => component.id));
@@ -236,6 +269,14 @@ export function packageContents(source: ExtensionSource, authoring = false): Pac
       else add({ kind: 'flowStyle', id: style.id, name: style.name, content: structuredClone(style) });
       continue;
     }
+    if (offered.kind === 'animationPreset') {
+      includeAnimationPreset(offered.id, `扩展里找不到清单提供的自定义界面动画预设“${offered.name}”。`, offered.name);
+      continue;
+    }
+    if (offered.kind === 'clickPlan') {
+      includeClickPlan(offered.id, `扩展里找不到清单提供的点击步骤预设“${offered.name}”。`, offered.name);
+      continue;
+    }
     if (offered.kind !== 'blueprint' && offered.kind !== 'component') continue;
     const graph = graphs.get(offered.id);
     const label = offered.kind === 'component' ? '组件' : '蓝图';
@@ -252,6 +293,25 @@ export function packageContents(source: ExtensionSource, authoring = false): Pac
     if (pageId === defaultConfirmationPageId || byId.get(pageId)?.kind === 'gamePage') return true;
     const content = selfContainedGamePage(project, pageId)!;
     return add({ kind: 'gamePage', id: pageId, name: content.page.name, content });
+  };
+  const includeGamePage = (owner: string, pageId: string) => {
+    if (byId.get(pageId)?.kind === 'gamePage') return true;
+    const content = selfContainedGamePage(project, pageId);
+    if (!content) { problems.add(`${owner}使用的${title('customPage', pageId)}不存在。`); return false; }
+    return add({ kind: 'gamePage', id: pageId, name: content.page.name, content });
+  };
+  const includeDataDialog = (owner: string, pageId: string, ownPage?: string) => {
+    const problem = dataDialogTransferProblem(project, pageId);
+    if (problem) { problems.add(`${owner}：${problem}`); return false; }
+    if (pageId !== defaultConfirmationPageId) return includeGamePage(owner, pageId);
+    if (ownPage === pageId) return true;
+    const contract = dataDialogTransferContract(project, pageId);
+    if (contract && (contract.inputs.some(port => port.id !== 'message') || contract.outputs.some(port => port.id !== 'confirmed')
+      || project.ui.pageInterfaces?.[pageId]?.dialogActions?.length)) {
+      problems.add(`${owner}使用了系统确认框的自定义端口或动作；请改用可随扩展带走的自定义叠加弹窗，或把调用放在系统确认框的页面事件中。`);
+      return false;
+    }
+    return true;
   };
 
   const confirmationComponentOwner = (pageId: string, componentId: string) => {
@@ -285,6 +345,14 @@ export function packageContents(source: ExtensionSource, authoring = false): Pac
     // A page's variables and animations are named by the page's own graphs, which travel with it.
     if (found.kind === 'pageVariable') { problems.add(`${owner}读写了页面变量；只有页面自己的事件蓝图可以使用页面变量。请把这部分逻辑放进那一页的事件图。`); return; }
     if (found.kind === 'uiAnimation') { problems.add(`${owner}播放或停止了${target}；界面动画只能由它所在页面的事件蓝图控制。请把这部分逻辑放进那一页的事件图。`); return; }
+    if (found.kind === 'uiAnimationPreset') {
+      if (!isBuiltinUiAnimationPresetId(found.id) && byId.get(found.id)?.kind !== 'animationPreset') includeAnimationPreset(found.id, `${owner}使用的${target}不存在。`);
+      return;
+    }
+    if (found.kind === 'uiClickPlan') {
+      if (byId.get(found.id)?.kind !== 'clickPlan') includeClickPlan(found.id, `${owner}使用的${target}不存在。`);
+      return;
+    }
     if (found.kind === 'customPage' && byId.get(found.id)?.kind === 'gamePage') return;
     if (found.kind !== 'asset' && found.kind !== 'graph' && found.kind !== 'flowStyle' && found.kind !== 'uiPrefab') { problems.add(`${owner}用到了${target}，扩展暂时不能携带${referenceKindNames[found.kind]}。`); return; }
     if (byId.get(found.id)?.kind === (found.kind === 'graph' ? 'blueprint' : found.kind === 'uiPrefab' ? 'prefab' : found.kind)) return;
@@ -317,6 +385,39 @@ export function packageContents(source: ExtensionSource, authoring = false): Pac
     }
     add({ kind: 'asset', id: asset.id, name: asset.name, asset: structuredClone(asset) });
   };
+  const scopedPort = (owner: string, found: CollectedReference, host?: string, localGraphs?: readonly BlueprintGraph[]) => {
+    if (found.role !== 'use' || !['pageInput', 'pageOutput', 'pageVariable', 'uiDialogAction', 'uiClickPlanInput', 'uiClickPlanOutput', 'graphInput', 'graphOutput', 'componentEvent'].includes(found.kind)) return false;
+    const addresses = found.owner ? [found.owner] : found.possibleOwners;
+    if (!addresses?.length) {
+      const needsOwner = found.kind === 'uiDialogAction' || found.kind === 'componentEvent';
+      if (needsOwner) problems.add(`${owner}使用了${referenceKindNames[found.kind]}“${found.id}”，但没有可证明的所属${found.kind === 'componentEvent' ? '蓝图' : '页面'}。`);
+      return needsOwner;
+    }
+    for (const address of addresses) {
+      const page = address.kind === 'page' ? address.id : undefined;
+      let exists = false;
+      if (page) {
+        if (!page.startsWith('ui:')) includeGamePage(owner, page);
+        const definition = uiPageInterface(project, page);
+        if (found.kind === 'pageVariable') exists = !!project.ui.pageVariables?.[page]?.some(port => port.id === found.id);
+        if (found.kind === 'pageInput' || found.kind === 'pageOutput') exists = !!definition?.[found.kind === 'pageInput' ? 'inputs' : 'outputs'].some(port => port.id === found.id);
+        if (found.kind === 'uiDialogAction') exists = !!dataDialogTransferContract(project, page)?.actions.some(action => action.id === found.id);
+        if (page.startsWith('ui:') && page !== host && !resources.some(resource => resource.kind === 'page' && 'ui:' + resource.slot === page)
+          && !(page === defaultConfirmationPageId && (found.kind === 'pageInput' && found.id === 'message' || found.kind === 'pageOutput' && found.id === 'confirmed' || found.kind === 'uiDialogAction' && ['confirm', 'cancel'].includes(found.id)))) exists = false;
+      } else if (address.kind === 'uiClickPlan') {
+        const plan = clickPlans.get(address.id);
+        exists = !!(found.kind === 'uiClickPlanInput' ? plan?.inputs : plan?.outputs)?.some(port => port.id === found.id);
+      } else if (address.kind === 'graph') {
+        const graph = localGraphs?.find(item => item.id === address.id) ?? graphs.get(address.id);
+        exists = found.kind === 'componentEvent'
+          ? graph?.componentDefinition?.version === 2 && (!!graph.componentDefinition.events?.some(event => event.id === found.id)
+            || !graph.componentDefinition.events?.length && found.id === 'default' && found.path.includes('eventSources'))
+          : !!(found.kind === 'graphInput' ? graph?.exposedInputs : graph?.exposedOutputs)?.some(port => port.id === found.id);
+      }
+      if (!exists) problems.add(`${owner}引用的${referenceKindNames[found.kind]}“${found.id}”在所属资源“${address.id}”中不存在或不能一起分享。`);
+    }
+    return true;
+  };
   const pageValueProblem = (owner: string, dataType: UiPageParameter['dataType'], value: unknown) => {
     if (value === undefined) return;
     if (!validUiPageParameterValue(dataType, value)) problems.add(`${owner}的值与声明的${uiPageParameterTypes[dataType]}类型不符。`);
@@ -333,6 +434,18 @@ export function packageContents(source: ExtensionSource, authoring = false): Pac
     if (graph.native) problems.add(`${owner}使用高级代码入口；请通过独立的高级代码包分享，普通界面扩展不能携带或隐式执行代码。`);
     const staticValues: StaticValueContext = { project, graph, inputs: new Map(), results: new Map(), onRead: () => undefined, uiValue: () => unknownBlueprintValue };
     for (const node of graph.nodes) {
+      if (node.type === 'runClickPlan') {
+        const issue = clickPlanNodeTransferProblem(clickPlans.get(String(node.properties.planId ?? '')), node, graph.links);
+        if (issue) problems.add(`${owner}的节点“${node.name}”：${issue}`);
+        continue;
+      }
+      if (isDataDialogTransferNode(node)) {
+        const from = `${owner}的节点“${node.name}”`, pageId = dataDialogTransferPageId(node, graph.uiPageId ?? address);
+        const issue = dataDialogNodeTransferProblem(project, graph, node, graph.links, address);
+        if (issue) problems.add(`${from}：${issue}`);
+        else if (node.type === 'openDataDialog') includeDataDialog(from, pageId, address);
+        continue;
+      }
       if (!isUiPageInterfaceNode(node.type) || node.type === 'preventPageClose') continue;
       const confirmation = node.type === 'confirmMessage', access = parameterNodes.has(node.type), contractId = uiPageNodeContractId(graph, node);
       const definition = confirmation ? confirmationPageInterface(project, contractId) : uiPageInterface(project, contractId);
@@ -396,7 +509,7 @@ export function packageContents(source: ExtensionSource, authoring = false): Pac
       const node = gap.path[0] === 'nodes' && typeof gap.path[1] === 'number' ? graph.nodes[gap.path[1]] : undefined;
       // The stamp of a parameter link repeats the graph's own identities and is written again where the graph arrives.
       if (stamped && node && gap.path[2] === 'properties' && gap.path[3] === uiParameterBindingMarker) continue;
-      if (node && isUiPageInterfaceNode(node.type)) {
+      if (node && (isUiPageInterfaceNode(node.type) || isDataDialogTransferNode(node) || node.type === 'runClickPlan')) {
         const pin = gap.path[2] === 'properties' ? node.pins.find(pin => pin.id === gap.path[3]) : gap.path[2] === 'pins' && typeof gap.path[3] === 'number' ? node.pins[gap.path[3]] : undefined;
         if (pin && (pagePort(pin.id) || parameterNodes.has(node.type) && pin.id === 'value' || node.type === 'confirmMessage' && pin.id === 'message')) {
           if (gap.path[2] === 'pins' && ['id', 'name', 'description'].includes(String(gap.path[4]))) continue;
@@ -406,10 +519,34 @@ export function packageContents(source: ExtensionSource, authoring = false): Pac
       problems.add(`${owner}${node ? `的节点“${node.name}”` : ''}里有当前版本认不出的引用（${gap.path.slice(node ? 2 : 0).join('.')}：${gap.id}）。为避免加入后失效，已停止。`);
     }
   };
+  const planReferences = new Map<string, CollectedReference[]>();
+  const pageOwner = (id: string) => resources.filter(resource => resource.kind === 'page'
+    ? resource.content.components.some(component => component.id === id)
+    : resource.kind === 'gamePage' && resource.content.page.components.some(component => component.id === id));
   // Resources added while walking are walked in turn.
   for (let index = 0; index < resources.length; index++) {
     const resource = resources[index];
-    if (resource.kind === 'gamePreset') {
+    if (resource.kind === 'clickPlan') {
+      const owner = `点击步骤“${resource.name}”`;
+      const references = collectReferences(resource.content, uiClickPlanShape, context).filter(found => found.role === 'use');
+      planReferences.set(resource.id, references);
+      const ownerPages = context.clickPlanPages?.(resource.id) ?? [];
+      for (const pageId of ownerPages.length ? ownerPages : [undefined]) {
+        const scope = resources.find(item => item.kind === 'page' && 'ui:' + item.slot === pageId);
+        const scheme = scope && manifest.provides.find(item => item.kind === 'page' && item.id === scope.id);
+        const source = scheme?.kind === 'page' ? { ...project, ui: { ...project.ui, activeInstanceId: scheme.scheme } } : project;
+        const issue = uiClickPlanProblems(source, resource.content, pageId ? { pageId } : {})[0];
+        if (issue) problems.add(`${owner}无法安全分享：${issue.message}`);
+      }
+      for (const step of uiClickPlanRows(resource.content)) if (step.kind === 'dialog') includeDataDialog(owner, step.pageId);
+      if (ownerPages.length === 1 && ownerPages[0].startsWith('ui:') && !resources.some(item => item.kind === 'page' && 'ui:' + item.slot === ownerPages[0])
+        && [...uiClickPlanRows(resource.content)].some(step => step.kind === 'finishDialog')) problems.add(`${owner}会完成所属系统弹窗，必须同时分享该系统页面。`);
+      for (const found of references) {
+        if (scopedPort(owner, found)) continue;
+        if (found.kind === 'customPage') includeGamePage(owner, found.id);
+        else if (referenceScopes[found.kind] === 'project' && found.kind !== 'component') include(owner, found);
+      }
+    } else if (resource.kind === 'gamePreset') {
       const owner = `玩法预设“${resource.name}”`;
       for (const found of collectReferences(resource.content, gamePresetShape, context)) {
         if (found.role !== 'use' || found.path[0] !== 'inputs') continue;
@@ -420,7 +557,10 @@ export function packageContents(source: ExtensionSource, authoring = false): Pac
       const gamePage = resource.kind === 'gamePage' ? resource.content.page : undefined;
       const owner = `页面“${resource.name}”`, controls = pageControls.get(resource.id) ?? new Set(gamePage?.components.map(item => item.id)), logic = resource.content.logic, own = declaredBy(logic), address = resource.kind === 'page' ? 'ui:' + resource.slot : resource.id;
       // The page's own graphs are part of it; any other graph it names is a blueprint that comes along.
-      const carry = (from: string, found: CollectedReference, row?: { components: UiComponent[]; control: UiComponent }) => { if ((found.kind !== 'graph' || !own.graphs.has(found.id)) && (found.kind !== 'customPage' || found.id !== address)) include(from, found, row); };
+      const carry = (from: string, found: CollectedReference, row?: { components: UiComponent[]; control: UiComponent }, localGraphs = logic?.graphs) => {
+        if (scopedPort(from, found, address, localGraphs)) return;
+        if ((found.kind !== 'graph' || !own.graphs.has(found.id)) && (found.kind !== 'customPage' || found.id !== address)) include(from, found, row);
+      };
       const components = resource.kind === 'page' ? resource.content.components : resource.content.page.components;
       if (gamePage) {
         if (logic?.graphs.some(graph => graph.uiInstanceId || graph.nodes.some(node => !!node.properties.uiInstanceId)) || logic?.animations.some(clip => clip.uiInstanceId && clip.uiInstanceId !== 'base')) problems.add(`${owner}使用了特定界面方案的事件或动画；游戏页需使用独立的页面作用域。`);
@@ -441,7 +581,9 @@ export function packageContents(source: ExtensionSource, authoring = false): Pac
         }
         for (const found of collectReferences(instance.baseline, uiPrefabSnapshotShape, context)) {
           if (found.kind === 'uiPrefab' || found.path[0] === 'components' && confirmationInputKey(found, 2)) continue;
-          include(owner, found);
+          const ids = new Set(uiPrefabInternalIds(instance.baseline));
+          if (ids.has(found.id) && ['component', 'graph', 'uiAnimation'].includes(found.kind)) continue;
+          carry(owner, found, undefined, instance.baseline.graphs);
         }
       }
       for (const control of components) {
@@ -472,6 +614,10 @@ export function packageContents(source: ExtensionSource, authoring = false): Pac
             if (found.kind === 'pageInput' || found.kind === 'pageOutput' || found.kind === 'builtinPage' || found.kind === 'customPage') continue;
           }
           if (found.path[0] === 'transformInput' || confirmationInputKey(found)) continue;
+          if (found.path[0] === 'propertyControls' && found.path.includes('stack') && found.kind === 'customPage' && found.id !== address) {
+            includeGamePage(from, found.id);
+            continue;
+          }
           if (found.kind !== 'component') carry(from, found, { components, control: target || control });
           else if (found.role === 'use' && !controls.has(found.id) && !(confirmation && found.path[0] === 'confirmBeforeClick' && confirmationComponentOwner(confirmation, found.id))) problems.add(controllerRoute ? `${from}指向不在这一页的对象或组件“${found.id}”。`
             : found.path[0] === 'scriptBehaviors' ? `${owner}挂载的组件或旧版脚本引用了不在这一页的触发来源或目标“${found.id}”。`
@@ -489,6 +635,10 @@ export function packageContents(source: ExtensionSource, authoring = false): Pac
       if (definition) {
         if (!uiPageInterfaceKnown(definition)) problems.add(`${owner}的接口版本 ${definition.version} 不受支持，请先检查并恢复页面接口。`);
         if (definition.recovery !== undefined) problems.add(`${owner}的接口带有旧定义的恢复快照，不能安全分享。原页和快照保留；请选择没有恢复记录的页面，或从正常备份制作。`);
+        if (definition.dialogActions?.length) {
+          const issue = dataDialogTransferProblem(project, address);
+          if (issue) problems.add(`${owner}：${issue}`);
+        }
         const seenIds = new Set<string>();
         for (const direction of ['inputs', 'outputs'] as const) {
           const seenNames = new Set<string>();
@@ -521,8 +671,11 @@ export function packageContents(source: ExtensionSource, authoring = false): Pac
           else if (!own.variables.has(use.id)) problems.add(`${from}使用的页面变量已不存在。`);
         }
         for (const found of collectReferences(graph, graphShape, context)) {
-          if (found.role !== 'use' || found.kind === 'pageVariable' || found.kind === 'pageInput' || found.kind === 'pageOutput') continue;
-          if (found.kind === 'component') { if (!controls.has(found.id) && !confirmationComponentOwner(confirmNodeTarget(graph, found) ?? '', found.id)) problems.add(`${from}操作了不在这一页的控件；请让控件与其所属页面一起分享。`); }
+          if (found.role !== 'use' || scopedPort(from, found, address, logic?.graphs) || found.kind === 'pageVariable' || found.kind === 'pageInput' || found.kind === 'pageOutput') continue;
+          const node = found.path[0] === 'nodes' && typeof found.path[1] === 'number' ? graph.nodes[found.path[1]] : undefined;
+          const dialog = node?.type === 'openDataDialog' ? dataDialogTransferPageId(node) : confirmNodeTarget(graph, found);
+          if (found.kind === 'component') { if (!controls.has(found.id) && !confirmationComponentOwner(dialog ?? '', found.id)) problems.add(`${from}操作了不在这一页的控件；请让控件与其所属页面一起分享。`); }
+          else if (node?.type === 'openDataDialog' && found.kind === 'customPage') includeGamePage(from, found.id);
           else if (found.kind === 'uiAnimation') { if (!own.animations.has(found.id)) problems.add(`${from}用到的${title('uiAnimation', found.id)}不属于这一页的当前界面方案，无法随页面带走。`); }
           else carry(from, found);
         }
@@ -544,10 +697,12 @@ export function packageContents(source: ExtensionSource, authoring = false): Pac
       }
       for (const graph of prefab.graphs) checkPageCalls(`${owner}的蓝图“${graph.name}”`, graph);
       for (const found of collectReferences(prefab, uiPrefabShape, uiPrefabContext(project, prefab))) {
-        if (found.role !== 'use' || found.path[0] === 'bindings' || own.has(found.id) && !['variable', 'asset', 'character'].includes(found.kind)) continue;
+        if (found.role !== 'use' || found.path[0] === 'bindings' || own.has(found.id) && uiPrefabPartReference(found.kind)) continue;
         const control = found.path[0] === 'components' && typeof found.path[1] === 'number' ? prefab.components[found.path[1]] : undefined;
         if (control && confirmationInputKey(found, 2)) continue;
-        include(owner, found, control ? { components: prefab.components, control } : undefined);
+        if (scopedPort(owner, found, undefined, prefab.graphs)) continue;
+        if (found.kind === 'customPage' && found.path.includes('stack')) includeGamePage(owner, found.id);
+        else include(owner, found, control ? { components: prefab.components, control } : undefined);
       }
       for (const graph of prefab.graphs) {
         if (graph.nodes.some(node => node.type === 'sceneAction')) problems.add(`${owner}的蓝图“${graph.name}”包含按名称引用内容的文字指令，无法安全携带。`);
@@ -568,6 +723,8 @@ export function packageContents(source: ExtensionSource, authoring = false): Pac
       const owner = `${component ? '组件' : '蓝图'}“${resource.name}”`;
       const scriptProblem = graph.componentDefinition ? uiBehaviorDefinitionProblem(graph) : behaviorScriptProblem(graph);
       if (scriptProblem) problems.add(`${owner}：${scriptProblem}`);
+      const moduleProblem = graph.actionModule && uiActionModuleProblem(graph);
+      if (moduleProblem) problems.add(`${owner}的动作模块配置无效：${moduleProblem}`);
       if (graph.componentDefinition?.version === 2) {
         for (const node of graph.nodes) if (node.type === 'event') {
           const expected = componentBlueprintPins(project, graph, node);
@@ -591,13 +748,27 @@ export function packageContents(source: ExtensionSource, authoring = false): Pac
       if (graph.uiPageId) problems.add(`${owner}是页面的事件蓝图，只随它自己的页面一起做成扩展，不能单独提供。`);
       if (graph.nodes.some(node => node.type === 'sceneAction')) problems.add(`${owner}含有文字指令节点，其中按名称引用的内容无法随扩展改写。`);
       for (const found of collectReferences(graph, graphShape, context)) {
-        if (found.kind === 'pageInput' || found.kind === 'pageOutput') continue;
-        if (found.kind === 'customPage' && found.role === 'use' && !confirmNodeTarget(graph, found)) problems.add(loosePageProblem(owner, found.id));
-        else if (found.kind === 'component') { if (found.role === 'use' && !confirmationComponentOwner(confirmNodeTarget(graph, found) ?? '', found.id)) problems.add(`${owner}会操作界面控件；这类蓝图暂时不能做成扩展。`); }
+        if (found.kind === 'pageVariable') { include(owner, found); continue; }
+        if (scopedPort(owner, found) || found.kind === 'pageInput' || found.kind === 'pageOutput') continue;
+        const node = found.path[0] === 'nodes' && typeof found.path[1] === 'number' ? graph.nodes[found.path[1]] : undefined;
+        const dialog = node?.type === 'openDataDialog' ? dataDialogTransferPageId(node) : confirmNodeTarget(graph, found);
+        if (node?.type === 'openDataDialog' && found.kind === 'customPage' && found.role === 'use') includeGamePage(owner, found.id);
+        else if (found.kind === 'customPage' && found.role === 'use' && !dialog) problems.add(loosePageProblem(owner, found.id));
+        else if (found.kind === 'component') { if (found.role === 'use' && !confirmationComponentOwner(dialog ?? '', found.id)) problems.add(`${owner}会操作界面控件；这类蓝图暂时不能做成扩展。`); }
         else include(owner, found);
       }
       unknown(owner, graph, guarded);
     }
+  }
+  const plans = resources.flatMap(resource => resource.kind === 'clickPlan' ? [resource.content] : []);
+  const validPlans = uiClickPlanLibrarySchema.safeParse(plans);
+  if (!validPlans.success) problems.add(`扩展里的点击步骤预设无法安全展开：${validPlans.error.issues[0].message}`);
+  for (const plan of plans) for (const found of planReferences.get(plan.id) ?? []) {
+    if (found.kind !== 'component') continue;
+    const owners = pageOwner(found.id);
+    const page = owners[0]?.kind === 'gamePage' ? owners[0].id : owners[0]?.kind === 'page' ? 'ui:' + owners[0].slot : undefined;
+    const hosts = context.clickPlanPages?.(plan.id) ?? [];
+    if (owners.length !== 1 || !hosts.length || hosts.some(host => host !== page)) problems.add(`点击步骤“${plan.name}”固定引用了控件“${found.id}”，其页面未一起分享或无法证明与所有调用点同页。请改用点击对象或明确的输入。`);
   }
   const bindings = project.variables.flatMap(variable => {
     const access = actualAccess.get(variable.id);
@@ -623,6 +794,8 @@ export type PlacedResource = (
   | { kind: 'page'; id: string; name: string; projectId: string; slot: ExtensionPageSlot; baseline: ExtensionPageContent }
   | { kind: 'theme'; id: string; name: string; projectId: string; slot: ExtensionThemeSlot; baseline: ExtensionThemeValue }
   | { kind: 'flowStyle'; id: string; name: string; projectId: string; baseline: FlowStyle }
+  | { kind: 'animationPreset'; id: string; name: string; projectId: string; baseline: UiAnimationPreset }
+  | { kind: 'clickPlan'; id: string; name: string; projectId: string; baseline: UiClickPlan }
   | { kind: 'gamePreset'; id: string; name: string; projectId: string; baseline: GamePreset }
   | { kind: 'gamePage'; id: string; name: string; projectId: string; baseline: ExtensionGamePage }
   | { kind: 'prefab'; id: string; name: string; projectId: string; baseline: UiPrefab }
@@ -634,16 +807,25 @@ export function placePackage(source: ExtensionSource, contents: PackageContents,
   const { idFor, variables } = placement, context = referenceContext(projectIdentities(source.project), source.project.variables, source.project);
   const carried = new Map(contents.resources.map(resource => [resource.id, resource.kind]));
   const hashes = new Map(source.manifest.files.map(file => [file.path, file.sha256]));
-  const controls = new Map<string, Set<string>>(), gamePageOwners = new Map<string, string>();
+  const controls = new Map<string, Set<string>>(), gamePageOwners = new Map<string, string>(), allControlOwners = new Map<string, string>();
+  const pageResources = new Map<string, { id: string; logic?: ExtensionPageLogic }>();
   for (const resource of contents.resources) {
-    if (resource.kind === 'page') controls.set(resource.id, new Set(resource.content.components.map(component => component.id)));
+    if (resource.kind === 'page') {
+      const ids = new Set(resource.content.components.map(component => component.id));
+      controls.set(resource.id, ids);
+      for (const id of ids) allControlOwners.set(id, resource.id);
+      pageResources.set('ui:' + resource.slot, { id: resource.id, logic: resource.content.logic });
+    }
     if (resource.kind === 'gamePage') {
       const ids = new Set(resource.content.page.components.map(component => component.id));
       controls.set(resource.id, ids);
-      for (const id of ids) gamePageOwners.set(id, resource.id);
+      for (const id of ids) { gamePageOwners.set(id, resource.id); allControlOwners.set(id, resource.id); }
+      pageResources.set(resource.id, { id: resource.id, logic: resource.content.logic });
     }
   }
   const rename = (scope: { page?: string; graph?: string }) => (found: CollectedReference): string | undefined => {
+    if (found.kind === 'uiClickPlan') return carried.get(found.id) === 'clickPlan' ? idFor(found.id) : undefined;
+    if (found.kind === 'uiAnimationPreset') return carried.get(found.id) === 'animationPreset' ? idFor(found.id) : undefined;
     if (found.kind === 'uiPrefab') return carried.get(found.id) === 'prefab' ? idFor(found.id) : undefined;
     if (found.kind === 'asset') return carried.get(found.id) === 'asset' ? idFor(found.id) : undefined;
     if (found.kind === 'graph') return carried.get(found.id) === 'blueprint' ? idFor(found.id) : undefined;
@@ -651,8 +833,12 @@ export function placePackage(source: ExtensionSource, contents: PackageContents,
     if (found.kind === 'customPage') return carried.get(found.id) === 'gamePage' ? idFor(found.id) : undefined;
     if (found.kind === 'gamePreset') return carried.get(found.id) === 'gamePreset' ? idFor(found.id) : undefined;
     if (found.kind === 'graphNode') return scope.graph ? idFor(`${scope.graph}/node/${found.id}`) : undefined;
+    if (found.kind === 'pageVariable' && found.owner?.kind === 'page') {
+      const page = pageResources.get(found.owner.id);
+      return page?.logic?.variables.some(variable => variable.id === found.id) ? idFor(`${page.id}/variable/${found.id}`) : undefined;
+    }
     if (found.kind === 'component') {
-      const page = scope.page && controls.get(scope.page)?.has(found.id) ? scope.page : gamePageOwners.get(found.id) ?? scope.page;
+      const page = scope.page && controls.get(scope.page)?.has(found.id) ? scope.page : gamePageOwners.get(found.id) ?? scope.page ?? allControlOwners.get(found.id);
       return page ? idFor(`${page}/control/${found.id}`) : undefined;
     }
     if (found.kind === 'uiScriptBehavior') return scope.page ? idFor(`${scope.page}/behavior/${found.id}`) : undefined;
@@ -678,7 +864,7 @@ export function placePackage(source: ExtensionSource, contents: PackageContents,
     const common = { id: resource.id, name: resource.name, projectId: idFor(resource.id), ...(sources?.length ? { sources: structuredClone(sources) } : {}) };
     if (resource.kind === 'prefab') {
       const own = new Set(uiPrefabInternalIds(resource.content)), outside = rename({});
-      const rewrite = (found: CollectedReference) => found.kind === 'uiPrefab' ? idFor(resource.id) : own.has(found.id) && !['variable', 'asset', 'character', 'graphInput', 'graphOutput'].includes(found.kind) ? idFor(`${resource.id}/part/${found.id}`) : outside(found);
+      const rewrite = (found: CollectedReference) => found.kind === 'uiPrefab' ? idFor(resource.id) : own.has(found.id) && uiPrefabPartReference(found.kind) ? idFor(`${resource.id}/part/${found.id}`) : outside(found);
       const baseline = rewriteReferences(resource.content, uiPrefabShape, rewrite, uiPrefabContext(source.project, resource.content));
       baseline.graphs = resource.content.graphs.map(graph => graphWithBindings(graph, rewrite));
       return { ...common, kind: 'prefab', baseline };
@@ -689,7 +875,11 @@ export function placePackage(source: ExtensionSource, contents: PackageContents,
       const within = (inner: { graph?: string; clip?: string } = {}) => (found: CollectedReference): string | undefined => {
         if (found.kind === 'graph' && own.graphs.has(found.id)) return idFor(`${page}/graph/${found.id}`);
         if (found.kind === 'graphNode') return inner.graph ? idFor(`${page}/graph/${inner.graph}/node/${found.id}`) : undefined;
-        if (found.kind === 'pageVariable') return own.variables.has(found.id) ? idFor(`${page}/variable/${found.id}`) : undefined;
+        if (found.kind === 'pageVariable') {
+          const ownAddress = resource.kind === 'gamePage' ? resource.id : 'ui:' + resource.slot;
+          if (found.owner?.kind === 'page' && found.owner.id !== ownAddress) return outside(found);
+          return own.variables.has(found.id) ? idFor(`${page}/variable/${found.id}`) : undefined;
+        }
         if (found.kind === 'uiAnimation') return own.animations.has(found.id) ? idFor(`${page}/animation/${found.id}`) : undefined;
         if (found.kind === 'uiAnimationTrack') return inner.clip ? idFor(`${page}/animation/${inner.clip}/track/${found.id}`) : undefined;
         if (found.kind === 'uiAnimationKey') return inner.clip ? idFor(`${page}/animation/${inner.clip}/key/${found.id}`) : undefined;
@@ -702,7 +892,7 @@ export function placePackage(source: ExtensionSource, contents: PackageContents,
       };
       const prefabInstances = resource.content.prefabInstances?.map(instance => {
         const prefab = instance.prefabId, internal = new Set(uiPrefabInternalIds(instance.baseline));
-        const baselineRewrite = (found: CollectedReference) => found.kind === 'uiPrefab' ? idFor(prefab) : internal.has(found.id) && !['variable', 'asset', 'character', 'graphInput', 'graphOutput'].includes(found.kind) ? idFor(`${prefab}/part/${found.id}`) : rename({})(found);
+        const baselineRewrite = (found: CollectedReference) => found.kind === 'uiPrefab' ? idFor(prefab) : internal.has(found.id) && uiPrefabPartReference(found.kind) ? idFor(`${prefab}/part/${found.id}`) : rename({})(found);
         const baseline = rewriteReferences(instance.baseline, uiPrefabShape, baselineRewrite, uiPrefabContext(source.project, instance.baseline));
         baseline.graphs = instance.baseline.graphs.map(graph => graphWithBindings(graph, baselineRewrite));
         const local = new Map<string, string>();
@@ -742,6 +932,8 @@ export function placePackage(source: ExtensionSource, contents: PackageContents,
     }
     if (resource.kind === 'theme') return { ...common, kind: 'theme', slot: resource.slot, baseline: rewriteReferences(resource.content, themeSettingShape, rename({}), context) };
     if (resource.kind === 'flowStyle') return { ...common, kind: 'flowStyle', baseline: rewriteReferences(resource.content, flowStyleShape, rename({}), context) };
+    if (resource.kind === 'animationPreset') return { ...common, kind: 'animationPreset', baseline: { ...structuredClone(resource.content), id: common.projectId } };
+    if (resource.kind === 'clickPlan') return { ...common, kind: 'clickPlan', baseline: rewriteReferences(resource.content, uiClickPlanShape, rename({}), context) };
     if (resource.kind === 'gamePreset') {
       return { ...common, kind: 'gamePreset', baseline: rewriteReferences(resource.content, gamePresetShape, rename({ page: resource.content.pageId }), context) };
     }

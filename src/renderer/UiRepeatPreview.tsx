@@ -4,18 +4,19 @@ import { gameListEntry } from '../core/game-data';
 import { indexUiRepeatPreviewRecord, uiRepeatPreviewRows, type UiRepeatPage, type UiRepeatPreviewRecord } from '../core/ui-repeat-preview';
 import { uiComponentFontSize } from '../core/ui';
 import type { UiLayoutGeometry } from '../core/ui-layout';
+import type { UiValueSourceContext } from '../core/ui-value-source';
 import type { UiHierarchyRow } from '../core/ui-hierarchy';
 import { uiLayoutStyle } from './ui-layout-style';
 import { UiComponentContent, uiComponentPreviewStyle } from './UiComponentVisual';
 import { uiFontFamily } from './UiAppearance';
 import type { AssetUrl } from './StageEditor';
 
-export function UiRepeatPreview({ project, components, row, geometry, areaGeometry, records, values, assetUrl, scale, instance, generation, onActivate, pagination, saveMode }: {
+export function UiRepeatPreview({ project, components, row, geometry, areaGeometry, records, values, assetUrl, scale, instance, generation, onActivate, pagination, saveMode, valueContext }: {
   project: Project; components: UiComponent[]; row: UiComponent; geometry: UiLayoutGeometry; areaGeometry: UiLayoutGeometry;
   records: UiRepeatPreviewRecord[]; values: Record<string, VariableValue>; assetUrl: AssetUrl; scale: number; instance: number; generation: number;
   onActivate: (componentId: string, recordKey: string) => void;
   pagination?: { page: UiRepeatPage; pageCount?: number; manualPage?: number; disabled?: boolean; onPage: (page: UiRepeatPage) => void };
-  saveMode?: 'save' | 'load';
+  saveMode?: 'save' | 'load'; valueContext?: UiValueSourceContext;
 }) {
   const list = gameListEntry(row.repeat!.source), scroll = useRef<HTMLDivElement>(null);
   const position = useRef({ initialized: false, end: true }), [scrollTop, setScrollTop] = useState(0);
@@ -44,8 +45,8 @@ export function UiRepeatPreview({ project, components, row, geometry, areaGeomet
       const line = Math.max(fontSize, (metrics.fontBoundingBoxAscent ?? fontSize) + (metrics.fontBoundingBoxDescent ?? 0));
       return Math.ceil(lines * line) + (component.kind === 'button' ? 8 : 0);
     };
-    return uiRepeatPreviewRows(project, components, row, records, values, width, geometry.width * width / Math.max(1, area.width), geometry.height, measure, saveMode);
-  }, [project, components, row, records, values, width, geometry.width, geometry.height, area.width, saveMode]);
+    return uiRepeatPreviewRows(project, components, row, records, values, width, geometry.width * width / Math.max(1, area.width), geometry.height, measure, saveMode, valueContext);
+  }, [project, components, row, records, values, width, geometry.width, geometry.height, area.width, saveMode, valueContext]);
   useLayoutEffect(() => {
     const element = scroll.current;
     if (!element) return;

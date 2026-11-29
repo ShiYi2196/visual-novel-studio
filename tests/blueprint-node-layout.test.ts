@@ -10,6 +10,7 @@ const advancedIds: Partial<Record<BlueprintNodeType, readonly string[]>> = {
   showCharacter: ['instanceId', 'useDefaultFraming', 'x', 'y', 'scale', 'layer'],
   showChapter: ['backgroundId', 'titleImageId', 'soundId', 'effect'],
   camera: ['rotation'],
+  playUiAnimationPreset: ['duration', 'speed'],
 };
 function ids(pins: readonly BlueprintPin[]) { return pins.map(pin => pin.id); }
 function rowPins(layout: BlueprintNodeLayout, direction: BlueprintPin['direction'], execution: boolean) {

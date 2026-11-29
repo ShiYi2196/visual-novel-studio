@@ -6,6 +6,8 @@ import { sameProjectValue } from './project-history';
 import { flowPhases, gameFlowSteps } from './game-flow-graph';
 import { isUiPageInterfaceNode, sameUiPageParameterContract, uiPageInterface, uiPageInterfaceKnown, uiPageInterfaceUsages, uiPageInterfaceVersion, uiPageNodeContractId, uiPageNodePageId, uiPageNodePins } from './ui-page-interface';
 import { confirmationInputPinId, isFixedConfirmationParameter } from './ui-confirmation';
+import { scopedReferenceUses } from './project-references';
+import { sameDataDialogActions } from './ui-interaction-transfer';
 
 const directions = ['inputs', 'outputs'] as const;
 type Direction = typeof directions[number];
@@ -37,6 +39,13 @@ export function addPageContract(project: Project, slot: ExtensionPageSlot, incom
       added[direction].push(port.id);
     }
   }
+  if (incoming.dialogActions?.length) {
+    if (definition.dialogActions?.length && !sameDataDialogActions(definition.dialogActions, incoming.dialogActions)) throw new Error(`${pageName(slot)}的弹窗选项编号或确认／取消角色与作品不兼容；不会按名称合并。`);
+    if (!definition.dialogActions?.length) {
+      definition.dialogActions = structuredClone(incoming.dialogActions);
+      added.dialogActions = true;
+    }
+  }
   (project.ui.pageInterfaces ??= {})[address] = definition;
   impacts.push(`${pageName(slot)}的页面接口由所有界面方案共用：${directions.map(direction => `${label(direction)} ${incoming[direction].length} 项（新增 ${added[direction].length} 项）`).join('，')}。同编号且兼容的定义沿用作品自己的。`);
   return added;
@@ -51,6 +60,8 @@ export function adoptedContract(project: Project, resource: ManagedPage, adoptio
     const actual = current?.[direction].find(port => port.id === expected.id);
     if (actual) selected[direction].push(useProjectMetadata || adoption.interfaceChanges?.[direction].includes(actual.id) ? { ...actual } : { ...expected, direction: actual.direction, dataType: actual.dataType, required: actual.required, defaultValue: actual.defaultValue });
   }
+  if (declared.dialogActions?.length) selected.dialogActions = structuredClone(useProjectMetadata || adoption.interfaceChanges?.dialogActions
+    || !sameDataDialogActions(declared.dialogActions, current?.dialogActions) ? current?.dialogActions : declared.dialogActions);
   return selected;
 }
 
@@ -120,6 +131,10 @@ export function releasePageContract(project: Project, state: ProjectExtensions, 
     const changingInput = direction === 'inputs' && !!next && !sameUiPageParameterContract(current, next);
     const uses = (graph: BlueprintGraph) => graphUses(project, graph, address, direction, id, changingInput);
     const references = uiPageInterfaceUsages(project, address, direction, id);
+    const structured = scopedReferenceUses(project, { kind: direction === 'inputs' ? 'pageInput' : 'pageOutput', id, owner: { kind: 'page', id: address } });
+    if (structured.some(found => !(found.path[0] === 'extensions' && found.path[1] === 'installed') && (found.path.includes('clickPlans') || found.path.includes('stack') || found.path.includes('confirmation')))) {
+      impacts.push(`${name}仍被按钮步骤、属性来源或系统确认使用，保留为作品自己的接口。`); continue;
+    }
     const controllerUse = references.find(use => use.kind === 'controller' && !(upgrading && use.ownerPage === slot && use.schemeId === adoption.schemeId));
     if (controllerUse) { impacts.push(`${name}仍被${controllerUse.label}使用，保留为作品自己的接口。`); continue; }
     const confirmationUses = direction === 'inputs' && references.some(use => use.kind === 'transform' || use.kind === 'button' && (changingInput || use.supplied));
@@ -132,10 +147,23 @@ export function releasePageContract(project: Project, state: ProjectExtensions, 
     changed = true;
     impacts.push(`移除不再使用的${name}。`);
   }
+  if (owned.dialogActions && definition.dialogActions?.length) {
+    const current = definition.dialogActions;
+    const heir = others.find(other => other.declaration?.dialogActions?.length && sameDataDialogActions(other.declaration.dialogActions, current));
+    if (!sameProjectValue(declared?.dialogActions, current)) {
+      impacts.push(`${pageName(slot)}的弹窗选项已在作品中修改，保留现有定义。`);
+    } else if (sameProjectValue(current, replacement?.dialogActions)) pending.dialogActions = true;
+    else if (heir) (heir.item.interfaceChanges ??= changes()).dialogActions = true;
+    else {
+      delete definition.dialogActions;
+      changed = true;
+      impacts.push(`恢复采用前的${pageName(slot)}弹窗选项；若其他功能仍使用这些选项，本次更改不会应用。`);
+    }
+  }
   if (owned.created) {
     if (replacement) pending.created = true;
     else if (others.length) (others[0].item.interfaceChanges ??= changes()).created = true;
-    else if (directions.every(direction => definition[direction].every(port => isFixedConfirmationParameter(address, direction, port.id))) && project.ui.pageInterfaces?.[address]) {
+    else if (!definition.dialogActions?.length && directions.every(direction => definition[direction].every(port => isFixedConfirmationParameter(address, direction, port.id))) && project.ui.pageInterfaces?.[address]) {
       delete project.ui.pageInterfaces![address];
       if (!Object.keys(project.ui.pageInterfaces!).length) delete project.ui.pageInterfaces;
     }
@@ -149,6 +177,7 @@ export function replacePageContract(project: Project, state: ProjectExtensions, 
   const added = addPageContract(project, adoption.slot, next, impacts);
   if (!added) { delete adoption.interfaceChanges; return; }
   if (retained?.created) added.created = true;
+  if (retained?.dialogActions) added.dialogActions = true;
   for (const direction of directions) added[direction].push(...(retained?.[direction] ?? []));
   adoption.interfaceChanges = added;
 }
@@ -161,11 +190,13 @@ export function keepPageContract(project: Project, state: ProjectExtensions, slo
     for (const direction of directions) for (const port of definition[direction]) {
       if (!current[direction].some(item => item.id === port.id && item.direction === port.direction)) throw new Error(`${pageName(slot)}正在使用的${label(direction)}“${port.name}”已缺失或方向不符，不能解除关联。请先检查页面设置或从备份恢复。`);
     }
+    if (definition.dialogActions?.length && !sameDataDialogActions(definition.dialogActions, current.dialogActions)) throw new Error(`${pageName(slot)}的弹窗选项与页面副本不兼容，不能解除关联。`);
   } else addPageContract(project, slot, definition, impacts);
   for (const item of state.adoptions) {
     const owned = item.interfaceChanges;
     if (item.slot !== slot || !owned) continue;
     for (const direction of directions) owned[direction] = owned[direction].filter(id => !definition[direction].some(port => port.id === id));
+    if (definition.dialogActions?.length) delete owned.dialogActions;
     delete owned.created;
   }
   impacts.push(`${pageName(slot)}的输入和返回结果随页面副本保留为作品自己的共享接口。`);

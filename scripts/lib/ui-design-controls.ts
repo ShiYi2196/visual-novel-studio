@@ -69,23 +69,41 @@ export async function setUiCanvasPreview(page: Page, label: string, value: strin
 }
 
 export async function openUiPageUsage(page: Page) {
-  if (await page.getByRole('button', { name: '页面选项', exact: true }).count()) await openUiPageOptions(page);
-  await page.getByRole('button', { name: '页面使用位置', exact: true }).click();
+  const settings = await openUiPageSettings(page);
+  await settings.getByRole('button', { name: '页面使用位置', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: '页面使用位置', exact: true })).toBeVisible();
 }
 
 export async function setUiNativeContent(page: Page, enabled: boolean) {
-  const settings = await openUiPageSettings(page, '页面行为');
-  await settings.getByLabel('显示系统默认内容', { exact: true }).setChecked(enabled);
+  const settings = await openUiPageSettings(page);
+  const legacy = settings.locator('[data-ui-inspector-group="page-legacy-settings"]');
+  if (await legacy.isVisible() && await legacy.getAttribute('open') === null) await legacy.locator(':scope > summary').click();
+  const native = legacy.locator('[data-page-legacy-setting="native"]');
+  if (!await native.isVisible()) {
+    if (enabled) throw new Error('当前页没有启用旧版系统内容。请用 layout: native 的独立夹具验证兼容行为；新页面设置不提供重新启用旧模式的入口。');
+    return 'already-custom';
+  }
+  if (enabled) return 'legacy-enabled';
+  await native.getByRole('button', { name: '停用系统默认内容', exact: true }).click();
+  await expect(native).toBeHidden();
+  return 'legacy-disabled';
 }
 
 export async function openUiPageSettings(page: Page, section?: string) {
   const tab = page.getByRole('tab', { name: '页面设置', exact: true });
-  if (await tab.getAttribute('aria-selected') !== 'true') await tab.click();
-  const settings = page.getByLabel('当前页面设置', { exact: true });
+  if (await tab.isVisible()) {
+    if (await tab.getAttribute('aria-selected') !== 'true') await tab.click();
+  } else {
+    const link = page.getByRole('navigation', { name: '事件图设置', exact: true }).getByRole('button', { name: '页面设置', exact: true });
+    if (await link.getAttribute('aria-pressed') !== 'true') await link.click();
+  }
+  const settings = page.getByLabel('当前页面设置', { exact: true }).filter({ visible: true });
   await expect(settings).toBeVisible();
   if (section) {
     const group = settings.locator('details.ui-inspector-group').filter({ has: page.locator(':scope > summary .ui-group-title', { hasText: section }) });
+    await expect(group).toHaveCount(1);
     if (await group.getAttribute('open') === null) await group.locator(':scope > summary').click();
+    await expect(group).toHaveJSProperty('open', true);
   }
   return settings;
 }

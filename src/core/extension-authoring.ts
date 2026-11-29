@@ -13,7 +13,7 @@ import { extensionThemeIds, extensionThemeNames, extensionThemeSlots, writeTheme
 import { retainResourceOrigins } from './extension-provenance';
 import { pageAndBindingFormat, requireProjectFormat } from './project-format';
 
-export interface ExtensionSelection { pages: ExtensionPageSlot[]; blueprints: string[]; components?: string[]; themes?: ExtensionThemeSlot[]; flowStyles?: string[]; prefabs?: string[]; gamePresets?: string[] }
+export interface ExtensionSelection { pages: ExtensionPageSlot[]; blueprints: string[]; components?: string[]; themes?: ExtensionThemeSlot[]; flowStyles?: string[]; animationPresets?: string[]; clickPlans?: string[]; prefabs?: string[]; gamePresets?: string[] }
 export interface ExtensionMetadata { id: string; name: string; version: string; author: string; license: string; description?: string }
 export const extensionMetadataSchema = z.strictObject({
   id: packageIdSchema, name: z.string().trim().min(1).max(120), version: extensionVersionSchema,
@@ -25,13 +25,15 @@ export const extensionSelectionSchema = z.strictObject({
   components: z.array(z.string().regex(/^[a-z][a-z0-9_]{0,63}$/)).max(128).refine(ids => ids.length === new Set(ids).size, '不能重复选择同一个组件。').optional(),
   themes: z.array(z.enum(extensionThemeSlots)).max(extensionThemeSlots.length).refine(slots => slots.length === new Set(slots).size, '不能重复选择同一种主题项。').optional(),
   flowStyles: z.array(z.string().regex(/^[a-z][a-z0-9_]{0,63}$/)).max(128).refine(ids => ids.length === new Set(ids).size, '不能重复选择同一个节点外观预设。').optional(),
+  animationPresets: z.array(z.string().regex(/^[a-z][a-z0-9_]{0,63}$/)).max(128).refine(ids => ids.length === new Set(ids).size, '不能重复选择同一个界面动画预设。').optional(),
+  clickPlans: z.array(z.string().regex(/^[a-z][a-z0-9_]{0,63}$/)).max(128).refine(ids => ids.length === new Set(ids).size, '不能重复选择同一个点击步骤预设。').optional(),
   prefabs: z.array(z.string().regex(/^[a-z][a-z0-9_]{0,63}$/)).max(128).refine(ids => ids.length === new Set(ids).size, '不能重复选择同一个预制体。').optional(),
   gamePresets: z.array(z.string().regex(/^[a-z][a-z0-9_]{0,63}$/)).max(128).refine(ids => ids.length === new Set(ids).size, '不能重复选择同一个玩法预设。').optional(),
 }).refine(selection => {
   const selectedGraphIds = [...selection.blueprints, ...selection.components ?? []];
   return selectedGraphIds.length === new Set(selectedGraphIds).size;
 }, '同一个图资源不能同时按蓝图和组件重复分享。')
-  .refine(selection => selection.pages.length + selection.blueprints.length + (selection.components?.length ?? 0) + (selection.themes?.length ?? 0) + (selection.flowStyles?.length ?? 0) + (selection.prefabs?.length ?? 0) + (selection.gamePresets?.length ?? 0) > 0, '请至少选择一个页面、组件、蓝图、主题项、节点外观预设、预制体或玩法预设。');
+  .refine(selection => selection.pages.length + selection.blueprints.length + (selection.components?.length ?? 0) + (selection.themes?.length ?? 0) + (selection.flowStyles?.length ?? 0) + (selection.animationPresets?.length ?? 0) + (selection.clickPlans?.length ?? 0) + (selection.prefabs?.length ?? 0) + (selection.gamePresets?.length ?? 0) > 0, '请至少选择一项要分享的内容。');
 
 export function extensionIdFromProject(projectId: string) {
   return `author.${projectId.slice(0, 70).replaceAll('_', '-')}`;
@@ -56,9 +58,9 @@ export function shareableBlueprints(project: Project): { id: string; name: strin
   return projectGraphs(project).filter(graph => graph.kind !== 'ui' && !graph.componentDefinition).map(graph => ({ id: graph.id, name: graph.name }));
 }
 
-export function shareableComponents(project: Project): { id: string; name: string; implementation: 'blueprint' | 'script' }[] {
+export function shareableComponents(project: Project): { id: string; name: string; implementation: 'blueprint' | 'script'; actionModule: boolean }[] {
   return projectGraphs(project).filter(graph => graph.kind !== 'ui' && !!graph.componentDefinition)
-    .map(graph => ({ id: graph.id, name: graph.name, implementation: graph.script ? 'script' as const : 'blueprint' as const }));
+    .map(graph => ({ id: graph.id, name: graph.name, implementation: graph.script ? 'script' as const : 'blueprint' as const, actionModule: graph.actionModule?.version === 1 }));
 }
 
 export function normalizeExtensionSelection(project: Project, selection: ExtensionSelection): ExtensionSelection {
@@ -70,6 +72,26 @@ export function normalizeExtensionSelection(project: Project, selection: Extensi
 
 export function shareableFlowStyles(project: Project): { id: string; name: string }[] {
   return (project.ui.flowStyles ?? []).map(style => ({ id: style.id, name: style.name }));
+}
+
+export function shareableAnimationPresets(project: Project): { id: string; name: string }[] {
+  return (project.ui.animationPresets ?? []).map(({ id, name }) => ({ id, name }));
+}
+
+export function shareableClickPlans(project: Project): { id: string; name: string }[] {
+  return (project.ui.clickPlans ?? []).filter(plan => plan.reusable).map(({ id, name }) => ({ id, name }));
+}
+
+export function uiActionAdditionSources(project: Project) {
+  const installed = new Map(project.extensions?.installed.flatMap(extension => extension.resources.map(resource => [resource.projectId, extension] as const)));
+  const identify = <T extends { id: string }>(item: T) => {
+    const extension = installed.get(item.id);
+    return { item, source: extension ? 'extension' as const : 'mine' as const, extensionId: extension?.id, extensionName: extension?.name };
+  };
+  return {
+    plans: (project.ui.clickPlans ?? []).filter(plan => plan.reusable).map(identify),
+    modules: projectGraphs(project).filter(graph => graph.actionModule?.version === 1 && graph.componentDefinition?.version === 2).map(identify),
+  };
 }
 
 export function shareablePrefabs(project: Project): { id: string; name: string }[] {
@@ -97,6 +119,8 @@ export function draftExtension(project: Project, selection: ExtensionSelection, 
     ...(chosen.data.components ?? []).map(id => ({ kind: 'component' as const, id, name: graphs.get(id)?.name ?? id })),
     ...(chosen.data.themes ?? []).map(slot => ({ kind: 'theme' as const, id: extensionThemeIds[slot], name: extensionThemeNames[slot], slot })),
     ...(chosen.data.flowStyles ?? []).map(id => ({ kind: 'flowStyle' as const, id, name: project.ui.flowStyles?.find(style => style.id === id)?.name ?? id })),
+    ...(chosen.data.animationPresets ?? []).map(id => ({ kind: 'animationPreset' as const, id, name: project.ui.animationPresets?.find(preset => preset.id === id)?.name ?? id })),
+    ...(chosen.data.clickPlans ?? []).map(id => ({ kind: 'clickPlan' as const, id, name: project.ui.clickPlans?.find(plan => plan.id === id)?.name ?? id })),
     ...(chosen.data.prefabs ?? []).map(id => ({ kind: 'prefab' as const, id, name: project.ui.prefabs?.find(prefab => prefab.id === id)?.name ?? id })),
     ...(chosen.data.gamePresets ?? []).map(id => ({ kind: 'gamePreset' as const, id, name: project.gamePresets?.find(preset => preset.id === id)?.name ?? id })),
   ];
@@ -185,6 +209,8 @@ export function buildExtension(project: Project, selection: ExtensionSelection, 
     } else if (resource.kind === 'gamePreset') (built.gamePresets ??= []).push(structuredClone(resource.content));
     else if (resource.kind === 'theme') writeThemeSetting(built.ui, resource.slot, resource.content);
     else if (resource.kind === 'flowStyle') (built.ui.flowStyles ??= []).push(structuredClone(resource.content));
+    else if (resource.kind === 'animationPreset') (built.ui.animationPresets ??= []).push(structuredClone(resource.content));
+    else if (resource.kind === 'clickPlan') (built.ui.clickPlans ??= []).push(structuredClone(resource.content));
     else if (resource.kind === 'prefab') { (built.ui.prefabs ??= []).push(structuredClone(resource.content)); requireProjectFormat(built, 11); }
     else if (resource.kind === 'blueprint') graphs.push(structuredClone(resource.graph));
     else {

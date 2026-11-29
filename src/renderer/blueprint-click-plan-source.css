@@ -1,0 +1,19 @@
+.blueprint-click-plan-source {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  inline-size: min(520px, calc(100dvw - 24px));
+  max-block-size: calc(100dvh - 32px);
+  overflow: hidden;
+  border: 1px solid var(--editor-border);
+  border-radius: 6px;
+  background: var(--editor-panel);
+  color: var(--editor-panel-text, var(--editor-text));
+}
+.blueprint-click-plan-source > :is(header, footer) { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 8px 12px; }
+.blueprint-click-plan-source h2 { flex: 1; min-inline-size: 0; margin: 0; font-size: 14px; overflow-wrap: anywhere; }
+.blueprint-click-plan-source > footer { justify-content: end; border-block-start: 1px solid var(--editor-border); }
+.blueprint-click-plan-source > footer button { max-inline-size: 100%; white-space: normal; }
+.blueprint-click-plan-source .blueprint-click-plan-source-body { padding: 8px 12px; gap: 10px; overflow: auto; }
+.blueprint-click-plan-source details > summary { padding-block: 4px; cursor: pointer; }
+.blueprint-click-plan-source [role=alert] { border-inline-start: 2px solid var(--editor-accent); padding-inline-start: 6px; }

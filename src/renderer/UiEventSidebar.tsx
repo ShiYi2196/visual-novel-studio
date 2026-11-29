@@ -3,12 +3,15 @@ import { createPortal } from 'react-dom';
 import type { UiAuthoringSession } from './ui-authoring-session';
 import './ui-event-sidebar.css';
 
+export interface UiPageSectionFocus { section: 'interface' | 'state'; pageId: string; request: number }
 interface SidebarNavigation {
   active: string;
   select(key: string): void;
   search: string;
   setSearch(value: string): void;
   setFallback(value: string): void;
+  sectionFocus?: UiPageSectionFocus;
+  setSectionFocus(value?: UiPageSectionFocus): void;
 }
 interface DetailRegistry {
   host: HTMLDivElement | null;
@@ -31,6 +34,7 @@ export function UiEventSidebarProvider({ session, fallback: initialFallback, chi
   const [fallback, setFallback] = useState(initialFallback);
   const [active, setActive] = useState(() => session.sidebar.active ?? initialFallback);
   const [search, setSearch] = useState(session.query);
+  const [sectionFocus, setSectionFocus] = useState<UiPageSectionFocus>();
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   // Activity temporarily detaches refs while keeping the DOM. Keep the portal
   // target during that period so its child forms retain their state as well.
@@ -42,7 +46,7 @@ export function UiEventSidebarProvider({ session, fallback: initialFallback, chi
     return () => setIds(current => { const next = new Map(current); next.delete(token); return next; });
   }, []);
   useLayoutEffect(() => { session.sidebar.active = active; session.query = search; }, [session, active, search]);
-  const navigation = useMemo(() => ({ active, select, search, setSearch, setFallback }), [active, select, search]);
+  const navigation = useMemo(() => ({ active, select, search, setSearch, setFallback, sectionFocus, setSectionFocus }), [active, select, search, sectionFocus]);
   const registry = useMemo(() => ({ host, setHost: mountHost, register, ids, fallback }), [host, mountHost, register, ids, fallback]);
   return <NavigationContext.Provider value={navigation}><DetailContext.Provider value={registry}><DraftContext.Provider value={session.sidebar.drafts}>{children}</DraftContext.Provider></DetailContext.Provider></NavigationContext.Provider>;
 }

@@ -23,6 +23,7 @@ export function createComponentV2Runtime(project: Project): string {
   const messages = projectGraphs(project).flatMap(graph => graph.nodes.flatMap(node => String(node.type) === 'eventComponentMessage' && typeof node.properties.pageId === 'string' && uiGraphOnPage(project, graph, node.properties.pageId) && uiEventInActiveInstance(project, node) ? [{ graph: graph.id, entry: node.id, page: node.properties.pageId, message: node.properties.message }] : []));
   return `init python:
     vn_component_definitions = ${pythonBlockLiteral(definitions, 1)}
+    vn_component_action_modules = frozenset(${pythonBlockLiteral(projectGraphs(project).filter(graph => graph.actionModule).map(graph => graph.id), 1)})
     vn_component_input_fields = ${pythonBlockLiteral(inputs, 1)}
     vn_component_variables = ${pythonBlockLiteral(variables, 1)}
     vn_component_objects = ${pythonBlockLiteral(objects, 1)}
@@ -460,6 +461,9 @@ export const componentV2StateRuntime = `
         if graph_id not in vn_component_definitions: return
         record = vn_component_current(False)
         if not record or record["graph"] != graph_id: raise Exception("第二版组件只能由挂载实例触发；不能借用其他组件的状态。")
+        if graph_id in globals().get("vn_component_action_modules", ()):
+            if not record.get("clickInvocation"): raise ValueError("动作模块不能用作常驻组件或旧版脚本挂载。")
+            vn_ui_click_require_module(record)
 
     def vn_component_require_operation(node_type):
         task = vn_bp_task or {}
@@ -485,7 +489,7 @@ export const componentV2StateRuntime = `
         return value
 
     def vn_component_page_bindings(page_id):
-        return [binding for group in vn_script_bindings.get(page_id, {}).values() for binding in group if binding.get("version") == 2]
+        return [binding for group in vn_script_bindings.get(page_id, {}).values() for binding in group if binding.get("version") == 2 and binding["graphId"] not in globals().get("vn_component_action_modules", ())]
 
     def vn_component_stage_bindings(task):
         if not task or not task.get("minigame") or "vn_stage_object_context" not in globals(): return []
@@ -495,7 +499,7 @@ export const componentV2StateRuntime = `
         for item in vn_minigame_stage_object_mounts.get(scope[1], ()):
             for mount in item.get("components", ()):
                 definition = vn_component_definitions.get(mount["graphId"])
-                if not definition: continue
+                if not definition or mount["graphId"] in globals().get("vn_component_action_modules", ()): continue
                 for event in definition.get("events", ()):
                     bindings.append(dict(host=item["id"], source=item["id"], stageObject=item["id"], id=mount["id"], graphId=mount["graphId"], version=2, enabled=mount.get("enabled", True), inputs=mount.get("inputs", {}), event=event["event"], eventId=event["id"], entryNodeId=event.get("entryNodeId"), scriptFunction=event.get("scriptFunction"), intervalSeconds=event.get("intervalSeconds"), message=event.get("message")))
         return bindings
@@ -559,6 +563,7 @@ export const componentV2StateRuntime = `
 
     def vn_component_dispatch_binding(task, binding, payload=None):
         global vn_bp_task
+        if binding["graphId"] in globals().get("vn_component_action_modules", ()): return
         if not vn_bp_task_alive(task) or not binding.get("enabled", True) or ((task or {}).get("native") or {}).get("retained"): return
         if vn_ui_interface_key(task) in getattr(vn_component_end_page, "closing", ()) and binding.get("event") != "hide": return
         host, mount = binding["host"], binding["id"]
@@ -647,6 +652,9 @@ export const componentV2StateRuntime = `
         if "vn_component_call_transaction" in globals(): host["callBlueprint"] = vn_component_call_transaction
         result = vn_script_v2_evaluate(program, arguments, host)
         journal = result["journal"]
+        if record and record.get("clickInvocation"):
+            output = vn_ui_click_modules[graph_id].get("scriptOutput")
+            vn_ui_click_module_outputs(graph_id, {output: result.get("value")} if program["output"] != "void" else {})
         if not record and (journal["stateWrites"] or journal["messages"] or journal["variableWrites"] or journal["writes"]):
             raise Exception("普通脚本调用没有组件能力宿主，写入已取消。")
         if record: vn_component_apply_journal(record, capabilities, journal)
@@ -675,6 +683,7 @@ export const componentV2StateRuntime = `
         batch = vn_ui_property_groups_prepare([(identity, [(property, value, "override") for property, value in values.items()]) for identity, values in grouped.items()], parameters)
         for identity in batch[0][0]: vn_component_guard_variable(identity, "write")
         if not vn_component_lease_alive(lease): raise Exception("组件实例失效，全部写入已取消。")
+        if record.get("clickInvocation"): vn_ui_click_require_module(record)
         vn_component_commit_batch(record, updated, messages, batch)
 
     def vn_component_commit_batch(record, updated, messages, batch):
@@ -815,6 +824,10 @@ export const componentV2StateRuntime = `
                         vn_ui_interface_end(page_record, vn_ui_interface_completion(page_record["page"], "", "navigated", record=page_record))
                     else:
                         vn_component_close_page(key[:-2])
+                    continue
+                if record.get("clickInvocation"):
+                    run = globals().get("vn_ui_click_runs", {}).get(record["clickInvocation"])
+                    vn_component_set_active(key, bool(run and "result" not in run and vn_ui_interaction_task(run["lease"]) is not None))
                     continue
                 bindings = vn_component_bindings(record["task"])
                 active = any(binding["host"] == record["host"] and binding["id"] == record["mount"] and vn_component_binding_active(binding, record["task"]) for binding in bindings)

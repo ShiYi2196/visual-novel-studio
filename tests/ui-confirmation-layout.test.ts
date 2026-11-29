@@ -50,7 +50,7 @@ test('空白作者作品直接保存确认框对象树；旧工程仍读出原�
   const project = projectSchema.parse(createAuthoringProject('新作品'));
   const { components, window } = confirmationTree(project);
   assert.ok(components.some(component => component.kind === 'image' && component.objectId === window.id));
-  assert.equal(project.ui.pages?.messageBox?.dialogMotion?.windowId, window.id);
+  assert.equal(project.ui.pages?.messageBox?.dialogMotion, undefined);
   assert.equal(project.schemaVersion, uiConfirmationProjectFormat);
   assert.deepEqual(uiPageInterface(project, defaultConfirmationPageId), baseConfirmationInterface());
   const old = projectSchema.parse(createProject());
@@ -64,6 +64,7 @@ test('空白作者作品直接保存确认框对象树；旧工程仍读出原�
 test('新增确认框模板为阻挡底层的透明等待弹窗，控制器挂在窗口', () => {
   const project = createProject();
   const created = createConfirmationPage(project, '  购买道具  ');
+  assert.equal(created.page.dialogMotion, undefined);
   assert.equal(created.page.name, '购买道具');
   assert.equal(created.page.background, undefined);
   assert.deepEqual(uiPageOpeningDefaults(project, created.page.id), {

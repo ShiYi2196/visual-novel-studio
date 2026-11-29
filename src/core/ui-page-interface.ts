@@ -6,8 +6,10 @@ import { gameFlowPhaseNames, type GameFlowPhase } from './game-flow-schema';
 import { blueprintPageOpening } from './ui-page-opening';
 import { componentName, uiPageNames } from './ui-names';
 import type { UiControllerRoute, UiControllerSlotSource } from './ui-controller-schema';
-import { baseConfirmationInterface, confirmationInputPinId, confirmationPageInterface, defaultConfirmationPageId, isFixedConfirmationParameter, systemConfirmationInterface, systemConfirmationKeys, systemConfirmationNames, systemUsesConfirmationPage } from './ui-confirmation';
+import { baseConfirmationInterface, confirmationInputPinId, confirmationPageInterface, dataDialogInterface, defaultConfirmationPageId, isFixedConfirmationParameter, systemConfirmationInterface, systemConfirmationKeys, systemConfirmationNames, systemConfirmationNeedsDefault } from './ui-confirmation';
 import { equalBlueprintValues, isUiTransform } from './ui-transform-value';
+import { popupPortUsages, type PopupPortUsage } from './ui-popup-port-usage';
+import { dialogActionUsages } from './ui-popup-results';
 import { requireProjectFormat, uiConfirmationProjectFormat } from './project-format';
 
 export { uiPageInterfaceVersion };
@@ -35,10 +37,10 @@ export function uiPageInterfaceKnown(definition: UiPageInterface | undefined) { 
 export const sameUiPageParameterContract = (first: UiPageParameter, second: UiPageParameter) => first.direction === second.direction && first.dataType === second.dataType && first.required === second.required && equalBlueprintValues(first.defaultValue, second.defaultValue);
 type PageNode = Pick<BlueprintNode, 'properties'> & Partial<Pick<BlueprintNode, 'type'>>;
 export function uiPageNodeContractId(graph: BlueprintGraph, node: PageNode): string {
-  if (node.type === 'confirmMessage') return uiPageNodePageId(graph, node);
+  if (node.type === 'confirmMessage' || node.type === 'openDataDialog' || node.type === 'finishDataDialog') return uiPageNodePageId(graph, node);
   return String(node.properties.interfacePageId || node.properties.pageId || graph.uiPageId || '');
 }
-export function uiPageNodePageId(graph: BlueprintGraph, node: PageNode): string { return String(node.properties.pageId || (node.type === 'confirmMessage' ? defaultConfirmationPageId : graph.uiPageId) || ''); }
+export function uiPageNodePageId(graph: BlueprintGraph, node: PageNode): string { return String(node.properties.pageId || (node.type === 'confirmMessage' || node.type === 'openDataDialog' ? defaultConfirmationPageId : graph.uiPageId) || ''); }
 export function uiPageParameterDefault(parameter: Pick<UiPageParameter, 'dataType' | 'defaultValue'>): BlueprintValue {
   const value = parameter.defaultValue ?? (parameter.dataType === 'number' ? 0 : parameter.dataType === 'boolean' ? false : parameter.dataType === 'uiTransform' ? {} : '');
   return typeof value === 'object' ? { ...value } : value;
@@ -48,8 +50,8 @@ export function validUiPageParameterValue(type: UiPageParameter['dataType'], val
   return type === 'number' ? typeof value === 'number' && Number.isFinite(value) : typeof value === (type === 'boolean' ? 'boolean' : 'string');
 }
 export function uiPageOutputDefaults(project: Project, pageId: string) { return Object.fromEntries((uiPageInterface(project, pageId)?.outputs ?? []).map(parameter => [parameter.id, uiPageParameterDefault(parameter)])); }
-export function uiPageInputValues(project: Project, pageId: string, supplied: Record<string, BlueprintValue> = {}, system = false, confirmation = false): Record<string, BlueprintValue> {
-  const definition = confirmation ? confirmationPageInterface(project, pageId) : uiPageInterface(project, pageId);
+export function uiPageInputValues(project: Project, pageId: string, supplied: Record<string, BlueprintValue> = {}, system = false, confirmation: boolean | 'data' = false): Record<string, BlueprintValue> {
+  const definition = confirmation === 'data' ? dataDialogInterface(project, pageId) : confirmation ? confirmationPageInterface(project, pageId) : uiPageInterface(project, pageId);
   if (!uiPageInterfaceKnown(definition)) throw new Error('页面接口版本不受支持，请先明确恢复接口。');
   // Legacy flow steps could pass untyped named inputs before author interfaces existed.
   if (!definition) return Object.fromEntries(Object.entries(supplied).map(([id, value]) => [id, typeof value === 'object' ? { ...value } : value]));
@@ -73,12 +75,18 @@ export function uiPageContractProblem(project: Project, pageId: string, contract
   }
 }
 const pin = (id: string, name: string, direction: BlueprintPin['direction'], dataType: BlueprintPin['dataType'] = 'exec', defaultValue?: BlueprintValue): BlueprintPin => ({ id, name, direction, dataType, required: false, ...(defaultValue === undefined ? {} : { defaultValue }) });
-export function isUiPageInterfaceNode(type: BlueprintNode['type']) { return ['showUiPage', 'closeUiPage', 'confirmMessage', ...Object.keys(uiPageInterfaceCatalog)].includes(type); }
+export function isUiPageInterfaceNode(type: BlueprintNode['type']) { return ['showUiPage', 'closeUiPage', 'confirmMessage', 'openDataDialog', 'finishDataDialog', ...Object.keys(uiPageInterfaceCatalog)].includes(type); }
 export function uiPageNodePins(project: Project, graph: BlueprintGraph, node: BlueprintNode): BlueprintPin[] | undefined {
   if (!isUiPageInterfaceNode(node.type)) return;
-  const pageId = uiPageNodeContractId(graph, node), definition = node.type === 'confirmMessage' ? confirmationPageInterface(project, pageId) : uiPageInterface(project, pageId);
+  const pageId = uiPageNodeContractId(graph, node), definition = node.type === 'confirmMessage' ? confirmationPageInterface(project, pageId) : node.type === 'openDataDialog' || node.type === 'finishDataDialog' ? dataDialogInterface(project, pageId) : uiPageInterface(project, pageId);
   if (!uiPageInterfaceKnown(definition) || pageId && !uiPage(project, pageId)) return;
-  const input = pin('exec_in', '执行', 'input'), output = pin('exec_out', '完成', 'output'), page = pin('pageId', '页面', 'input', 'ui', uiPageNodePageId(graph, node));
+  const input = pin('exec_in', '执行', 'input'), output = pin('exec_out', node.type === 'finishDataDialog' ? '已请求关闭' : '完成', 'output'), page = pin('pageId', '页面', 'input', 'ui', uiPageNodePageId(graph, node));
+  if (node.type === 'openDataDialog') return [input,
+    ...(definition?.inputs ?? []).map(parameter => ({ ...parameter, id: 'arg_' + parameter.id, direction: 'input' as const })),
+    output, pin('actionId', '选项标识', 'output', 'string', ''), pin('reason', '关闭原因', 'output', 'string', ''),
+    ...(definition?.outputs ?? []).map(parameter => ({ ...parameter, id: 'out_' + parameter.id, direction: 'output' as const, required: false, defaultValue: uiPageParameterDefault(parameter) }))];
+  if (node.type === 'finishDataDialog') return [input,
+    ...(definition?.outputs ?? []).map(parameter => ({ ...parameter, id: 'out_' + parameter.id, direction: 'input' as const, required: false, defaultValue: undefined })), output];
   if (node.type === 'confirmMessage') return [input,
     ...(definition?.inputs ?? []).map(parameter => parameter.id === 'message' ? pin('message', parameter.name, 'input', 'string', '确认继续吗？') : { ...parameter, id: confirmationInputPinId(parameter.id), direction: 'input' as const }),
     pin('yes', '确定', 'output'), pin('no', '取消', 'output'),
@@ -101,7 +109,7 @@ export function uiPageNodePins(project: Project, graph: BlueprintGraph, node: Bl
 }
 type ControllerPortUsage = { kind: 'controller'; key: string; label: string; links: 0; open: boolean; ownerPage: UiComponent['page']; schemeId?: string };
 type ConfirmationPortUsage = { kind: 'button' | 'transform' | 'system'; key: string; label: string; links: 0; supplied: boolean };
-export type UiPageInterfaceUsage = ControllerPortUsage | ConfirmationPortUsage | ({ key: string; label: string; links: number } & ({ kind: 'node'; graphId: string; nodeId: string } | { kind: 'flow'; phase: GameFlowPhase; stepId: string }));
+export type UiPageInterfaceUsage = ControllerPortUsage | ConfirmationPortUsage | PopupPortUsage | ({ key: string; label: string; links: number } & ({ kind: 'node'; graphId: string; nodeId: string } | { kind: 'flow'; phase: GameFlowPhase; stepId: string }));
 
 function confirmationPortUsages(project: Project, pageId: string, direction?: 'inputs' | 'outputs', parameterId?: string): ConfirmationPortUsage[] {
   const usages: ConfirmationPortUsage[] = [];
@@ -125,7 +133,7 @@ function confirmationPortUsages(project: Project, pageId: string, direction?: 'i
   for (const instance of project.ui.prefabInstances ?? []) scan(instance.baseline.components, 'prefab-instance/' + instance.id, `预制体实例“${instance.baseline.name}”的更新基准`);
   for (const key of systemConfirmationKeys) {
     const route = project.ui.confirmation?.routes?.[key];
-    if (route?.pageId === pageId) usages.push({ kind: 'system', key: 'confirm-route/' + key, label: `系统确认项 · ${systemConfirmationNames[key]}${route.enabled === false ? '（已关闭）' : ''}`, links: 0, supplied: false });
+    if (route && (route.pageId || defaultConfirmationPageId) === pageId) usages.push({ kind: 'system', key: 'confirm-route/' + key, label: `系统确认项 · ${systemConfirmationNames[key]}${route.enabled === false ? '（已关闭）' : ''}`, links: 0, supplied: parameterId ? Object.hasOwn(route.inputs ?? {}, parameterId) : !!Object.keys(route.inputs ?? {}).length });
   }
   return usages;
 }
@@ -162,10 +170,14 @@ export function uiControllerPagePortEditProblem(project: Project, pageId: string
   const current = direction && uiPageInterface(project, pageId)?.[direction].find(parameter => parameter.id === parameterId);
   if (direction && parameterId && isFixedConfirmationParameter(pageId, direction, parameterId)
     && (!next || !current || next.name !== current.name || !sameUiPageParameterContract(current, next))) return '这是系统确认框的固定基础接口，不能修改或删除。请新增自己的输入或结果。';
-  if (direction === 'inputs' && parameterId !== 'message' && next?.required && next.defaultValue === undefined && systemUsesConfirmationPage(project, pageId)) return `缺少页面输入「${next.name}」。系统打开需要接口默认值，或将该输入设为可选。`;
+  if (direction === 'inputs' && next?.required && next.defaultValue === undefined && systemConfirmationNeedsDefault(project, pageId, next.id, next.dataType)) return `缺少页面输入「${next.name}」。系统打开需要接口默认值，或先在每项使用此页的系统路由中指定来源。`;
   const requiresNewArgument = direction === 'inputs' && next?.required && next.defaultValue === undefined && (!current?.required || current.defaultValue !== undefined);
   if (!next || !current || next.dataType !== current.dataType || requiresNewArgument) {
+    const stack = popupPortUsages(project, pageId, direction, parameterId).find(use => requiresNewArgument ? use.callArgument && !use.supplied || current && current.dataType !== next?.dataType && use.supplied : use.supplied);
+    if (stack) return `${stack.label}仍${requiresNewArgument && !stack.supplied ? '使用页面输入默认值' : '引用此页面接口'}。请先调整该处，再修改接口。`;
     const dependencies = confirmationPortUsages(project, pageId, direction, parameterId);
+    const system = dependencies.find(use => use.kind === 'system' && use.supplied && (!requiresNewArgument || current && current.dataType !== next?.dataType));
+    if (system) return `${system.label}引用了此页面输入。请先在「作品设置 → 全局界面」解除系统确认路由的实参。`;
     const use = dependencies.find(use => use.kind === 'transform' || use.kind === 'button' && (requiresNewArgument ? !use.supplied : use.supplied || !direction));
     if (use) return `${use.label}引用了此页面接口。请先${use.kind === 'transform' ? '解除位置与大小的界面变换关联' : '修改该按钮的确认框或实参'}，再做此修改。`;
   }
@@ -179,15 +191,15 @@ export function uiControllerPagePortEditProblem(project: Project, pageId: string
 }
 export function uiPageInterfaceUsages(project: Project, pageId: string, direction?: 'inputs' | 'outputs', parameterId?: string): UiPageInterfaceUsage[] {
   const nodes: UiPageInterfaceUsage[] = projectGraphs(project).flatMap(graph => graph.nodes.filter(node => isUiPageInterfaceNode(node.type) && uiPageNodeContractId(graph, node) === pageId).flatMap(node => {
-    const selected = node.type === 'getPageInput' ? direction !== 'outputs' : ['getPageOutput', 'setPageOutput'].includes(node.type) ? direction !== 'inputs' : ['showUiPage', 'confirmMessage'].includes(node.type) || direction !== 'inputs' && ['closeUiPage', 'eventPage'].includes(node.type);
+    const selected = node.type === 'getPageInput' ? direction !== 'outputs' : ['getPageOutput', 'setPageOutput'].includes(node.type) ? direction !== 'inputs' : ['showUiPage', 'confirmMessage', 'openDataDialog'].includes(node.type) || direction !== 'inputs' && ['closeUiPage', 'eventPage', 'finishDataDialog'].includes(node.type);
     if (!selected || parameterId && ['getPageInput', 'getPageOutput', 'setPageOutput'].includes(node.type) && node.properties.parameterId !== parameterId) return [];
     const inputId = node.type === 'confirmMessage' ? confirmationInputPinId(parameterId ?? '') : 'arg_' + parameterId;
-    const ids = new Set(parameterId ? [['showUiPage', 'confirmMessage'].includes(node.type) && direction === 'inputs' ? inputId : 'out_' + parameterId, 'value'] : node.pins.map(pin => pin.id));
+    const ids = new Set(parameterId ? [['showUiPage', 'confirmMessage', 'openDataDialog'].includes(node.type) && direction === 'inputs' ? inputId : 'out_' + parameterId, 'value'] : node.pins.map(pin => pin.id));
     const links = graph.links.filter(link => link.fromNodeId === node.id && ids.has(link.fromPinId) || link.toNodeId === node.id && ids.has(link.toPinId));
     return [{ kind: 'node' as const, key: graph.id + '/' + node.id, label: graph.name + ' · ' + node.name, graphId: graph.id, nodeId: node.id, links: links.length }];
   }));
   const steps: UiPageInterfaceUsage[] = direction === 'outputs' ? [] : (['beforeTitle', 'beforeNewGame'] as const).flatMap(phase => gameFlowSteps(project, phase).filter(step => step.kind === 'page' && step.pageId === pageId).map(step => ({ kind: 'flow' as const, key: 'flow/' + step.id, phase, stepId: step.id, label: gameFlowPhaseNames[phase] + ' · ' + (step.name || uiPage(project, pageId)?.name || pageId) + (parameterId && step.kind === 'page' && Object.hasOwn(step.inputs ?? {}, parameterId) ? '（已填实参）' : '（使用接口默认值）'), links: 0 })));
-  return [...nodes, ...steps, ...controllerPortUsages(project, pageId, direction, parameterId), ...confirmationPortUsages(project, pageId, direction, parameterId)];
+  return [...nodes, ...steps, ...controllerPortUsages(project, pageId, direction, parameterId), ...confirmationPortUsages(project, pageId, direction, parameterId), ...popupPortUsages(project, pageId, direction, parameterId)];
 }
 
 function guardGamePresetPort(project: Project, pageId: string, direction?: 'inputs' | 'outputs', parameterId?: string, next?: UiPageParameter) {
@@ -236,6 +248,7 @@ function guardAdoptedParameter(project: Project, pageId: string, direction?: 'in
 }
 export function changeUiPageParameter(project: Project, pageId: string, direction: 'inputs' | 'outputs', parameter: UiPageParameter, creating = false) {
   const definition = editableInterface(project, pageId), parameters = definition[direction], name = parameter.name.trim();
+  if (direction === 'outputs' && definition.dialogActions?.length && (parameter.id === 'reason' || parameter.id === 'actionId')) throw new Error('此标识已由弹窗内置结果占用。');
   if (!name || name.length > 120 || parameters.some(other => other.id !== parameter.id && other.name === name)) throw new Error('请输入当前接口内未使用的名称，最多 120 字。');
   if (parameter.defaultValue !== undefined && !validUiPageParameterValue(parameter.dataType, parameter.defaultValue)) throw new Error('接口默认值与声明类型不匹配。');
   if (creating ? parameters.some(other => other.id === parameter.id) || parameters.length >= (direction === 'inputs' ? maxBlueprintInputs : maxBlueprintOutputs) : !parameters.some(other => other.id === parameter.id)) throw new Error('参数已不存在、标识重复或达到数量上限。');
@@ -265,11 +278,15 @@ export function recoverUiPageInterface(project: Project, pageId: string) {
   const problem = uiControllerPagePortEditProblem(project, pageId);
   if (problem) throw new Error(problem);
   const old = project.ui.pageInterfaces?.[pageId];
+  for (const action of old?.dialogActions ?? []) {
+    const [use] = dialogActionUsages(project, pageId, action.id);
+    if (use) throw new Error(`${use}仍引用弹窗选项「${action.label}」。请先调整该处，再恢复页面接口。`);
+  }
   const recovered = pageId === defaultConfirmationPageId ? baseConfirmationInterface() : { version: uiPageInterfaceVersion, inputs: [], outputs: [] };
   (project.ui.pageInterfaces ??= {})[pageId] = { ...recovered, recovery: JSON.stringify(old ?? null) };
 }
 
-export const uiPageClosedOperations = ['showUiPage', 'closeUiPage', 'preventPageClose', 'setPageOutput', 'delay', 'confirmMessage', 'uiAction', 'switchScene', 'startDialogue', 'sceneAction', 'savedAction', 'effect', 'showBackground', 'showCharacter', 'hideCharacter', 'showChapter', 'camera', 'shake', 'getUiControlOption', 'editUiControlOptions', 'focusUiComponent', 'setUiControlRange', 'resetUiControlRange', 'setUiProperty', 'getUiProperty', 'getUiDefault', 'resetUiProperty', 'animateUiProperty', 'playUiAnimation', 'stopUiAnimation', 'stopUiAnimationPlayback', 'resetUiComponent', 'playUiVideo', 'pauseUiVideo', 'stopUiVideo', 'playSpine', 'pauseSpine', 'setSpineSpeed', 'startTask', 'debounce', 'waitTask', 'finishMinigame', 'getMinigameValue', 'setMinigameValue'] as const;
+export const uiPageClosedOperations = ['showUiPage', 'closeUiPage', 'preventPageClose', 'setPageOutput', 'delay', 'confirmMessage', 'openDataDialog', 'finishDataDialog', 'runClickPlan', 'uiAction', 'switchScene', 'startDialogue', 'sceneAction', 'savedAction', 'effect', 'showBackground', 'showCharacter', 'hideCharacter', 'showChapter', 'camera', 'shake', 'getUiControlOption', 'editUiControlOptions', 'focusUiComponent', 'setUiControlRange', 'resetUiControlRange', 'setUiProperty', 'getUiProperty', 'getUiDefault', 'resetUiProperty', 'animateUiProperty', 'playUiAnimation', 'playUiAnimationPreset', 'stopUiAnimation', 'stopUiAnimationPlayback', 'resetUiComponent', 'playUiVideo', 'pauseUiVideo', 'stopUiVideo', 'playSpine', 'pauseSpine', 'setSpineSpeed', 'startTask', 'debounce', 'waitTask', 'finishMinigame', 'getMinigameValue', 'setMinigameValue'] as const;
 export function uiPageClosedOperationProblem(node: Pick<BlueprintNode, 'type' | 'properties'>): string | undefined {
   if ((uiPageClosedOperations as readonly string[]).includes(node.type) || node.properties.scope === 'page' && ['getVariable', 'setVariable', 'doOnce', 'gate', 'throttle'].includes(node.type)) return '页面关闭完成事件只允许同步通知与结果快照读取；等待、导航或页面资源操作请放在打开页面的完成路线。';
 }

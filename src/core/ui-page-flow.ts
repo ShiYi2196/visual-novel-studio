@@ -1,6 +1,6 @@
 import { editableUiComponent, effectiveUiTheme, type BlueprintGraph, type BlueprintNode, type Condition, type Project, type UiComponent } from './model';
 import { uiPage, uiPages } from './ui-pages';
-import { uiActionPages, uiMenuButtons } from './ui-page-catalog';
+import { uiMenuButtons } from './ui-page-catalog';
 import { uiActionAvailable } from './ui-availability';
 import { materializeMainButton, nativeMainButtons } from './ui-native-main';
 import { uiButtonPrimaryActionEditProblem, uiClickHandlers, uiControllerActionEditProblem, uiPageControllerProjection } from './ui-logic';
@@ -12,6 +12,8 @@ import { synchronizeBlueprintSignatures } from './blueprint';
 import { createUiFlowRouteAnalyzer, type UiFlowRouteAnalysis, type UiFlowRoutePath, type UiFlowRouteStep } from './ui-flow-route-explanation';
 import { uiButtonSourceContext } from './ui-button-source-context';
 import { mutateProject, projectReadSnapshot } from './project-mutation';
+import { uiButtonClickPlan } from './ui-click-steps';
+import { projectUiClickPlanFlow, uiFlowActionTarget as actionTarget } from './ui-click-steps-flow';
 
 export { uiFlowEventRouteSummary, uiFlowRouteBadges, uiFlowRouteOpeningSummary } from './ui-flow-route-explanation';
 export type { UiFlowRouteAnalysis, UiFlowRoutePath, UiFlowRouteStep } from './ui-flow-route-explanation';
@@ -44,12 +46,6 @@ export function uiFlowTargetName(project: Project, target: UiFlowTarget) {
   if (target.kind === 'system') return ({ start: '开始新游戏', mainMenu: '返回标题', quit: '退出游戏', return: '关闭并返回打开处' })[target.action];
   return (target.dynamic ? '运行时决定 · ' : '执行事件 · ') + (projectGraphs(project).find(g => g.id === target.graphId)?.name ?? '蓝图已不存在');
 }
-function actionTarget(action: UiComponent['action']): UiFlowTarget | undefined {
-  if (action && ['start', 'mainMenu', 'quit', 'return'].includes(action)) return { kind: 'system', action: action as Extract<UiFlowTarget, { kind: 'system' }>['action'] };
-  const page = action && uiActionPages[action];
-  if (page) return { kind: 'page', pageId: 'ui:' + page, ...(action === 'save' || action === 'load' ? { saveMode: action } : {}) };
-}
-
 function simplePageCall(project: Project, graph: BlueprintGraph | undefined): BlueprintNode | undefined {
   if (!graph || graph.uiPageId || graph.nodes.some(n => !['event', 'showUiPage', 'setOutput', 'getInput', 'comment'].includes(n.type))) return;
   const opens = graph.nodes.filter(n => n.type === 'showUiPage'), events = graph.nodes.filter(n => n.type === 'event');
@@ -62,15 +58,17 @@ function simplePageCall(project: Project, graph: BlueprintGraph | undefined): Bl
 export function uiPageFlowEvents(project: Project, pageId: string): UiFlowEvent[] {
   const { components, actionTargets } = uiPageControllerProjection(project, pageId), native = pageId === 'ui:main' ? nativeMainButtons(project, components) : [];
   const sourceContext = uiButtonSourceContext(components);
-  const graphs = projectGraphs(project), theme = effectiveUiTheme(project.ui), result: UiFlowEvent[] = [], analyzeRoutes = createUiFlowRouteAnalyzer(project);
+  const graphs = projectGraphs(project), theme = effectiveUiTheme(project.ui), result: UiFlowEvent[] = [], analyzeRoutes = createUiFlowRouteAnalyzer(project, pageId);
   for (const component of [...components, ...native]) {
     if (component.kind !== 'button' || component.flowEvent?.visible === false) continue;
     // Authors can explicitly expose a disabled button that will be enabled by page logic.
     const context = sourceContext(component);
     if (context.disabled && component.flowEvent?.visible !== true) continue;
     const controlled = !!actionTargets?.has(component.id);
-    const handlers = uiClickHandlers(project, pageId, component.id, [component]), primary = actionTarget(component.action);
-    const stages = handlers.length + Number(!!primary);
+    const attachment = uiButtonClickPlan(project.ui, component);
+    const handlers = uiClickHandlers(project, pageId, component.id, [component]).filter(handler => !attachment || handler.source !== 'action');
+    const primary = attachment ? undefined : actionTarget(component.action);
+    const stages = handlers.length + Number(!!primary || !!attachment);
     const analyzed = handlers.map((handler, index) => {
       const graph = graphs.find(graph => graph.id === handler.graphId);
       const label = ({ beforeClick: '点击前接入', event: '点击事件', callback: '绑定的点击事件', action: '按钮调用' })[handler.source];
@@ -78,19 +76,26 @@ export function uiPageFlowEvents(project: Project, pageId: string): UiFlowEvent[
       return analyzeRoutes(handler.graphId, handler.nodeId, trigger);
     });
     const routes = analyzed.flatMap(item => item.routes);
-    const limited = analyzed.some(item => item.analysis.limited);
+    let limited = analyzed.some(item => item.analysis.limited);
+    if (attachment?.plan && attachment.mount.enabled !== false) {
+      const projection = projectUiClickPlanFlow(project, pageId, attachment.plan, { kind: 'trigger',
+        label: handlers.length ? '先前点击处理完成且原页面仍有效后，执行点击步骤' : '点击按钮，执行点击步骤',
+        ...(handlers.length ? { order: handlers.length + 1 } : {}) }, analyzeRoutes);
+      routes.push(...projection.routes); limited ||= projection.limited;
+    }
     if (primary) routes.push({ target: primary, label: '点击主操作', paths: [{ steps: [{ kind: 'trigger', label: handlers.length ? '前面的点击处理完成且按钮仍可用后，执行预设主操作' : '点击按钮，执行预设主操作' }], sequential: handlers.length > 0 }] });
-    if (!routes.length && !component.flowEvent?.visible && !limited) continue;
+    if (!routes.length && !attachment && !component.flowEvent?.visible && !limited) continue;
     if (!routes.length && handlers.length) routes.push({ target: { kind: 'logic', graphId: handlers[0].graphId, nodeId: handlers[0].nodeId }, label: '点击事件' });
     const graph = handlers.length === 1 && handlers[0].source === 'action' ? graphs.find(g => g.id === handlers[0].graphId) : undefined;
     const call = controlled ? undefined : simplePageCall(project, graph);
     const otherEvents = graphs.some(g => g.nodes.some(n => n.type === 'eventButton' && n.properties.componentId === component.id));
-    const editable = !controlled && (!handlers.length && (!component.action || !!primary) || !!call) && !otherEvents;
+    const editable = !attachment && !controlled && (!handlers.length && (!component.action || !!primary) || !!call) && !otherEvents;
     result.push({ id: 'button:' + (component.nativeSlot ?? component.id), pageId, name: component.flowEvent?.name || context.name,
       componentId: native.includes(component) ? undefined : component.id, nativeSlot: component.nativeSlot, routes, editable, routeAnalysis: { limited },
-      disabled: context.disabled, unavailable: !!component.action && !uiActionAvailable(theme, component.action),
+      disabled: context.disabled, unavailable: !attachment && !!component.action && !uiActionAvailable(theme, component.action),
       visibleWhen: context.visibleWhen, enabledWhen: context.enabledWhen,
-      problem: editable ? undefined : controlled ? uiControllerActionEditProblem : '此按钮包含事件、参数或共享调用。请进入原事件图编辑，保留已有逻辑。',
+      problem: editable ? undefined : attachment ? attachment.mount.enabled === false ? '点击步骤已停用；在按钮设置中启用或移除步骤。' : '此按钮的主操作由点击步骤管理，请在按钮设置中修改。'
+        : controlled ? uiControllerActionEditProblem : '此按钮包含事件、参数或共享调用。请进入原事件图编辑，保留已有逻辑。',
       ...(call && graph ? { call: { graphId: graph.id, nodeId: call.id } } : {}) });
   }
   // Shared engine navigation is visible as a system event, never a fake editable wire.

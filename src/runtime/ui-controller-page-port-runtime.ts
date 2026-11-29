@@ -19,8 +19,9 @@ export function createUiControllerPagePortRuntime(components: readonly UiCompone
         task = vn_ui_controller_page_task(page_id)
         return vn_ui_interface_key(task) if task else None
 
-    def vn_ui_controller_page_read(binding, direction):
-        record = vn_ui_interface_records.get(vn_ui_controller_page_key(binding["pageId"]))
+    def vn_ui_controller_page_read(binding, direction, owner=None):
+        key = vn_ui_controller_page_key(binding["pageId"]) if owner is None else owner
+        record = vn_ui_interface_records.get(key) if key and key[1] == binding["pageId"] else None
         value = record.get(direction, {}).get(binding["parameterId"]) if record and record.get("version") == 1 else None
         return value if vn_ui_interface_valid(binding["type"], value) else binding["initial"]
 
@@ -35,11 +36,14 @@ export function createUiControllerPagePortRuntime(components: readonly UiCompone
         if -6 <= exponent < 21: return format(__import__("decimal").Decimal(text), "f")
         return "{}e{:+d}".format(mantissa, exponent)
 
-    def vn_ui_controller_page_display(component_id, property):
+    def vn_ui_controller_page_display(component_id, property, owner=None):
         binding = vn_ui_controller_page_inputs.get(component_id, {}).get(property)
-        if binding is None or not vn_ui_route_active(component_id, "pageInput", property):
+        if binding is None:
             return None
-        value = vn_ui_controller_page_read(binding, "inputs")
+        get = vn_ui_value_stack_explicit_get(owner) if owner is not None and "vn_ui_value_stack" in globals() else None
+        if not (vn_ui_route_active(component_id, "pageInput", property) if get is None else vn_ui_route_active(component_id, "pageInput", property, get)):
+            return None
+        value = vn_ui_controller_page_read(binding, "inputs", owner)
         if property == "text":
             return vn_ui_controller_page_text(value)
         if property == "value":

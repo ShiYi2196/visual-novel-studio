@@ -1,5 +1,5 @@
 import { UiEventDirectory, type UiDirectoryEventTrigger } from './UiEventDirectory';
-import { UiEventSidebarProvider, UiEventDetailHost, UiEventDetail, WithoutUiEventSidebar, useUiEventSidebar } from './UiEventSidebar';
+import { UiEventSidebarProvider, UiEventDetailHost, UiEventDetail, WithoutUiEventSidebar, useUiEventSidebar, type UiPageSectionFocus } from './UiEventSidebar';
 import { UiEventWorkspace } from './UiEventWorkspace';
 import { uiSpineEvents, type UiSpineEvent } from '../core/ui-spine';
 import { uiVideoEvents, type UiVideoEvent } from '../core/ui-video';
@@ -27,7 +27,7 @@ import type { BlueprintValue, Project, UiComponent } from '../core/model';
 import type { Commit } from './editor';
 import type { AssetUrl } from './StageEditor';
 
-type UiLogicEditorProps = {session:UiAuthoringSession;pageActions?:ReactNode;onLocateUsage?:(usage:BlueprintUsage)=>void;openBlueprint?:OpenBlueprintGraph;animationFocus?:UiAnimationFocus;blueprintFocus?:BlueprintFocus;project:Project;components:UiComponent[];pageId:string;commit:Commit;assetUrl:AssetUrl;selectedComponentId?:string;onComponentSelect:(id?:string)=>void;onLocateComponent?:(id:string)=>void;onDesign?:()=>void;onActiveAnimation?:(selection?:UiAnimationSelection)=>void;onActiveBlueprint?:(selection?:BlueprintSelection)=>void;saving?:boolean};
+type UiLogicEditorProps = {session:UiAuthoringSession;pageActions?:ReactNode;pageSectionFocus?:UiPageSectionFocus;onOpenAnimationPresets?:()=>void;onLocateUsage?:(usage:BlueprintUsage)=>void;openBlueprint?:OpenBlueprintGraph;animationFocus?:UiAnimationFocus;blueprintFocus?:BlueprintFocus;project:Project;components:UiComponent[];pageId:string;commit:Commit;assetUrl:AssetUrl;selectedComponentId?:string;onComponentSelect:(id?:string)=>void;onLocateComponent?:(id:string)=>void;onDesign?:()=>void;onActiveAnimation?:(selection?:UiAnimationSelection)=>void;onActiveBlueprint?:(selection?:BlueprintSelection)=>void;saving?:boolean};
 
 export function UiLogicEditor(props: UiLogicEditorProps) {
  const related=uiPageGraphs(props.project,props.pageId);
@@ -35,7 +35,7 @@ export function UiLogicEditor(props: UiLogicEditorProps) {
  return <UiEventSidebarProvider session={props.session} fallback={"graph:"+(initial?.id??"none")}><UiLogicEditorContent {...props}/></UiEventSidebarProvider>;
 }
 
-function UiLogicEditorContent({session,pageActions,onLocateUsage,openBlueprint,animationFocus,blueprintFocus,project,components,pageId,commit,assetUrl,selectedComponentId,onComponentSelect,onLocateComponent,onActiveBlueprint,onActiveAnimation,onDesign,saving=false}: UiLogicEditorProps) {
+function UiLogicEditorContent({session,pageActions,pageSectionFocus,onOpenAnimationPresets,onLocateUsage,openBlueprint,animationFocus,blueprintFocus,project,components,pageId,commit,assetUrl,selectedComponentId,onComponentSelect,onLocateComponent,onActiveBlueprint,onActiveAnimation,onDesign,saving=false}: UiLogicEditorProps) {
  const [selectedGraph,setSelectedGraph]=useState(session.graphId),[target,setTarget]=useState<BlueprintFocus|undefined>(()=>rememberedUiGraphFocus(session,session.timelineVisits.at(-1)?.graphId??session.graphId)),[notice,setNotice]=useState('');
  const [animationId,setAnimationId]=useState(session.animationId);
  const sidebar=useUiEventSidebar()!;
@@ -51,6 +51,11 @@ function UiLogicEditorContent({session,pageActions,onLocateUsage,openBlueprint,a
  const visits=validTimelineVisits(project,graph?.id,timelineVisits);
  useEffect(()=>{if(visits.length!==timelineVisits.length)setTimelineVisits(visits);},[project, graph?.id, timelineVisits]);
  const timeline=projectGraphs(project).find(g=>g.id===visits.at(-1)?.graphId);
+ useLayoutEffect(()=>{
+  if(!pageSectionFocus||pageSectionFocus.pageId!==pageId||session.handledPageSectionRequest===pageSectionFocus)return;
+  session.handledPageSectionRequest=pageSectionFocus;session.handledFocus=blueprintFocus;session.handledAnimationFocus=animationFocus;
+  setAnimationId(undefined);setTimelineVisits([]);sidebar.setSearch('');sidebar.setSectionFocus(pageSectionFocus);
+ },[pageSectionFocus,pageId,session,blueprintFocus,animationFocus,sidebar.setSearch,sidebar.setSectionFocus]);
  useEffect(()=>{
   if(!blueprintFocus || blueprintFocus === session.handledFocus || blueprintFocus.selection && !blueprintFocus.selection.active())return;
   const requestedGraph=projectGraphs(project).find(item=>item.id===blueprintFocus.graphId);
@@ -147,7 +152,7 @@ function UiLogicEditorContent({session,pageActions,onLocateUsage,openBlueprint,a
   else if(type==='eventVideo')videoEvent(trigger as UiVideoEvent,independent);
   else if(type==='eventSpine')spineEvent(trigger as UiSpineEvent,independent);
  };
- const library=(add:(type:BlueprintNodeType,properties?:Record<string,BlueprintValue>)=>void,modules?:ReactNode)=><UiEventDirectory project={project} components={components} component={component} pageId={pageId} graph={graph} commit={commit} saving={saving} pageActions={pageActions} modules={modules} add={add} selectComponent={onComponentSelect} locateComponent={onLocateComponent} locate={locate} design={onDesign} clickEvent={clickEvent} newClickEvent={newClickEvent} controlEvent={controlEvent} createAnimation={createAnimation} openAnimation={openAnimation} notice={setNotice}/>;
+ const library=(add:(type:BlueprintNodeType,properties?:Record<string,BlueprintValue>)=>void,modules?:ReactNode)=><UiEventDirectory project={project} components={components} component={component} pageId={pageId} graph={graph} commit={commit} saving={saving} pageActions={pageActions} modules={modules} add={add} selectComponent={onComponentSelect} locateComponent={onLocateComponent} locate={locate} design={onDesign} clickEvent={clickEvent} newClickEvent={newClickEvent} controlEvent={controlEvent} createAnimation={createAnimation} openAnimation={openAnimation} openAnimationPresets={onOpenAnimationPresets} notice={setNotice}/>;
  return <div className="ui-logic-editor ui-event-editor">{graphOrigin&&!animation&&!timeline&&<div className="ui-event-notice" role="status">当前正在编辑{graphOrigin}的事件图，修改会影响使用它的其他页面或方案。新增控件事件会保存到{eventScope}。</div>}{notice&&<div className="ui-event-notice" role="status">{notice}<button onClick={()=>setNotice('')} aria-label="关闭事件图提示">×</button></div>}
   {animation && <WithoutUiEventSidebar><UiAnimationEditor focus={animationFocus} onActiveAnimation={onActiveAnimation} key={animation.id} project={project} clip={animation} commit={commit} assetUrl={assetUrl} onBack={backAnimation} selectedComponentId={selectedComponentId} onComponentSelect={onComponentSelect}/></WithoutUiEventSidebar>}{timeline && !animation && <WithoutUiEventSidebar><UiEventTimeline onOpenGraph={openBlueprint} key={timeline.id} project={project} graph={timeline} commit={commit} assetUrl={assetUrl} focus={target} onOpenTimeline={openTimeline} onNotice={setNotice} onActiveSelection={onActiveBlueprint} navigation={<><button className="small-button" onClick={backTimeline}>{visits.length>1?'返回上层时间轴':'返回事件图'}</button><span className="ui-event-timeline-path">{pageName} / {graph?.name}{visits.slice(0,-1).map(v=>' / '+(projectGraphs(project).find(g=>g.id===v.graphId)?.name??''))} /</span></>}/></WithoutUiEventSidebar>}<Activity mode={animation || timeline ? "hidden" : "visible"}>{graph?<BlueprintGraphEditor onRememberView={rememberView} onLocateUsage={onLocateUsage} onOpenGraph={openBlueprint} onOpenUiAnimation={openAnimation} onOpenTimeline={openTimeline} project={project} commit={commit} focus={focus} onActiveSelection={onActiveBlueprint} uiWorkspace={{pageId,selectedComponentId,onLocateComponent,preferences:session.preferences,moduleLibrary:session.moduleLibrary,session:session.sidebar,library,toolbar:<><select className="blueprint-graph-picker" aria-label="当前页面事件图" title={graph.name} value={graph.id} onChange={e=>locate(e.target.value)}>{related.map(g=><option key={g.id} value={g.id}>{g.name}{!g.uiPageId?' · 已有绑定':g.uiPageId!==pageId?' · 调用其他页面':''}</option>)}</select><button type="button" className="icon-button" aria-label="新建事件图" title="新建事件图" onClick={create}><Plus size={16}/></button></>}}/>:
    <UiEventWorkspace directory={library(()=>{})} directoryScroll={session.sidebar.directoryScroll} detailScrollKey={sidebar.active} detailScroll={session.sidebar.detailScroll} details={<UiEventDetailHost/>} canvas={<div className="ui-event-empty"><main><GitBranch size={36}/><h2>{pageName} · 事件图</h2><p>在设计中摆放控件，在这里连接它们的行为。</p><div className="ui-event-example"><span>按钮 · 点击时</span><b>→</b><span>设置文字 · 显示 = 否</span></div><button className="primary" onClick={create}>创建页面事件图</button><p>也可以选择左侧控件，添加它的事件。</p><UiEventDetail id="graph:none" title={pageName} kind="事件图"><p>此页面还没有事件图。创建后即可连接行为。</p><button type="button" className="primary" onClick={create}>创建页面事件图</button></UiEventDetail></main></div>}/>}</Activity>

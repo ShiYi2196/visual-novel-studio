@@ -102,16 +102,28 @@ export const uiControlOptionsRuntime = `    def vn_ui_control_option_info(compon
         renpy.retain_after_load()
         renpy.restart_interaction()
 
-    def vn_ui_control_show_popup(component_id=None, **arguments):
-        task = vn_bp_task_create(vn_ui_controls[component_id]["pageId"]) if component_id else None
-        if component_id and (not vn_ui_control_available(component_id) or not vn_bp_task_alive(task) or not vn_ui_control_options(component_id)): return
-        renpy.show_screen("vn_preference_popup", component_id=component_id, source_task=task, **arguments)
+    def vn_ui_control_option_scope_key(scope):
+        return vn_ui_interface_key(scope) if isinstance(scope, __import__("builtins").dict) else scope
+
+    def vn_ui_control_option_scope_alive(component_id, scope):
+        if isinstance(scope, __import__("builtins").dict): return vn_bp_task_alive(scope)
+        return scope is not None and vn_ui_control_output_current(component_id, scope)
+
+    def vn_ui_control_option_scope_available(component_id, scope, rows=None, get=None):
+        return vn_ui_control_option_scope_alive(component_id, scope) and vn_ui_control_available(component_id, rows, get or vn_ui_control_key_get(vn_ui_control_option_scope_key(scope)))
+
+    def vn_ui_control_show_popup(component_id=None, page_key=None, **arguments):
+        scope = None
+        if component_id:
+            scope = page_key if vn_ui_control_key_owner(page_key) is not None else vn_ui_control_key_task(component_id, page_key, create_native=True)
+            if not vn_ui_control_option_scope_available(component_id, scope) or not vn_ui_control_options(component_id): return
+        renpy.show_screen("vn_preference_popup", component_id=component_id, source_task=scope, **arguments)
         renpy.restart_interaction()
 
     def vn_ui_control_prepare_popup_prune(rows=None, get=None):
         popup = renpy.get_screen("vn_preference_popup")
         component_id = popup.scope.get("component_id") if popup is not None else None
-        close = bool(component_id and (not vn_ui_controls.get(component_id, {}).get("choice") or popup.scope.get("source_task") is None or not vn_bp_task_alive(popup.scope.get("source_task")) or not vn_ui_control_available(component_id, rows, get)))
+        close = bool(component_id and (not vn_ui_controls.get(component_id, {}).get("choice") or not vn_ui_control_option_scope_available(component_id, popup.scope.get("source_task"), rows, get)))
         return popup, close
 
     def vn_ui_control_prune_popup(prepared=None):
@@ -119,10 +131,8 @@ export const uiControlOptionsRuntime = `    def vn_ui_control_option_info(compon
             popup, close = prepared
             if close and renpy.get_screen("vn_preference_popup") is popup: renpy.hide_screen("vn_preference_popup")
             return
-        popup = renpy.get_screen("vn_preference_popup")
-        component_id = popup.scope.get("component_id") if popup is not None else None
-        if component_id and (not vn_ui_controls.get(component_id, {}).get("choice") or popup.scope.get("source_task") is None or not vn_bp_task_alive(popup.scope.get("source_task")) or not vn_ui_control_available(component_id)):
-            renpy.hide_screen("vn_preference_popup")
+        popup, close = vn_ui_control_prepare_popup_prune()
+        if close: renpy.hide_screen("vn_preference_popup")
 
     class VnSelectControlOption(Action, DictEquality):
         def __init__(self, component_id, index, options_key, task, screen_available=None):
@@ -132,28 +142,30 @@ export const uiControlOptionsRuntime = `    def vn_ui_control_option_info(compon
             self.screen_available = screen_available
 
         def option(self, screen=False):
-            available = self.screen_available if screen and self.screen_available is not None else vn_ui_control_available(self.component_id)
-            if self.task is None or not vn_bp_task_alive(self.task) or not available: return None
+            if screen and self.screen_available is not None:
+                if not self.screen_available or not vn_ui_control_option_scope_alive(self.component_id, self.task): return None
+            elif not vn_ui_control_option_scope_available(self.component_id, self.task): return None
             if vn_ui_control_options_key(self.component_id) != self.options_key: return None
             options = vn_ui_control_options(self.component_id)
             return options[self.index] if 0 <= self.index < len(options) else None
 
         def sensitive_option(self, entry):
-            if entry is None or not vn_ui_control_valid_value(self.component_id, entry["value"]): return False
+            key = vn_ui_control_option_scope_key(self.task)
+            if entry is None or not vn_ui_control_valid_value(self.component_id, entry["value"], owner=vn_ui_control_key_owner(key)): return False
             info = vn_ui_controls[self.component_id]
-            return VnSetPreference(info["preference"], entry["value"], info.get("characterId"), self.component_id).get_sensitive(True) if info.get("preference") else True
+            return VnSetPreference(info["preference"], entry["value"], info.get("characterId"), self.component_id).get_sensitive(True, vn_ui_control_key_get(key)) if info.get("preference") else True
 
         def get_sensitive(self):
             return self.sensitive_option(self.option(screen=True))
 
         def get_selected(self):
             entry = self.option(screen=True)
-            return entry is not None and vn_preference_equal(vn_ui_control_get(self.component_id), entry["value"])
+            return entry is not None and vn_preference_equal(vn_ui_control_get(self.component_id, owner=vn_ui_control_key_owner(vn_ui_control_option_scope_key(self.task))), entry["value"])
 
         def __call__(self):
             # A retained pre-scroll/pre-load action cannot bypass live geometry,
             # modal, task, options-key or source validation at dispatch time.
             entry = self.option()
-            if self.sensitive_option(entry): vn_ui_control_set(self.component_id, entry["value"], vn_ui_interface_key(self.task))
+            if self.sensitive_option(entry): vn_ui_control_set(self.component_id, entry["value"], vn_ui_control_option_scope_key(self.task))
 
 `;

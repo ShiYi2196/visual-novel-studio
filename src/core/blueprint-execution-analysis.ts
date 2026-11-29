@@ -2,6 +2,7 @@ import { isUiLayoutObservation } from './ui-layout';
 import { behaviorScriptBlueprintCalls, behaviorScriptUsesPage, compileBehaviorScript, type ScriptExpression, type ScriptProgram, type ScriptStatement } from './behavior-script';
 import { uiPageLifecycleHandlers } from './ui-logic';
 import { uiPageLifecyclePhases } from './ui-page-interface';
+import { dataDialogActions } from './ui-confirmation';
 import { blueprintTaskPins, isBlueprintTaskLaunch } from './blueprint-tasks';
 import { selectBlueprintChoice, blueprintChoiceDefinition, blueprintChoicePinId } from './blueprint-choice';
 import { blueprintFlowControlInitial, blueprintFlowControlPageId, blueprintFlowControlScope, isBlueprintFlowControl, transitionBlueprintFlowControl } from './blueprint-flow-control';
@@ -279,6 +280,7 @@ class BlueprintPathAnalyzer {
     }
     for (const node of graph.nodes) {
       if (node.type === 'showUiPage' || node.type === 'confirmMessage') for (const pin of node.pins.filter(pin => pin.direction === 'output' && pin.dataType !== 'exec')) run.results.set(node.id + ':' + pin.id, pin.defaultValue ?? '');
+      if (node.type === 'openDataDialog' || node.type === 'runClickPlan') for (const pin of node.pins.filter(pin => pin.direction === 'output' && pin.dataType !== 'exec')) run.results.set(node.id + ':' + pin.id, undefined);
       if (node.type === 'callFunction' || node.type === 'callMacro') for (const pin of this.byId.get(String(node.properties.graphId))?.exposedOutputs ?? []) run.results.set(node.id + ':out_' + pin.id, pin.defaultValue);
     }
     return root ? this.walk({ graph, inputs, context: nested }, run, root, new Set()) : [run];
@@ -399,6 +401,28 @@ class BlueprintPathAnalyzer {
       const paths = selected?.ok ? [selected.pinId] : [...definition.cases!.map(item => blueprintChoicePinId(item.id)), 'default'];
       return this.bound(paths.flatMap(pin => follow([cloneRun(run)], pin)), context);
     }
+    if (node.type === 'openDataDialog' || node.type === 'runClickPlan') {
+      for (const pin of node.pins.filter(pin => pin.direction === 'input' && pin.dataType !== 'exec')) read(pin.id);
+      if (node.type === 'runClickPlan') {
+        this.incomplete = true;
+        return this.bound(['exec_out', 'aborted'].flatMap(path => {
+          const next = cloneRun(run);
+          for (const pin of node.pins.filter(pin => pin.direction === 'output' && pin.dataType !== 'exec')) next.results.set(node.id + ':' + pin.id, path === 'exec_out' ? unknown : undefined);
+          return follow([next], path);
+        }), context);
+      }
+      const options = dataDialogActions(this.project, String(node.properties.pageId || 'ui:messageBox'));
+      const cancel = options.find(option => option.role === 'cancel')?.id ?? 'cancel';
+      const outcomes = options.map(option => ({ action: option.id, reason: option.id === cancel ? 'cancelled' : 'completed' }));
+      if (!outcomes.some(option => option.action === cancel)) outcomes.push({ action: cancel, reason: 'cancelled' });
+      return this.bound([...outcomes.flatMap(option => {
+        const next = cloneRun(run);
+        next.results.set(node.id + ':actionId', option.action);
+        next.results.set(node.id + ':reason', option.reason);
+        for (const pin of node.pins.filter(pin => pin.direction === 'output' && pin.id.startsWith('out_'))) next.results.set(node.id + ':' + pin.id, option.reason === 'completed' ? unknown : pin.defaultValue);
+        return follow([next], 'exec_out');
+      }), { ...cloneRun(run), stop: 'cancelled' }], context);
+    }
     if (node.type === 'branch' || node.type === 'confirmMessage') {
       let condition: boolean | undefined;
       if (node.type === 'branch') {
@@ -488,8 +512,9 @@ class BlueprintPathAnalyzer {
       if (typeof pageId === 'string' && context.lifecyclePhase === 'closeRequested' && context.closeRequestPageId === pageId) run.state.controls.set('closeRequest:' + pageId, true);
       return follow([run]);
     }
-    if (node.type === 'closeUiPage') {
-      const id = read('pageId'), value = read('result'), reason = read('reason');
+    if (node.type === 'closeUiPage' || node.type === 'finishDataDialog') {
+      const dialog = node.type === 'finishDataDialog', id = dialog ? String(node.properties.pageId || frame.graph.uiPageId || '') : read('pageId'), value = dialog ? '' : read('result');
+      const reason = dialog ? dataDialogActions(this.project, String(id)).find(action => action.id === node.properties.actionId)?.role === 'cancel' ? 'cancelled' : 'completed' : read('reason');
       for (const pin of node.pins.filter(pin => pin.direction === 'input' && pin.id.startsWith('out_'))) read(pin.id);
       if (typeof id === 'string' && id !== context.minigamePage) return this.requestPageClose(id, reason ?? 'completed', value, run.state, context, node).flatMap(outcome => {
         const next = { ...cloneRun(run), state: outcome.state };
@@ -859,9 +884,9 @@ class BlueprintPathAnalyzer {
   }
   private yields(node: BlueprintNode, read: (pin: string) => Value): boolean {
     if (node.type === 'delay') return read('seconds') !== 0;
-    if (node.type === 'confirmMessage' || node.type === 'uiAction') return true;
+    if (node.type === 'confirmMessage' || node.type === 'uiAction' || node.type === 'openDataDialog' || node.type === 'runClickPlan') return true;
     if (['showBackground', 'showCharacter', 'hideCharacter'].includes(node.type)) return node.properties.transition !== 'none' && read('wait') !== false && read('duration') !== 0;
-    return ['showChapter', 'camera', 'shake', 'animateUiProperty', 'playUiAnimation'].includes(node.type) && read('wait') !== false && read('duration') !== 0;
+    return ['showChapter', 'camera', 'shake', 'animateUiProperty', 'playUiAnimation', 'playUiAnimationPreset'].includes(node.type) && read('wait') !== false && read('duration') !== 0;
   }
   private stateKey(state: State, token: number): string {
     const owners = new Map([...state.pages].map(([id, session]) => [session.token, id]));

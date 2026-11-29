@@ -38,7 +38,7 @@ function stageEventValueType(graph: BlueprintGraph, event: ComponentEvent, sourc
 function isStageEventValueSource(source: string): source is StageEventValueSource { return stageEventValueSources.some(kind => kind === source); }
 
 function mountedGraphOptions(project: Project) {
-  return projectGraphs(project).filter(graph => graph.componentDefinition?.version === 2
+  return projectGraphs(project).filter(graph => graph.componentDefinition?.version === 2 && !graph.actionModule
     && graph.kind === 'function' && !graph.native
     && graphEvents(graph).length > 0
     && graphEvents(graph).every(event => Object.hasOwn(stageEventLabels, event.event)));

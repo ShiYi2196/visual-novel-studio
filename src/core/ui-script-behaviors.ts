@@ -143,6 +143,7 @@ export function inspectUiBehaviorBindings(project: Project, peers: readonly UiCo
     }
     if (repeated(host)) { issue('组件按页面实例触发，不能挂在按数据重复的记录行内。'); continue; }
     const graph = graphs.get(behavior.graphId);
+    if (graph?.actionModule) { issue('按钮动作模块只能在点击步骤中调用，不能注册为页面组件。'); continue; }
     if (!graph || (behavior.definition ? !isUiBehaviorDefinition(graph) : !graph.script || graph.native || graph.kind !== 'function')) {
       issue(behavior.definition ? `组件定义“${behavior.graphId}”不可用，实例字段已保留，可重新连接。` : '旧版脚本挂载引用的函数不存在。'); continue;
     }

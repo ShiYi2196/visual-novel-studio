@@ -3,10 +3,14 @@ import { blueprintInputSource, blueprintInputValue, blueprintOutputLabel } from 
 import { blueprintChoiceDefinition, blueprintChoicePinId } from './blueprint-choice';
 import { blueprintExecutionOutputs } from './blueprint-execution-ports';
 import { builtinUiPageId } from './ui-page-catalog';
-import { blueprintPageOpeningOverrides, resolveUiPageOpening, uiPageOpeningSummary } from './ui-page-opening';
+import { blueprintPageOpeningOverrides, resolveUiPageOpening, uiPageOpeningPresets, uiPageOpeningSummary } from './ui-page-opening';
 import { uiPage } from './ui-pages';
 import { projectGraphs } from './project-resources';
 import { canLaunchTimeline } from './timeline-launch';
+import { projectUiClickPlanFlow } from './ui-click-steps-flow';
+import { findUiClickPlan } from './ui-click-steps';
+import { dataDialogActions, dialogRoleActionId } from './ui-confirmation';
+import { dataDialogTransferPageId, dataDialogTransferProblem } from './ui-interaction-transfer';
 import type { UiFlowEvent, UiFlowRoute } from './ui-page-flow';
 
 export interface UiFlowRouteStep {
@@ -79,7 +83,7 @@ function branchDescription(project: Project, graph: BlueprintGraph, node: Bluepr
 
 /** Build only a bounded explanation of authored execution wires. It neither runs
  * blueprints nor replaces their validation, dispatch, or editable source. */
-export function createUiFlowRouteAnalyzer(project: Project) {
+export function createUiFlowRouteAnalyzer(project: Project, pageId?: string) {
   const graphs = new Map(projectGraphs(project).map(graph => [graph.id, graph]));
   const indexes = new Map<string, { nodes: Map<string, BlueprintNode>; outgoing: Map<string, BlueprintGraph['links']> }>();
   const index = (graph: BlueprintGraph) => {
@@ -91,9 +95,8 @@ export function createUiFlowRouteAnalyzer(project: Project) {
     }
     return result;
   };
-  return (graphId: string, rootId: string | undefined, trigger: UiFlowRouteStep): { routes: UiFlowRoute[]; analysis: UiFlowRouteAnalysis } => {
+  const analyze = (graphId: string, rootId: string | undefined, trigger: UiFlowRouteStep, parentCalls: Set<string>, visit: () => boolean): { routes: UiFlowRoute[]; analysis: UiFlowRouteAnalysis } => {
     const routes: UiFlowRoute[] = [], byTarget = new Map<string, UiFlowRoute>(), analysis = { limited: false };
-    let visits = 0;
     const add = (route: UiFlowRoute, path: UiFlowRoutePath) => {
       const key = JSON.stringify([route.target, route.graphId, route.nodeId]), old = byTarget.get(key);
       if (old) {
@@ -120,7 +123,7 @@ export function createUiFlowRouteAnalyzer(project: Project) {
       const ancestors = new Set([...calls, signature]), { nodes, outgoing } = index(graph);
       const queue = [{ id: entry.id, pin: 'exec_in', path: start, trail: new Set<string>() }], seen = new Map<string, Set<string>>();
       for (let cursor = 0; cursor < queue.length; cursor++) {
-        if (++visits > maxVisits) { analysis.limited = true; return; }
+        if (!visit()) { analysis.limited = true; return; }
         const current = queue[cursor], node = nodes.get(current.id), key = current.id + ':' + current.pin;
         if (!node || current.trail.has(key)) { analysis.limited = true; continue; }
         const variants = seen.get(key) ?? new Set<string>(), pathKey = JSON.stringify(current.path);
@@ -129,8 +132,36 @@ export function createUiFlowRouteAnalyzer(project: Project) {
         variants.add(pathKey); seen.set(key, variants);
         const location = { graphId: id, nodeId: node.id }, step = (kind: UiFlowRouteStep['kind'], label: string, pinId?: string) => ({ kind, label, ...location, ...(pinId ? { pinId } : {}) });
         const wired = (pin: string) => graph.links.some(link => link.toNodeId === node.id && link.toPinId === pin);
-        let path = current.path;
-        if (node.type === 'showUiPage' || node.type === 'uiAction') {
+        let path = current.path, cannotComplete = false;
+        if (node.type === 'openDataDialog') {
+          const target = dataDialogTransferPageId(node), problem = dataDialogTransferProblem(project, target);
+          if (problem) { analysis.limited = true; continue; }
+          add({ target: { kind: 'page', pageId: target }, label: node.name, ...location, opening: uiPageOpeningPresets.dialog.value }, path);
+          path = append(path, step('wait', '弹窗关闭且打开者仍有效后才继续，返回所选动作与关闭原因'));
+        } else if (node.type === 'finishDataDialog') {
+          const target = dataDialogTransferPageId(node), action = dataDialogActions(project, target).find(entry => entry.id === node.properties.actionId);
+          if (!action || dataDialogTransferProblem(project, target)) { analysis.limited = true; continue; }
+          const reason = action.id === dialogRoleActionId(project, target, 'cancel') ? 'cancelled' : 'completed';
+          const here = append(path, step('operation', '返回弹窗结果「' + action.label + '」'));
+          add({ target: { kind: 'system', action: 'return', reason }, label: node.name, ...location }, here);
+          path = append(here, step('condition', '关闭请求未中断当前调用时，才继续后续操作'));
+        } else if (node.type === 'runClickPlan') {
+          const plan = findUiClickPlan(project.ui, String(node.properties.planId ?? ''));
+          if (!plan?.reusable) { analysis.limited = true; cannotComplete = true; }
+          else {
+            const projected = projectUiClickPlanFlow(project, graph.uiPageId ?? pageId, plan, step('call', '执行「' + plan.name + '」'),
+              (subgraph, entry, subtrigger) => analyze(subgraph, entry, subtrigger, ancestors, visit), visit);
+            analysis.limited ||= projected.limited;
+            cannotComplete = !projected.mayComplete;
+            for (const route of projected.routes) for (const nested of route.paths ?? []) {
+              const joined = nested.steps.reduce(append, path);
+              add({ ...route, graphId: route.graphId ?? id, nodeId: route.nodeId ?? node.id }, {
+                ...joined, asynchronous: joined.asynchronous || nested.asynchronous, repeated: joined.repeated || nested.repeated, limited: joined.limited || nested.limited,
+              });
+            }
+          }
+          path = append(path, step('wait', '步骤返回且原页面仍有效后，才按完成或中止出口继续'));
+        } else if (node.type === 'showUiPage' || node.type === 'uiAction') {
           const pin = node.type === 'showUiPage' ? 'pageId' : 'screen', value = String(blueprintInputValue(node, pin) ?? ''), pageId = builtinUiPageId(value) ?? value;
           const dynamic = wired(pin) || !pageId || pageId === 'ui:save' && wired('saveMode');
           const opening = !dynamic ? node.type === 'showUiPage' ? blueprintPageOpeningOverrides(node) : { wait: true } : undefined;
@@ -169,7 +200,7 @@ export function createUiFlowRouteAnalyzer(project: Project) {
         else if (!node.type.startsWith('event') && !['branch', 'switchValue', 'sequence', 'forLoop', 'confirmMessage', 'waitTask', 'gate', 'doOnce', 'throttle'].includes(node.type)) {
           path = append(path, step(node.type === 'delay' ? 'wait' : 'operation', node.type === 'delay' ? '等待 ' + inputDescription(project, graph, node, 'seconds') + ' 秒后继续' : node.name));
         }
-        const outputs = blueprintExecutionOutputs(node, current.pin), trail = new Set([...current.trail, key]);
+        const outputs = blueprintExecutionOutputs(node, current.pin).filter(output => !cannotComplete || output !== 'exec_out'), trail = new Set([...current.trail, key]);
         const connected = new Set<string>();
         for (const link of outgoing.get(node.id) ?? []) {
           if (!outputs.includes(link.fromPinId)) continue;
@@ -181,14 +212,18 @@ export function createUiFlowRouteAnalyzer(project: Project) {
           if (node.type === 'sequence') next = append(next, { ...step('sequence', node.name + ' · ' + (node.pins.find(pin => pin.id === link.fromPinId)?.name ?? '步骤') + (outputs.indexOf(link.fromPinId) > 0 ? '；前面的步骤完成且调用未提前结束时继续' : ''), link.fromPinId), order: outputs.indexOf(link.fromPinId) + 1 });
           else if (node.type === 'forLoop') next = append(next, step(link.fromPinId === 'completed' ? 'sequence' : 'loop', link.fromPinId === 'completed' ? '循环全部结束后继续；调用提前结束时不再进入' : '循环体：可能执行多次，也可能跳过', link.fromPinId));
           else if (['gate', 'doOnce', 'throttle'].includes(node.type) && current.pin !== 'exec_in') next = append(next, step('operation', node.name + ' · ' + (node.pins.find(pin => pin.id === current.pin)?.name ?? current.pin) + '完成后继续', link.fromPinId));
-          else if (['branch', 'switchValue', 'confirmMessage', 'waitTask', 'gate', 'doOnce', 'throttle', 'startTask', 'debounce'].includes(node.type)) next = append(next, step('condition', branchDescription(project, graph, node, link.fromPinId), link.fromPinId));
+          else if (['branch', 'switchValue', 'confirmMessage', 'runClickPlan', 'waitTask', 'gate', 'doOnce', 'throttle', 'startTask', 'debounce'].includes(node.type)) next = append(next, step('condition', branchDescription(project, graph, node, link.fromPinId), link.fromPinId));
           else if (outputs.length > 1) next = append(next, step('dynamic', node.name + ' · ' + (node.pins.find(pin => pin.id === link.fromPinId)?.name ?? link.fromPinId), link.fromPinId));
           queue.push({ id: link.toNodeId, pin: link.toPinId, path: next, trail });
         }
       }
     };
-    walk(graphId, rootId, append({ steps: [] }, trigger), new Set());
+    walk(graphId, rootId, append({ steps: [] }, trigger), parentCalls);
     return { routes, analysis };
+  };
+  return (graphId: string, rootId: string | undefined, trigger: UiFlowRouteStep) => {
+    let remaining = maxVisits;
+    return analyze(graphId, rootId, trigger, new Set(), () => remaining-- > 0);
   };
 }
 

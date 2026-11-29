@@ -1,10 +1,12 @@
 import type { Project } from '../core/model';
 import { uiAnimationProperties } from '../core/ui-animation';
 import { pythonLiteral } from './literals';
+import { createUiAnimationPresetRuntime, usesUiAnimationPresets } from './ui-animation-preset-runtime';
 
 /** Elapsed time is saved; wall-clock samples live on the function, outside rollback state. */
 export function createUiAnimationRuntime(project: Project): string {
-  return `default vn_ui_animations = {}
+  const presets = usesUiAnimationPresets(project);
+  return `${presets ? createUiAnimationPresetRuntime(project) : ''}default vn_ui_animations = {}
 default vn_ui_animation_serial = 0
 
 init python:
@@ -39,10 +41,10 @@ init python:
         return duration - local if mode == "reverse" else cycle - local if mode == "pingpong" and local > duration else local
 
     def vn_ui_animation_tick(redraw=True):
-        import math
+        import math${presets ? '\n        preset_changed = vn_ui_preset_tick()' : ''}
         if not vn_ui_animations:
             vn_ui_animation_tick.samples = {}
-            vn_parameter_flush_animations()
+            vn_parameter_flush_animations()${presets ? '\n            if redraw and preset_changed: renpy.restart_interaction()' : ''}
             return
         now = renpy.display.core.get_time()
         cached = getattr(vn_ui_animation_tick, "samples", {})
@@ -208,7 +210,7 @@ init python:
         renpy.restart_interaction()
 
     def vn_ui_animation_active(token):
-        return any(state["token"] == token for state in vn_ui_animations.values())
+        return any(state["token"] == token for state in vn_ui_animations.values())${presets ? ' or vn_ui_preset_running(token)' : ''}
 
     def vn_ui_stop_animation(component_id, property="all", finish=False):
         if component_id not in vn_ui_defaults or property not in ${pythonLiteral(['all', ...uiAnimationProperties])} or not isinstance(finish, bool):
@@ -240,7 +242,7 @@ init python:
         renpy.restart_interaction()
 
 screen vn_ui_animation_clock():
-    if vn_ui_animations:
+    if vn_ui_animations${presets ? ' or vn_ui_preset_running()' : ''}:
         timer 0.016 repeat True action Function(vn_ui_animation_tick)
 
 init python:

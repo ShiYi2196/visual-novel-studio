@@ -3,7 +3,7 @@ import { projectGraphs } from './project-resources';
 import { characterDisplayPreset } from './character-presets';
 import { withAuthorWorkflowFormat } from './project-format';
 import { isStandaloneNode, normalizeChapterPerformances, standaloneChapter } from './standalone-performance';
-import { actionSchema, performancePlaybackSchema, textPresentationSchema, characterFeatureActions, createAuthoringProject, effectiveCharacter, targets, type Diagnostic, type VariableValue, type EffectDefinition, type PerformancePlayback, type Project, type Scene, type SceneTransition, type StageAction, type StoryLine, type StoryNode, type TextAnimation, type TextPresentation } from './model';
+import { actionSchema, performancePlaybackSchema, textPresentationSchema, characterFeatureActions, createProject, effectiveCharacter, targets, type Diagnostic, type VariableValue, type EffectDefinition, type PerformancePlayback, type Project, type Scene, type SceneTransition, type StageAction, type StoryLine, type StoryNode, type TextAnimation, type TextPresentation } from './model';
 import { pruneStoryGroups } from './story-groups';
 import { textPresets } from './text-presentation';
 import { dialogueMarkupRows, readMarkedRow, writeLineMarks, type TextMarkupSyntax } from './text-spans';
@@ -1892,5 +1892,5 @@ function writeProjectText(project: Project, bodies?: WeakMap<TextPassage, string
 }
 
 export function importedTextProject(text: string, name: string): TextParseResult {
-  return applyTextScript(createAuthoringProject(name.replace(/\.[^.]+$/, '').slice(0, 200) || '导入作品'), text, name);
+  return applyTextScript(createProject(name.replace(/\.[^.]+$/, '').slice(0, 200) || '导入作品', { confirmationLayout: true }), text, name);
 }

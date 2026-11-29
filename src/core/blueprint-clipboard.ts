@@ -2,13 +2,16 @@ import { z } from 'zod';
 import { nodeHasActorMotion } from './actor-motion-format';
 import { blueprintPinsCompatible } from './blueprint';
 import { rawSavedBlueprintAction } from './blueprint-authoring';
+import { blueprintAnimationPresetsMatchNodes, captureBlueprintAnimationPresets } from './blueprint-clipboard-animation-presets';
 import { blueprintComponentReferencesSchema, captureBlueprintComponentReferences, componentReferencesMatchNodes } from './blueprint-clipboard-component-references';
+import { blueprintInteractionAnimationIds, blueprintInteractionFragmentSchema, blueprintInteractionMatches, captureBlueprintInteraction, usesBlueprintInteractionFragment } from './blueprint-clipboard-interaction';
 import { blueprintFragmentReferenceNames } from './blueprint-clipboard-references';
 import { blueprintExecutionCycleNode } from './blueprint-execution-ports';
 import { blueprintGraphSchema, blueprintLinkSchema, blueprintNodeSchema, blueprintPinSchema, makeId, parameterAssetKinds, variableAssetKind, type BlueprintGraph, type BlueprintNode, type BlueprintPin, type ParameterAssetKind, type Project } from './model';
 import { usesExtendedMusicNode } from './music-tracks';
 import { blueprintNodeUsesActiveProperty } from './project-format';
 import { isTimelineResource } from './project-resources';
+import { uiAnimationPresetLibrarySchema } from './ui-animation-preset-schema';
 
 const format = 'vns.blueprint-fragment';
 const maxTextLength = 1_048_576, maxNodes = 512, maxLinks = 2048;
@@ -34,6 +37,8 @@ const fragmentSchema = z.discriminatedUnion('version', [fragmentV1Schema,
   fragmentV1Schema.extend({ version: z.literal(3), assetVariableKinds: assetVariableKindsSchema.optional() }),
   fragmentV1Schema.extend({ version: z.literal(4), assetVariableKinds: assetVariableKindsSchema.optional() }),
   fragmentV1Schema.extend({ version: z.literal(5), assetVariableKinds: assetVariableKindsSchema.optional(), componentReferences: blueprintComponentReferencesSchema }),
+  fragmentV1Schema.extend({ version: z.literal(6), assetVariableKinds: assetVariableKindsSchema.optional(), componentReferences: blueprintComponentReferencesSchema.optional(), animationPresets: uiAnimationPresetLibrarySchema }),
+  fragmentV1Schema.extend({ version: z.literal(7), assetVariableKinds: assetVariableKindsSchema.optional(), componentReferences: blueprintComponentReferencesSchema.optional(), animationPresets: uiAnimationPresetLibrarySchema, interaction: blueprintInteractionFragmentSchema }),
 ]);
 export type BlueprintFragment = z.infer<typeof fragmentSchema>;
 
@@ -58,12 +63,12 @@ function isAssetVariableReference(node: BlueprintNode): boolean {
     safeId.safeParse(node.properties.variableId).success && node.pins.some(pin => pin.id === 'value' && pin.dataType === 'asset' && pin.direction === (node.type === 'getVariable' ? 'output' : 'input'));
 }
 
-function checkKeys(value: unknown, depth = 0): void {
+function checkKeys(value: unknown, limit: number, depth = 0): void {
   if (value === null || typeof value !== 'object') return;
-  if (depth > 6) throw new Error('蓝图片段的数据层级不正确。');
+  if (depth > limit) throw new Error('蓝图片段的数据层级不正确。');
   for (const key of Object.keys(value)) {
     if (!safeKey(key)) throw new Error('蓝图片段包含不支持的字段名。');
-    checkKeys((value as Record<string, unknown>)[key], depth + 1);
+    checkKeys((value as Record<string, unknown>)[key], limit, depth + 1);
   }
 }
 
@@ -107,22 +112,27 @@ function validateWires({ nodes, links, source }: BlueprintFragment): void {
 
 function checkedFragment(value: unknown): BlueprintFragment {
   if (!record(value) || value.format !== format) throw new Error('这不是叙事工坊的蓝图片段，请复制完整的片段文本。');
-  if (value.version !== 1 && value.version !== 2 && value.version !== 3 && value.version !== 4 && value.version !== 5) throw new Error('不支持这个蓝图片段版本，请确认双方使用的编辑器版本。');
+  if (value.version !== 1 && value.version !== 2 && value.version !== 3 && value.version !== 4 && value.version !== 5 && value.version !== 6 && value.version !== 7) throw new Error('不支持这个蓝图片段版本，请确认双方使用的编辑器版本。');
   if (!Array.isArray(value.nodes) || !value.nodes.length || value.nodes.length > maxNodes || !Array.isArray(value.links) || value.links.length > maxLinks) throw new Error('蓝图片段的节点或连线数量无效。');
   if (value.nodes.some(node => record(node) && Array.isArray(node.pins) && node.pins.length > 4096)) throw new Error('蓝图片段中的节点引脚过多。');
   if (value.version === 2 || value.version !== 1 && value.assetVariableKinds !== undefined) {
     const count = record(value.assetVariableKinds) ? Object.keys(value.assetVariableKinds).length : 0;
     if (!count || count > value.nodes.length) throw new Error('蓝图片段的素材变量类型表不完整或包含多余条目。');
   }
-  if (value.version === 5) {
+  if (value.version === 5 || (value.version === 6 || value.version === 7) && value.componentReferences !== undefined) {
     const count = record(value.componentReferences) ? Object.keys(value.componentReferences).length : 0;
     if (!count || count > value.nodes.length) throw new Error('蓝图片段的组件引用表不完整或包含多余条目。');
   }
-  checkKeys(value);
+  checkKeys(value, value.version === 7 ? 16 : 6);
   const parsed = fragmentSchema.safeParse(value);
   if (!parsed.success) throw new Error('蓝图片段的数据不完整或含有无法识别的字段、节点或引脚。');
-  if (parsed.data.version === 5 && !componentReferencesMatchNodes(parsed.data.componentReferences, parsed.data.nodes, parsed.data.source)) throw new Error('蓝图片段的组件契约与引用节点不对应，请重新复制。');
-  if (parsed.data.version !== 5 && (parsed.data.version === 4) !== parsed.data.nodes.some(requiresV4Fragment)) throw new Error('蓝图片段版本与确认框、界面变换或组件启停能力不匹配，请重新复制。');
+  if ((parsed.data.version === 5 || parsed.data.version === 6 || parsed.data.version === 7) && !componentReferencesMatchNodes(parsed.data.componentReferences ?? {}, parsed.data.nodes, parsed.data.source)) throw new Error('蓝图片段的组件契约与引用节点不对应，请重新复制。');
+  if (parsed.data.version < 5 && (parsed.data.version === 4) !== parsed.data.nodes.some(requiresV4Fragment)) throw new Error('蓝图片段版本与确认框、界面变换或组件启停能力不匹配，请重新复制。');
+  if ((parsed.data.version === 7) !== usesBlueprintInteractionFragment(parsed.data.nodes)
+    || parsed.data.version === 7 && !blueprintInteractionMatches(parsed.data)) throw new Error('蓝图片段的点击步骤预设或弹窗契约与引用节点不对应，请重新复制。');
+  if (parsed.data.version !== 7 && (parsed.data.version === 6) !== parsed.data.nodes.some(node => node.type === 'playUiAnimationPreset')
+    || (parsed.data.version === 6 || parsed.data.version === 7) && !blueprintAnimationPresetsMatchNodes(parsed.data.animationPresets, parsed.data.nodes,
+      parsed.data.version === 7 ? blueprintInteractionAnimationIds(parsed.data.interaction.clickPlans) : [])) throw new Error('蓝图片段携带的界面动画预设与引用节点不对应，请重新复制。');
   if (parsed.data.version === 3 && !parsed.data.nodes.some(requiresModernFragment)) throw new Error('蓝图片段版本与节点内容不匹配，请重新复制。');
   if (parsed.data.version !== 1 && parsed.data.assetVariableKinds) {
     const assetNodes = new Set(parsed.data.nodes.filter(isAssetVariableReference).map(node => node.id));
@@ -140,6 +150,7 @@ export function captureBlueprintFragment(project: Project, graph: BlueprintGraph
   const assetVariableKinds: Record<string, ParameterAssetKind> = Object.create(null);
   const projectVariables = new Map(project.variables.map(variable => [variable.id, variable]));
   const nodes = selected.filter(node => node.type !== 'event').map(node => {
+    if (node.type === 'finishDataDialog' && !node.properties.pageId && graph.uiPageId) return { ...node, properties: { ...node.properties, pageId: graph.uiPageId } };
     if (node.type !== 'getVariable' && node.type !== 'setVariable' || typeof node.properties.variableId !== 'string') return node;
     const variable = projectVariables.get(node.properties.variableId);
     if (!variable) return node;
@@ -158,8 +169,10 @@ export function captureBlueprintFragment(project: Project, graph: BlueprintGraph
   const assetKinds = Object.keys(assetVariableKinds).length ? { assetVariableKinds } : {};
   const components = captureBlueprintComponentReferences(project, graph, nodes);
   const componentRefs = Object.keys(components).length ? { componentReferences: components } : {};
-  const version = 'componentReferences' in componentRefs ? 5 : nodes.some(requiresV4Fragment) ? 4 : nodes.some(requiresModernFragment) ? 3 : 'assetVariableKinds' in assetKinds ? 2 : 1;
-  return checkedFragment({ format, version, ...assetKinds, ...componentRefs, source: { projectId: project.id, graphId: graph.id, ...(graph.uiPageId ? { pageId: graph.uiPageId } : {}) },
+  const interaction = usesBlueprintInteractionFragment(nodes) ? captureBlueprintInteraction(project, graph, nodes, links) : undefined;
+  const animationPresetData = interaction || nodes.some(node => node.type === 'playUiAnimationPreset') ? { animationPresets: captureBlueprintAnimationPresets(project, nodes, interaction ? blueprintInteractionAnimationIds(interaction.clickPlans) : []) } : {};
+  const version = interaction ? 7 : 'animationPresets' in animationPresetData ? 6 : 'componentReferences' in componentRefs ? 5 : nodes.some(requiresV4Fragment) ? 4 : nodes.some(requiresModernFragment) ? 3 : 'assetVariableKinds' in assetKinds ? 2 : 1;
+  return checkedFragment({ format, version, ...assetKinds, ...componentRefs, ...animationPresetData, ...(interaction ? { interaction } : {}), source: { projectId: project.id, graphId: graph.id, ...(graph.uiPageId ? { pageId: graph.uiPageId } : {}) },
     nodes, links, omittedEntry: selected.length !== nodes.length, ...(Object.keys(referenceNames).length ? { referenceNames } : {}),
     boundaryLinks: graph.links.filter(link => included.has(link.fromNodeId) !== included.has(link.toNodeId)).length });
 }

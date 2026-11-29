@@ -39,7 +39,7 @@ python early:
             current, active = renpy.get_editable_input_value()
             if not active or not isinstance(current, VnParameterInput) or not current.component_id:
                 return None
-            if not vn_input_available(current.component_id):
+            if not vn_input_value_available(current):
                 renpy.set_editable_input_value(current, False)
                 renpy.restart_interaction()
                 return None
@@ -70,12 +70,24 @@ init python:
     def vn_input_screens():
         return [screen for entry in renpy.game.context().scene_lists.layers.get("screens", []) if entry.tag for screen in [renpy.get_screen(entry.tag)] if screen is not None]
 
-    def vn_input_available(component_id, rows=None, get=None):
-        if not vn_input_focus_allowed(component_id, rows, get):
+    def vn_input_owner_screen(screen, owner):
+        if owner is None: return True
+        if owner is False: return False
+        if owner[0] == "native": return screen.scope.get("_vn_native_page_tokens", {}).get(owner[1]) == owner[2]
+        if owner[0] == "legacy": return screen.screen_name[0] == "vn_minigame_custom"
+        return screen.screen_name[0] in ("vn_blueprint_pages", "vn_custom_page_" + owner[1])
+
+    def vn_input_available(component_id, rows=None, get=None, owner=None):
+        if not vn_input_focus_allowed(component_id, rows, get, owner):
             return False
         screens = vn_input_screens()
-        source = next((i for i, screen in enumerate(screens) if "vn_component_" + component_id + "_edit" in screen.widgets), None)
+        source = next((i for i, screen in enumerate(screens) if "vn_component_" + component_id + "_edit" in screen.widgets and vn_input_owner_screen(screen, owner)), None)
         return source is not None and not any(screen.modal for screen in screens[source + 1:])
+
+    def vn_input_value_available(value, rows=None, get=None):
+        key = getattr(value, "page_key", None)
+        owner = vn_ui_control_key_owner(key)
+        return vn_ui_control_output_current(value.component_id, key) and vn_input_available(value.component_id, rows, get or vn_ui_control_owner_get(owner), owner)
 
     def vn_input_focus_affected(component_id, component_ids):
         if component_ids is None: return True
@@ -94,18 +106,19 @@ init python:
             # Programmatic cancellation is never a user submission.
             renpy.set_editable_input_value(current, False)
 
-    def vn_input_focus_allowed(component_id, rows=None, get=None):
+    def vn_input_focus_allowed(component_id, rows=None, get=None, owner=None):
+        if owner is False: return False
         if not vn_ui_control_available(component_id, rows, get): return False
         info = vn_ui_controls[component_id]
         page = info["pageId"]
-        if page in vn_ui_open_pages and not vn_ui_page_interactive(page): return False
+        if (owner is None or owner[0] == "page") and page in vn_ui_open_pages and not vn_ui_page_interactive(page): return False
         screens = vn_input_screens()
         names = info.get("screens", []) if page.startswith("ui:") else ["vn_blueprint_pages"] if page in vn_ui_open_pages else ["vn_minigame_custom"]
-        source = next((i for i, screen in enumerate(screens) if "vn_component_" + component_id + "_edit" in screen.widgets or screen.screen_name[0] in names), None)
+        source = next((i for i, screen in enumerate(screens) if vn_input_owner_screen(screen, owner) and ("vn_component_" + component_id + "_edit" in screen.widgets or screen.screen_name[0] in names)), None)
         if source is None:
             # A just-opened authored page may not have been reconstructed yet.
             # Its permanent host is at zorder 65; an existing higher modal wins.
-            return page in vn_ui_open_pages and not any(screen.modal and screen.zorder >= 65 for screen in screens)
+            return (owner is None or owner[0] == "page") and page in vn_ui_open_pages and not any(screen.modal and screen.zorder >= 65 for screen in screens)
         return not any(screen.modal for screen in screens[source + 1:])
 
     def vn_input_request_focus(component_id, focused=True):
@@ -113,8 +126,12 @@ init python:
         if not isinstance(focused, bool) or not info or not info.get("textInput"):
             raise Exception("焦点操作需要有效的文字输入控件和开关值。")
         if renpy.game.after_rollback: return False
-        task = vn_bp_task_create(info["pageId"])
-        if not vn_bp_task_alive(task) or focused and not vn_input_focus_allowed(component_id): return False
+        scoped = "vn_ui_value_stack" in globals()
+        candidate = vn_bp_task if scoped else None
+        task = vn_bp_page_event_task(info["pageId"], candidate) if (candidate or {}).get("page") == info["pageId"] else vn_bp_task_create(info["pageId"])
+        if task is None: return False
+        owner = vn_ui_interface_key(task) if task and task.get("page") and "vn_ui_value_stack" in globals() else None
+        if not vn_bp_task_alive(task) or focused and not vn_input_focus_allowed(component_id, get=vn_ui_control_owner_get(owner), owner=owner): return False
         VnInputFocusRequests.serial += 1
         VnInputFocusRequests.pending = {"component": component_id, "focused": focused, "task": task, "serial": VnInputFocusRequests.serial}
         renpy.restart_interaction()
@@ -123,10 +140,18 @@ init python:
 
     def vn_input_prepare_prune(rows=None, get=None):
         pending = VnInputFocusRequests.pending
-        clear_pending = bool(pending and (not vn_bp_task_alive(pending["task"]) or pending["focused"] and not vn_input_focus_allowed(pending["component"], rows, get)))
+        clear_pending = bool(pending and (not vn_bp_task_alive(pending["task"]) or pending["focused"] and not vn_input_pending_available(pending, rows, get)))
         current, active = renpy.get_editable_input_value()
-        clear_current = bool(active and isinstance(current, VnParameterInput) and current.component_id and not vn_input_available(current.component_id, rows, get))
+        clear_current = bool(active and isinstance(current, VnParameterInput) and current.component_id and not vn_input_value_available(current, rows, get))
         return pending, clear_pending, current, clear_current
+
+    def vn_input_pending_owner(pending):
+        task = pending["task"]
+        return vn_ui_interface_key(task) if task and task.get("page") and "vn_ui_value_stack" in globals() else None
+
+    def vn_input_pending_available(pending, rows=None, get=None):
+        owner = vn_input_pending_owner(pending)
+        return vn_input_focus_allowed(pending["component"], rows, get or vn_ui_control_owner_get(owner), owner)
 
     def vn_input_prune_focus(prepared=None):
         if prepared is not None:
@@ -135,10 +160,10 @@ init python:
             if clear_current and renpy.get_editable_input_value()[0] is current: renpy.set_editable_input_value(current, False)
             return
         pending = VnInputFocusRequests.pending
-        if pending and (not vn_bp_task_alive(pending["task"]) or pending["focused"] and not vn_input_focus_allowed(pending["component"])):
+        if pending and (not vn_bp_task_alive(pending["task"]) or pending["focused"] and not vn_input_pending_available(pending)):
             VnInputFocusRequests.pending = None
         current, active = renpy.get_editable_input_value()
-        if active and isinstance(current, VnParameterInput) and current.component_id and not vn_input_available(current.component_id):
+        if active and isinstance(current, VnParameterInput) and current.component_id and not vn_input_value_available(current):
             renpy.set_editable_input_value(current, False)
 
     def vn_input_apply_focus():
@@ -148,23 +173,24 @@ init python:
             VnInputFocusRequests.pending = None
             return
         component_id = pending["component"]
+        owner = vn_input_pending_owner(pending)
         current, active = renpy.get_editable_input_value()
         if not pending["focused"]:
             VnInputFocusRequests.pending = None
-            if active and isinstance(current, VnParameterInput) and current.component_id == component_id:
+            if active and isinstance(current, VnParameterInput) and current.component_id == component_id and (owner is None or owner == vn_ui_control_key_owner(getattr(current, "page_key", None))):
                 renpy.set_editable_input_value(current, False)
             return
-        if not vn_input_focus_allowed(component_id):
+        if not vn_input_pending_available(pending):
             VnInputFocusRequests.pending = None
             return
-        widget = next((screen.widgets.get("vn_component_" + component_id) for screen in vn_input_screens() if "vn_component_" + component_id in screen.widgets), None)
+        widget = next((screen.widgets.get("vn_component_" + component_id) for screen in vn_input_screens() if "vn_component_" + component_id in screen.widgets and vn_input_owner_screen(screen, owner)), None)
         value = getattr(widget, "value", None)
         # OnShow can run while its screen is still being reconstructed. Wait for
         # registration by that same live page, not by a replacement page/token.
         # This uses normal per_interact refreshes, never a polling task or thread.
-        if not isinstance(value, VnParameterInput): return
+        if not isinstance(value, VnParameterInput) or owner is not None and owner != vn_ui_control_key_owner(getattr(value, "page_key", None)): return
         VnInputFocusRequests.pending = None
-        if vn_input_available(component_id): renpy.set_editable_input_value(value, True)
+        if vn_input_value_available(value): renpy.set_editable_input_value(value, True)
 
     def vn_input_after_load():
         vn_input_clear_focus()
@@ -275,10 +301,10 @@ init python:
     config.start_callbacks.append(vn_parameter_repair_assets)
     config.after_load_callbacks.append(vn_parameter_repair_assets)
 
-    def vn_parameter_prepare_settings_reset():
+    def vn_parameter_prepare_settings_reset(preference_values=None):
         values = {parameter_id: vn_parameter_info[parameter_id]["initial"] for parameter_id in vn_parameter_reset_ids}
         vn_parameter_validate_values(values)
-        changes = vn_ui_property_validate_changes(values)
+        changes = vn_ui_property_validate_changes(values, preference_values=preference_values) if preference_values else vn_ui_property_validate_changes(values)
         return values, changes
 
     def vn_parameter_reset_settings(refresh=True, _prepared=None):
@@ -307,7 +333,7 @@ init python:
             self.reverse = reverse
             self.page_key = page_key
         def get_adjustment(self):
-            if self.component_id: return vn_ui_control_bar_adjustment(self.component_id, self.changed, self.reverse, self.screen_available)
+            if self.component_id: return vn_ui_control_bar_adjustment(self.component_id, self.changed, self.reverse, self.screen_available, getattr(self, "page_key", None))
             info = vn_parameter_info[self.parameter_id]
             span = max(0.0, info["max"] - info["min"])
             current = vn_parameter_get(self.parameter_id)
@@ -331,7 +357,7 @@ init python:
             self.parameter_id = parameter_id
             self.page_key = page_key
         def get_text(self):
-            return str(vn_ui_control_get(self.component_id) if self.component_id else vn_parameter_get(self.parameter_id))
+            return str(vn_ui_control_get(self.component_id, owner=vn_ui_control_key_owner(getattr(self, "page_key", None))) if self.component_id else vn_parameter_get(self.parameter_id))
         def set_text(self, text):
             # Ren'Py calls changed() when an InputValue refreshes its display as
             # well as on user edits. Do not commit a display-only override back
@@ -339,7 +365,9 @@ init python:
             if text == self.get_text():
                 return
             if self.component_id:
-                vn_ui_control_set(self.component_id, text[:int(vn_ui_get(self.component_id, "maxLength"))], getattr(self, "page_key", None))
+                page_key = getattr(self, "page_key", None)
+                limit = (vn_ui_control_key_get(page_key) or vn_ui_get)(self.component_id, "maxLength")
+                vn_ui_control_set(self.component_id, text[:int(limit)], page_key)
             else:
                 vn_parameter_set(self.parameter_id, text, False)
 
@@ -348,8 +376,8 @@ init python:
             if current != self or not active:
                 return
             renpy.set_editable_input_value(self, False)
-            if self.component_id and vn_ui_control_output_current(self.component_id, getattr(self, "page_key", None)) and vn_input_available(self.component_id):
-                vn_ui_control_commit(self.component_id, method)
+            if self.component_id and vn_input_value_available(self):
+                vn_ui_control_commit(self.component_id, method, getattr(self, "page_key", None))
             renpy.restart_interaction()
 
         def enter(self):
@@ -364,17 +392,16 @@ screen vn_text_input_events():
     add monitor
 
 screen vn_parameter_control(parameter_id, width=700, height=95, font_size=26, color="#ffffff", font=${pythonLiteral(font)}, caption=None, component_id=None, layout_rows=None):
-    $ screen_available = vn_ui_control_available(component_id, layout_rows)
     $ identity = "vn_component_" + component_id if component_id else "vn_parameter_" + parameter_id
     $ page_output = vn_ui_controls[component_id].get("pageOutput") if component_id else None
     $ page_key = vn_ui_control_event_key(component_id) if component_id else None
-    $ screen_available = screen_available and (not page_output or page_key is not None)
+    $ screen_available = page_key is not False and (not page_output or page_key is not None) and vn_ui_control_available(component_id, layout_rows, vn_ui_control_key_get(page_key))
     $ info = page_output if page_output else vn_parameter_info[parameter_id]
-    $ value = vn_ui_control_get(component_id) if component_id else vn_parameter_get(parameter_id)
+    $ value = vn_ui_control_get(component_id, owner=vn_ui_control_key_owner(page_key)) if component_id else vn_parameter_get(parameter_id)
     $ options = vn_ui_control_options(component_id) if component_id and vn_ui_controls[component_id].get("choice") else [dict(label=entry, value=entry) for entry in (info.get("setting") or {}).get("options") or []]
     $ is_choice = vn_ui_controls[component_id].get("choice", False) if component_id else bool(options)
     $ options_key = vn_ui_control_options_key(component_id) if component_id and is_choice else None
-    $ options_task = vn_bp_task_create(vn_ui_controls[component_id]["pageId"], create_native=False) if component_id and is_choice else None
+    $ options_task = (page_key if vn_ui_control_key_owner(page_key) is not None else vn_ui_control_key_task(component_id, page_key)) if component_id and is_choice else None
     # The author sizes this as one control. Bound its label and input separately
     # so the native button padding cannot grow through the next layout row.
     $ title_height = max(1, min(int(height * 0.4), int(font_size * 1.25)))
@@ -410,6 +437,8 @@ screen vn_parameter_control(parameter_id, width=700, height=95, font_size=26, co
                         textbutton vn_ui_literal(option["label"]) action (VnSelectControlOption(component_id, option_index, options_key, options_task, screen_available) if component_id else Function(vn_parameter_set, parameter_id, option["value"])) selected vn_preference_equal(value, option["value"]) text_font font text_size max(1, min(body_size, int(choice_height * 0.7))) text_color color text_layout "nobreak" substitute False id (identity + "_option_" + str(option_index)) ysize choice_height yminimum 0 padding (min(8, int(width * 0.1)), 0) text_yalign 0.5
         else:
             $ input_value = VnParameterInput(parameter_id, component_id, page_key)
+            $ input_limit = int((vn_ui_control_key_get(page_key) or vn_ui_get)(component_id, "maxLength")) if component_id else 200
+            $ input_hint = (vn_ui_control_key_get(page_key) or vn_ui_get)(component_id, "placeholder") if component_id and not value else ""
             button:
                 action input_value.Enable()
                 sensitive screen_available
@@ -421,9 +450,9 @@ screen vn_parameter_control(parameter_id, width=700, height=95, font_size=26, co
                 clipping True
                 fixed:
                     xysize (width, body_height)
-                    input value input_value length (int(vn_ui_get(component_id, "maxLength")) if component_id else 200) font font size body_size color color id identity yalign 0.5
-                    if component_id and not value and vn_ui_get(component_id, "placeholder"):
-                        text vn_ui_literal(vn_ui_get(component_id, "placeholder")) substitute False font font size body_size color color at Transform(alpha=0.5) xmaximum width yalign 0.5
+                    input value input_value length input_limit font font size body_size color color id identity yalign 0.5
+                    if input_hint:
+                        text vn_ui_literal(input_hint) substitute False font font size body_size color color at Transform(alpha=0.5) xmaximum width yalign 0.5
 
 `;
 }

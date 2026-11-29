@@ -65,7 +65,7 @@ test('component definitions have an independent authoring and manifest category 
   const project = work();
   const component = graphOf(project, 'corner_badge', '角标组件', [{ id: 'corner_start', type: 'event' }]);
   component.componentDefinition = { version: 1, targets: {} };
-  assert.deepEqual(shareableComponents(project), [{ id: 'corner_badge', name: '角标组件', implementation: 'blueprint' }]);
+  assert.deepEqual(shareableComponents(project), [{ id: 'corner_badge', name: '角标组件', implementation: 'blueprint', actionModule: false }]);
   assert.deepEqual(shareableBlueprints(project).map(graph => graph.id), ['hint', 'private']);
 
   const componentSelection: ExtensionSelection = { pages: [], blueprints: [], components: ['corner_badge'] };
@@ -169,7 +169,7 @@ test('what cannot be shared whole is refused with the reason, before anything is
   // Events written into a blueprint of the work, before pages had graphs of their own, cannot follow the page.
   assert.match(refused(project => { graphOf(project, 'listen', '点击提示时', [{ id: 'listen_click', type: 'eventClick', properties: { componentId: 'go' } }], [], { kind: 'ui' }); }), /事件写在蓝图“点击提示时”里.*这一页的事件图/);
   assert.match(refused(() => undefined, { pages: [], blueprints: ['private'] }), /不能携带角色/);
-  assert.match(refused(() => undefined, { pages: [], blueprints: [] }), /至少选择一个.*玩法预设/);
+  assert.equal(refused(() => undefined, { pages: [], blueprints: [] }), '请至少选择一项要分享的内容。');
   assert.match(draftExtension(work(), selection, { ...metadata, id: 'Bad Id' }).problems.join(), /扩展编号格式无效/);
   assert.match(draftExtension(work(), selection, { ...metadata, version: '1.0' }).problems.join(), /三段数字/);
   const withCheck = expectCandidate(install(work(), bundledSource('studio.attribute-check')));

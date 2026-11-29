@@ -1,4 +1,5 @@
 import type { AuthoringIndexCache } from './authoring-index';
+import { interactionBlueprintSummary, isInteractionBlueprintNode } from './blueprint-interaction';
 import { actorTransitionModes, parseActorTransitions } from './actor-transitions';
 import { blueprintActorExpression } from './blueprint-actor-inputs';
 import { blueprintCatalog, blueprintInputSource, blueprintInputValue, blueprintKeyNames, blueprintNodeSummary, blueprintScreens, blueprintTypeNames } from './blueprint';
@@ -22,6 +23,7 @@ import { playerPreferences, preferenceInfo, type PlayerPreference } from './pref
 import { isTimelineResource, projectGraphs } from './project-resources';
 import { uiAnimationEasings } from './ui-animation';
 import { uiAnimationPlayModes } from './ui-animation-clips';
+import { findUiAnimationPreset } from './ui-animation-presets';
 import { uiButtonEvents } from './ui-button-events';
 import { isUiControlOptionNode, uiControlOptionOperations, uiControlOptionTypes, uiControlOptionsKnown } from './ui-control-options';
 import { uiImageEvents } from './ui-image';
@@ -269,6 +271,7 @@ export function blueprintCardSummary(project: Project, graph: BlueprintGraph, no
       scoped ? (node.type === 'throttle' ? '冷却 ' : node.type === 'debounce' ? '安静 ' : '延后 ') + input('seconds', node.type === 'startTask' ? 0 : .3) : undefined);
   }
   if (node.type === 'confirmMessage') return join(pageLabel(uiPageNodePageId(graph, node)), input('message', '确认继续吗？'));
+  if (isInteractionBlueprintNode(node.type)) return interactionBlueprintSummary(project, node)!;
   if (isComponentBlueprintNode(node.type)) return componentNodeSummary(node);
   if (isStageObjectBlueprintNode(node.type)) return stageNodeSummary(node);
   if (isUiPageInterfaceNode(node.type)) {
@@ -340,6 +343,13 @@ export function blueprintCardSummary(project: Project, graph: BlueprintGraph, no
     return join(pageInput(graph.uiPageId ?? ''), node.type === 'eventKey' ? option(blueprintKeyNames, node.properties.key, 'K_SPACE', '按键配置无效')
       : typeof interval !== 'number' || !Number.isFinite(interval) || interval <= 0 ? '定时间隔无效'
       : node.properties.repeat !== undefined && typeof node.properties.repeat !== 'boolean' ? '定时循环配置无效' : `每 ${interval} 秒${node.properties.repeat === false ? '触发一次' : '循环'}`, scheme(node.properties.uiInstanceId));
+  }
+  if (node.type === 'playUiAnimationPreset') {
+    const preset = findUiAnimationPreset(project.ui, String(node.properties.presetId ?? ''));
+    const duration = blueprintInputValue(node, 'duration'), wait = blueprintInputValue(node, 'wait');
+    return join(preset?.name ?? (node.properties.presetId ? '动画预设引用已失效' : '未选择动画预设'), input('componentId', undefined, 'component'),
+      sourceLabel(node, 'duration') ? input('duration') : duration === -1 || duration === undefined ? preset && `预设 ${preset.duration} 秒` : `${input('duration')} 秒`,
+      `${input('speed')} 倍`, sourceLabel(node, 'wait') ? input('wait') : wait === false ? '立即继续' : '等待播完');
   }
   if (node.type === 'playUiAnimation' || node.type === 'stopUiAnimationPlayback') {
     const animation = project.ui.animations?.find(item => item.id === node.properties.animationId);

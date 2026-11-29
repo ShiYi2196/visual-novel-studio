@@ -1,11 +1,10 @@
 import { useMemo, useState } from 'react';
-import { ArrowUpRight, Settings2 } from 'lucide-react';
+import { ArrowUpRight, Plus } from 'lucide-react';
 import type { Project } from '../core/model';
 import { establishUiPageController, takeOverRemainingUiPageController, uiPageControllerTakeoverPreview } from '../core/ui-page-controller-authoring';
 import { uiControllerActionLabel, uiControllerRouteKey, uiControllerChoices } from '../core/ui-controller-routes';
 import { bindingNames, componentName, componentNames } from '../core/ui-names';
 import { uiPage } from '../core/ui-pages';
-import { UiPropertyGroup } from './UiPropertyGroup';
 import type { Commit } from './editor';
 
 export function UiPageControllerEntry({ project, pageId, commit, onOpen, disabled }: {
@@ -16,7 +15,9 @@ export function UiPageControllerEntry({ project, pageId, commit, onOpen, disable
   const [notice, setNotice] = useState('');
   const descriptor = uiPage(project, pageId);
   const opening = useMemo(() => uiPageControllerTakeoverPreview(project, pageId, false), [project, pageId]);
-  const existing = opening.existing.length > 0;
+  const controllerCount = opening.existing.length;
+  const existing = controllerCount > 0;
+  const multiple = controllerCount > 1;
   const editable = opening.controllers.filter(item => !item.problem);
   const ownerId = selectedController || (editable.length === 1 ? editable[0].owner.id : '');
   const preview = useMemo(() => review && (!existing || ownerId) ? uiPageControllerTakeoverPreview(project, pageId, true, existing ? ownerId : undefined) : opening,
@@ -50,14 +51,23 @@ export function UiPageControllerEntry({ project, pageId, commit, onOpen, disable
   const beginReview = () => { setNotice(''); setSelectedController(editable.length === 1 ? editable[0].owner.id : ''); setReview(true); };
   const endReview = () => { setNotice(''); setSelectedController(''); setReview(false); };
   const canReview = review && (!existing || editable.some(item => item.owner.id === ownerId));
-  return <UiPropertyGroup id="page-controller-entry" title="页面控制器" icon={<Settings2 size={15} />} defaultOpen searchKeywords="页面控制器 联动 系统区域 接管 旧页面">
-    {existing ? <>
-      <p className="ui-page-help">在控制器中集中设置本页的系统内容、按钮和变量联动。</p>
-      <div className="ui-page-event-links">{opening.existing.map((owner, index) => <button type="button" className="ui-page-event-link" key={`${owner.id}/${index}`} onClick={() => onOpen?.(owner.id)} disabled={!onOpen}>
-        <span>编辑页面控制器{opening.existing.length > 1 ? ` · ${componentName(owner)}` : ''}</span><small>{owner.controller?.routes.length ?? 0} 项关联{owner.controller?.openSlots?.length ? ` · ${owner.controller.openSlots.length} 项未连接` : ''}</small><ArrowUpRight size={13} aria-hidden="true" />
-      </button>)}</div>
-      {!review && <button type="button" className="ui-page-event-link" disabled={disabled || !!opening.problem} onClick={beginReview}><span>接管剩余配置</span><ArrowUpRight size={13} aria-hidden="true" /></button>}
-      {review && <>
+  const controllerLinks = opening.existing.map((owner, index) => {
+    const name = multiple ? componentName(owner) : '页面控制器';
+    const label = multiple ? `页面控制器 · ${name}` : name;
+    const slots = `${owner.controller?.routes.length ?? 0} 项关联${owner.controller?.openSlots?.length ? ` · ${owner.controller.openSlots.length} 项未连接` : ''}`;
+    return <button type="button" className="ui-page-index-row" key={`${owner.id}/${index}`} aria-label={'定位' + label} title={multiple ? `${name} · ${slots}` : slots} onClick={() => onOpen?.(owner.id)} disabled={!onOpen}>
+      <span>{name}</span><ArrowUpRight size={13} aria-hidden="true" />
+    </button>;
+  });
+  return <div className="ui-page-controller-index" data-page-feature="controller">
+    {multiple ? <details className="ui-page-secondary" data-page-controller-list>
+      <summary>页面控制器 · {controllerCount} 个</summary>
+      {controllerLinks}
+    </details> : existing ? controllerLinks : <button type="button" className="ui-page-index-row" aria-label="添加页面控制器" title={opening.problem ?? '添加页面控制器'} disabled={disabled || !!opening.problem || !onOpen} onClick={() => create(false)}><span>页面控制器</span><Plus size={13} aria-hidden="true" /></button>}
+    <details className="ui-page-secondary" onToggle={event => { if (event.target === event.currentTarget && !event.currentTarget.open && review) endReview(); }}>
+      <summary>控制器接管</summary>
+      {!review && <button type="button" className="ui-page-index-row" disabled={disabled || !!opening.problem} onClick={beginReview}><span>{existing ? '接管剩余配置' : '从当前页面建立控制器'}</span><ArrowUpRight size={13} aria-hidden="true" /></button>}
+      {review && existing && <>
         {editable.length > 0 ? <label className="ui-page-help">接管到<select aria-label="接管到页面控制器" value={canReview ? ownerId : ''} disabled={disabled || editable.length === 1 && canReview} onChange={event => { setSelectedController(event.target.value); setNotice(''); }}>
           {(editable.length > 1 || !canReview) && <option value="">请选择本页控制器</option>}
           {editable.map(({ owner }) => <option key={owner.id} value={owner.id}>{componentName(owner)}</option>)}
@@ -66,8 +76,6 @@ export function UiPageControllerEntry({ project, pageId, commit, onOpen, disable
           <ul aria-label="不可接管到的控制器">{opening.controllers.flatMap(({ owner, problem }, index) => problem ? [<li key={`${owner.id}/${index}`}>{componentName(owner)}：{problem}</li>] : [])}</ul>
         </details>}
       </>}
-    </> : <p className="ui-page-help">把本页已有的可编辑联动集中管理。不会移动现有控件，也不会关闭系统默认内容。</p>}
-    {!existing && !review && <button type="button" className="ui-page-event-link" disabled={disabled || !!preview.problem || !onOpen} onClick={beginReview}><span>从当前页面建立控制器</span><ArrowUpRight size={13} aria-hidden="true" /></button>}
     {review && <>
       {canReview && <>
         {preview.entries.length ? <details open><summary>将接管 {preview.entries.length} 项</summary>
@@ -83,6 +91,7 @@ export function UiPageControllerEntry({ project, pageId, commit, onOpen, disable
       </div>
     </>}
     {preview.problem && <p className="ui-page-help" role="status">{preview.problem}</p>}
+    </details>
     {notice && <p className="ui-page-help" role="status">{notice}</p>}
-  </UiPropertyGroup>;
+  </div>;
 }

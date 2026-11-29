@@ -18,5 +18,5 @@ export function useUiLibrarySections() {
     catch { return new Set(); }
   });
   useEffect(() => { try { localStorage.setItem(storageKey, JSON.stringify([...collapsed])); } catch { /* Private storage only loses the folding. */ } }, [collapsed]);
-  return (id: string): UiLibraryCollapse => ({ collapsed: collapsed.has(id), toggle: () => setCollapsed(previous => { const next = new Set(previous); if (!next.delete(id)) next.add(id); return next; }) });
+  return (id: string): UiLibraryCollapse & { reveal(): void } => ({ collapsed: collapsed.has(id), toggle: () => setCollapsed(previous => { const next = new Set(previous); if (!next.delete(id)) next.add(id); return next; }), reveal: () => setCollapsed(previous => { if (!previous.has(id)) return previous; const next = new Set(previous); next.delete(id); return next; }) });
 }

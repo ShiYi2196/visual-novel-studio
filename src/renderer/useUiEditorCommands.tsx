@@ -5,6 +5,8 @@ import { createPortal } from 'react-dom';
 import { editableUiComponent, localUiComponents, uiComponentLimit, type Project, type UiComponent } from '../core/model';
 import { reparentUiComponent, resolveUiHierarchy, uiSubtreeIds } from '../core/ui-hierarchy';
 import { removeUiObjects } from '../core/ui-hierarchy-edit';
+import { detachUiPrefabInstance } from '../core/ui-prefab';
+import { systemInstancesToUnpack } from '../core/ui-system-prefab-placement';
 import { componentName } from './UiNames';
 import { uiPropertyControlFor } from '../core/ui-property-control';
 import { captureUiSelection, pasteUiSelection, type UiSelectionClipboard } from '../core/ui-component-clipboard';
@@ -64,7 +66,12 @@ export function useUiEditorCommands({ project, components, designComponents = co
     if (lockedSelection(id)) { setError('所选对象包含锁定项，请先解锁或取消选择。'); return; }
     const ids = actionIds(id);
     try {
-      if (commit('删除界面组件', draft => removeUiObjects(draft, ids), { separate: true }) === false) return;
+      const unpack = pageId ? systemInstancesToUnpack(project, pageId, components, ids) : [];
+      if (unpack.length && !window.confirm(`删除所选对象并解除${unpack.map(instance => `「${instance.baseline.name}」`).join('、')}的实例关联？其余对象和预制体来源保留。`)) return;
+      if (commit('删除界面组件', draft => {
+        for (const instance of unpack) detachUiPrefabInstance(draft, instance.id);
+        removeUiObjects(draft, ids);
+      }, { separate: true }) === false) return;
       select(undefined); setError('');
     } catch (error) { setError(error instanceof Error ? error.message : String(error)); }
   };

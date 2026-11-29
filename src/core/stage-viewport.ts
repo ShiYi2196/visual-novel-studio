@@ -7,6 +7,7 @@ import { resolveUiLayout, uiLayoutProblem, uiLayoutPropertyFields, uiLayoutValue
 import { componentName } from './ui-names';
 import { resolveUiControllerPage, uiControllerStageAssignment } from './ui-controller-routes';
 import { fullControllerStage } from './ui-controller-project';
+import { findUiAnimationPreset } from './ui-animation-presets';
 
 type StageProject = Pick<Project, 'width' | 'height' | 'ui'> & Partial<Pick<Project, 'blueprints' | 'timelinePresets' | 'variables'>>;
 export interface StagePixelRect { x: number; y: number; width: number; height: number }
@@ -124,6 +125,7 @@ export function stageViewportProblems(project: Project): Diagnostic[] {
     if (!stageGraphInScope(project, graph)) continue;
     for (const node of graph.nodes) {
       const properties = node.type === 'setUiProperty' ? (blueprintUiPropertyDefinition(node).rows ?? []).map(row => row.property)
+        : node.type === 'playUiAnimationPreset' ? findUiAnimationPreset(project.ui, String(node.properties.presetId ?? ''))?.tracks.map(track => track.property) ?? []
         : node.type === 'animateUiProperty' || node.type === 'resetUiProperty' ? [String(node.properties.property)] : [];
       if (node.type !== 'resetUiComponent' && !properties.some(property => stageLayoutProperties.has(property) || property === 'visible')) continue;
       const targetId = stageWriteTarget(graph, node), target = targetId && dependencies.get(targetId);

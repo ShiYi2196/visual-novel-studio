@@ -4,6 +4,7 @@ import { blueprintGraphSchema, declaredUiComponents, type BlueprintGraph, type B
 import { blueprintTypesCompatible, blueprintTypeNames, blueprintScreens, synchronizeBlueprintSignatures } from './blueprint';
 import { cloneData, mutateProject, projectEditSnapshot } from './project-mutation';
 import { projectGraphs } from './project-resources';
+import { scopedReferenceUses } from './project-references';
 import { blueprintUsages, type BlueprintUsageLocation } from './blueprint-usages';
 import { isUiTransform } from './ui-transform-value';
 import { componentValueSchema } from './component-v2-schema';
@@ -30,6 +31,7 @@ function changeInterface(graph: BlueprintGraph, change: BlueprintInterfaceChange
   } else {
     const pin = graph[key].find(pin => pin.id === change.pinId);
     if (!pin) throw new Error('参数已删除或接口已改变，请重新选择。');
+    if (change.direction === 'output' && graph.actionModule?.passOutputId === pin.id && (change.kind === 'remove' || change.patch.dataType !== undefined && change.patch.dataType !== 'boolean' || change.patch.defaultValue !== undefined)) throw new Error('此输出决定按钮步骤是否继续。要删除、改类型或设置默认值，请先解除动作模块的放行条件。');
     if (change.kind === 'remove') graph[key] = graph[key].filter(pin => pin.id !== change.pinId);
     else Object.assign(pin, change.patch);
   }
@@ -73,6 +75,15 @@ export function inspectBlueprintInterfaceChange(project: Project, graphId: strin
   const original = projectGraphs(project).find(graph => graph.id === graphId);
   if (!original) throw new Error('蓝图已不存在，未修改接口。');
   const changed = cloneData(original); changeInterface(changed, change);
+  if (project.ui.clickPlans?.length && change.kind !== 'add' && change.direction === 'output') {
+    const originalPin = original.exposedOutputs.find(pin => pin.id === change.pinId);
+    if (change.kind === 'remove' || change.patch.dataType !== undefined && change.patch.dataType !== originalPin?.dataType) {
+      const consumer = scopedReferenceUses(project, { kind: 'graphOutput', id: change.pinId, owner: { kind: 'graph', id: graphId } })
+        .find(reference => reference.path[0] === 'ui' && reference.path[1] === 'clickPlans' && typeof reference.path[2] === 'number');
+      const plan = consumer && project.ui.clickPlans[Number(consumer.path[2])];
+      if (plan) throw new Error(`点击步骤「${plan.name}」仍在读取输出「${originalPin?.name ?? change.pinId}」。请先更改该处来源，再删除输出或修改类型。`);
+    }
+  }
   const candidate = mutateProject(project, draft => {
     const graph = projectGraphs(draft).find(graph => graph.id === graphId)!;
     graph.exposedInputs = changed.exposedInputs; graph.exposedOutputs = changed.exposedOutputs;

@@ -134,11 +134,11 @@ test('a legacy three-argument confirm call does not raise its format until it co
 test('authored projects start with a directly attached window controller; old native-only files stay native', () => {
   const project = createAuthoringProject(), settings = project.ui.pages?.messageBox;
   const restored = projectSchema.parse(JSON.parse(JSON.stringify(project)));
-  assert.equal(pageAndBindingFormat(restored), 22);
+  assert.equal(restored.schemaVersion, uiConfirmationProjectFormat);
   assert.equal(settings?.layout, 'custom');
   const window = restored.ui.components.find(component => component.name === '弹窗窗口' && component.objectRoot);
-  assert.ok(window?.controller); assert.equal(settings?.dialogMotion?.windowId, window.id);
-  assert.equal(restored.ui.components.filter(component => component.objectRoot).length, 5);
+  assert.ok(window?.controller); assert.equal(settings?.dialogMotion, undefined);
+  assert.equal(restored.ui.components.filter(component => component.page === 'messageBox' && component.objectRoot).length, 5);
   const children = restored.ui.components.filter(component => component.parentId === window.id);
   assert.deepEqual(children.map(child => child.name).sort(), ['提示文字', '确定按钮', '取消按钮'].sort());
   assert.ok(window.controller.routes.some(route => route.kind === 'pageInput' && route.parameterId === 'message'));

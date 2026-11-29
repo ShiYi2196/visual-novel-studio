@@ -27,6 +27,7 @@ import { uiPageComponents } from './ui-logic';
 import { projectGraphs } from './project-resources';
 import { isBlueprintLogicType } from './blueprint-logic';
 import { uiAnimationPlayModes } from './ui-animation-clips';
+import { findUiAnimationPreset, uiAnimationPresetPlaybackDuration } from './ui-animation-presets';
 import { parseActorTransitions } from './actor-transitions';
 import { parseActorMotionSelection, resolveActorMotion } from './actor-motion';
 import { actorInstanceProblem } from './actor-instance-identity';
@@ -56,11 +57,15 @@ import { confirmationPageProblem, defaultConfirmationPageId } from './ui-confirm
 import { componentBlueprintNodeProblems, componentBlueprintPins, isComponentBlueprintNode } from './component-v2-blueprint';
 import { componentDefinitionV2 } from './component-v2-contract';
 import { blueprintUsages } from './blueprint-usages';
+import { uiAnimationPresetClosePlan } from './ui-animation-preset-close';
+import { isInteractionBlueprintNode } from './blueprint-interaction';
+import { interactionBlueprintProblems } from './blueprint-interaction-validation';
 
 export function validateBlueprints(project: Project): Diagnostic[] {
   const diagnostics: Diagnostic[] = [];
   const add = (message: string, nodeId?: string) => diagnostics.push({ severity: 'error', message, nodeId } as Diagnostic);
   const graphs = projectGraphs(project) ?? [];
+  for (const issue of uiAnimationPresetClosePlan(project).problems) add(issue.message, issue.nodeId);
   const components = declaredUiComponents(project);
   for (const { page, customPageId, instanceId, componentId, message } of projectUiBehaviorProblems(project)) {
     const name = components.find(item => item.id === componentId)?.name || componentId;
@@ -265,7 +270,9 @@ export function validateBlueprints(project: Project): Diagnostic[] {
         const value = blueprintInputValue(node, key);
         if (value !== undefined && (typeof value !== 'number' || !Number.isFinite(value) || value < (min ?? -Infinity) || value > (max ?? Infinity) || (integer && !Number.isInteger(value)))) problem(node, min === undefined && max === undefined ? `${label}需要有效的数值。` : `${label}需要 ${min}～${max} 之间的${integer ? '整数' : '数值'}。`);
       };
-      if (isUiPageInterfaceNode(node.type)) {
+      if (isInteractionBlueprintNode(node.type)) {
+        for (const message of interactionBlueprintProblems(project, graph, node, staticValues)) problem(node, message);
+      } else if (isUiPageInterfaceNode(node.type)) {
         const contractId = uiPageNodeContractId(graph, node), definition = uiPageInterface(project, contractId);
         if (node.type === 'confirmMessage') {
           const reason = confirmationPageProblem(project, contractId);
@@ -470,6 +477,18 @@ export function validateBlueprints(project: Project): Diagnostic[] {
         }
       }
       if (node.type === 'finishMinigame' && !['success', 'failure', 'cancel'].includes(String(node.properties.result))) problem(node, '请选择成功、失败或取消结果。');
+      if (node.type === 'playUiAnimationPreset') {
+        const preset = findUiAnimationPreset(project.ui, String(node.properties.presetId ?? ''));
+        if (!preset) problem(node, '请选择有效的界面动画预设。');
+        resource('componentId', '目标对象', 'component');
+        const duration = linked(node, 'duration') ? undefined : blueprintInputValue(node, 'duration'), speed = linked(node, 'speed') ? undefined : blueprintInputValue(node, 'speed');
+        try { uiAnimationPresetPlaybackDuration(preset ?? { duration: 0 }, duration, speed); } catch (error) { problem(node, error instanceof Error ? error.message : String(error)); }
+        const targetId = blueprintInputValue(node, 'componentId');
+        if (graph.uiPageId && !linked(node, 'componentId') && components.some(item => item.id === targetId)) {
+          const scoped = graph.uiInstanceId ? { ...project, ui: { ...project.ui, activeInstanceId: graph.uiInstanceId === 'base' ? undefined : graph.uiInstanceId } } : project;
+          if (!uiPageComponents(scoped, graph.uiPageId).some(item => item.id === targetId)) problem(node, '动画预设的目标对象不在当前页面或方案中。');
+        }
+      }
       if (node.type === 'playUiAnimation') {
         if (!Object.hasOwn(uiAnimationPlayModes, String(node.properties.playMode ?? 'forward'))) problem(node, '请选择正放、倒放或往返。');
         number('loops', '循环次数', 0, undefined, true);
