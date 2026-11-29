@@ -40,7 +40,7 @@ test('UI-only recovery preserves a clean base and an unfinished draft without wr
   assert.deepEqual(recovered.project, project); assert.deepEqual(recovered.uiDraft, uiDraft);
   await assert.rejects(saveProject(file, uiDraft)); assert.equal(await fs.readFile(file, 'utf8'), bytes);
   uiDraft.ui.components.at(-1)!.action = 'start';
-  await saveProject(file, applyUiDraft(recovered.project, { base: recovered.project, value: uiDraft }));
+  await saveProject(file, applyUiDraft(recovered.project, { base: recovered.project, value: uiDraft }), undefined, undefined, recovered.diskRevision, recovered.recoveryStamp);
   const reopened = await loadProject(file); assert.equal(reopened.recovered, false); assert.equal(reopened.uiDraft, undefined);
   assert.equal(reopened.project.ui.components.at(-1)?.text, '继续编辑');
 });
@@ -72,7 +72,7 @@ test('旧工程关窗自动保存能恢复格式22的确认框和启停草稿，
   const recovery = await fs.readFile(file + '.autosave');
   await assert.rejects(autosaveProject(file, project, true, { uiDraft: value }), /格式 22/);
   assert.deepEqual(await fs.readFile(file), primary); assert.deepEqual(await fs.readFile(file + '.autosave'), recovery);
-  await saveProject(file, prepared);
+  await saveProject(file, prepared, undefined, undefined, restored.diskRevision, restored.recoveryStamp);
   const reopened = await loadProject(file);
   assert.equal(reopened.recovered, false); assert.equal(reopened.project.schemaVersion, 22);
   assert.deepEqual(reopened.project.ui.components, value.ui.components);
@@ -123,7 +123,8 @@ test('draft prefab recovery accepts a prepared snapshot only and preserves files
     assert.deepEqual(await fs.readFile(previousFile), previous);
     await fs.writeFile(recoveryFile, goodRecovery);
   }
-  await saveProject(file, applyUiDraft(recovered.project, { base: recovered.project, value: recovered.uiDraft! }));
+  const confirmed = await loadProject(file);
+  await saveProject(file, applyUiDraft(recovered.project, { base: recovered.project, value: recovered.uiDraft! }), undefined, undefined, confirmed.diskRevision, confirmed.recoveryStamp);
   const reopened = await loadProject(file);
   assert.equal(reopened.recovered, false);
   assert.equal(reopened.project.schemaVersion, 11);
@@ -208,7 +209,7 @@ test('演出区域的独立草稿按需升级；错误版本、非法页和未�
   const recovered = await loadProject(file);
   assert.equal(recovered.project.schemaVersion, 1);
   assert.deepEqual(recovered.uiDraft, uiDraft);
-  await saveProject(file, applyUiDraft(project, { base: project, value: uiDraft }));
+  await saveProject(file, applyUiDraft(project, { base: project, value: uiDraft }), undefined, undefined, recovered.diskRevision, recovered.recoveryStamp);
   assert.deepEqual((await loadProject(file)).project.ui.pages?.say?.stageViewport, region);
   const backup = await fs.readFile(file + '.previous');
   for (const invalid of [{ ...uiDraft, schemaVersion: 4 }, { ...uiDraft, schemaVersion: 99 },

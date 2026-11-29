@@ -8,7 +8,8 @@ import { parseProject, saveProject } from '../src/desktop/project-store';
 import { installedExecutable, launchDesktopFixture } from './lib/desktop-fixture';
 import { cleanVerificationDirectories } from './lib/verification-cleanup';
 
-if (installedExecutable) throw new Error('本专项只使用独立的开发构建。');
+// 历史验收（2026-11-28）：限松风仍为默认模板的旧开发构建。当前模板库使用 verify-template-library.ts 验收。
+if (installedExecutable) throw new Error('本专项只使用对应的历史开发构建。');
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const parent = path.join(root, 'artifacts/retire-interface-templates-2026-11-28/editor');
 await fs.mkdir(parent, { recursive: true });

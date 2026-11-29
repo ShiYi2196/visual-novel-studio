@@ -69,7 +69,8 @@ import { nodeNames } from "./editor";
 import { TextPreview, type TextPreviewSelection } from "./StoryPreview";
 import { categoryAssets } from '../core/asset-library';
 import { UiAssetSelect } from './AssetPicker';
-import { applyTextDocumentEdit, editTextDocument, patchTextDocument, sourceTextOffset, textDocument, textDocumentContainsLine, textEdit, visibleTextLine, visibleTextOffset, type TextDocument, type TextEdit } from '../core/text-document';
+import { applyTextDocumentEdit, patchTextDocument, sourceTextOffset, sourceTextSelection, textDocument, textDocumentContainsLine, textEdit, textFoldAt, visibleLineNumberAt, visibleLineRange, visibleTextLine, visibleTextOffset, type TextDocument, type TextEdit, type TextSourceRange } from '../core/text-document';
+import { choiceCommandText, projectChoiceHints } from '../core/text-choice';
 import { textChapters, textChapterAtLine, selectedTextChapter } from '../core/text-chapters';
 import { performanceTextDocument, performanceTextFolds } from '../core/text-performance';
 import { createTextScriptReader, type TextScriptReader } from '../core/text-script-cache';
@@ -466,7 +467,7 @@ function CommandPicker({ project, state, onInsert, onCancel, assetUrl }: { proje
       case "shake": onInsert(actionText(project, { kind: "shake", direction, duration, amplitude, wait: waitMotion }) + "\n"); break;
       case "camera": onInsert(actionText(project, { kind: "camera", x, y, zoom, duration, rotation, easing: motionEasing, wait: waitMotion }) + "\n"); break;
       case "set": onInsert(`@设置：${ref(selectedVariable)} ${operation === "add" ? "+=" : "="} ${selectedVariable?.type === "asset" && value !== "无" ? JSON.stringify(value) : value}\n`); break;
-      case "option": onInsert(`@选项：${text || "新选项"} -> ${targets.find(item => item.id === targetId)?.insertText ?? ''}\n`); break;
+      case "option": onInsert(choiceCommandText(text || '新选项', targets.find(item => item.id === targetId)?.insertText ?? '') + '\n'); break;
       case "jump": {
         const transition = transitionMode === 'none' ? '' : `，切换方式=${transitionMode === 'fade' ? '淡入淡出' : '溶解'}，时长=${transitionSeconds}，颜色=${transitionColor}`;
         onInsert(`@跳转：${targets.find(item => item.id === targetId)?.insertText ?? ''}${transition}\n`);
@@ -525,14 +526,20 @@ function CommandPicker({ project, state, onInsert, onCancel, assetUrl }: { proje
   );
 }
 
-interface TextViewport { start: number; end: number; top: number; left: number }
+interface TextViewport { start: number; end: number; top: number; left: number; direction?: HTMLTextAreaElement['selectionDirection'] }
 function readViewport(input: HTMLTextAreaElement): TextViewport {
-  return { start: input.selectionStart, end: input.selectionEnd, top: input.scrollTop, left: input.scrollLeft };
+  return { start: input.selectionStart, end: input.selectionEnd, top: input.scrollTop, left: input.scrollLeft, direction: input.selectionDirection };
 }
 function restoreViewport(input: HTMLTextAreaElement, position: TextViewport, focus = false) {
   if (focus) input.focus({ preventScroll: true });
-  input.setSelectionRange(position.start, position.end);
+  if (input.selectionStart !== position.start || input.selectionEnd !== position.end || position.direction && position.direction !== input.selectionDirection) input.setSelectionRange(position.start, position.end, position.direction);
   input.scrollTop = position.top; input.scrollLeft = position.left;
+}
+
+function commandLineAt(source: string, offset: number) {
+  const start = offset > 0 ? source.lastIndexOf('\n', offset - 1) + 1 : 0;
+  const newline = source.indexOf('\n', start);
+  if (/^\s*[@／/]/.test(source.slice(start, newline < 0 ? source.length : newline))) return source.slice(0, start).split('\n').length;
 }
 
 export function TextEditor({ project, source: storedSource, parsedResult, readTextScript: sharedReader, defaultChapterId, onChange, onStageCommit, onUndo, onRedo, canUndo, canRedo, onImport, onExport, onApply, preview, previewBusy, errors = noDiagnostics, checkedDiagnostics = noDiagnostics, onLocateDiagnostic, onOpenEntrySettings, onAuthoringEdit, onOpenBlueprint, onOpenPerformance, onNotice, assetUrl, focusSourceLine, modeControls, onSelectionChange, moduleEditor, moduleToolbar, moduleSelection, previewSuspended }: TextEditorProps) {
@@ -566,28 +573,23 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
     const sections = textChapters(source, candidate.chapters);
     return selectedTextChapter(sections, chapterChoice);
   };
-  const projectedDocument = (candidate: Project, source: string, hide: boolean, revealLine?: number) => foldTextDocument(performanceTextDocument(candidate, source, hide, revealLine, viewRange(source, candidate), readTextScript), isModule ? new Set() : collapsedSections);
-  const documentCache = useRef<{ source: string; document: TextDocument; sourceMap: TextParseResult['sourceMap']; hide: boolean; module: boolean; rangeStart?: number } | undefined>(undefined);
-  const document = useMemo(() => {
-    // Module mode has no text surface/caret. Its rows, directory and preview
-    // read the current project directly; keep the text projection for text mode.
-    if (isModule) return emptyModuleDocument;
+  const documentCache = useRef<{ source: string; base: TextDocument; parsed: TextParseResult; hide: boolean; reveal?: number; rangeStart?: number; rangeEnd?: number } | undefined>(undefined);
+  const projectDocument = (source: string, parse: TextParseResult, scope: TextSourceRange | undefined, hide: boolean, reveal?: number) => {
     const cached = documentCache.current;
-    // Typing ordinary prose changes one raw line but does not change its
-    // references or hidden markers. Shift the existing projection instead of
-    // tokenizing every line in a long chapter on every keystroke. A structural
-    // edit, a new parse result, or folded/performance content falls back to the
-    // complete builder below.
-    if (cached && !collapsedSections.size && cached.hide === hidePerformance && cached.module === isModule && cached.sourceMap === parsed.sourceMap && cached.rangeStart === range?.start && cached.source !== storedSource) {
-      const change = textEdit(cached.source, storedSource);
-      const start = visibleTextOffset(cached.document, change.start), end = visibleTextOffset(cached.document, change.end);
-      const patched = patchTextDocument(cached.document, storedSource, { start, end, text: change.text });
-      if (patched) { documentCache.current = { source: storedSource, document: patched, hide: hidePerformance, module: isModule, sourceMap: parsed.sourceMap, rangeStart: range?.start }; return patched; }
+    let base: TextDocument | undefined;
+    if (cached && cached.hide === hide && cached.rangeStart === scope?.start && cached.parsed.sourceMap === parse.sourceMap && (!hide || cached.reveal === reveal && cached.parsed.issues === parse.issues)) {
+      if (cached.source === source && cached.rangeEnd === scope?.end) base = cached.base;
+      else if (cached.source !== source && (scope ? cached.rangeEnd !== undefined && scope.end === cached.rangeEnd + source.length - cached.source.length : cached.rangeEnd === undefined)) {
+        const change = textEdit(cached.source, source);
+        base = patchTextDocument(cached.base, source, { start: visibleTextOffset(cached.base, change.start), end: visibleTextOffset(cached.base, change.end), text: change.text });
+      }
     }
-    const next = foldTextDocument(textDocument(storedSource, parsed.sourceMap, { range, performances: !isModule && hidePerformance ? performanceTextFolds(storedSource, parsed, revealedSourceLine) : [] }), isModule ? new Set() : collapsedSections);
-    documentCache.current = { source: storedSource, document: next, hide: hidePerformance, module: isModule, sourceMap: parsed.sourceMap, rangeStart: range?.start };
-    return next;
-  }, [storedSource, parsed, hidePerformance, revealedSourceLine, isModule, range, collapsedSections]);
+    base ??= textDocument(source, parse.sourceMap, { range: scope, choiceHints: projectChoiceHints(parse.project), performances: hide ? performanceTextFolds(source, parse, reveal) : undefined });
+    documentCache.current = { source, base, parsed: parse, hide, reveal, rangeStart: scope?.start, rangeEnd: scope?.end };
+    return isModule ? base : foldTextDocument(base, collapsedSections);
+  };
+  const projectedDocument = (candidate: Project, source: string, hide: boolean, revealLine?: number) => projectDocument(source, readTextScript(candidate, source), viewRange(source, candidate), hide, revealLine);
+  const document = useMemo(() => isModule ? emptyModuleDocument : projectDocument(storedSource, parsed, range, hidePerformance, revealedSourceLine), [storedSource, parsed, hidePerformance, revealedSourceLine, isModule, range, collapsedSections]);
   const sectionFolds = useMemo(() => new Map(visibleTextSections(document, collapsedSections).map(section => [section.line, section])), [document, collapsedSections]);
   const source = document.text;
   useEffect(() => { if (!isModule) try { localStorage.setItem(`vns:text-chapter:${project.id}`, JSON.stringify(chapterChoice)); } catch { /* Optional view preference. */ } }, [isModule, project.id, chapterChoice]);
@@ -659,7 +661,7 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
   const [findText, setFindText] = useState('');
   const [replaceText, setReplaceText] = useState('');
   const findInput = useRef<HTMLInputElement>(null);
-  const cursorLine = source.slice(0, cursorOffset ?? 0).split('\n').length;
+  const cursorLine = visibleLineNumberAt(document, cursorOffset ?? 0);
   const cursorColumn = (cursorOffset ?? 0) === 0 ? 1 : (cursorOffset ?? 0) - source.lastIndexOf('\n', (cursorOffset ?? 0) - 1);
   const rememberPosition = (ownSelection = false) => {
     const input = textareaRef.current;
@@ -699,9 +701,9 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
     rememberPosition();
     const position = lastPosition.current;
     const next = projectedDocument(project, storedSource, hide, revealLine);
-    const start = visibleTextOffset(next, sourceTextOffset(document, position.start));
-    const end = visibleTextOffset(next, sourceTextOffset(document, position.end));
-    const lineDelta = next.text.slice(0, start).split('\n').length - source.slice(0, position.start).split('\n').length;
+    const raw = sourceTextSelection(document, position);
+    const start = visibleTextOffset(next, raw.start), end = visibleTextOffset(next, raw.end);
+    const lineDelta = visibleLineNumberAt(next, start) - visibleLineNumberAt(document, position.start);
     const lineHeight = textareaRef.current ? parseFloat(getComputedStyle(textareaRef.current).lineHeight) || 22 : 22;
     const viewport = { ...position, start, end, top: Math.max(0, position.top + lineDelta * lineHeight) };
     positions.current.set(next.text, viewport); lastPosition.current = viewport;
@@ -717,9 +719,15 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
     return { clean, position };
   };
   const prepareEditedSource = (nextSource: string, rawStart: number, rawEnd: number, before: TextViewport, focus = false) => {
-    const line = nextSource.slice(0, rawStart).split('\n').length;
-    const reveal = /^\s*[@／/]/.test(nextSource.split('\n')[line - 1] ?? '') ? line : undefined;
+    const reveal = hidePerformance ? commandLineAt(nextSource, rawStart) : undefined;
     return prepareEditedDocument(projectedDocument(project, nextSource, hidePerformance, reveal), rawStart, rawEnd, before, reveal, focus);
+  };
+  const revealEditFolds = (keys: string[], before: TextViewport, raw = sourceTextSelection(document, before)) => {
+    const expanded = new Set(collapsedSections);
+    for (const key of keys) expanded.delete(key);
+    const next = foldTextDocument(document.folding?.document ?? document, expanded);
+    const { position } = prepareEditedDocument(next, raw.start, raw.end, before, revealedSourceLine, true);
+    setSelectionEnd(position.end); setSelectionCollapsed(position.start === position.end); setCollapsedSections(expanded);
   };
   const commitStage: Commit = (label, edit) => {
     rememberPosition();
@@ -727,7 +735,7 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
     const result = onStageCommit?.(label, edit);
     if (!result) return false;
     if (isModule) return;
-    const next = foldTextDocument(textDocument(result.source, result.sourceMap, { range: viewRange(result.source), performances: hidePerformance ? performanceTextFolds(result.source, { ...parsed, sourceMap: result.sourceMap, issues: [] }) : [] }), collapsedSections).text;
+    const next = foldTextDocument(textDocument(result.source, result.sourceMap, { range: viewRange(result.source), choiceHints: projectChoiceHints(parsed.project), performances: hidePerformance ? performanceTextFolds(result.source, { ...parsed, sourceMap: result.sourceMap, issues: [] }) : [] }), collapsedSections).text;
     setRevealedSourceLine(undefined);
     const change = textEdit(source, next);
     const offset = (at: number) => at < change.start ? at : at >= change.end ? at + change.text.length - (change.end - change.start) : change.start + Math.min(at - change.start, change.text.length);
@@ -758,10 +766,11 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
     if (!edited) throw new Error('素材未添加：没有需要修改的内容。');
     rememberPosition();
     const position = lastPosition.current;
-    const next = foldTextDocument(textDocument(edited.source, edited.sourceMap, { range: viewRange(edited.source, edited.project),
+    const next = foldTextDocument(textDocument(edited.source, edited.sourceMap, { range: viewRange(edited.source, edited.project), choiceHints: projectChoiceHints(edited.project),
       performances: hidePerformance ? performanceTextFolds(edited.source, edited) : [] }), collapsedSections);
     if (onAuthoringEdit('台词添加素材', edited.project, edited.source, true) === false) throw new Error('目标台词暂不可编辑。');
-    prepareEditedDocument(next, edited.mapOffset(sourceTextOffset(document, position.start)), edited.mapOffset(sourceTextOffset(document, position.end)), position, undefined, true);
+    const raw = sourceTextSelection(document, position);
+    prepareEditedDocument(next, edited.mapOffset(raw.start), edited.mapOffset(raw.end), position, undefined, true);
     setAuthoringMessage('素材已添加到台词，可撤销。');
     return true;
   };
@@ -793,7 +802,7 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
     // Restore the caret and viewport again on the next frame, without moving focus.
     const frame = requestAnimationFrame(() => {
       if (input.value !== source) return;
-      if (input.ownerDocument.activeElement !== input) input.setSelectionRange(Math.min(position.start, source.length), Math.min(position.end, source.length));
+      if (input.ownerDocument.activeElement !== input) input.setSelectionRange(Math.min(position.start, source.length), Math.min(position.end, source.length), position.direction);
       input.scrollTop = position.top; input.scrollLeft = position.left;
     });
     return () => cancelAnimationFrame(frame);
@@ -821,12 +830,10 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
   const focusLine = useCallback((lineNumber: number, visible = false) => {
     const textarea = textareaRef.current;
     if (!textarea) return;
-    const lines = source.split("\n");
-    const index = Math.max(0, Math.min(lines.length - 1, (visible ? lineNumber : visibleTextLine(document, lineNumber)) - 1));
-    const start = lines.slice(0, index).reduce((offset, line) => offset + line.length + 1, 0);
+    const { start, end } = visibleLineRange(document, visible ? lineNumber : visibleTextLine(document, lineNumber));
     textarea.focus({ preventScroll: true });
-    textarea.setSelectionRange(start, start + lines[index].length);
-    setSelectionCollapsed(!lines[index].length);
+    textarea.setSelectionRange(start, end);
+    setSelectionCollapsed(start === end);
     const lineHeight = Number.parseFloat(getComputedStyle(textarea).lineHeight) || 22;
     textarea.scrollTop = Math.max(0, textareaOffsetPoint(textarea, start).y - textarea.clientHeight / 2);
     positions.current.set(source, readViewport(textarea)); lastPosition.current = readViewport(textarea);
@@ -872,9 +879,9 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
   }, [cursorOffset, cursorLine, previewSourceMap, previewNodeLocations, document, parsed.project, source]);
   const selectedDialogueIds = useMemo(() => {
     if (isModule || selectionCollapsed || selectionEnd <= (cursorOffset ?? 0)) return undefined;
-    const endLine = source.slice(0, selectionEnd - 1).split('\n').length;
+    const endLine = visibleLineNumberAt(document, selectionEnd - 1);
     return [...new Set(previewSourceMap.filter(location => !location.reference && location.sourceLine >= cursorLine && location.sourceLine <= endLine).map(location => location.lineId))];
-  }, [isModule, selectionCollapsed, selectionEnd, cursorOffset, cursorLine, source, previewSourceMap]);
+  }, [isModule, selectionCollapsed, selectionEnd, cursorOffset, cursorLine, document, previewSourceMap]);
   useEffect(() => { if (!isModule && cursorSelection) onSelectionChange?.(cursorSelection); }, [cursorSelection, onSelectionChange, isModule]);
   useEffect(() => { setPreviewSelection(undefined); }, [cursorOffset, isModule, moduleSelection?.nodeId, moduleSelection?.lineId]);
   useEffect(() => { setContextMenu(undefined); setPaletteOpen(false); setPicker(undefined); setPaletteRange(undefined); setFindOpen(false); }, [isModule]);
@@ -891,7 +898,7 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
     if (!input) return;
     input.focus({ preventScroll: true }); input.setSelectionRange(start, end);
     setSelectionCollapsed(start === end);
-    const line = source.slice(0, start).split('\n').length - 1;
+    const line = visibleLineNumberAt(document, start) - 1;
     const y=textareaOffsetPoint(input, start).y; if (y < input.scrollTop || y > input.scrollTop + input.clientHeight - 44) input.scrollTop = Math.max(0, y - input.clientHeight / 2);
     rememberPosition(); setCursorOffset(start);
   };
@@ -916,6 +923,7 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
     let rawCaret = 0;
     for (const edit of [...edits].sort((a, b) => b.start - a.start)) {
       const result = applyTextDocumentEdit(edited, edit);
+      if (result.revealFolds) { revealEditFolds(result.revealFolds, before); return; }
       rawCaret = result.sourceOffset(caret);
       edited = projectedDocument(project, result.source, hidePerformance, result.source.slice(0, rawCaret).split('\n').length);
     }
@@ -929,10 +937,10 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
     const clean = projectedDocument(next, nextSource, hidePerformance);
     if (onAuthoringEdit?.(label, result.project, nextSource, !!mapOffset) === false) return false;
     setRevealedSourceLine(undefined);
-    const position = mapOffset && !isModule ? {
+    const raw = mapOffset && !isModule ? sourceTextSelection(document, lastPosition.current) : undefined;
+    const position = mapOffset && raw ? {
       ...lastPosition.current,
-      start: visibleTextOffset(clean, mapOffset(sourceTextOffset(document, lastPosition.current.start))),
-      end: visibleTextOffset(clean, mapOffset(sourceTextOffset(document, lastPosition.current.end))),
+      start: visibleTextOffset(clean, mapOffset(raw.start)), end: visibleTextOffset(clean, mapOffset(raw.end)),
     } : { ...lastPosition.current, start: Math.min(caret, clean.text.length), end: Math.min(caret, clean.text.length) };
     positions.current.set(clean.text, position); lastPosition.current = position; focusAfterChange.current = true;
   };
@@ -952,8 +960,8 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
   };
   const selectedLines = () => {
     const range = contextMenu ?? lastPosition.current;
-    const first = source.slice(0, range.start).split('\n').length;
-    const last = source.slice(0, Math.max(range.start, range.end - 1)).split('\n').length;
+    const first = visibleLineNumberAt(document, range.start);
+    const last = visibleLineNumberAt(document, Math.max(range.start, range.end - 1));
     return { range, first, last };
   };
   const encapsulate = () => {
@@ -1048,6 +1056,7 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
     const before = palettePosition.current ?? (textarea ? readViewport(textarea) : lastPosition.current);
     positions.current.set(source, before);
     const result = applyTextDocumentEdit(document, { start, end, text: insertion });
+    if (result.revealFolds) { setPaletteOpen(false); setPicker(undefined); revealEditFolds(result.revealFolds, before); return; }
     const nextSource = result.source;
     const rawCaret = result.sourceOffset(start + insertion.length);
     const { position: { start: caret } } = prepareEditedSource(nextSource, rawCaret, rawCaret, before, true);
@@ -1071,10 +1080,13 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
     const selection = inputSelection.current?.source === source ? inputSelection.current : undefined;
     inputSelection.current = undefined;
     const change = textEdit(source, entered, selection);
-    const result = applyTextDocumentEdit(document, change);
+    const result = applyTextDocumentEdit(document, change, selection);
+    if (result.revealFolds && document.folding) {
+      const raw = selection ? sourceTextSelection(document, selection) : { start: result.sourceOffset(event.target.selectionStart), end: result.sourceOffset(event.target.selectionEnd) };
+      revealEditFolds(result.revealFolds, positions.current.get(source) ?? readViewport(event.target), raw);
+      return;
+    }
     const rawStart = result.sourceOffset(event.target.selectionStart), rawEnd = result.sourceOffset(event.target.selectionEnd);
-    const line = result.source.slice(0, rawStart).split('\n').length;
-    const reveal = /^\s*[@／/]/.test(result.source.split('\n')[line - 1] ?? '') ? line : undefined;
     // A normal character edit keeps the same visible line and hidden anchors.
     // Patch that projection in place so typing near the end of a large script
     // does not parse every preceding dialogue on every keystroke. Structural
@@ -1082,7 +1094,7 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
     // projection builder below.
     const patched = patchTextDocument(document, result.source, change);
     const { clean, position } = patched
-      ? prepareEditedDocument(patched, rawStart, rawEnd, readViewport(event.target), reveal)
+      ? prepareEditedDocument(patched, rawStart, rawEnd, readViewport(event.target), hidePerformance ? commandLineAt(result.source, rawStart) : undefined)
       : prepareEditedSource(result.source, rawStart, rawEnd, readViewport(event.target));
     const next = clean.text;
     onChange(result.source);
@@ -1203,12 +1215,12 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
               const base = document.folding?.document ?? document;
               const projected = foldTextDocument(base, next);
               const previous = lastPosition.current;
-              const mapCaret = (offset: number) => {
-                const raw = sourceTextOffset(document, offset), baseOffset = visibleTextOffset(base, raw);
-                const hidden = projected.folding?.ranges.find(range => baseOffset >= range.start && baseOffset < range.end);
+              const mapCaret = (raw: number) => {
+                const baseOffset = visibleTextOffset(base, raw);
+                const hidden = projected.folding && textFoldAt(projected.folding.ranges, baseOffset);
                 return hidden ? Math.max(0, visibleTextOffset(projected, sourceTextOffset(base, hidden.start)) - 1) : visibleTextOffset(projected, raw);
               };
-              const start = mapCaret(previous.start), end = mapCaret(previous.end);
+              const raw = sourceTextSelection(document, previous), start = mapCaret(raw.start), end = mapCaret(raw.end);
               const position = { ...previous, start, end };
               positions.current.set(projected.text, position); lastPosition.current = position;
               setCursorOffset(start); setSelectionEnd(end); setCollapsedSections(next);
@@ -1217,7 +1229,7 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
                 const input = event.currentTarget;
                 synchronizeSelection(input);
                 if (event.ctrlKey || event.metaKey) { openBlueprintAt(input.selectionStart); return; }
-                const line = input.value.slice(0, input.selectionStart).split('\n').length;
+                const line = visibleLineNumberAt(document, input.selectionStart);
                 const key = range?.key + ':' + line + ':' + input.value.split('\n')[line - 1];
                 const repeated = clickedCommandLine.current === key && input.selectionStart === input.selectionEnd;
                 clickedCommandLine.current = key;
@@ -1271,7 +1283,9 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
         const next = cloneData(parsed.project); installPerformanceBlueprint(next, graph); assignBlueprintGroup(next, graph.id, group);
         const moduleName = source.slice(encapsulation.start, encapsulation.end).match(/@独立演出\s*[:：]\s*([^\n]+)/)?.[1] ?? graph.name;
         const replacement = actionText(next, { kind: 'blueprint', blueprintId: graph.id }) + (encapsulation.standalone ? `\n@独立演出：${moduleName}` : '');
-        const nextSource = editTextDocument(document, { start: encapsulation.start, end: encapsulation.end, text: replacement });
+        const edit = applyTextDocumentEdit(document, { start: encapsulation.start, end: encapsulation.end, text: replacement });
+        if (edit.revealFolds) { setEncapsulation(undefined); revealEditFolds(edit.revealFolds, lastPosition.current); return; }
+        const nextSource = edit.source;
         if (commitAuthoring('封装演出为蓝图', next, nextSource, encapsulation.start + textDocument(replacement).text.length) === false) return;
         setEncapsulation(undefined); setAuthoringMessage(`已封装“${graph.name}”，可通过 / 调用，Ctrl+点击蓝图指令进入编辑。`);
       }} />}

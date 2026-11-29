@@ -3,6 +3,7 @@ import { createReadStream, promises as fs } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { captureReviewLaunch } from './review-network-stderr';
 
 const require = createRequire(import.meta.url);
 export const installedExecutable = process.env.VNS_INSTALLED_EXE && path.resolve(process.env.VNS_INSTALLED_EXE);
@@ -19,7 +20,7 @@ const digest = async (file: string) => {
 export async function launchDesktopFixture(options: {
   root: string; profile: string; projectFile?: string; devUrl?: string; sdkRoot?: string; timeout?: number; projectHub?: boolean;
   /** Keep the editor's save-on-close prompt; by default unsaved fixture edits are discarded on close. */
-  confirmClose?: boolean;
+  confirmClose?: boolean; reviewNetwork?: boolean;
   /** Only historical acceptance may opt into a different, hash-pinned release. */
   release?: { executablePath: string; version: string; executableSha256: string; asarSha256: string };
 }): Promise<ElectronApplication> {
@@ -29,7 +30,12 @@ export async function launchDesktopFixture(options: {
     expect(await digest(path.join(path.dirname(executable!), 'resources/app.asar'))).toBe(options.release.asarSha256);
   }
   const profile = path.resolve(options.profile);
+  if (options.reviewNetwork) {
+    expect(executable || options.devUrl).toBeFalsy();
+    expect(path.relative(path.join(options.root, 'artifacts/code-review-fixes-2026-11-29'), profile).split(path.sep).join('/')).toMatch(/^(?:chunk-editor\/run-[^/]+|editor\/run-[^/]+\/workspaces)\/profile$/);
+  }
   await fs.mkdir(profile, { recursive: true });
+  if (options.reviewNetwork) expect(path.relative(profile, await fs.realpath(profile))).toBe('');
   const documents = path.join(profile, 'documents');
   await fs.mkdir(documents, { recursive: true });
   if (executable && options.projectFile) {
@@ -44,13 +50,16 @@ export async function launchDesktopFixture(options: {
     VNS_DEV_URL: executable ? 'http://127.0.0.1:1' : options.devUrl ?? '',
   }).filter((entry): entry is [string, string] => entry[1] !== undefined));
   delete env.ELECTRON_RUN_AS_NODE;
+  const hook = path.join(options.root, 'scripts/lib/review-network-hook.cjs');
+  const capture = options.reviewNetwork ? captureReviewLaunch(profile, hook) : undefined;
   const app = await electron.launch({
     executablePath: executable ?? require('electron'),
-    args: executable ? [`--user-data-dir=${profile}`] : [options.root],
+    args: executable ? [`--user-data-dir=${profile}`] : [...(options.reviewNetwork ? ['-r', hook] : []), options.root],
     cwd: executable ? path.dirname(executable) : options.root,
     env, timeout: options.timeout ?? 120_000,
-  });
+  }).finally(() => capture?.stop());
   try {
+    capture?.launched(app.process());
     await app.evaluate(({ app }, documents) => app.setPath('documents', documents), documents);
     const actual = await app.evaluate(({ app }) => ({ packaged: app.isPackaged, profile: app.getPath('userData'), version: app.getVersion() }));
     expect(path.resolve(actual.profile).toLowerCase()).toBe(profile.toLowerCase());

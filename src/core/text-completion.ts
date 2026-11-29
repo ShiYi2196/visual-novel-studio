@@ -11,6 +11,7 @@ import { availablePerformanceBlueprints, commandPerformanceBlueprints } from './
 import { blueprintCallName, resolveBlueprintCall } from './blueprint-names';
 import { blueprintAssetFilter } from './blueprint-assets';
 import { textHeading, type TextHeading } from './text-headings';
+import { choiceFields, choiceFieldText, projectChoiceHints } from './text-choice';
 
 import { commandSignatures, parameter, type CommandSignature } from './command-parameters';
 import { argumentTokens, argumentText, argumentName, bindArguments } from './text-arguments';
@@ -185,12 +186,12 @@ export function textAssistance(project: Project, source: string, offset: number,
   const parameterOffset = directGraph ? 0 : 1;
   if (graph) signature = { ...signature, parameters: [...(directGraph ? [] : [signature.parameters[0]]), ...graph.exposedInputs.map(pin => ({ ...parameter(pin.name, pin.dataType === 'number' ? 'number' : pin.dataType === 'boolean' ? 'keyword' : pin.dataType === 'character' ? 'character' : pin.dataType === 'asset' ? 'asset' : 'text', '默认：' + String(pin.defaultValue ?? '未设置')), id: pin.id }))] };
   if (signature.name === '选项') {
-    const arrow = args.match(/(?:->|→|前往)\s*/);
-    if (arrow) {
-      const from = colon + 1 + arrow.index! + arrow[0].length;
-      const query = line.slice(from, column).trim();
-      return { start: lineStart + from, end: lineStart + line.trimEnd().length, query, items: rank(storyTargetItems(project), query), signature, parameterIndex: 0 };
-    }
+    const { targetStart, ambiguous } = choiceFields(args, projectChoiceHints(project));
+    const from = targetStart !== undefined ? colon + 1 + targetStart : undefined;
+    if (ambiguous || from === undefined || column < from) return { start: offset, end: offset, query: '', items: [], signature, parameterIndex: 0 };
+    const query = line.slice(from, column).trim().replace(/^"|"$/g, '');
+    return { start: lineStart + from, end: lineStart + Math.max(from, line.trimEnd().length), query,
+      items: rank(storyTargetItems(project), query).map(item => ({ ...item, insertText: choiceFieldText(item.insertText) })), signature, parameterIndex: 0 };
   }
   const binding = bindArguments(args, signature.parameters, true);
   const relativeCaret = column - colon - 1;

@@ -6,6 +6,7 @@ import { assetCategories, resourceDirectoryParts } from '../core/asset-library';
 import { relocateProjectAssets, type AssetRelocation } from '../core/asset-relocation';
 import { isExtensionMediaPath } from '../core/extension-package';
 import { atomicWrite, containedPath } from './project-store';
+import { checkResourceLinksAsync } from './asset-local-path';
 import { readResourcePaths, relativeResourcePath, resolveResourcePath, resourcePathLedger } from './resource-paths';
 
 const key = (file: string) => file.replaceAll('\\', '/').toLowerCase();
@@ -22,20 +23,24 @@ async function digest(file: string) { const hash = createHash('sha256'); for awa
 const stat = (file: string) => fs.stat(file).catch(error => { if (error.code === 'ENOENT') return undefined; throw error; });
 
 /** Copies and verifies first; old paths are removed only after a durable project save. */
-export async function prepareResourceLayout(root: string, project: Project) {
+export async function planResourceLayout(root: string, project: Project, sourceRoot = root, sourceFiles?: ReadonlyMap<string, string>) {
   const categories = assetCategories(project), relocations: AssetRelocation[] = [], skipped: string[] = [];
   const plans: { assetId: string; source: string; destination: string; from: string; to: string; hash: string }[] = [];
   const caseRenames: { source: string; destination: string }[] = [];
   const destinations = new Map<string, string>(), hashes = new Map<string, Promise<string>>();
   const hash = (file: string) => { let result = hashes.get(key(file)); if (!result) { result = digest(file); hashes.set(key(file), result); } return result; };
-  const realRoot = await fs.realpath(root);
+  const movingBetweenProjects = sourceRoot !== root;
+  await checkResourceLinksAsync(root);
+  if (movingBetweenProjects) await checkResourceLinksAsync(sourceRoot);
+  const realRoot = await nearestRealPath(root);
+  const realSourceRoot = movingBetweenProjects ? await fs.realpath(sourceRoot) : realRoot;
+  const plannedSources = new Map([...(sourceFiles ?? [])].map(([relative, source]) => [key(containedPath(root, relative)), source]));
   let hasPathAliases = false;
-  const checkReal = async (file: string) => {
-    let existing = file;
-    while (!await stat(existing)) { const parent = path.dirname(existing); if (parent === existing) throw new Error('素材目录无效。'); existing = parent; }
-    const real = await fs.realpath(existing);
-    if (key(real) !== key(realRoot) && !key(real).startsWith(key(realRoot + path.sep))) throw new Error('素材路径经过项目外的链接：' + file);
-    if (key(real) !== key(path.resolve(realRoot, path.relative(root, existing)))) hasPathAliases = true;
+  const checkReal = async (file: string, boundary = root, realBoundary = realRoot) => {
+    await checkResourceLinksAsync(file);
+    const real = await nearestRealPath(file);
+    if (key(real) !== key(realBoundary) && !key(real).startsWith(key(realBoundary + path.sep))) throw new Error('素材路径经过项目外的链接：' + file);
+    if (key(real) !== key(path.resolve(realBoundary, path.relative(boundary, file)))) hasPathAliases = true;
   };
   for (const asset of project.assets) {
     // Files received from an extension stay where their content places them.
@@ -45,19 +50,22 @@ export async function prepareResourceLayout(root: string, project: Project) {
     const base = [asset.kind === 'script' ? 'scripts' : project.resourceSettings?.directory ?? 'assets', ...resourceDirectoryParts(project, categories.get(asset.id) ?? 'other', folder), ...(asset.spine ? [safeResourceName(asset.name) + '_' + safeResourceName(asset.id)] : [])].join('/');
     const originals = assetFiles(asset), files: Record<string, string> = {};
     // A grouped asset is all-or-nothing; moving only its atlas would break it.
-    const sources = originals.map(from => resolveResourcePath(root, from, asset.id));
+    const sources = originals.map(from => movingBetweenProjects ? sourceFiles?.get(from) ?? containedPath(sourceRoot, from) : resolveResourcePath(root, from, asset.id));
     if ((await Promise.all(sources.map(stat))).some(item => !item?.isFile())) { skipped.push(asset.name); continue; }
     for (const [index, from] of originals.entries()) {
-      const source = sources[index]; await checkReal(source);
+      const fromDisk = sources[index]; await checkReal(fromDisk, sourceRoot, realSourceRoot);
+      const source = movingBetweenProjects ? containedPath(root, from) : fromDisk;
       const tail = asset.spine ? path.posix.relative(path.posix.dirname(asset.path.replaceAll('\\', '/')), from.replaceAll('\\', '/')) : resourceFileName(asset.name, from);
       let to = `${base}/${tail}`, destination = containedPath(root, to);
-      if (key(source) === key(destination) && path.basename(await fs.realpath(source)) !== path.basename(destination)) caseRenames.push({ source, destination });
+      if (key(source) === key(destination) && path.basename(await nearestRealPath(source)) !== path.basename(destination)) caseRenames.push({ source, destination });
       if (key(source) !== key(destination)) {
-        const value = await hash(source);
+        const value = await hash(fromDisk);
         const conflicting = async () => {
           const planned = destinations.get(key(destination));
           if (planned && planned !== value) return true;
           await checkReal(destination);
+          const pending = plannedSources.get(key(destination));
+          if (pending && await hash(pending) !== value) return true;
           const existing = await stat(destination);
           return !!existing && (!existing.isFile() || await hash(destination) !== value);
         };
@@ -75,6 +83,7 @@ export async function prepareResourceLayout(root: string, project: Project) {
     if (Object.keys(files).length) relocations.push({ assetId: asset.id, files });
   }
   const next = relocateProjectAssets(project, relocations);
+  return { project: next, relocations, skipped, prepare: async () => {
   // Preflight above must finish before any asset is written.
   // Shared destinations must finish copying before they are verified. Otherwise
   // another copy can see EEXIST while the first one is still writing that file.
@@ -146,4 +155,15 @@ export async function prepareResourceLayout(root: string, project: Project) {
     }
     return retained;
   } };
+  } };
+}
+
+async function nearestRealPath(file: string): Promise<string> {
+  let existing = path.resolve(file);
+  while (!await stat(existing)) { const parent = path.dirname(existing); if (parent === existing) throw new Error('素材目录无效。'); existing = parent; }
+  return path.resolve(await fs.realpath(existing), path.relative(existing, path.resolve(file)));
+}
+
+export async function prepareResourceLayout(root: string, project: Project) {
+  return (await planResourceLayout(root, project)).prepare();
 }

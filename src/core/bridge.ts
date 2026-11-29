@@ -30,7 +30,7 @@ export type AiEditorAction = { projectId: string } & ({ kind: 'apply'; changes: 
 
 export interface AssetImportOptions { mode?: 'files' | 'folder'; paths?: string[]; folderId?: string; category?: AssetCategory; extensions?: string[]; single?: boolean }
 export interface AssetImportReport { imported: number; duplicates: number; skipped: number; errors: string[]; assetIds?: string[] }
-export interface RecentProject { path: string; name: string; lastOpenedAt: number; available: boolean; recoveryAvailable?: boolean; projectId?: string }
+export interface RecentProject { path: string; name: string; lastOpenedAt: number; available: boolean; recoveryAvailable?: boolean; privateRecoveryAvailable?: boolean; projectId?: string }
 export interface ProjectHubInfo { recent: RecentProject[]; templates: ProjectTemplateInfo[]; defaultDirectory: string; recovery?: { name: string; savedAt: number }; direct?: ProjectSession }
 export interface ExtensionStorageInfo { directory: string; localFiles: number; sharedFiles: number; problems: string[] }
 
@@ -41,8 +41,30 @@ export interface ProjectRecoveryOptions {
   clear?: boolean;
 }
 
+export interface ProjectRecoverySnapshot {
+  project: Project;
+  uiDraft?: Project;
+  projectDirty: boolean;
+}
+
+export interface ProjectDiskRevision {
+  identity: string;
+  modified: string;
+  changed?: string;
+  mtimeMs: number;
+  bytes: number;
+  sha256: string;
+}
+
+export interface ProjectRecoveryStamp {
+  file: string;
+  token: string;
+}
+
 export interface ProjectSession {
   compatibilityNotice?: string;
+  diskRevision?: ProjectDiskRevision | null;
+  recoveryStamp?: ProjectRecoveryStamp;
   /** Recovery preserves the distinction between project edits and UI drafts. */
   uiDraft?: Project;
   recoveredProjectDirty?: boolean;
@@ -190,16 +212,16 @@ export interface StudioBridge {
   previewTemplateUpgrade?(id: ProjectTemplateInfo['id']): Promise<ProjectTemplateUpgrade>;
   upgradeTemplate?(id: ProjectTemplateInfo['id'], revision: string): Promise<ProjectSession>;
   openRecentProject?(path: string): Promise<ProjectSession>;
-  relocateProject?(path: string, current?: Project): Promise<ProjectSession | null>;
-  recoverRecentProject?(path: string): Promise<ProjectSession>;
+  relocateProject?(path: string, current?: ProjectRecoverySnapshot, expectedProjectId?: string): Promise<ProjectSession | null>;
+  recoverRecentProject?(path: string, expectedProjectId?: string): Promise<ProjectSession>;
   checkProjectLocation?(): Promise<{ path: string | null; missing: boolean }>;
-  forgetRecentProject?(path: string): Promise<void>;
+  forgetRecentProject?(path: string, expectedProjectId?: string): Promise<void>;
   recoverDraftProject?(): Promise<ProjectSession>;
   chooseProjectDirectory?(): Promise<string | null>;
   createProjectFromHub?(name: string, template: ProjectTemplate, directory: string): Promise<ProjectSession>;
   create(name: string, template?: ProjectTemplate): Promise<ProjectSession | null>;
   open(): Promise<ProjectSession | null>;
-  save(project: Project, saveAs?: boolean): Promise<ProjectSession | null>;
+  save(project: Project, saveAs?: boolean, recovery?: ProjectRecoverySnapshot): Promise<ProjectSession | null>;
   autosave(project: Project, options?: ProjectRecoveryOptions): Promise<{ savedAt: number; locationMissing?: boolean }>;
   importAssets(project: Project, options?: AssetImportOptions): Promise<ProjectSession | null>;
   discoverAssets?(input: AssetDiscoveryInput): Promise<DiscoveredAssets | null>;

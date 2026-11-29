@@ -5,7 +5,7 @@ import { componentDefinitionV2, componentFieldValueProblem, componentInitialStat
 import { componentClosingOperations, componentInputReferencesProblem, componentInputsProblem, componentMessageValueProblem, componentObjectCapability, componentScriptCapabilities, componentVariableCapabilities, prepareComponentScriptJournal } from './component-v2-execution';
 import { evaluateComponentBlueprintTransaction } from './component-transaction-blueprint';
 import type { ComponentValue } from './component-v2-schema';
-import { advanceComponentRuntimeTimers, closeComponentRuntimePage, componentRuntimeKey, componentRuntimeLease, componentRuntimeLeaseAlive, createComponentRuntimeSnapshot, enqueueComponentRuntimeMessage, finishComponentRuntimeTimer, mountComponentRuntime, nextComponentRuntimeTimer, setComponentRuntimeActive, setComponentRuntimeState, shiftComponentRuntimeMessage, type ComponentRuntimeLease, type ComponentRuntimeIdentity } from './component-v2-state';
+import { advanceComponentRuntimeTimers, closeComponentRuntimePage, componentMessageBudget, componentRuntimeKey, componentRuntimeLease, componentRuntimeLeaseAlive, createComponentRuntimeSnapshot, enqueueComponentRuntimeMessage, finishComponentRuntimeTimer, mountComponentRuntime, nextComponentRuntimeTimer, setComponentRuntimeActive, setComponentRuntimeState, shiftComponentRuntimeMessage, type ComponentRuntimeLease, type ComponentRuntimeIdentity } from './component-v2-state';
 import { uiScriptArguments, uiScriptEventNames } from './ui-script-behaviors';
 import { uiBehaviorDispatchKey, uiBehaviorPageDispatch } from './ui-behavior-dispatch';
 import type { UiScriptBehavior } from './behavior-script-schema';
@@ -1447,7 +1447,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   else finish();
  };
  const close = (pageId: string, result: string, reason: UiPageReason = 'completed', supplied: Record<string, PageValue> = {}, done: (closed: boolean) => void = () => {}, page = statePage(pageId)) => {
-  if (!page || page.closing || page.closeRequest) { done(false); return; }
+  if (!page || !pageIsOpen(page) || page.closing || page.closeRequest) { done(false); return; }
   let proposed: UiPageCompletion;
   try { proposed = completionFor(page, result, reason, { ...page.outputs, ...supplied }); }
   catch (error) { incomplete(error instanceof Error ? error.message : String(error), { pageId }); done(false); return; }
@@ -1471,13 +1471,13 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
  const cancel = (page: PreviewPage) => {
   if (confirmHost(page)) close(page.id, '取消', 'cancelled', {}, undefined, page);
   else if (page.id === 'ui:voiceSettings' && uiActionAvailable(theme, 'preferences')) navigate('ui:preferences');
-  else if (page.mode === 'menu' || !page.id.startsWith('ui:')) close(page.id, page.id.startsWith('ui:') ? '' : '取消', 'cancelled');
-  else if (uiPage(project, page.id)?.menuScreen) close(page.id, '', 'cancelled', {}, closed => { if (closed) navigate(returnPageId); });
+  else if (page.mode === 'menu' || !page.id.startsWith('ui:')) close(page.id, page.id.startsWith('ui:') ? '' : '取消', 'cancelled', {}, undefined, page);
+  else if (uiPage(project, page.id)?.menuScreen) close(page.id, '', 'cancelled', {}, closed => { if (closed) navigate(returnPageId); }, page);
  };
  // Escape/right-click: a settings sub-page entered from 设置 steps back there;
  // one opened directly (for example by a blueprint menu call) closes like any menu.
  const back = (page: PreviewPage) => {
-  if (page.id === 'ui:voiceSettings' && page.mode === 'menu' && page.enteredFrom !== 'ui:preferences') close(page.id, '', 'cancelled');
+  if (page.id === 'ui:voiceSettings' && page.mode === 'menu' && page.enteredFrom !== 'ui:preferences') close(page.id, '', 'cancelled', {}, undefined, page);
   else cancel(page);
  };
  const waitTrace = (runner: Runner, reason: string, seconds?: number) => { runner.traceWaiting = true; runner.observe({ kind: 'wait', reason, value: seconds, available: seconds !== undefined }); };
@@ -1600,7 +1600,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
     }
      else if (request.kind === 'confirm') {
       waitTrace(runner, '等待确认结果。');
-      if (!openConfirmation(active(), request.pageId, request.inputs, completion => drive(runner, completion), runner)) { stopRunner(runner, '确认框页面或输入无效，未执行任何分支。'); finished = true; break; }
+      if (!openConfirmation(runner.owner, request.pageId, request.inputs, completion => drive(runner, completion), runner)) { stopRunner(runner, '确认框页面或输入无效，未执行任何分支。'); finished = true; break; }
       return;
      }
      else if (request.kind === 'menu') {
@@ -1673,7 +1673,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   // against re-entry. Different buttons sharing a graph may run it independently,
   // unless one is on a page that the previous run is waiting to close.
   const pageShow = !eventId && eventTrigger === '页面显示';
-  const eventKey = lifecycle || pageShow || binding ? undefined : JSON.stringify([graphId, eventId]);
+  const eventKey = lifecycle || pageShow || binding ? undefined : event?.type === 'eventComponentMessage' ? JSON.stringify([graphId, eventId, owner?.instance]) : JSON.stringify([graphId, eventId]);
   const waitingCallbacks = new Set<Runner>();
   if (buttonId) {
    for (let ancestor = owner; ancestor; ancestor = ancestor.parent) {
@@ -1782,13 +1782,12 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   }
  };
  let componentMessagesRunning = false;
- const drainComponentMessages = () => {
+ const drainComponentMessages = (batch = { delivered: 0, stopped: false }) => {
   if (componentMessagesRunning || !componentRuntime.messages.length) return;
   componentMessagesRunning = true;
-  let count = 0;
   const next = () => {
    if (!componentRuntime.messages.length) { componentMessagesRunning = false; return; }
-   if (++count > 256) { componentRuntime = { ...componentRuntime, messages: [] }; componentMessagesRunning = false; incomplete('组件消息连锁超过 256 条，已停止。'); return; }
+   if (++batch.delivered > componentMessageBudget) { componentRuntime = { ...componentRuntime, messages: [] }; componentMessagesRunning = false; batch.stopped = true; incomplete(`组件消息连锁超过 ${componentMessageBudget} 条，已停止。`); return; }
    const shifted = shiftComponentRuntimeMessage(componentRuntime); componentRuntime = shifted.snapshot;
    const message = shifted.message!;
    const page = [root, ...openPages].find(page => page.id === message.pageId && page.instance === message.pageToken && pageIsOpen(page));
@@ -1964,15 +1963,18 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   syncStageObjects();
   const result = advanceComponentRuntimeTimers(componentRuntime, seconds, componentPresented);
   componentRuntime = result.snapshot;
-  for (const delivery of result.deliveries) {
+  const batch = { delivered: 0, stopped: false };
+  const pending = result.deliveries.map(delivery => ({ delivery, lease: componentRuntimeLease(componentRuntime, delivery.identity) }));
+  drainComponentMessages(batch);
+  for (const { delivery, lease } of pending) {
    const page = [root, ...openPages].find(page => page.id === delivery.identity.pageId && page.instance === delivery.identity.pageToken && pageIsOpen(page));
-   const lease = componentRuntimeLease(componentRuntime, delivery.identity);
-   if (!page || !lease) continue;
-   const finish = () => { componentRuntime = finishComponentRuntimeTimer(componentRuntime, lease, delivery.eventId); drainComponentMessages(); };
+   if (!page || !lease || !componentRuntimeLeaseAlive(componentRuntime, lease)) continue;
+   if (batch.stopped) { componentRuntime = finishComponentRuntimeTimer(componentRuntime, lease, delivery.eventId); continue; }
+   const finish = () => { componentRuntime = finishComponentRuntimeTimer(componentRuntime, lease, delivery.eventId); drainComponentMessages(batch); };
    const steps = behaviorSteps(page, 'timer', undefined, { count: delivery.count, elapsed: delivery.elapsed }, binding => binding.host.id === delivery.identity.hostId && binding.behavior.id === delivery.identity.mountId && binding.eventId === delivery.eventId);
    sequence(steps, page, undefined, finish);
   }
-  drainComponentMessages();
+  drainComponentMessages(batch);
  };
  const advance = (seconds: number) => {
   if (!options.timed || !Number.isFinite(seconds) || seconds < 0) { incomplete('推进时间需要开启按时间预演，且秒数必须为非负有限值。'); return; }
@@ -1992,7 +1994,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
    elapsed=Math.max(elapsed,at);fired++;sampleParameterAnimations();
    advanceComponents(componentDelta);
    for (const page of [...layers()].reverse()) if (page.exit && page.exit.at <= elapsed + 1e-9) { const { finish } = page.exit; delete page.exit; finish(); }
-   for (const page of [...layers()].reverse()) if (page.autoCloseAt !== undefined && page.autoCloseAt <= elapsed + 1e-9) { delete page.autoCloseAt; close(page.id, '完成', 'completed'); }
+   for (const page of [...layers()].reverse()) if (page.autoCloseAt !== undefined && page.autoCloseAt <= elapsed + 1e-9) { delete page.autoCloseAt; close(page.id, '完成', 'completed', {}, undefined, page); }
    for(const [runner,until] of [...stageWaits])if(until<=elapsed+1e-9){stageWaits.delete(runner);drive(runner);}
    for(const animation of [...animations.values()])if(animation.start+animation.duration<=elapsed+1e-9)stopAnimation(animation.id,animation.property,true);
    flush();
@@ -2093,7 +2095,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
    else if(component.action==='quit') { systemConfirm(page, 'quit', '确定要退出游戏吗？', () => { for (const open of [root, ...openPages].reverse()) if (pageIsOpen(open)) finishPage(open, completionFor(open, '', 'navigated')); }, alive); return; }
    else if (component.action && uiActionPages[component.action]) navigate('ui:' + uiActionPages[component.action], component.action === 'save' || component.action === 'load' ? component.action : undefined);
    else if (isConfirmationPage(project, page.id) && (component.action==='confirmYes'||component.action==='confirmNo')) close(page.id, component.action==='confirmYes' ? '确定' : '取消', component.action==='confirmYes' ? 'completed' : 'cancelled', {}, undefined, page);
-   else if (component.action === 'return') { if (page.id.startsWith('ui:')) cancel(page); else close(page.id, '', 'completed'); }
+   else if (component.action === 'return') { if (page.id.startsWith('ui:')) cancel(page); else close(page.id, '', 'completed', {}, undefined, page); }
    else if (['minigameSuccess', 'minigameFailure', 'minigameCancel'].includes(component.action ?? '') && page === stagePage) finishStageGame(component.action === 'minigameSuccess' ? 'success' : component.action === 'minigameFailure' ? 'failure' : 'cancel');
    else if (component.action) incomplete('此按钮的系统操作尚不支持页面预演，请在实际游戏中验证：' + component.action, { pageId: page.id, pageInstance: page.instance, componentId: component.id });
    next();

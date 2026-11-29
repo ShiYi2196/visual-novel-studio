@@ -17,19 +17,18 @@
 .play-canvas-region { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; background: #0e1319; }
 .play-viewport { flex: none; position: relative; background: #080b0f; outline: 1px solid #4a786c; overflow: hidden; }
 .play-viewport.failed { outline-color: #98554e; }
-.play-placeholder { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 8px; align-items: center; justify-content: safe center; overflow: auto; color: #a9b7c7; padding: clamp(8px, 2vw, 20px); text-align: center; }
+.play-placeholder { --editor-muted: #a9b7c7; position: absolute; inset: 0; display: flex; flex-direction: column; gap: 8px; align-items: center; justify-content: safe center; overflow: auto; color: var(--editor-muted); padding: clamp(8px, 2vw, 20px); text-align: center; }
 .play-placeholder > * { flex: none; }
-.play-placeholder strong { color: #e1e9f0; font-size: 16px; }
+.play-placeholder > strong { --editor-text: #e1e9f0; color: var(--editor-text); font-size: 16px; }
 .play-placeholder p { max-width: min(100%, 550px); line-height: 1.6; margin: 0; overflow-wrap: anywhere; }
 .play-hint { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: 8px 12px; font-size: 11px; color: #99aaba; }
 .play-watch { flex: none; width: 238px; padding: 16px; background: #222a33; border-left: 1px solid #3c4754; overflow: auto; }
 .play-watch[hidden] { display: none; }
 .play-watch h3 { color: #a8d9cd; margin: 0 0 12px; font-size: 12px; }
 .play-watch h3:not(:first-child) { margin-top: 25px; }
-.play-origin { font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
-.play-origin strong { color: #d5eee6; }
-.play-origin p { margin: 7px 0; color: #a7b8c7; }
-.play-origin > span { color: #bbcbd6; }
+.play-origin { color: var(--editor-panel-muted, #a7b8c7); font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
+.play-origin strong { color: var(--editor-panel-text, #d5eee6); }
+.play-origin p { margin: 7px 0; }
 .play-location { display: block; width: 100%; text-align: left; border: 1px solid #45535f; background: #2c3641; border-radius: 5px; padding: 10px; color: #e5eef4; }
 .play-location small { display: block; color: #97afc2; margin-top: 6px; }
 .play-variable { display: flex; justify-content: space-between; gap: 15px; padding: 9px 0; border-bottom: 1px solid #34414d; font-size: 12px; }

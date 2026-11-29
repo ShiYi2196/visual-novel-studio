@@ -1,7 +1,7 @@
 import { Plus, Trash2 } from 'lucide-react';
 import type { Project } from '../core/model';
 import type { ComponentField, ComponentValue } from '../core/component-v2-schema';
-import { componentFieldValueProblem } from '../core/component-v2-contract';
+import { componentFieldTypeDefault, componentFieldValueProblem } from '../core/component-v2-contract';
 import { cloneData } from '../core/project-mutation';
 import { isUiTransform } from '../core/ui-transform-value';
 import { NumberInput } from './NumberInput';
@@ -15,16 +15,7 @@ export const componentAssetKinds = { image: '图片', audio: '音频', video: '�
 
 export function componentFieldInitialValue(field: ComponentField): ComponentValue | undefined {
   if (field.defaultValue !== undefined && !componentFieldValueProblem(field, field.defaultValue)) return cloneData(field.defaultValue);
-  switch (field.type) {
-    case 'number': return Math.max(field.min ?? -Infinity, Math.min(field.max ?? Infinity, 0));
-    case 'boolean': return false;
-    case 'uiTransform': return {};
-    case 'color': return '#ffffff';
-    case 'list': return [];
-    case 'string': return '';
-    case 'enum': return field.options?.[0]?.value;
-    default: return undefined;
-  }
+  return componentFieldTypeDefault(field);
 }
 
 export interface ComponentFieldChoice { id: string; name: string }

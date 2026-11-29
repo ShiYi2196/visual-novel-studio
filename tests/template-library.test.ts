@@ -137,20 +137,23 @@ test('generic built-in templates keep local saved changes and recovery drafts af
   assert.notEqual(copied.project.id, editable.project.id);
 });
 
-test('legacy local template paths and identifiers remain aliases without acquiring an extension record', async t => {
+test('the aihong source and legacy local template share one listed identity without acquiring an extension record', async t => {
   const { root } = await fixture(t);
   const bundled = path.join(root, 'catalog'), local = path.join(root, 'local'), library = new TemplateLibrary(local, bundled);
-  await saveProject(path.join(bundled, 'aihong', 'project.vns.json'), createProject('旧研究工程'));
-  assert.deepEqual(await library.list(), [], '仅为兼容保留的研究文件不能成为新建模板');
+  await saveProject(path.join(bundled, 'aihong', 'project.vns.json'), createProject('哀鸿示例工程'));
+  assert.deepEqual((await library.list()).map(({ id, builtin, customized, available }) => ({ id, builtin, customized, available })),
+    [{ id: 'aihong', builtin: true, customized: false, available: true }]);
+  const templateCopy = await library.create('哀鸿副本', 'builtin:aihong');
+  assert.equal(templateCopy.project.name, '哀鸿副本');
   const project = createProject('我的旧模板');
   project.version = '3.0.0';
   project.variables.push({ id: 'score', name: '我的积分', type: 'number', initial: 17, persistent: false });
   const saved = await saveProject(path.join(local, 'aihong', 'project.vns.json'), project);
   assert.deepEqual(library.identify(saved.path), { id: 'aihong' });
-  const [listed] = await library.list();
+  const listed = (await library.list()).find(item => item.builtin)!;
   assert.equal(listed.id, 'aihong');
   assert.equal(listed.name, '我的旧模板');
-  assert.equal(listed.builtin, false, '已保存的作者模板继续保留，但不再显示为内置游戏入口');
+  assert.equal(listed.customized, true);
   for (const id of ['aihong', 'builtin:aihong'] as const) {
     const opened = await library.open(id);
     assert.equal(opened.path, saved.path);
@@ -162,7 +165,7 @@ test('legacy local template paths and identifiers remain aliases without acquiri
     assert.equal(copied.project.extensions, undefined);
   }
   await fs.rename(path.join(bundled, 'aihong'), path.join(root, 'removed-legacy-bundle'));
-  assert.equal((await library.list())[0].id, 'aihong');
+  assert.deepEqual((await library.list()).filter(item => item.builtin).map(item => item.id), ['aihong']);
   assert.equal((await library.open('builtin:aihong')).project.id, project.id);
 });
 
@@ -242,19 +245,18 @@ test('the editor save dialog creates from a template in an existing folder witho
   assert.deepEqual(await fs.readdir(path.join(library.root, '.staging')), []);
 });
 
-test('retired interface templates are skipped before reading while similar names remain discoverable', async context => {
+test('retired templates are skipped before reading while similar names remain discoverable', async context => {
   const { root } = await fixture(context);
   const bundled = path.join(root, 'catalog'), library = new TemplateLibrary(path.join(root, 'local'), bundled);
   for (const slug of retiredBundledTemplateIds) {
     await fs.mkdir(path.join(bundled, slug), { recursive: true });
     await fs.writeFile(path.join(bundled, slug, 'project.vns.json'), '{invalid retired content');
   }
-  await saveProject(path.join(bundled, 'studio-martial-growth', 'project.vns.json'), createProject('玩法模板'));
   await saveProject(path.join(bundled, 'studio-wayfarer-gameplay', 'project.vns.json'), createProject('独立玩法模板'));
-  assert.deepEqual((await library.list()).map(item => item.id), ['builtin:studio-martial-growth', 'builtin:studio-wayfarer-gameplay']);
+  assert.deepEqual((await library.list()).map(item => item.id), ['builtin:studio-wayfarer-gameplay']);
   for (const slug of retiredBundledTemplateIds) {
-    await assert.rejects(library.open(`builtin:${slug}`), /内置界面模板已撤下/);
-    await assert.rejects(library.createProject('旧入口', `builtin:${slug}`, root), /内置界面模板已撤下/);
+    await assert.rejects(library.open(`builtin:${slug}`), /内置模板已撤下/);
+    await assert.rejects(library.createProject('旧入口', `builtin:${slug}`, root), /内置模板已撤下/);
   }
 });
 
@@ -282,18 +284,21 @@ test('saved retired templates remain personal templates with independent copies 
   }
 });
 
-test('the current bundled catalog retains the gameplay template and blank creation without sample story', async context => {
+test('the current example catalog lists only aihong and a locally installed hungry lamb without requiring a template for blank creation', async context => {
   const { root } = await fixture(context);
   const library = new TemplateLibrary(path.join(root, 'actual-library'), path.resolve('resources/templates'));
-  const templates = await library.list();
-  assert.deepEqual(templates.map(item => item.id), ['builtin:studio-martial-growth']);
-  assert.ok(templates.every(item => item.available && item.builtin));
+  const lambFile = path.join(library.root, 'builtin-hungry-lamb', 'project.vns.json');
+  await fs.mkdir(path.dirname(lambFile), { recursive: true });
+  assert.deepEqual((await library.list()).map(item => item.id), ['aihong']);
+  const lamb = createProject('饿殍模板');
+  await saveProject(lambFile, lamb);
+  assert.deepEqual((await library.list()).map(item => item.id), ['aihong', 'builtin:hungry-lamb']);
+  assert.ok((await library.list()).every(item => item.available && item.builtin));
+  assert.deepEqual(library.identify(lambFile), { id: 'builtin:hungry-lamb' });
+  const copy = await library.createProject('饿殍作品', 'builtin:hungry-lamb', root);
+  assert.notEqual(copy.project.id, lamb.id);
   const blank = await library.createProject('空白起点', 'blank', root);
   assert.equal(blank.project.assets.length, 0);
   assert.equal(blank.project.extensions, undefined);
   assert.equal(blank.project.nodes.filter(node => node.kind === 'passage').flatMap(node => node.lines).some(line => line.text), false);
-  const gameplay = await library.createProject('玩法起点', 'builtin:studio-martial-growth', root);
-  assert.ok(gameplay.project.variables.length > 0);
-  assert.ok(gameplay.project.blueprints.length > 0);
-  assert.notEqual(gameplay.project.id, blank.project.id);
 });

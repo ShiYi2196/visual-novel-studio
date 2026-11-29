@@ -24,6 +24,7 @@ import { blueprintValueSchema } from './ui-transform-value';
 import { baseConfirmationInterface, confirmationComponentProblem, confirmBeforeClickSchema, defaultConfirmationPageId, dialogMotionSchema, transformInputSchema, uiConfirmationSchema } from './ui-confirmation-schema';
 import { buildUiConfirmationLayout } from './ui-confirmation-layout';
 import { stageObjectMountsSchema } from './stage-object-schema';
+import { validUiPrefabFieldPath } from './ui-prefab-field-path';
 
 export { blueprintValueSchema, uiTransformSchema, type BlueprintValue, type PageValue, type UiTransform } from './ui-transform-value';
 export type { ConfirmBeforeClick, UiConfirmation, UiDialogMotion, UiTransformInput, SystemConfirmationKey } from './ui-confirmation-schema';
@@ -769,7 +770,7 @@ export const uiPrefabSchema = z.strictObject({
   components: z.array(uiComponentSchema).min(1).max(uiComponentLimit),
   graphs: z.array(blueprintGraphSchema).max(256), animations: z.array(uiAnimationClipSchema).max(256),
   bindings: z.array(z.strictObject({ id, name: z.string().min(1).max(120), type: z.enum(['boolean', 'number', 'string', 'image', 'audio', 'video']), access: z.enum(['read', 'readWrite']) })).max(256),
-  exposed: z.array(z.strictObject({ id, name: z.string().trim().min(1).max(120), componentId: id, path: z.string().min(1).max(200).regex(/^[a-zA-Z][a-zA-Z0-9]*(\.[a-zA-Z][a-zA-Z0-9]*)*$/) })).max(256),
+  exposed: z.array(z.strictObject({ id, name: z.string().trim().min(1).max(120), componentId: id, path: z.string().min(1).max(200).refine(validUiPrefabFieldPath, '属性路径无效。') })).max(256),
 }).superRefine((prefab, context) => {
   const controls = new Set(prefab.components.map(component => component.id));
   if (prefab.controllerOnly) {

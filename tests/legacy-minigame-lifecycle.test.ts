@@ -30,7 +30,8 @@ test('minigame completion and normal return both emit page resource release and 
 test('page children use a common task owner, including legacy initializer calls', () => {
   assert.match(uiPageRuntime, /owner_task = vn_bp_task or vn_bp_task_create\(\)/);
   assert.match(uiPageRuntime, /parentTask=owner_task if owner_task\.get\("page"\) and settings\["lifetime"\] == "owner" else None/);
-  assert.match(uiPageRuntime, /def vn_ui_page_tasks_prune\(\):[\s\S]*?not vn_bp_task_alive\(parent_task\)[\s\S]*?vn_ui_close_page\(page_id, "", "parentClosed"\)/);
+  assert.match(uiPageRuntime, /for page_id, session in list\(vn_ui_page_sessions\.items\(\)\):\n +parent_task = session\.get\("parentTask"\)\n +if parent_task and not vn_bp_task_alive\(parent_task\) and page_id in vn_ui_open_pages:\n +vn_ui_close_page\(page_id, "", "parentClosed", page_task=vn_ui_overlay_task\(page_id, session\["token"\]\)\)/);
+  assert.match(uiPageRuntime, /def vn_ui_overlay_task\(page_id, token\):\n +record = vn_ui_interface_records\.get\(\("page", page_id, token\)\)/);
   assert.match(blueprintTaskRuntime, /if page_id is None and vn_minigame_finished is None:/);
   assert.match(blueprintTaskRuntime, /vn_ui_native_pages_prune\(\)\n        vn_ui_control_prune_popup\(\)\n        vn_ui_page_tasks_prune\(\)/);
 });

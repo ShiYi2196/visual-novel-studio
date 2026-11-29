@@ -8,7 +8,7 @@ import { pageAndBindingFormat, uiControllerReuseProjectFormat } from '../src/cor
 import { projectReferences } from '../src/core/project-references';
 import { resolveUiControllerPage } from '../src/core/ui-controller-routes';
 import { createUiControllerPrefab, createUiPrefab, instantiateUiPrefab, uiPrefabProblems } from '../src/core/ui-prefab';
-import { planUiPrefabUpdate, restoreUiPrefabField, updateUiPrefabFromInstance, updateUiPrefabInstance } from '../src/core/ui-prefab-update';
+import { planUiPrefabUpdate, restoreUiPrefabField, uiPrefabRestoreProblem, updateUiPrefabFromInstance, updateUiPrefabInstance } from '../src/core/ui-prefab-update';
 import { uiPageOpeningPresets } from '../src/core/ui-page-opening';
 import { control, expectCandidate, install, sha256 } from './helpers/extension-packages';
 
@@ -210,8 +210,16 @@ test('来源增加槽位时保留本地停用和已连接目标，恢复启用�
   assert.equal(current.controller!.enabled, false);
   assert.deepEqual(current.controller!.routes, [{ kind: 'action', action: 'quit', targetId: target.id }]);
   assert.deepEqual(current.controller!.openSlots, [{ kind: 'action', action: 'return' }]);
+  const beforeRestore = structuredClone(project);
+  for (const path of ['controller', 'controller.routes', 'controller.openSlots']) {
+    assert.match(uiPrefabRestoreProblem(local, path) ?? '', /控制器中调整接线/);
+    assert.throws(() => restoreUiPrefabField(project, local.id, localId, path), /控制器中调整接线/);
+  }
+  assert.deepEqual(project, beforeRestore);
+  assert.equal(uiPrefabRestoreProblem(local, 'controller.enabled'), undefined);
   restoreUiPrefabField(project, local.id, localId, 'controller.enabled');
   assert.equal(Object.hasOwn(current.controller!, 'enabled'), false); assert.equal(current.controller!.routes[0].targetId, target.id);
+  assert.deepEqual(current.controller!.openSlots, [{ kind: 'action', action: 'return' }]);
   const source = project.ui.prefabs![0]; source.components[0].controller!.enabled = false; source.revision++;
   updateUiPrefabInstance(project, inherited.id);
   assert.equal(project.ui.components.find(component => component.id === inheritedId)?.controller?.enabled, false);

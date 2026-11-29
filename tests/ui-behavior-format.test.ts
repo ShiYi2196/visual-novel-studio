@@ -10,7 +10,8 @@ import { projectDraftSchema } from '../src/core/project-draft-schema';
 import { latestProjectFormat, pageAndBindingFormat, uiBehaviorProjectFormat } from '../src/core/project-format';
 import { setUiBehaviorDefinition } from '../src/core/ui-behavior-definition';
 import { mergeUiDraft, uiDraftChanged } from '../src/core/ui-draft';
-import { autosaveProject, loadProject, parseProject, saveProject, UnsupportedProjectFormatError } from '../src/desktop/project-store';
+import { writeProjectRecoveryAtLocation } from '../src/desktop/project-location';
+import { autosaveProject, loadProject, parseProject, prepareProjectRecovery, saveProject, UnsupportedProjectFormatError } from '../src/desktop/project-store';
 import { control } from './helpers/extension-packages';
 
 function behaviorGraph(): BlueprintGraph {
@@ -203,7 +204,8 @@ test('主文件或界面草稿使用未来格式或未知组件定义时，加�
 
 test('关窗快照合并未落盘的界面草稿和最新工程，并走正式保存而非覆盖恢复草稿', async context => {
   const file = await fixture(context);
-  const base = (await saveProject(file, { ...createProject(), schemaVersion: 17 })).project;
+  const session = await saveProject(file, { ...createProject(), schemaVersion: 17 });
+  const base = session.project;
   const original = await fs.readFile(file), value = structuredClone(base);
   const working = { ...base, name: '关窗前编辑的工程名' };
   value.blueprints.push(behaviorGraph());
@@ -216,10 +218,13 @@ test('关窗快照合并未落盘的界面草稿和最新工程，并走正式�
   assert.equal(input.dirty, true);
   assert.equal(input.project.schemaVersion, 18);
   assert.equal(base.schemaVersion, 17);
-  await autosaveProject(file, base, true, { uiDraft: input.project, projectDirty: false });
+  const recovery = prepareProjectRecovery(base, { uiDraft: input.project, projectDirty: false });
+  const { recoveryStamp } = await writeProjectRecoveryAtLocation(file, recovery, path.dirname(file), session);
+  assert.ok(session.diskRevision);
+  assert.ok(recoveryStamp);
   const closingProject = projectDraftSchema.parse(input.project);
   assert.equal(closingProject.id, base.id);
-  await saveProject(file, parseProject(closingProject).project);
+  await saveProject(file, parseProject(closingProject).project, path.dirname(file), undefined, session.diskRevision, recoveryStamp);
   const reopened = await loadProject(file);
   assert.equal(reopened.project.schemaVersion, 18);
   assert.equal(reopened.project.name, working.name);

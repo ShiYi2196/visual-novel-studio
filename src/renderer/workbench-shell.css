@@ -1,0 +1,23 @@
+@import './styles.css';
+@import './workbench-theme.css';
+@import './workbench.css';
+@import './play-workspace.css';
+@import './story-workspace.css';
+@import './editor-themes.css';
+@import './ui-preview-window.css';
+@import './editor-controls.css';
+@import './blueprint-toolbar.css';
+@import './blueprint-nodes.css';
+@import './workbench-authoring.css';
+
+.workspace-load-status {
+  display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap;
+  min-width: 0; padding: 12px; color: var(--editor-text); background: var(--editor-panel);
+  font-size: 13px; overflow-wrap: anywhere;
+}
+.workspace-load-panel, .workspace-load-window { flex: 1 1 auto; }
+.workspace-load-window { min-height: 100vh; }
+.workspace-load-overlay {
+  position: fixed; z-index: 120; inset: auto 12px 36px auto;
+  max-width: min(32rem, calc(100vw - 24px)); border: 1px solid var(--editor-border); border-radius: 5px;
+}

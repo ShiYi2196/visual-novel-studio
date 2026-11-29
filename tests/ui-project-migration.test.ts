@@ -213,6 +213,59 @@ test('不改写跨组件的原子操作，也不阻塞没有被引用的其他�
   assert.ok(result.project.ui.components.find(component => component.id === 'independent')!.objectId);
 });
 
+function literalComponentTarget(id: string) {
+  const literal = blueprintNodeDefaults('literal');
+  literal.properties.value = id;
+  literal.pins[0].dataType = 'component';
+  return literal;
+}
+
+test('直接连接的固定组件目标不是动态地址；保留所有连线并一次改写到布局对象', () => {
+  const project = createProject();
+  project.ui.components = [control('title_animation', 'image'), control('other', 'button')];
+  const graph = createBlueprintGraph('ui', '切换标题动画'); graph.uiPageId = 'ui:main'; graph.uiInstanceId = 'base';
+  const literal = literalComponentTarget('title_animation'), read = blueprintNodeDefaults('getUiProperty'), write = blueprintNodeDefaults('setUiProperty');
+  graph.nodes.push(literal, read, write); project.blueprints.push(graph);
+  for (const node of [read, write]) assert.equal(connectBlueprintPins(graph, literal.id, 'value', node.id, 'componentId'), undefined);
+  const before = structuredClone(project), result = migrateLegacyUiProject(project, { skipUnsupported: false });
+  assert.deepEqual(project, before);
+  assert.deepEqual(result.summary.skipped, []); assert.equal(result.summary.remappedBlueprints, 1);
+  const migrated = result.project.blueprints[0];
+  assert.deepEqual(migrated.links, graph.links);
+  assert.deepEqual(migrated.nodes.filter(node => node.id !== literal.id), graph.nodes.filter(node => node.id !== literal.id));
+  assert.equal(migrated.nodes.find(node => node.id === literal.id)!.properties.value, result.project.ui.components.find(component => component.id === 'title_animation')!.objectId);
+});
+
+test('固定组件值的所有用途必须能共用接收端；冲突时只跳过被引用控件', () => {
+  const project = createProject();
+  project.ui.components = [control('title_button', 'button', { text: '继续' }), control('other', 'image')];
+  const graph = createBlueprintGraph('ui', '修改按钮'); graph.uiPageId = 'ui:main'; graph.uiInstanceId = 'base';
+  const literal = literalComponentTarget('title_button'), visibility = blueprintNodeDefaults('getUiProperty'), caption = blueprintNodeDefaults('getUiProperty');
+  caption.properties.property = 'text'; caption.pins.find(pin => pin.id === 'value')!.dataType = 'string';
+  graph.nodes.push(literal, visibility, caption); project.blueprints.push(graph);
+  for (const node of [visibility, caption]) assert.equal(connectBlueprintPins(graph, literal.id, 'value', node.id, 'componentId'), undefined);
+  const result = migrateLegacyUiProject(project);
+  assert.deepEqual(result.summary.skipped.map(item => item.componentId), ['title_button']);
+  assert.match(result.summary.skipped[0].reason, /不同的接收端/);
+  assert.deepEqual(result.project.blueprints, project.blueprints);
+  assert.ok(result.project.ui.components.find(component => component.id === 'other')!.objectId);
+});
+
+test('无法证明固定目标的组件连线仍保留原控件与图', () => {
+  const project = createProject();
+  project.ui.components = [control('first', 'image'), control('second', 'image'), control('settings', 'image', { page: 'preferences' })];
+  const graph = createBlueprintGraph('ui', '按条件切换设置'); graph.uiPageId = 'ui:main'; graph.uiInstanceId = 'base';
+  const select = blueprintNodeDefaults('select'), read = blueprintNodeDefaults('getUiProperty');
+  select.pins.find(pin => pin.id === 'result')!.dataType = 'component';
+  graph.nodes.push(select, read); project.blueprints.push(graph);
+  assert.equal(connectBlueprintPins(graph, select.id, 'result', read.id, 'componentId'), undefined);
+  const result = migrateLegacyUiProject(project);
+  assert.deepEqual(result.summary.skipped.map(item => item.componentId), ['first', 'second']);
+  assert.ok(result.summary.skipped.every(item => item.reason.includes('动态选择')));
+  assert.deepEqual(result.project.blueprints, project.blueprints);
+  assert.ok(result.project.ui.components.find(component => component.id === 'settings')!.objectId);
+});
+
 test('没有对白接收端或已有页面音乐时，旧设置保留且不产生虚假升级', () => {
   const project = createProject(); project.schemaVersion = 20;
   project.assets = [{ id: 'original_music', kind: 'audio', name: '旧标题音乐', path: 'assets/old.ogg' }, { id: 'marker', kind: 'image', name: '原提示', path: 'assets/marker.png' }];

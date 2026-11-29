@@ -16,11 +16,13 @@ import { contentPackageCatalog, packageFolderTrail, packageItemFolders, queryCon
 import './content-browser-filters.css';
 import './content-browser-packages.css';
 import { ContentDeleteDialog } from './ContentDeleteDialog';
-import { ContentPackageGraphPreview } from './ContentPackageGraphPreview';
+import { lazyWorkspace } from './lazy-workspace';
 import { materializeUiBehaviorRouteNodes, needsUiBehaviorRouteProjection, parseUiComponentRouteProperty, uiComponentRouteSummary } from '../core/ui-behavior-graph';
 import { useStoryAssetSession, writeStoryAssetDrag } from './story-asset-transfer';
 import { contentListPage, contentPageSize } from './ContentListPage';
 import './content-browser-navigation.css';
+
+const ContentPackageGraphPreview = lazyWorkspace('扩展蓝图预览', () => import('./ContentPackageGraphPreview').then(module => module.ContentPackageGraphPreview), 'overlay', props => props.onClose());
 
 interface Props {
   focus?: { assetId: string; request: number };

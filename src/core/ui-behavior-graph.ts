@@ -125,14 +125,28 @@ export function uiComponentRouteNodeProblems(graph: BlueprintGraph): { nodeId: s
   return problems;
 }
 
-export function syncUiBehaviorRoutesFromGraph(graph: BlueprintGraph, canvasEdited = false): void {
+export function syncUiBehaviorRoutesFromGraph(graph: BlueprintGraph, canvasEdited = false, pastedNodeIds?: readonly string[]): void {
   const definition = graph.componentDefinition;
   if (!definition || !editableDefinition(graph)) return;
   const connections = routeConnections(graph);
   if (!connections.length && !canvasEdited && !graph.nodes.some(node => node.type === 'getInput' && typeof node.properties.uiRoutePair === 'number')) return;
+  const pasted = pastedNodeIds && new Set(pastedNodeIds);
+  const occupied = new Set(pasted ? Object.keys(definition.routes ?? {}) : []);
+  if (pasted) for (const { node, inputId, valid, targetValid } of connections) {
+    if (inputId && valid && targetValid && !pasted.has(node.id)) occupied.add(inputId);
+  }
   const routes = new Map<string, UiControllerSlotSource | undefined>();
-  for (const { inputId, valid, targetValid, route } of connections) if (valid && targetValid && inputId) routes.set(inputId, routes.has(inputId) ? undefined : route);
-  const next: Record<string, UiControllerSlotSource> = {};
+  for (const { node, inputId, valid, targetValid, route } of connections) if (valid && targetValid && inputId) {
+    if (pasted) {
+      if (!pasted.has(node.id)) continue;
+      if (occupied.has(inputId) || routes.has(inputId)) {
+        const name = graph.exposedInputs.find(pin => pin.id === inputId)?.name ?? inputId;
+        throw new Error(`组件字段“${name}”的页面功能接线重复，未粘贴。每个字段只能有一条页面功能接线。`);
+      }
+    }
+    routes.set(inputId, routes.has(inputId) ? undefined : route);
+  }
+  const next: Record<string, UiControllerSlotSource> = pasted ? { ...definition.routes } : {};
   for (const pin of graph.exposedInputs) {
     const route = routes.get(pin.id);
     if (!route) continue;
@@ -140,8 +154,9 @@ export function syncUiBehaviorRoutesFromGraph(graph: BlueprintGraph, canvasEdite
     if (kind && !Object.hasOwn(definition.targets ?? {}, pin.id)) (definition.targets ??= {})[pin.id] = kind;
     next[pin.id] = route;
   }
-  if (!Object.keys(next).length) delete definition.routes;
-  else if (!sameProjectValue(next, definition.routes)) definition.routes = next;
+  if (Object.keys(next).length) {
+    if (!sameProjectValue(next, definition.routes)) definition.routes = next;
+  } else if (!pasted) delete definition.routes;
 }
 
 function routeId(graphId: string, inputId: string, role: 'get' | 'use' | 'link', reserved: Set<string>) {

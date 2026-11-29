@@ -98,8 +98,6 @@ import { addStorySection, deleteStorySection, readStoryStructure } from '../core
 import type { ProjectTemplate, ProjectTemplateInfo } from '../core/project-templates';
 import type { ExtensionCommand, ExtensionManifest } from '../core/extensions';
 import { isExtensionMediaPath } from '../core/extension-package';
-import { ExtensionManager } from './ExtensionManager';
-import { GamePresetLibrary } from './GamePresetLibrary';
 import type { ExtensionWindowAction, ExtensionWindowContext, ExtensionWindowResult } from '../core/extension-window';
 import type { ExtensionMountRequest } from '../core/extension-mount';
 import { canonicalRuntimeManifest, installRuntimeExtension, removeRuntimeExtension } from '../core/runtime-extensions';
@@ -116,18 +114,15 @@ import {
 import { IconButton, Field, TargetSelect, ValueInput } from "./components";
 import { ScriptEditor, ScriptEditorActions } from "./ScriptEditor";
 import { TextEditor } from "./TextEditor";
-import { TextExchange } from './TextExchange';
 import type { ImportedText } from '../core/text-exchange';
-import { PerformanceWorkspace } from './PerformanceWorkspace';
 import { WorkspaceTabs } from './WorkspaceTabs';
 import { WorkbenchDialog } from './WorkbenchDialog';
 import type { PerformanceTarget } from '../core/performance-workspace';
-import { Blueprint } from "./Blueprint";
 import type { BlueprintFocus } from "./BlueprintGraphEditor";
 import { BlueprintNavigationBar } from "./BlueprintNavigationBar";
 import { enterBlueprintVisit, resolveBlueprintReturn, type BlueprintReturnPoint, type BlueprintVisit, type OpenBlueprintGraph } from "./blueprint-navigation";
 import { stageEditedProject, type StageCommit } from '../core/stage-edit';
-import { UiEditor, type UiFocus } from "./UiEditor";
+import type { UiFocus } from './UiEditor';
 import { UiFontFaces } from './UiAppearance';
 import type { UiAuthoringSession } from './ui-authoring-session';
 import type { GameFlowFocus } from './GameFlowInspector';
@@ -135,22 +130,31 @@ import type { GameFlowPhase } from '../core/game-flow-schema';
 import type { UiPageUsage } from '../core/game-flow';
 import type { ParameterUsage } from '../core/parameter-usages';
 import { Inspector, type ResourceSelection } from "./Inspector";
-import { Library } from "./Library";
 import { StoryDirectory } from './StoryDirectory';
-import { StoryFlowEditor } from './StoryFlowEditor';
 import { readStoryFlowSession } from './story-flow-session';
 import type { StoryGraphScope } from '../core/story-graph';
-import { ContentBrowser } from './ContentBrowser';
 import { useContentWindow } from './useContentWindow';
-import { PlayWorkspace } from './PlayWorkspace';
-import { ProjectSettings, type SettingsSection } from './ProjectSettings';
+import type { SettingsSection } from './ProjectSettings';
 import { DiagnosticList } from './DiagnosticList';
-import { AiAssistant } from './AiAssistant';
+import { lazyWorkspace } from './lazy-workspace';
 import { errorMessage } from '../core/error-message';
 import { applyAiChanges, type AiChange } from '../core/ai';
 import { applyAiWorkflow, type AiWorkflowProposal } from '../core/ai-workflow';
 import { storyFlowContentEdit } from '../core/story-flow-authoring';
 import { uiPage } from '../core/ui-pages';
+
+const Blueprint = lazyWorkspace('游戏流程', () => import('./Blueprint').then(module => module.Blueprint));
+const PerformanceWorkspace = lazyWorkspace('蓝图工作区', () => import('./PerformanceWorkspace').then(module => module.PerformanceWorkspace));
+const UiEditor = lazyWorkspace('界面设计', () => import('./UiEditor').then(module => module.UiEditor));
+const StoryFlowEditor = lazyWorkspace('剧本流程', () => import('./StoryFlowEditor').then(module => module.StoryFlowEditor));
+const Library = lazyWorkspace('资源设置', () => import('./Library').then(module => module.Library));
+const ContentBrowser = lazyWorkspace('资源管理器', () => import('./ContentBrowser').then(module => module.ContentBrowser));
+const PlayWorkspace = lazyWorkspace('试玩画面', () => import('./PlayWorkspace').then(module => module.PlayWorkspace), 'panel', props => props.onBack());
+const ProjectSettings = lazyWorkspace('作品设置', () => import('./ProjectSettings').then(module => module.ProjectSettings), 'overlay', props => props.onClose());
+const AiAssistant = lazyWorkspace('AI 助手', () => import('./AiAssistant').then(module => module.AiAssistant), 'overlay', props => props.onClose());
+const ExtensionManager = lazyWorkspace('扩展', () => import('./ExtensionManager').then(module => module.ExtensionManager), 'overlay', props => props.onClose());
+const GamePresetLibrary = lazyWorkspace('玩法预设', () => import('./GamePresetLibrary').then(module => module.GamePresetLibrary), 'overlay', props => props.onClose());
+const TextExchange = lazyWorkspace('文本导入导出', () => import('./TextExchange').then(module => module.TextExchange), 'overlay', props => props.onClose());
 
 const studio = window.studio ?? browserBridge;
 let draftCache: { inputs: unknown[]; value: boolean } | undefined;
@@ -474,6 +478,8 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
   const [contentSelection, setContentSelection] = useState<string[]>([]);
   const [dockSelection, setDockSelection] = useState<string[]>([]);
   const [contentOpen, setContentOpen] = useState(false);
+  const [dockOpened, setDockOpened] = useState(false);
+  useEffect(() => { if (contentOpen) setDockOpened(true); }, [contentOpen]);
   const [busy, setBusy] = useState("");
   const operation = useRef("");
   const [busyNotice, setBusyNotice] = useState("");
@@ -637,7 +643,7 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
       setUiBlueprintFocus(undefined); setUiAnimationFocus(undefined); setBlueprintFocus(undefined); setPerformanceTarget(undefined);
       setGameFlowFocus(undefined); setStoryFlowFocus(undefined); setParameterSetFocus(undefined); setActiveParameter(undefined);
       setContentSelection([]); setDockSelection([]);
-      reset(session.project, session.path !== null && (!session.recovered || session.recoveredProjectDirty === false));
+      reset(session.project, session.path !== null && (!session.recovered || session.recoveredProjectDirty === false), session.diskRevision);
       if (session.recovered) recovery.recovered(session.project);
       if (session.uiDraft) updateUiDraft({ base: session.project, value: session.uiDraft });
       setProjectPath(session.path);
@@ -882,8 +888,18 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
     // Only the snapshot actually written to disk is saved. Concurrent changes
     // remain dirty, even though this UI draft has now been accepted.
     const saved = history.acceptAssetRelocations(sameProjectValue(current, snapshot) ? current : snapshot, session.assetRelocations, session.project.schemaVersion);
-    history.markSaved(saved);
+    history.markSaved(saved, session.diskRevision);
     setProjectPath(session.path); setEditingTemplate(session.template); updateUiDraft(undefined);
+    return saved;
+  };
+  const saveSnapshot = async (snapshot: Project, saveAs = false) => {
+    const base = history.getProject(), draft = uiDraftRef.current;
+    const saved = await studio.save(snapshot, saveAs, {
+      project: base,
+      uiDraft: uiDraftChanged(draft) ? applyUiDraft(base, draft) : undefined,
+      projectDirty: history.isDirty(),
+    });
+    if (saved?.compatibilityNotice) { setLog(saved.compatibilityNotice); setProblemsOpen(true); }
     return saved;
   };
   const saveUi = async (saveAs = false, report?: AiEditorReporter): Promise<boolean> => {
@@ -898,10 +914,10 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
       const base = history.getProject(), prepared = prepareUiDraftSave(base, uiDraftRef.current);
       if (prepared.conflicts.length) { setUiMergeReview({ conflicts: prepared.conflicts, choices: {} }); blockedByUiMerge(prepared.conflicts, '保存', report); return false; }
       const snapshot = prepared.project;
-      const session = await studio.save(snapshot, saveAs || !projectPath);
+      const session = await saveSnapshot(snapshot, saveAs || !projectPath);
       if (!session) { report?.({status:'cancelled',message:'已取消保存界面。'}); return false; }
       if (!acceptUiSave('保存界面', base, snapshot, session, '保存', report)) return false;
-      notify('界面已保存'); report?.({status:'completed',message:'界面已保存。'}); return true;
+      notify(session.compatibilityNotice ?? '界面已保存'); report?.({status:'completed',message:session.compatibilityNotice ?? '界面已保存。'}); return true;
     } catch (error) { report?.({status:'failed',message:String(error).slice(0,6000)}); notify('界面保存失败：' + (error instanceof Error ? error.message : String(error))); return false; }
     finally { uiSaving.current = false; endOperation(); }
   };
@@ -911,13 +927,13 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
     return uiDraftChanged(uiDraftRef.current) ? saveUi(saveAs, report) : run("保存工程", async () => {
       history.checkpoint();
       const snapshot = history.getProject();
-      const session = await studio.save(snapshot, saveAs || !projectPath);
+      const session = await saveSnapshot(snapshot, saveAs || !projectPath);
       if (session) {
         setProjectPath(session.path);
         setEditingTemplate(session.template);
-        history.markSaved(history.acceptAssetRelocations(snapshot, session.assetRelocations, session.project.schemaVersion));
+        history.markSaved(history.acceptAssetRelocations(snapshot, session.assetRelocations, session.project.schemaVersion), session.diskRevision);
         const resources = session.resourceReport;
-        notify(resources ? `工程已保存；已同步 ${resources.moved} 项素材目录${resources.skipped.length ? `，${resources.skipped.length} 项文件缺失，保留原路径` : ''}${resources.retained.length ? `，${resources.retained.length} 个旧文件暂未移除` : ''}` : "工程已保存");
+        notify(session.compatibilityNotice ?? (resources ? `工程已保存；已同步 ${resources.moved} 项素材目录${resources.skipped.length ? `，${resources.skipped.length} 项文件缺失，保留原路径` : ''}${resources.retained.length ? `，${resources.retained.length} 个旧文件暂未移除` : ''}` : "工程已保存"));
         report?.({status:'completed',message:'工程已保存。'});
       } else report?.({status:'cancelled',message:'已取消保存工程。'});
     }, report);
@@ -982,7 +998,7 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
       history.acceptAssetRelocations(snapshot, saved.assetRelocations, saved.project.schemaVersion);
       const accepted = history.commitPrepared('管理项目扩展', () => saved.project, { separate: true, bypassExtensionEditGuard: true });
       if (!accepted) throw new Error('扩展已写入，但未能接收修改，请重新打开工程核对。');
-      history.markSaved(accepted); updateUiDraft(undefined);
+      history.markSaved(accepted, saved.diskRevision); updateUiDraft(undefined);
       notify(saved.compatibilityNotice || '扩展更改已保存');
       return saved.compatibilityNotice;
     } finally { endOperation(); }
@@ -1118,7 +1134,7 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
         const base = history.getProject(), prepared = prepareUiDraftSave(base, uiDraftRef.current);
         if (prepared.conflicts.length) { setUiMergeReview({ conflicts: prepared.conflicts, choices: {} }); return; }
         const snapshot = prepared.project;
-        const saved = await studio.save(snapshot, !projectPath);
+        const saved = await saveSnapshot(snapshot, !projectPath);
         if (!saved || !acceptUiSave('保存界面', base, snapshot, saved)) return;
       } finally { uiSaving.current = false; }
     }
@@ -1132,13 +1148,17 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
   const relocateCurrent = () => {
     if (uiDraftChanged(uiDraftRef.current) && requestUiMergeReview()) return;
     return void run('重新定位工程', async () => {
-    if (!projectPath || !studio.relocateProject) return;
-    const snapshot = applyUiDraft(project, uiDraftRef.current);
-    const next = await studio.relocateProject(projectPath, project);
-    if (!next) return;
-    setProjectPath(next.path); setLocationMissing(false); setEditingTemplate(next.template);
-    if (history.dirty || uiDraftChanged(uiDraftRef.current)) await studio.autosave(project, { projectDirty: history.dirty, uiDraft: uiDraftChanged(uiDraftRef.current) ? snapshot : undefined });
-    notify('已连接到新位置，当前编辑内容已保留');
+      if (!projectPath || !studio.relocateProject) return;
+      const base = history.getProject(), draft = uiDraftRef.current;
+      const next = await studio.relocateProject(projectPath, {
+        project: base,
+        uiDraft: uiDraftChanged(draft) ? applyUiDraft(base, draft) : undefined,
+        projectDirty: history.isDirty(),
+      });
+      if (!next) return;
+      history.acceptRelocation(base, next);
+      setProjectPath(next.path); setLocationMissing(false); setEditingTemplate(next.template);
+      notify('已连接到新位置，当前编辑内容已保留');
     });
   };
   const open = () => { if (!leaveUi(() => { void open(); })) return; return run("打开工程", async () => {
@@ -1352,7 +1372,7 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
         const base = history.getProject(), prepared = prepareUiDraftSave(base, uiDraftRef.current);
         if (prepared.conflicts.length) { setUiMergeReview({ conflicts: prepared.conflicts, choices: {} }); blockedByUiMerge(prepared.conflicts, '试玩', report); return; }
         const snapshot = prepared.project;
-        const session = await studio.save(snapshot, !projectPath);
+        const session = await saveSnapshot(snapshot, !projectPath);
         if (!session) { notify('已取消保存，未启动试玩'); report?.({status:'cancelled',message:'已取消保存，未启动试玩。'}); return; }
         const saved = acceptUiSave('试玩前保存界面', base, snapshot, session, '试玩', report);
         if (!saved) return;
@@ -1403,9 +1423,9 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
       const current = playableProject(prepared.project);
       if (!current) { report?.({status:'failed',message:'文本存在错误，无法导出。'}); return; }
       if (!projectPath) {
-        const saved = await studio.save(current);
+        const saved = await saveSnapshot(current);
         if (!saved) { report?.({status:'cancelled',message:'已取消保存，未导出游戏。'}); return; }
-        setProjectPath(saved.path); history.markSaved(history.acceptAssetRelocations(current, saved.assetRelocations, saved.project.schemaVersion));
+        setProjectPath(saved.path); history.markSaved(history.acceptAssetRelocations(current, saved.assetRelocations, saved.project.schemaVersion), saved.diskRevision);
       }
       const result = await studio.exportGame(current);
       if (result) { handleResult(result, "游戏已导出"); report?.({status:result.ok?'completed':'failed',message:(result.ok?'游戏已导出：'+(result.outputPath??''):result.diagnostics.filter(d=>d.severity==='error').map(d=>d.message).join('；')||result.log||'导出失败。').slice(0,6000)}); } else report?.({status:'cancelled',message:'已取消导出游戏。'});
@@ -2422,7 +2442,7 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
           />
         )}
       </div>
-      <ContentBrowser onOpenWindow={studio.openContentWindow ? resourceWindow.openWindow : undefined} onOpenExtension={id => openExtensions(id)} onRevealAsset={studio.revealAsset ? id => studio.revealAsset!(project, id) : undefined} onActiveSelection={setDockSelection} project={project} commit={commit} open={contentOpen && !playOpen && library !== 'assets'} onClose={() => setContentOpen(false)} assetUrl={assetUrl} onOpen={openContent} onImport={(options, spine) => importAssets(spine, true, options)} onDropFiles={dropResourceFiles} onCreateBlueprint={createResourceBlueprint} busy={!!busy} />
+      {(contentOpen || dockOpened) && <ContentBrowser onOpenWindow={studio.openContentWindow ? resourceWindow.openWindow : undefined} onOpenExtension={id => openExtensions(id)} onRevealAsset={studio.revealAsset ? id => studio.revealAsset!(project, id) : undefined} onActiveSelection={setDockSelection} project={project} commit={commit} open={contentOpen && !playOpen && library !== 'assets'} onClose={() => setContentOpen(false)} assetUrl={assetUrl} onOpen={openContent} onImport={(options, spine) => importAssets(spine, true, options)} onDropFiles={dropResourceFiles} onCreateBlueprint={createResourceBlueprint} busy={!!busy} />}
       {problemsOpen && (
         <section className="problems-panel" id="workbench-problems" aria-label="问题与运行结果">
           <div className="problems-header">

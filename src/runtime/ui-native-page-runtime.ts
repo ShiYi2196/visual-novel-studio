@@ -119,21 +119,21 @@ export function createUiNativePageRuntime(detachedMaster = false): string {
         if not session or session.get("didShow") or not vn_ui_native_page_alive(session) or vn_game_flow_transition_page_held(session):
             return
         session["didShow"] = True
+        task = vn_ui_interface_record(page_id, task=dict(page=page_id, pageToken=session["token"], native=session, minigame=None, flow=vn_flow_active_step))["task"]
         # Restoring a screen is not a second page-entry event.
         if renpy.game.after_rollback:
-            record = vn_ui_interface_for_close(page_id)
+            record = vn_ui_interface_record(page_id, task=task)
             vn_ui_interface_store(record["key"], dict(record, created=True, createdDone=True))
             return
         if blueprint_ids:
             renpy.retain_after_load()
         vn_ui_page_audio_show(page_id, ("native", session["token"]))
-        task = vn_bp_task_create(page_id)
-        vn_ui_interface_created(page_id)
-        if vn_bp_task_alive(task): vn_script_page_show(page_id)
+        vn_ui_interface_created(page_id, task)
+        if vn_bp_task_alive(task): vn_script_page_show(page_id, task)
         for blueprint_id in blueprint_ids:
             if not vn_bp_task_alive(task):
                 break
-            vn_run_blueprint(blueprint_id, page_id=page_id, show=True)
+            vn_run_blueprint(blueprint_id, page_id=page_id, show=True, page_task=task)
 
     def vn_ui_native_page_events_ready(page_id):
         session = vn_ui_native_page_scope(page_id)
@@ -251,19 +251,19 @@ export function createUiNativePageRuntime(detachedMaster = false): string {
             vn_bp_prune_task_resources()
             return renpy.run(Jump("vn_bp_menu_return") if vn_bp_menu_active else VnUiMenu("main_menu") if main_menu else Return())
 
-    def vn_ui_close_native_page(page_id, result, reason, outputs=None, force=False):
+    def vn_ui_close_native_page(page_id, result, reason, outputs=None, force=False, session=None):
         # System content (dialogue, choices, confirmation, etc.) remains owned
         # by its adapter, while its inputs/results/events use the same records.
         if page_id not in vn_bp_page_menus:
             raise Exception("这个模板的生命周期由系统操作管理，不能直接关闭。")
-        session = vn_ui_native_page_scope(page_id)
+        if session is None: session = vn_ui_native_page_scope(page_id)
         if not session or not vn_ui_native_page_alive(session):
             return
         force = force or reason in ("parentClosed", "navigated")
-        completion = vn_ui_interface_request_close(page_id, result, reason, outputs, force)
+        record = vn_ui_interface_for_close(page_id, dict(page=page_id, pageToken=session["token"], native=session, minigame=None, flow=vn_flow_active_step))
+        completion = vn_ui_interface_request_close(page_id, result, reason, outputs, force, record=record)
         if completion is None:
             return
-        record = vn_ui_interface_for_close(page_id)
         force = force or record["key"] in vn_ui_interface_recovery
         action = VnUiClosePageNavigation(page_id, completion, record["key"], force)
         if not force:

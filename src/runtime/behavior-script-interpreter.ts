@@ -6,7 +6,7 @@ def vn_script_v2_valid(value, kind):
     if kind == "number": return not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value)
     if kind == "boolean": return isinstance(value, bool)
     if kind == "string": return isinstance(value, str) and len(value.encode("utf-16-le", "surrogatepass")) <= 65536
-    if kind in ("component", "asset"): return isinstance(value, str) and (kind == "asset" and value == "" or re.fullmatch("[a-z][a-z0-9_]{0,63}", value) is not None)
+    if kind in ("component", "asset"): return isinstance(value, str) and (value == "" or re.fullmatch("[a-z][a-z0-9_]{0,63}", value) is not None)
     if kind == "list": return isinstance(value, list) and len(value) <= 1024 and all(any(vn_script_v2_valid(item, scalar) for scalar in ("number", "string", "boolean", "uiTransform")) for item in value)
     if kind != "uiTransform" or not isinstance(value, dict): return False
     keys = {"x", "y", "width", "height", "anchorX", "anchorY", "pivotX", "pivotY", "scaleX", "scaleY", "rotation", "opacity"}
@@ -70,7 +70,7 @@ def vn_script_v2_evaluate(program, inputs, host=None):
             if write["id"] == identity: return True, write["value"]
         return False, None
     def require_component(identity, property, access):
-        if not vn_script_v2_valid(identity, "component") or property not in capabilities.get("components", {}).get(identity, {}).get(access, []):
+        if not identity or not vn_script_v2_valid(identity, "component") or property not in capabilities.get("components", {}).get(identity, {}).get(access, []):
             fail("未声明目标组件“" + str(identity) + "”的" + ("读取" if access == "read" else "写入") + "能力。")
     def variable(field_id, write=False):
         declaration = capabilities.get("variables", {}).get(field_id)
@@ -257,7 +257,11 @@ def vn_script_v2_evaluate(program, inputs, host=None):
     def snapshot():
         return dict(writes=[dict(write) for write in journal["writes"]], variableWrites=[dict(write, value=copy(write["value"])) for write in journal["variableWrites"]], stateWrites=[dict(write, value=copy(write["value"])) for write in journal["stateWrites"]], messages=[dict(message, **({} if "value" not in message else dict(value=copy(message["value"])))) for message in journal["messages"]])
     try:
-        environment = {parameter["id"]: dict(value=checked(inputs.get(parameter["id"]), parameter["type"]), mutable=False) for parameter in program["inputs"]}
+        environment = {}
+        for parameter in program["inputs"]:
+            value = inputs.get(parameter["id"])
+            if not vn_script_v2_valid(value, parameter["type"]): fail("输入“" + parameter["id"] + "”需要有效的 " + parameter["type"] + "。")
+            environment[parameter["id"]] = dict(value=checked(value, parameter["type"]), mutable=False)
         returned = run(program["body"], [environment])
         value = checked(returned["value"] if returned else None, program["output"])
         if execution["failed"]: fail("事务已失败，全部写入已取消。")

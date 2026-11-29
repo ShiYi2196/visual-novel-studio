@@ -4,9 +4,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import type { BlueprintGraph, Project } from '../core/model';
 import { synchronizeBlueprintSignatures } from '../core/blueprint';
 import { performanceTimeline, timelinePreviewLayout } from '../core/performance-timeline';
-import { BlueprintGraphEditor, type BlueprintFocus } from './BlueprintGraphEditor';
+import type { BlueprintFocus } from './BlueprintGraphEditor';
+import { BlueprintGraphEditor, PerformanceTimeline } from './lazy-graph-editors';
 import type { OpenBlueprintGraph } from './blueprint-navigation';
-import { PerformanceTimeline } from './PerformanceTimeline';
 import { TextPreview } from './StoryPreview';
 import { createTimelinePreviewClock } from '../core/timeline-preview-clock';
 import type { Commit } from './editor';

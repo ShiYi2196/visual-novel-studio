@@ -1,4 +1,5 @@
-import { promises as fs } from 'node:fs';
+import { createReadStream, createWriteStream, promises as fs } from 'node:fs';
+import { pipeline } from 'node:stream/promises';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { assetFiles, createAuthoringProject, makeId, type Project } from '../core/model';
@@ -9,14 +10,17 @@ import { legacyTemplateUiCount, projectFolderName, type ProjectTemplate, type Pr
 import type { ProjectSession } from '../core/bridge';
 import { withStoredTextFormat } from '../core/project-format';
 import { migrateLegacyUiProject } from '../core/ui-project-migration';
-import { assetSourcePath, atomicWrite, containedPath, loadProject, parseProject, PROJECT_FILENAME, saveProject } from './project-store';
+import { atomicWrite, containedPath, loadProject, parseProject, PROJECT_FILENAME, saveProject } from './project-store';
+import { networkShare, withProjectAssetFile } from './network-asset-access';
+import { copyNetworkFile } from './network-file-reader';
 import { resolveResourcePath } from './resource-paths';
 import type { LegacyTemplateCompatibilitySources } from './legacy-template-compatibility';
 
 const userId = /^user:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 const builtinId = /^builtin:([a-z0-9]+(?:[._-][a-z0-9]+)*)$/;
 const legacyTemplateId = 'aihong';
-export const retiredBundledTemplateIds = new Set(['studio-neutral', 'studio-wayfarer']);
+const hungryLambTemplateId = 'builtin:hungry-lamb';
+export const retiredBundledTemplateIds = new Set(['studio-neutral', 'studio-wayfarer', 'studio-martial-growth']);
 const isLegacyTemplate = (id: unknown) => id === legacyTemplateId || id === `builtin:${legacyTemplateId}`;
 const exists = async (file: string) => fs.stat(file).then(stat => stat.isFile()).catch(error => { if (['ENOENT', 'ENOTDIR'].includes(error.code)) return false; throw error; });
 function builtinSlug(id: unknown): string | undefined {
@@ -57,9 +61,9 @@ export class TemplateLibrary {
     const sources = new Map<ProjectTemplateInfo['id'], string>();
     for (const folder of folders.sort((left, right) => left.name.localeCompare(right.name, 'en'))) {
       const id = `builtin:${folder.name}` as const;
-      if (!folder.isDirectory() || isLegacyTemplate(id) || retiredBundledTemplateIds.has(folder.name) || !builtinSlug(id)) continue;
+      if (!folder.isDirectory() || retiredBundledTemplateIds.has(folder.name) || !builtinSlug(id)) continue;
       const directory = containedPath(this.bundledRoot, folder.name);
-      if (await exists(path.join(directory, PROJECT_FILENAME))) sources.set(id, directory);
+      if (await exists(path.join(directory, PROJECT_FILENAME))) sources.set(folder.name === legacyTemplateId ? legacyTemplateId : id, directory);
     }
     return sources;
   }
@@ -73,8 +77,8 @@ export class TemplateLibrary {
     let directory = local;
     if (!await exists(path.join(local, PROJECT_FILENAME))) {
       const slug = builtinSlug(id);
-      if (slug && retiredBundledTemplateIds.has(slug)) throw new Error('此内置界面模板已撤下。请选择空白项目、玩法模板或已经保存的本机模板。');
-      directory = (isLegacyTemplate(id) ? await this.legacySource() : (bundled ?? await this.bundledSources()).get(id as ProjectTemplateInfo['id'])) ?? local;
+      if (slug && retiredBundledTemplateIds.has(slug)) throw new Error('此内置模板已撤下。请选择空白项目或可用模板。');
+      directory = (isLegacyTemplate(id) ? bundled?.get(legacyTemplateId) ?? await this.legacySource() : (bundled ?? await this.bundledSources()).get(id as ProjectTemplateInfo['id'])) ?? local;
     }
     // New projects use the saved template. Recovery drafts are only opened for editing.
     const project = parseProject(JSON.parse(await fs.readFile(path.join(directory, PROJECT_FILENAME), 'utf8'))).project;
@@ -86,12 +90,17 @@ export class TemplateLibrary {
     const ids = new Set(bundled.keys());
     for (const folder of folders) {
       const id = folder.isDirectory() ? localTemplateId(folder.name) : undefined;
-      if (id && (!isLegacyTemplate(id) || id === legacyTemplateId)) ids.add(id);
+      if (!id || (isLegacyTemplate(id) && id !== legacyTemplateId)) continue;
+      if (!ids.has(id) && (id === legacyTemplateId || id === hungryLambTemplateId)) {
+        const file = path.join(this.folder(id), PROJECT_FILENAME);
+        if (!await exists(file) && !await exists(file + '.autosave') && !await exists(file + '.previous')) continue;
+      }
+      ids.add(id);
     }
     return Promise.all([...ids].map(async id => {
       const customized = await exists(path.join(this.folder(id), PROJECT_FILENAME));
       const slug = builtinSlug(id), retired = !!slug && retiredBundledTemplateIds.has(slug);
-      const builtin = !!slug && !retired;
+      const builtin = (id === legacyTemplateId || !!slug) && !retired;
       const description = retired ? '以前保存的本机模板，保留你的修改；原示例已不再随附。'
         : builtin ? '完整工程模板，包含可编辑的剧情、界面、参数与素材。' : '本机模板，可编辑剧情、界面、参数与素材。';
       try {
@@ -123,7 +132,11 @@ export class TemplateLibrary {
           if (!managed || !copiedMedia.has(next)) {
             if (managed) await verifyProjectExtensionMedia(directory, [relative]);
             await fs.mkdir(path.dirname(destination), { recursive: true });
-            await fs.copyFile(assetSourcePath(directory, asset, relative), destination, fs.constants.COPYFILE_EXCL);
+            await withProjectAssetFile(project, directory, asset, relative, async (source, signal) => {
+              if (signal && networkShare(source)) return copyNetworkFile(source, destination, signal, true);
+              if (!signal) return fs.copyFile(source, destination, fs.constants.COPYFILE_EXCL);
+              await pipeline(createReadStream(source), createWriteStream(destination, { flags: 'wx' }), { signal });
+            }, { settleOnAbort: true });
             if (managed) copiedMedia.add(next);
           }
           files[relative] = next;

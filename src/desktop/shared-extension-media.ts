@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync, type Stats } from 'node:fs';
 import path from 'node:path';
 import { extensionMediaDigest, isExtensionMediaPath } from '../core/extension-package';
+import { checkResourceLinks } from './asset-local-path';
 
 export interface SharedExtensionMediaLocation { directory: string; relative: string }
 type Resolver = (relative: string) => readonly SharedExtensionMediaLocation[];
@@ -83,6 +84,7 @@ export function resolveIndependentSharedExtensionMedia(relative: string): string
 export function isResolvedSharedMedia(root: string, relative: string, resolved?: string): boolean {
   if (!isExtensionMediaPath(relative)) return false;
   const local = path.resolve(root, relative);
+  checkResourceLinks(local);
   try { lstatSync(local); return false; }
   catch (error) { if (!missing(error)) throw error; }
   const shared = resolveSharedExtensionMedia(relative);

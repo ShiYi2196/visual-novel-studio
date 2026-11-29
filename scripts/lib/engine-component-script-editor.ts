@@ -39,8 +39,10 @@ export async function checkEngineComponentScriptEditor(page: Page, capture: (nam
   await expect(surface.locator('.behavior-code-token-keyword').filter({ hasText: /^for$/ })).toBeVisible();
   for (const name of ['asset', 'list', 'uiTransform']) await expect(surface.locator('.behavior-code-token-type').filter({ hasText: new RegExp(`^${name}$`) }).first()).toBeVisible();
   const colorToHex = (value: string) => '#' + [...value.matchAll(/\d+/g)].slice(0, 3).map(part => Number(part[0]).toString(16).padStart(2, '0')).join('');
+  const brokenLongLine = `function on_event(): void {\n  let title: string = "x";\n${' '.repeat(1600)}@;\n}`;
   for (const [name, id] of [['深色', 'codexDark'], ['浅色', 'codexLight']] as const) {
     await changeTheme(name, id);
+    await expect(surface.locator('.behavior-code-token-keyword').filter({ hasText: /^for$/ })).toBeVisible();
     await expect(source).toBeInViewport({ ratio: .9 });
     const arrangement = await script.evaluate(element => {
       const code = element.querySelector('.behavior-script-source-wrap')!.getBoundingClientRect();
@@ -56,31 +58,33 @@ export async function checkEngineComponentScriptEditor(page: Page, capture: (nam
     const background = colorToHex(colors.background);
     for (const value of [colors.foreground, ...colors.tokens]) assert.ok(colorContrast(colorToHex(value), background) >= 4.5, `${id}: 脚本前景与底色至少 4.5:1，收到 ${value} / ${colors.background}`);
     await capture(`behavior-script-v2-${id}`);
+    await source.fill(brokenLongLine);
+    await source.press('Control+Home');
+    await expect.poll(() => source.evaluate(element => element.scrollLeft)).toBe(0);
+    await expect(surface.locator('.text-code-gutter button.has-issue')).toHaveText('3');
+    await expect(status).toContainText('第 3 行，第 1601 列');
+    await script.getByRole('button', { name: '定位错误行', exact: true }).click();
+    const location = await source.evaluate(element => {
+      if (!(element instanceof HTMLTextAreaElement)) throw new Error('缺少原生脚本代码编辑面。');
+      return { scrollLeft: element.scrollLeft, selected: element.value.slice(element.selectionStart, element.selectionEnd) };
+    });
+    assert.ok(location.scrollLeft > 0, '长行错误定位应横向滚到出错列');
+    assert.equal(location.selected, '@');
+    await expect(source).toBeFocused();
+    await expect.poll(() => surface.locator('[data-text-row="3"]').evaluate(element => {
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const index = node.textContent?.indexOf('@') ?? -1;
+        if (index < 0) continue;
+        const range = document.createRange(); range.setStart(node, index); range.setEnd(node, index + 1);
+        const character = range.getBoundingClientRect(), viewport = element.closest('.text-code-body')!.getBoundingClientRect();
+        return character.width > 0 && character.left >= viewport.left && character.right <= viewport.right && character.top >= viewport.top && character.bottom <= viewport.bottom;
+      }
+      return false;
+    }), { message: '定位错误必须让实际绘制的出错字符进入视口，不能只移动不可见的原生选区。' }).toBe(true);
+    await capture(`behavior-script-v2-error-column-${id}`);
+    await source.fill(sourceV2);
   }
-  const brokenLongLine = `function on_event(): void {\n  let title: string = "x";\n${' '.repeat(1600)}@;\n}`;
-  await source.fill(brokenLongLine);
-  await expect(surface.locator('.text-code-gutter button.has-issue')).toHaveText('3');
-  await expect(status).toContainText('第 3 行，第 1601 列');
-  await script.getByRole('button', { name: '定位错误行', exact: true }).click();
-  const location = await source.evaluate(element => {
-    if (!(element instanceof HTMLTextAreaElement)) throw new Error('缺少原生脚本代码编辑面。');
-    return { scrollLeft: element.scrollLeft, selected: element.value.slice(element.selectionStart, element.selectionEnd) };
-  });
-  assert.ok(location.scrollLeft > 0, '长行错误定位应横向滚到出错列');
-  assert.equal(location.selected, '@');
-  await expect(source).toBeFocused();
-  await expect.poll(() => surface.locator('[data-text-row="3"]').evaluate(element => {
-    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const index = node.textContent?.indexOf('@') ?? -1;
-      if (index < 0) continue;
-      const range = document.createRange(); range.setStart(node, index); range.setEnd(node, index + 1);
-      const character = range.getBoundingClientRect(), viewport = element.closest('.text-code-body')!.getBoundingClientRect();
-      return character.width > 0 && character.left >= viewport.left && character.right <= viewport.right && character.top >= viewport.top && character.bottom <= viewport.bottom;
-    }
-    return false;
-  }), { message: '定位错误必须让实际绘制的出错字符进入视口，不能只移动不可见的原生选区。' }).toBe(true);
-  await capture('behavior-script-v2-error-column');
   await source.fill(originalSource);
   await script.getByRole('button', { name: '检查并应用接口', exact: true }).click();
   const confirmInterface = script.getByRole('button', { name: '确认更新接口', exact: true });

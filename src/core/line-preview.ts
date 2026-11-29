@@ -54,9 +54,9 @@ export function finishPreviewPerformance(state: PreviewStage, actions: StageActi
   for (const id of visualIds) if (!state.visuals.get(id)?.object.persistent || state.visuals.get(id)?.object.lifetime === 'line') state.visuals.delete(id);
   state.audio = state.audio?.filter(event => { const key = event.key; return !key || ![...audioIds].some(id => key === id || key.startsWith(id + ':next')); });
 }
-export function linePreviewSnapshot(project: Project, selected?: PreviewSelection, actionCount?: number) {
+export function linePreviewSnapshot(project: Project, selected?: PreviewSelection, actionCount?: number, reuseDisplayedLayout = false) {
   const state = initialPreviewStage(), context = previewActionContext(project);
-  const expandActions = createPreviewActionExpander(project);
+  const expandActions = createPreviewActionExpander(project, reuseDisplayedLayout);
   context.actionOrigins = new Map();
   let sceneId: string | undefined;
   let before = initialPreviewStage();

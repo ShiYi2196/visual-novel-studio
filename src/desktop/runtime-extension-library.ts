@@ -111,6 +111,10 @@ export class RuntimeExtensionLibrary {
   private readonly writes = new WriteQueue();
   constructor(private readonly rootLocation: () => string, private readonly trustFile: string) {}
   get root() { return path.join(this.rootLocation(), 'runtime'); }
+  releaseBaselineDirectory(projectId: string, directory: string) {
+    const owner = path.resolve(directory);
+    return path.join(path.dirname(this.trustFile), 'release-baselines', sha256(JSON.stringify([projectId, process.platform === 'win32' ? owner.toLowerCase() : owner])));
+  }
   private async trusts(): Promise<string[]> {
     try {
       const bytes = await readFile(path.dirname(this.trustFile), path.basename(this.trustFile), 512 * 1024);
@@ -118,6 +122,26 @@ export class RuntimeExtensionLibrary {
     } catch (error) { if (missing(error)) return []; throw new Error('高级代码信任记录损坏，请保留原文件后修复配置。'); }
   }
   async trusted(manifest: RuntimeExtensionManifest) { return (await this.trusts()).includes(runtimeExtensionFingerprint(manifest)); }
+  async verifyProjectCode(fingerprint: string) {
+    if (!(await this.trusts()).includes(fingerprint)) throw new Error('作品原生代码内容尚未在本机信任，不能真实试玩或导出。');
+  }
+  authorizeProjectCode(request: ProjectCodeRequest, signal?: AbortSignal) {
+    return this.writes.run(async () => {
+      signal?.throwIfAborted();
+      const fingerprints = new Set(await this.trusts());
+      if (fingerprints.has(request.fingerprint)) return;
+      if (!projectCodeConfirmation || !await projectCodeConfirmation(request, signal)) throw new Error('未信任此作品的原生代码指纹，未复制或运行该代码。');
+      signal?.throwIfAborted();
+      fingerprints.add(request.fingerprint);
+      await this.writeTrusts(fingerprints);
+    });
+  }
+
+  private async writeTrusts(fingerprints: Set<string>) {
+    await fs.mkdir(path.dirname(this.trustFile), { recursive: true });
+    await checkedPath(path.dirname(this.trustFile), 'directory');
+    await atomicWrite(this.trustFile, JSON.stringify(trustSchema.parse({ formatVersion: 1, fingerprints: [...fingerprints].sort() }), null, 2) + '\n');
+  }
   async info(snapshot: RuntimeExtensionSnapshot): Promise<RuntimeExtensionInfo> { return { manifest: snapshot.manifest, fingerprint: snapshot.fingerprint, directory: snapshot.directory, trusted: await this.trusted(snapshot.manifest) }; }
   async list(project?: Pick<Project, 'runtimeExtensions'>, projectDirectory?: string): Promise<RuntimeExtensionInfo[]> {
     const result: RuntimeExtensionInfo[] = [];
@@ -183,9 +207,7 @@ export class RuntimeExtensionLibrary {
       const snapshot = trusted ? await this.snapshot(manifest, projectDirectory) : undefined;
       const fingerprint = runtimeExtensionFingerprint(manifest), fingerprints = new Set(await this.trusts());
       if (trusted) fingerprints.add(fingerprint); else fingerprints.delete(fingerprint);
-      await fs.mkdir(path.dirname(this.trustFile), { recursive: true });
-      await checkedPath(path.dirname(this.trustFile), 'directory');
-      await atomicWrite(this.trustFile, JSON.stringify(trustSchema.parse({ formatVersion: 1, fingerprints: [...fingerprints].sort() }), null, 2) + '\n');
+      await this.writeTrusts(fingerprints);
       return { manifest: structuredClone(manifest), fingerprint, directory: snapshot?.directory ?? path.join(this.root, runtimeExtensionCacheKey(manifest)), trusted };
     });
   }
@@ -207,6 +229,31 @@ export class RuntimeExtensionLibrary {
 }
 
 let currentLibrary: RuntimeExtensionLibrary | undefined;
+export type ProjectCodeEntry = { destination: string; source: string; sha256: string; size: number };
+export type ProjectCodeRequest = { projectId: string; projectName: string; directory: string; target: 'game' | 'old-game'; files: readonly ProjectCodeEntry[]; fingerprint: string };
+type ProjectCodeConfirmation = (request: ProjectCodeRequest, signal?: AbortSignal) => Promise<boolean>;
+let projectCodeConfirmation: ProjectCodeConfirmation | undefined;
+export function configureProjectCodeConfirmation(confirm: ProjectCodeConfirmation) {
+  const previous = projectCodeConfirmation;
+  projectCodeConfirmation = confirm;
+  return () => { if (projectCodeConfirmation === confirm) projectCodeConfirmation = previous; };
+}
+export function projectCodeRequest(project: Pick<Project, 'id' | 'name'>, directory: string, files: readonly ProjectCodeEntry[], target: ProjectCodeRequest['target'] = 'game'): ProjectCodeRequest {
+  const ordered = [...files].sort((left, right) => left.destination < right.destination ? -1 : left.destination > right.destination ? 1 : 0);
+  const owner = path.resolve(directory);
+  const fingerprint = sha256(JSON.stringify(['vns-project-code-v1', target, project.id, process.platform === 'win32' ? owner.toLowerCase() : owner, ordered.map(file => [file.destination, file.source, file.sha256, file.size])]));
+  return { projectId: project.id, projectName: project.name, directory: owner, target, files: ordered, fingerprint };
+}
+export { checkedPath as checkedRuntimePath, readFile as readCheckedRuntimeFile };
+export function trustedReleaseBaselineDirectory(projectId: string, directory: string) { return currentLibrary?.releaseBaselineDirectory(projectId, directory); }
+export function authorizeProjectCode(request: ProjectCodeRequest, signal?: AbortSignal) {
+  if (!currentLibrary) throw new Error('本机高级代码信任服务尚未就绪，不能运行作品中的原生代码素材。');
+  return currentLibrary.authorizeProjectCode(request, signal);
+}
+export function verifyProjectCodeTrust(fingerprint: string) {
+  if (!currentLibrary) throw new Error('本机高级代码信任服务尚未就绪，不能运行作品中的原生代码素材。');
+  return currentLibrary.verifyProjectCode(fingerprint);
+}
 export function configureRuntimeExtensionLibrary(library: RuntimeExtensionLibrary): () => void {
   currentLibrary = library;
   return () => { if (currentLibrary === library) currentLibrary = undefined; };

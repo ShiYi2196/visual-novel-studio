@@ -148,7 +148,7 @@ test('退役中性包和历史模板保留原始字节，仍可读取和采用�
   assert.equal(template.extensions, undefined);
 });
 
-test('默认发行保留玩法模板和玩法，排除研究模板、本机扩展及退役界面和模板', () => {
+test('默认发行保留玩法扩展，排除原作模板、本机扩展及退役界面和模板', () => {
   const configuration = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
     build: { files: string[]; extraResources: { from: string; to: string; filter?: string[] }[] };
   };
@@ -167,7 +167,6 @@ test('默认发行保留玩法模板和玩法，排除研究模板、本机扩�
   const lambStructure = 'extensions/studio.hungry-lamb-interface-layout';
   for (const resourcePath of [
     'CONTENT-NOTICES.md',
-    'templates/studio-martial-growth/project.vns.json',
     'extensions/studio.attribute-check/extension.vns.json',
     'extensions/studio.martial-growth-1.1.2/extension.vns.json',
     'extensions/studio.tide-archive-1.1.0/extension.vns.json',
@@ -183,6 +182,10 @@ test('默认发行保留玩法模板和玩法，排除研究模板、本机扩�
     'SAMPLE-CREDITS.md',
     'templates/aihong/project.vns.json',
     'templates/aihong/assets/original.png',
+    'templates/hungry-lamb/project.vns.json',
+    'templates/hungry-lamb/assets/original.png',
+    'templates/studio-martial-growth/project.vns.json',
+    'templates/studio-martial-growth/preview/cover.png',
     ...retiredTemplateFixtures.flatMap(slug => [`templates/${slug}/project.vns.json`, `templates/${slug}/preview/cover.png`]),
     'extensions/local.aihong-interface-1.0.1/extension.vns.json',
     'extensions/site/local.aihong-performance-1.0.0/assets/original.ogg',

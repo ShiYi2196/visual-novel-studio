@@ -18,7 +18,7 @@ if (installedExecutable) throw new Error('深浅主题验收仅使用本轮开�
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 assert.equal((await fs.realpath(process.cwd())).toLowerCase(), root.toLowerCase());
 let parent = root;
-for (const segment of ['artifacts', 'editor-two-themes-2026-11-29', 'editor']) {
+for (const segment of ['artifacts', 'code-review-fixes-2026-11-29', 'editor-themes']) {
   const target = path.join(parent, segment);
   await fs.mkdir(target).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'EEXIST') throw error; });
   assert.equal((await fs.realpath(target)).toLowerCase(), target.toLowerCase());
@@ -34,7 +34,7 @@ project.ui.customPages.push({ id: pageId, name: '灯塔值班页', modal: true, 
 const object = insertUiObject(project, pageId, undefined, { name: '值班提示卡', x: .1, y: .2, width: .8, height: .5 });
 const image = addUiObjectComponent(project, pageId, object.id, 'image', { name: '卡片图像', style: { background: '#6b2858', radius: 12 } });
 const text = addUiObjectComponent(project, pageId, object.id, 'text', { name: '提示文字', text: '灯塔值班手札', style: { textColor: '#ffe7af', fontSize: 40, align: 'center' } });
-addUiObjectComponent(project, pageId, object.id, 'button', { name: '点击交互', action: 'return' });
+const interaction = addUiObjectComponent(project, pageId, object.id, 'button', { name: '点击交互', action: 'return' });
 const savedPreferences = {
   'vns:editor-custom-palette': '{"background":"#ffffff","text":"#ffffff","panel":"#ffeecc"}',
   'vns:text-palette': '{"colors":{"heading":"#a453c1"},"speakers":{"值班员":"#e29b76"}}',
@@ -147,6 +147,56 @@ async function narrow() {
   }
   throw new Error('真实分栏器与 Electron 窗口未达到 199px。');
 }
+async function componentSwitches(visible: boolean) {
+  const current = await inspector().getAttribute('data-ui-component-switches') === 'true';
+  if (visible !== current) {
+    await inspector().locator('summary[aria-label="更多设置"]').click();
+    await inspector().getByRole('menuitem', { name: '显示组件开关', exact: true }).click();
+  }
+  const switches = inspector().locator('.ui-card-header-menu .ui-active-checkbox');
+  if (!visible) { await expect(switches).toHaveCount(0); return []; }
+  await expect(switches).toHaveCount(3);
+  const componentToggles = [image, text, interaction].map(member => inspector()
+    .locator(`[data-ui-object-component="${member.id}"] .ui-card-header-menu`)
+    .getByRole('checkbox', { name: `启用${member.name}组件`, exact: true }));
+  const samples = [];
+  for (const toggle of componentToggles) {
+    await toggle.scrollIntoViewIfNeeded();
+    await expect(toggle).toBeChecked();
+    await toggle.uncheck(); await expect(toggle).not.toBeChecked();
+    for (const sibling of componentToggles) if (sibling !== toggle) await expect(sibling).toBeChecked();
+    const off = await panel().evaluate(element => [element.clientWidth, element.scrollWidth]); assert.deepEqual(off, [199, 199]);
+    await button(page, '撤销').click(); await expect(toggle).toBeChecked();
+    const sample = await toggle.evaluate(element => {
+      const box = element.getBoundingClientRect(), panel = element.closest('.inspector-scroll')!.getBoundingClientRect();
+      return { label: element.getAttribute('aria-label'), width: box.width, height: box.height, left: box.left - panel.left, right: panel.right - box.right };
+    });
+    assert.ok(sample.label && sample.width >= 12 && sample.height >= 12 && sample.left >= -1 && sample.right >= -1, JSON.stringify(sample));
+    samples.push({ ...sample, disabledGeometry: off, undoRestored: true });
+  }
+  return samples;
+}
+async function addMenuGeometry() {
+  const trigger = inspector().getByRole('button', { name: '为当前对象添加组件', exact: true });
+  await trigger.click();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  const menu = inspector().locator('.ui-component-add-menu:popover-open');
+  await expect(menu.getByRole('searchbox')).toBeFocused();
+  await expect(menu.locator('.ui-add-category-title')).toHaveText(['内置组件', '我的组件', '扩展里的组件']);
+  const geometry = await menu.evaluate(element => {
+    const rect = element.getBoundingClientRect(), search = element.querySelector('input[type="search"]')!.getBoundingClientRect();
+    const items = Array.from(element.querySelectorAll('button[data-ui-add-option]'), option => option.getBoundingClientRect());
+    return { panel: [element.closest('.inspector-scroll')!.clientWidth, element.closest('.inspector-scroll')!.scrollWidth],
+      viewport: [innerWidth, innerHeight], left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom,
+      width: element.clientWidth, scroll: element.scrollWidth, documentOverflow: document.documentElement.scrollWidth - innerWidth,
+      itemCount: items.length, optionsFit: items.every(option => option.width > 0 && option.left >= rect.left - 1 && option.right <= rect.right + 1),
+      searchFits: search.width > 0 && search.left >= rect.left && search.right <= rect.right && search.top >= rect.top && search.bottom <= rect.bottom };
+  });
+  assert.deepEqual(geometry.panel, [199, 199]);
+  assert.ok(geometry.width > 0 && geometry.width === geometry.scroll && geometry.documentOverflow <= 0 && geometry.itemCount > 0 && geometry.optionsFit && geometry.searchFits, JSON.stringify(geometry));
+  assert.ok(geometry.left >= 0 && geometry.top >= 0 && geometry.right <= geometry.viewport[0] && geometry.bottom <= geometry.viewport[1], JSON.stringify(geometry));
+  return geometry;
+}
 async function skin(scope: Locator, attribute: string) {
   const imageBox = scope.locator(`[${attribute}="${image.id}"]`), label = scope.locator(`[${attribute}="${text.id}"] .ui-text-content`);
   await expect(imageBox).toHaveCSS('background-color', 'rgb(107, 40, 88)');
@@ -193,6 +243,7 @@ try {
     await design(); const width = await narrow(), samples = [];
     for (const id of Object.keys(editorThemes) as EditorTheme[]) {
       await theme(id);
+      await componentSwitches(false);
       await expect(inspector().locator('.ui-property-link-trigger, .ui-inspector-filter-bar')).toHaveCount(0);
       const name = inspector().getByLabel('控件显示名称', { exact: true });
       await name.focus();
@@ -204,10 +255,19 @@ try {
       const ratio = colorContrast(hex(colors.foreground), hex(colors.background));
       assert.ok(ratio >= 4.5);
       await capture(`03-对象设置-${editorThemes[id].name}-199px`);
-      await inspector().getByRole('button', { name: '为当前对象添加组件', exact: true }).click();
+      const switches = await componentSwitches(true);
+      const member = inspector().locator(`[data-ui-object-component="${image.id}"] details.ui-inline-component-card`);
+      if (!await member.evaluate(element => (element as HTMLDetailsElement).open)) await member.locator(':scope > summary').click();
+      await expect(member).toHaveJSProperty('open', true);
+      await expect.poll(() => panel().evaluate(element => [element.clientWidth, element.scrollWidth])).toEqual([199, 199]);
+      await capture(`03-组件开关与展开卡-${editorThemes[id].name}-199px`);
+      const menu = await addMenuGeometry();
       await capture(`03-添加组件-${editorThemes[id].name}-199px`);
       await page.keyboard.press('Escape');
-      samples.push({ theme: id, windowWidth: width, ...bounds, nameContrast: ratio });
+      await expect(inspector().locator('.ui-component-add-menu:popover-open')).toHaveCount(0);
+      await componentSwitches(false);
+      await expect(button(page, '保存界面')).toBeDisabled();
+      samples.push({ theme: id, windowWidth: width, ...bounds, switches, menu, nameContrast: ratio });
     }
     evidence.narrow = samples;
     await page.getByRole('separator', { name: '调整右侧面板宽度', exact: true }).press('Home'); await size(1440);

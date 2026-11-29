@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { synchronizeBlueprintNodeValuePins } from '../src/core/blueprint';
+import { blueprintNodeDefaults, synchronizeBlueprintNodeValuePins, synchronizeBlueprintSignatures } from '../src/core/blueprint';
 import { extensionPageSlots, projectExtensionsSchema } from '../src/core/extension-state';
 import { compareExtensionVersions, extensionResourceModified, parseExtensionManifest, planExtension, type ExtensionSource } from '../src/core/extensions';
 import { isExtensionMediaPath, packageContents } from '../src/core/extension-package';
@@ -10,6 +10,7 @@ import type { ComponentEvent } from '../src/core/component-v2-schema';
 import { componentV2ProjectFormat } from '../src/core/project-format';
 import { projectGraphs } from '../src/core/project-resources';
 import { previewActionContext, previewActionRunner } from '../src/core/preview-actions';
+import { applyTextScript } from '../src/core/text-script';
 import { validateProject } from '../src/core/validate';
 import { adopt, bundledSource, control, expectCandidate, graphOf, install, numberInput, numberOutput, packageSource, pageProject, restore, sayControls, sayPage, sha256 } from './helpers/extension-packages';
 
@@ -263,6 +264,125 @@ test('a blueprint in use blocks removal, and removing leaves nothing behind', ()
   const taken = createProject();
   echoGraph(taken, 'own', '检定');
   assert.match(install(taken, source).problems.join(), /已被其他蓝图使用/);
+});
+
+const batchPackageId = 'sample.batch-removal';
+const batchNames = { batch_caller: '扩展调用方甲', batch_callee: '扩展被调用方乙', batch_survivor: '扩展保留蓝图' } as const;
+type BatchGraphId = keyof typeof batchNames;
+const batchCaller = 'batch_caller', batchCallee = 'batch_callee', batchSurvivor = 'batch_survivor';
+const batchRemove = { kind: 'remove' as const, packageId: batchPackageId };
+function batchSource(version: string, order: BatchGraphId[], references: Partial<Record<BatchGraphId, BatchGraphId>> = {}, type: 'callFunction' | 'waitTask' = 'callFunction') {
+  const project = createProject('蓝图引用批处理');
+  for (const id of order) {
+    const entryId = `${id}_start`, callId = `${id}_reference`, target = references[id];
+    graphOf(project, id, batchNames[id], [{ id: entryId, type: 'event' }, ...(target ? [{ id: callId, type, properties: { graphId: target } }] : [])],
+      target ? [[entryId, 'exec', callId, 'exec_in']] : []);
+  }
+  synchronizeBlueprintSignatures(project);
+  return packageSource(batchPackageId, version, project, order.map(id => offersGraph(id, batchNames[id])));
+}
+
+test('upgrading and removing unused interdependent graphs does not depend on their manifest order', () => {
+  for (const order of [[batchCaller, batchCallee], [batchCallee, batchCaller]] satisfies BatchGraphId[][]) {
+    const work = createProject(), source = batchSource('1.0.0', order, { [batchCaller]: batchCallee });
+    const installed = expectCandidate(install(work, source)), before = structuredClone(installed);
+    const upgraded = expectCandidate(install(installed, batchSource('2.0.0', [batchSurvivor])));
+    assert.deepEqual(projectGraphs(upgraded).map(graph => graph.name), [batchNames[batchSurvivor]]);
+    assert.deepEqual(upgraded.extensions!.installed[0].resources.map(resource => resource.id), [batchSurvivor]);
+    const removed = expectCandidate(planExtension(installed, batchRemove));
+    assert.deepEqual({ ...removed, schemaVersion: work.schemaVersion }, work);
+    assert.deepEqual(installed, before);
+  }
+});
+
+test('mutual output contracts do not pin either blueprint when the entire cycle leaves', () => {
+  const source = batchSource('1.0.0', [batchCaller, batchCallee], { [batchCaller]: batchCallee, [batchCallee]: batchCaller }, 'waitTask');
+  const work = createProject(), installed = expectCandidate(install(work, source));
+  assert.deepEqual(errors(installed), errors(work));
+  assert.deepEqual(projectGraphs(expectCandidate(planExtension(installed, batchRemove))), []);
+  const upgraded = expectCandidate(install(installed, batchSource('2.0.0', [batchSurvivor])));
+  assert.deepEqual(projectGraphs(upgraded).map(graph => graph.name), [batchNames[batchSurvivor]]);
+});
+
+test('a previously installed internal call cycle can be removed or upgraded away', () => {
+  const source = batchSource('1.0.0', [batchCaller, batchCallee], { [batchCaller]: batchCallee });
+  const installed = expectCandidate(install(createProject(), source));
+  const record = installed.extensions!.installed[0], helper = projectGraphs(installed).find(graph => graph.id === record.idMap[batchCallee])!;
+  const call = blueprintNodeDefaults('callFunction');
+  call.properties.graphId = record.idMap[batchCaller];
+  helper.nodes.push(call);
+  helper.links.push({ id: 'legacy_recursion', fromNodeId: helper.nodes[0].id, fromPinId: 'exec', toNodeId: call.id, toPinId: 'exec_in' });
+  synchronizeBlueprintSignatures(installed);
+  const savedBaseline = record.resources.find(resource => resource.id === batchCallee);
+  assert.ok(savedBaseline?.kind === 'blueprint');
+  savedBaseline.baseline = structuredClone(projectGraphs(installed).find(graph => graph.id === helper.id)!);
+  assert.equal(projectSchema.safeParse(installed).success, true);
+  assert.match(errors(installed).join(), /存在循环调用/);
+
+  const removed = expectCandidate(planExtension(installed, batchRemove));
+  const upgraded = expectCandidate(install(installed, batchSource('2.0.0', [batchSurvivor])));
+  assert.deepEqual(projectGraphs(removed), []);
+  assert.deepEqual(projectGraphs(upgraded).map(graph => graph.name), [batchNames[batchSurvivor]]);
+  assert.deepEqual(errors(removed), []);
+  assert.deepEqual(errors(upgraded), []);
+});
+
+test('replacing a caller can remove its old dependency, but a retained local edit still blocks the batch', () => {
+  const source = batchSource('1.0.0', [batchCallee, batchCaller], { [batchCaller]: batchCallee });
+  const update = batchSource('2.0.0', [batchCaller]);
+  const installed = expectCandidate(install(createProject(), source)), ids = installed.extensions!.installed[0].idMap;
+  const onlyCaller = (project: Project) => assert.deepEqual(projectGraphs(project).map(graph => graph.id), [ids[batchCaller]]);
+  onlyCaller(expectCandidate(install(installed, update)));
+  installed.blueprints.find(graph => graph.id === ids[batchCaller])!.nodes[0].x += 32;
+  const before = structuredClone(installed), refused = install(installed, update);
+  assert.equal(refused.canApply, false);
+  assert.equal(refused.candidate, undefined);
+  assert.match(refused.problems.join(), /蓝图仍被“扩展调用方甲/);
+  assert.deepEqual(installed, before);
+  onlyCaller(expectCandidate(install(installed, update, { useIncoming: [batchCaller] })));
+});
+
+test('the caller and callee of an internally changed signature can be upgraded together', () => {
+  const references = { [batchCaller]: batchCallee } as const, order = [batchCaller, batchCallee] satisfies BatchGraphId[];
+  const installed = expectCandidate(install(createProject(), batchSource('1.0.0', order, references)));
+  const update = batchSource('2.0.0', [...order].reverse(), references);
+  projectGraphs(update.project).find(graph => graph.id === batchCallee)!.exposedInputs.push(numberInput('factor', '倍率', 1));
+  synchronizeBlueprintSignatures(update.project);
+  const refreshed = packageSource(batchPackageId, '2.0.0', update.project, update.manifest.provides);
+  const candidate = expectCandidate(install(installed, refreshed));
+  const caller = projectGraphs(candidate).find(graph => graph.name === batchNames[batchCaller])!;
+  assert.ok(caller.nodes.find(node => node.type === 'callFunction')?.pins.some(pin => pin.id === 'arg_factor' && pin.defaultValue === 1));
+  const callee = projectGraphs(installed).find(graph => graph.name === batchNames[batchCallee])!;
+  graphOf(installed, 'outside_call', '作品自己的蓝图', [{ id: 'outside_entry', type: 'event' }, { id: 'outside_call_node', type: 'callFunction', properties: { graphId: callee.id } }],
+    [['outside_entry', 'exec', 'outside_call_node', 'exec_in']]);
+  const refused = install(installed, refreshed);
+  assert.equal(refused.canApply, false);
+  assert.match(refused.problems.join(), /蓝图仍被“作品自己的蓝图/);
+});
+
+test('retained outside callers in blueprints or text drafts block both batch operations', () => {
+  const source = batchSource('1.0.0', [batchCaller, batchCallee], { [batchCaller]: batchCallee });
+  const update = batchSource('2.0.0', [batchSurvivor]);
+  const installed = expectCandidate(install(createProject(), source)), id = installed.extensions!.installed[0].idMap[batchCallee], name = batchNames[batchCallee];
+  for (const kind of ['blueprint', 'command', 'draft-name', 'draft-id'] as const) {
+    const work = structuredClone(installed);
+    if (kind === 'blueprint' || kind === 'command') graphOf(work, 'outside_caller', '作品保留的调用方', [{ id: 'outside_start', type: 'event' },
+      kind === 'blueprint' ? { id: 'outside_reference', type: 'callFunction', properties: { graphId: id } } : { id: 'outside_reference', type: 'sceneAction', properties: { command: '@' + name } },
+    ], [['outside_start', 'exec', 'outside_reference', 'exec_in']]);
+    else {
+      work.scriptText = { format: 'vns-text-1', content: `# 段落：草稿\n@${kind === 'draft-name' ? name : `${name}【${id}】`}\n旁白：继续` };
+      const draft = applyTextScript(work, work.scriptText.content);
+      assert.deepEqual(draft.issues, [], kind);
+      assert.ok(draft.project.nodes.some(node => node.kind === 'passage' && node.lines.some(line => line.actions.some(action => action.kind === 'blueprint' && action.blueprintId === id))), kind);
+    }
+    const before = structuredClone(work);
+    for (const refused of [planExtension(work, batchRemove), install(work, update)]) {
+      assert.equal(refused.canApply, false, kind);
+      assert.equal(refused.candidate, undefined, kind);
+      assert.match(refused.problems.join(), /蓝图仍被/, kind);
+    }
+    assert.deepEqual(work, before, kind);
+  }
 });
 
 test('detaching an adopted page preserves its content as project data and records attribution', () => {

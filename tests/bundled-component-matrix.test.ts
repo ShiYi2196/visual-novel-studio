@@ -6,7 +6,7 @@ import test, { type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { presenterInstance, skins, templates } from '../scripts/lib/bundled-components-fixture';
 import { extensionFixtureDirectory, retiredExtensionFixturesRoot } from '../scripts/lib/retired-extension-fixtures';
-import { isRetiredTemplateFixture, retiredTemplateFixtures, retiredTemplateFixturesRoot, stageRetiredLocalTemplate, templateFixtureDirectory } from '../scripts/lib/retired-template-fixtures';
+import { retiredTemplateFixtures, retiredTemplateFixturesRoot, templateFixtureDirectory } from '../scripts/lib/retired-template-fixtures';
 import { extensionCoverFile, extensionCoverPath } from '../src/core/extension-cover';
 import { packageContents, type PackageResource } from '../src/core/extension-package';
 import type { ExtensionPageContent } from '../src/core/extension-state';
@@ -22,7 +22,7 @@ import { uiPrefabProblems } from '../src/core/ui-prefab';
 import { exportExtension } from '../src/desktop/extension-export';
 import { ExtensionLibrary, extensionManifestFile, readExtensionFolder } from '../src/desktop/extension-library';
 import { loadProject, parseProject, PROJECT_FILENAME, saveProject } from '../src/desktop/project-store';
-import { TemplateLibrary } from '../src/desktop/template-library';
+import { retiredBundledTemplateIds, TemplateLibrary } from '../src/desktop/template-library';
 import { compileProject } from '../src/runtime/compiler';
 import { adopt, control, expectCandidate, install, sha256 } from './helpers/extension-packages';
 
@@ -232,7 +232,7 @@ test('兼容矩阵分别覆盖随附模板、玩法库及退役模板和界面�
     .filter(entry => entry.isDirectory()).map(entry => entry.name).sort();
   assert.deepEqual(await folders(path.join(resources, 'templates')), ['aihong', 'studio-martial-growth']);
   assert.deepEqual(await folders(retiredTemplateFixturesRoot(root)), [...retiredTemplateFixtures].sort());
-  assert.deepEqual((await new TemplateLibrary(path.join(dir, 'templates'), path.join(resources, 'templates')).list()).map(item => item.id), ['builtin:studio-martial-growth']);
+  assert.deepEqual((await new TemplateLibrary(path.join(dir, 'templates'), path.join(resources, 'templates')).list()).map(item => item.id), ['aihong']);
   assert.deepEqual((await folders(path.join(resources, 'extensions'))).filter(name => name !== 'studio.aihong-interface-layout'), bundledEditions.map(folderName).sort());
   assert.deepEqual(await folders(retiredExtensionFixturesRoot(root)), retiredEditions.map(folderName).sort());
   const library = new ExtensionLibrary(path.join(dir, 'cache'), path.join(resources, 'extensions'));
@@ -246,9 +246,9 @@ for (const id of templates) test(`模板样本 ${id} 的有效页面、组件定
   inspectUi(source.project);
   compiled(source.project);
   const library = new TemplateLibrary(path.join(dir, 'library'), path.join(resources, 'templates'));
-  if (isRetiredTemplateFixture(id)) {
+  if (retiredBundledTemplateIds.has(id)) {
     assert.ok(!(await library.list()).some(entry => entry.id === `builtin:${id}`));
-    await stageRetiredLocalTemplate(root, library.root, id);
+    await fs.cp(templateFixtureDirectory(root, id), path.join(library.root, `builtin-${id}`), { recursive: true, errorOnExist: true, force: false });
     const savedTemplate = (await library.list()).find(entry => entry.id === `builtin:${id}`);
     assert.ok(savedTemplate?.available && savedTemplate.customized && !savedTemplate.builtin);
   }

@@ -127,8 +127,9 @@ export function canInterleaveTimeline(project:Project,graph:BlueprintGraph):bool
  return canLaunchTimeline(project,graph)||!!interleaveTimeline(project,probe);
 }
 export function interleaveProjectTimelines(project:Project,onUnsupported?:(graph:BlueprintGraph,message:string,nodeId?:string)=>void,prepareGraphIds?:ReadonlySet<string>):Project {
+ if (prepareGraphIds?.size === 0) return project;
  // Apply track order to a private playback copy, keeping authored fields and links intact.
- const layerPlans = timelineLayerPlans(project);
+ const layerPlans = timelineLayerPlans(project, prepareGraphIds);
  project = withProjectGraphs({ ...project }, projectGraphs(project).map(graph => {
   if (!graph.timeline || prepareGraphIds && !prepareGraphIds.has(graph.id)) return graph;
   const nodes = graph.nodes.map(node => {

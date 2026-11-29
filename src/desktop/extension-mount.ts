@@ -82,7 +82,7 @@ async function readDevelopmentSource(projectFile: string, packageId: string, wri
   const hashes: Record<string, string> = {}, written = new Set<string>();
   let total = 0;
   for (const { asset, file } of extensionSourceFiles(draft.contents)) {
-    const bytes = await readExtensionAssetFile(path.dirname(projectFile), asset, file);
+    const bytes = await readExtensionAssetFile(path.dirname(projectFile), asset, file, project);
     const hash = digest(bytes), relative = file.replaceAll('\\', '/');
     hashes[relative] = hash;
     const destination = `assets/${hash}${path.extname(file).toLowerCase()}`;

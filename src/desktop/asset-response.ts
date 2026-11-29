@@ -2,6 +2,7 @@ import { promises as fs } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import path from 'node:path';
+import type { NetworkFile } from './network-file-reader';
 
 function contentType(header: Buffer, file: string): string {
   if (header.subarray(0, 4).equals(Buffer.from([0, 1, 0, 0]))) return 'font/ttf';
@@ -22,13 +23,19 @@ function contentType(header: Buffer, file: string): string {
   return 'application/octet-stream';
 }
 
-export async function assetResponse(file: string, request: Request): Promise<Response> {
+type AssetReadGuard = (read: (active: AbortSignal) => Promise<number>, signal: AbortSignal) => Promise<number>;
+
+export async function assetResponse(file: string, request: Request, signal: AbortSignal = request.signal): Promise<Response> {
+  signal.throwIfAborted();
   const handle = await fs.open(file, 'r');
   try {
+    signal.throwIfAborted();
     const stat = await handle.stat();
+    signal.throwIfAborted();
     if (!stat.isFile()) throw new Error('The asset is not a file.');
     const header = Buffer.alloc(Math.min(64, stat.size));
     await handle.read(header, 0, header.length, 0);
+    signal.throwIfAborted();
     const headers = new Headers({
       'Content-Type': contentType(header, file),
       'Accept-Ranges': 'bytes',
@@ -58,7 +65,7 @@ export async function assetResponse(file: string, request: Request): Promise<Res
       return new Response(null, { status: range ? 206 : 200, headers });
     }
     // FileHandle's stream closes the descriptor when playback completes or cancels.
-    const body = Readable.toWeb(handle.createReadStream({ start, end, autoClose: true })) as ReadableStream<Uint8Array>;
+    const body = Readable.toWeb(handle.createReadStream({ start, end, autoClose: true, signal: request.signal })) as ReadableStream<Uint8Array>;
     return new Response(body, { status: range ? 206 : 200, headers });
   } catch (error) {
     await handle.close();
@@ -94,25 +101,35 @@ function previewResponseHeaders(header: Buffer, file: string, size: number, requ
   return { headers, status: range ? 206 : 200, start, end };
 }
 
-function checkedAssetStream(asset: CheckedAsset, start: number, end: number, signal: AbortSignal) {
+type ChunkSource = { close(): Promise<void>; readAt(bytes: Buffer, offset: number, active: AbortSignal): Promise<number> };
+function checkedAssetStream(source: ChunkSource, start: number, end: number, signal: AbortSignal, guardRead?: AssetReadGuard) {
   let position = start;
   let closing: Promise<void> | undefined;
   let abort: () => void;
+  const cancelled = new AbortController(), active = AbortSignal.any([signal, cancelled.signal]);
   const close = () => {
     signal.removeEventListener('abort', abort);
-    return closing ??= asset.handle.close();
+    cancelled.abort();
+    return closing ??= source.close();
   };
   return new ReadableStream<Uint8Array>({
     start(controller) {
       abort = () => { controller.error(signal.reason); void close().catch(() => undefined); };
       signal.addEventListener('abort', abort, { once: true });
+      if (signal.aborted) abort();
     },
     async pull(controller) {
       try {
+        active.throwIfAborted();
         const bytes = Buffer.allocUnsafe(Math.min(256 * 1024, end - position + 1));
-        const { bytesRead } = await asset.handle.read(bytes, 0, bytes.length, position);
+        const read = async (current: AbortSignal) => {
+          current.throwIfAborted();
+          const bytesRead = await source.readAt(bytes, position, current);
+          current.throwIfAborted();
+          return bytesRead;
+        };
+        const bytesRead = guardRead ? await guardRead(read, active) : await read(active);
         if (!bytesRead) throw new Error('扩展预览素材在播放时已改变。');
-        await asset.verify();
         signal.throwIfAborted();
         if (closing) return;
         position += bytesRead;
@@ -140,11 +157,24 @@ export async function checkedAssetResponse(asset: CheckedAsset, request: Request
       await asset.handle.close();
       return new Response(null, { status, headers });
     }
-    return new Response(checkedAssetStream(asset, start, end, request.signal), { status, headers });
+    return new Response(checkedAssetStream({ close: () => asset.handle.close(), readAt: async (bytes, offset, signal) => {
+      const { bytesRead } = await asset.handle.read(bytes, 0, bytes.length, offset); signal.throwIfAborted(); await asset.verify(); return bytesRead;
+    } }, start, end, request.signal), { status, headers });
   } catch (error) {
     await asset.handle.close();
     throw error;
   }
+}
+
+export async function networkAssetResponse(source: NetworkFile, request: Request, signal: AbortSignal, guardRead: AssetReadGuard): Promise<Response> {
+  try {
+    const header = await source.read(0, Math.min(64, source.size), signal);
+    signal.throwIfAborted();
+    const { headers, status, start, end } = previewResponseHeaders(header, source.real, source.size, request);
+    if (status === 416 || request.method === 'HEAD' || !source.size) { await source.close(); return new Response(null, { status, headers }); }
+    const body = checkedAssetStream({ close: source.close, readAt: async (bytes, offset, active) => (await source.read(offset, bytes.length, active)).copy(bytes) }, start, end, request.signal, guardRead);
+    return new Response(body, { status, headers });
+  } catch (error) { await source.close(); throw error; }
 }
 
 export function assetBufferResponse(bytes: Buffer, file: string, request: Request): Response {

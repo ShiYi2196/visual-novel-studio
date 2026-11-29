@@ -103,8 +103,10 @@
         "filter": [
           "templates/**",
           "!templates/aihong/**",
+          "!templates/hungry-lamb/**",
           "!templates/studio-neutral/**",
           "!templates/studio-wayfarer/**",
+          "!templates/studio-martial-growth/**",
           "extensions/**",
           "!extensions/**/local.aihong-*/**",
           "!extensions/**/local.hungry-lamb-*/**",
@@ -147,6 +149,7 @@
           "resource-workspace.md",
           "flow-layout-click-sounds.md",
           "ui-presentation.md",
+          "ui-components-authoring.md",
           "player-settings.md",
           "game-export.md",
           "spine-authoring.md",
@@ -154,7 +157,7 @@
           "ai-assistant.md",
           "aihong-story-sample.md",
           "project-extensions.md",
-          "hungry-lamb-interface.md",
+          "hungry-lamb-authoring.md",
           "game-preset-authoring.md",
           "character-motion-authoring-2026-11-27.md",
           "music-tracks-2026-11-27.md"

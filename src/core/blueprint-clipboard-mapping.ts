@@ -1,4 +1,5 @@
 import type { BlueprintFragment } from './blueprint-clipboard';
+import { reviewBlueprintComponentReferences } from './blueprint-clipboard-component-references';
 import { blueprintFragmentWarnings } from './blueprint-clipboard-references';
 import { blueprintStatePageId, blueprintStateScopes, blueprintStateVariables, type BlueprintStateScope } from './blueprint-state';
 import { parameterSuits } from './game-data';
@@ -106,9 +107,10 @@ export function reviewBlueprintFragmentPaste(project: Project, graph: BlueprintG
   const mapped = mapBlueprintFragmentVariables(project, graph, fragment, choices, groups);
   const grouped = new Set(groups.flatMap(group => group.nodeIds));
   const mappedPages = new Set(groups.filter(group => group.scope === 'page' && choices.has(group.key)).flatMap(group => group.nodeIds));
-  const warnings = blueprintFragmentWarnings(project, graph, mapped, { grouped, mappedPages });
+  const componentReview = reviewBlueprintComponentReferences(project, graph, mapped);
+  const warnings = blueprintFragmentWarnings(project, graph, mapped, { grouped, mappedPages }, componentReview);
   for (const group of groups) if (group.accessProblem && !choices.has(group.key)) warnings.push(`变量「${group.name}」保留原引用：${group.accessProblem}`);
   const reviewKey = JSON.stringify([warnings, groups.map(group => [group.key, group.currentLabel, group.needsReview, group.problem,
-    choices.get(group.key), choices.has(group.key) ? group.options.find(option => option.value === choices.get(group.key))?.label : null])]);
-  return { fragment: mapped, groups, warnings, needsReview: !!warnings.length || groups.some(group => group.needsReview), reviewKey };
+    choices.get(group.key), choices.has(group.key) ? group.options.find(option => option.value === choices.get(group.key))?.label : null]), componentReview.references]);
+  return { fragment: mapped, groups, warnings, conflicts: componentReview.conflicts, needsReview: !!warnings.length || groups.some(group => group.needsReview), reviewKey };
 }

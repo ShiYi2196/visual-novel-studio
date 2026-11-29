@@ -1,6 +1,7 @@
 import { commandSignature } from './command-parameters';
 import { argumentTokens, bindArguments } from './text-arguments';
 import { textHeading, type TextHeadingKind } from './text-headings';
+import { choiceFields, type ChoiceHints } from './text-choice';
 import { parameterOperandRanges } from './parameter-references';
 
 export interface TextReferenceSpan {
@@ -16,7 +17,7 @@ const definitions = new Set(['效果定义']);
 const references = new Set(['入口', '调用', '实例', '场景基础', '场景模板', '场景蓝图', '界面实例', 'ui实例', '复用节点', '节点实例', '互动实例', '小游戏实例', '背景', '切换背景', '背景音乐', '音乐', '播放音乐', '音效', '播放音效', '配音', '效果', '蓝图', '通用蓝图', '隐藏', '隐藏角色', '章节背景', '章节题图', '章节音效']);
 
 /** Recognize reference fields, never bracketed text in dialogue or UI labels. */
-export function textReferenceSpans(line: string): TextReferenceSpan[] {
+export function textReferenceSpans(line: string, choiceHints?: ChoiceHints): TextReferenceSpan[] {
   const spans: TextReferenceSpan[] = [];
   const field = (from: number, to: number, keepNameEdits = false, heading?: TextHeadingKind) => {
     while (from < to && /\s/.test(line[from])) from++;
@@ -48,7 +49,7 @@ export function textReferenceSpans(line: string): TextReferenceSpan[] {
   if (name === '动作') {
     const prefix = /^[@／/]/.test(value) ? '' : '@';
     const offset = start - prefix.length;
-    return textReferenceSpans(prefix + value).map(span => ({ ...span, from: span.from + offset, to: span.to + offset, nameFrom: span.nameFrom + offset, nameTo: span.nameTo + offset }));
+    return textReferenceSpans(prefix + value, choiceHints).map(span => ({ ...span, from: span.from + offset, to: span.to + offset, nameFrom: span.nameFrom + offset, nameTo: span.nameTo + offset }));
   }
   if (name === '演出实例') {
     const snapshot = value.match(/\s+使用【[a-z][a-z0-9_]{0,63}】\s*$/);
@@ -67,8 +68,8 @@ export function textReferenceSpans(line: string): TextReferenceSpan[] {
       field(start + token.valueStart, start + token.end);
     }
   } else if (name === '选项') {
-    const arrow = value.match(/->|→|前往/);
-    if (arrow?.index !== undefined) field(start + arrow.index + arrow[0].length, line.length);
+    const { targetStart } = choiceFields(value, choiceHints);
+    if (targetStart !== undefined) field(start + targetStart, line.length);
   } else if (['设置', '变量', '如果', '条件'].includes(name)) {
     for (const operand of parameterOperandRanges(line)) if (operand.format === 'reference') field(operand.from, operand.to);
   } else if (definitions.has(name)) field(start, line.length, true);

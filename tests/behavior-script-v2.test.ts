@@ -256,9 +256,9 @@ test('host guards reject async checks and JSON-unstable values before returning 
   assert.throws(() => evaluateBehaviorScriptTransaction(pure, {}, { step: (() => Promise.resolve(true)) as unknown as () => boolean }), /执行预算/);
   assert.throws(() => evaluateBehaviorScriptTransaction(pure, {}, { validateJournal: async () => {} }), /必须同步/);
   const layout = compileBehaviorScript('function layout(value: uiTransform): uiTransform { return value; }', { version: 2 });
-  assert.throws(() => evaluateBehaviorScriptTransaction(layout, { value: { x: undefined } }), /无效值/);
+  assert.throws(() => evaluateBehaviorScriptTransaction(layout, { value: { x: undefined } }), /输入“value”需要有效的 uiTransform/);
   const list = compileBehaviorScript('function list(value: list): list { return value; }', { version: 2 });
-  assert.throws(() => evaluateBehaviorScriptTransaction(list, { value: new Array(1) }), /无效值/);
+  assert.throws(() => evaluateBehaviorScriptTransaction(list, { value: new Array(1) }), /输入“value”需要有效的 list/);
 });
 
 test('void message callbacks serialize as an absent payload and null is never a typed payload', () => {

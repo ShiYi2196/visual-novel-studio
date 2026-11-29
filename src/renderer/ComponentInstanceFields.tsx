@@ -1,7 +1,7 @@
 import type { BlueprintGraph, BlueprintPin, Project, UiComponent } from '../core/model';
 import type { UiScriptBehavior, UiScriptInput } from '../core/behavior-script-schema';
 import { componentBlueprintEventNames } from '../core/component-v2-blueprint';
-import { componentDefinitionV2, componentFieldForPin, componentFieldPinType, componentFieldVisible, componentReferenceValueProblem, uiComponentArguments, uiComponentEvents } from '../core/component-v2-contract';
+import { componentDefinitionV2, componentFieldForPin, componentFieldPinType, componentFieldVisible, componentInputDefault, componentReferenceValueProblem, uiComponentArguments, uiComponentEvents } from '../core/component-v2-contract';
 import type { ComponentEvent, ComponentField, ComponentValue } from '../core/component-v2-schema';
 import { parameterSuits } from '../core/game-data';
 import { uiControlValueType } from '../core/ui-control-events';
@@ -84,7 +84,7 @@ function ComponentInstanceInput(props: Props & { pin: BlueprintPin; field: Compo
     : valueType === 'asset' ? project.assets.filter(asset => !field.assetKind || field.assetKind === asset.kind).map(asset => ({ id: asset.id, name: asset.name }))
     : targets.map(({ component, label }) => ({ id: component.id, name: label }));
   const initial = componentFieldInitialValue(field) ?? choices[0]?.id ?? (field.type === 'asset' ? project.assets.find(asset => !field.assetKind || asset.kind === field.assetKind)?.id : undefined);
-  const fallback = field.defaultValue ?? pin.defaultValue;
+  const fallback = componentInputDefault(graph, pin, field);
   const value = decodeFixed(stored);
   const source = !stored ? 'default' : stored.source === 'constant' ? 'fixed' : stored.source;
   const relevant = (kind: PayloadSource) => events.filter(event => eventProvides(props, event, kind, field));
@@ -126,7 +126,7 @@ function ComponentInstanceInput(props: Props & { pin: BlueprintPin; field: Compo
     {stored?.source === 'variable' && <Field label={`${name} 作品变量`}><select aria-label={`${name} 作品变量`} value={stored.variableId} onChange={event => set({ source: 'variable', variableId: event.currentTarget.value, access: field.access ?? 'read' })}>{!choices.some(choice => choice.id === stored.variableId) && <option value={stored.variableId} disabled>原变量不适用</option>}{choices.map(choice => <option key={choice.id} value={choice.id}>{choice.name}</option>)}</select></Field>}
     {(stored?.source === 'object' || stored?.source === 'component') && <Field label={`${name} 引用`}><select aria-label={`${name} 引用`} value={stored.source === 'object' ? stored.objectId : stored.componentId} onChange={event => set(stored.source === 'object' ? { source: 'object', objectId: event.currentTarget.value } : { source: 'component', componentId: event.currentTarget.value })}>{!choices.some(choice => choice.id === (stored.source === 'object' ? stored.objectId : stored.componentId)) && <option value={stored.source === 'object' ? stored.objectId : stored.componentId} disabled>原引用已失效</option>}{choices.map(choice => <option key={choice.id} value={choice.id}>{choice.name}</option>)}</select></Field>}
     {stored?.source === 'list' && <ComponentFieldValueEditor project={project} field={field} label={`${name} 列表`} value={stored.values} choices={choices} onChange={next => set(Array.isArray(next) ? { source: 'list', itemType: field.itemType ?? 'string', values: next, ...(field.itemType === 'variable' ? { access: field.access ?? 'read' } : {}) } : undefined)} />}
-    {unavailable && <small role="status">{pin.required ? '并非每个事件都提供同类型数据；必填字段请改用固定值或其他来源。' : '没有同类型数据的事件会沿用字段默认值；如未设置默认值则留空。'}</small>}
+    {unavailable && <small role="status">{pin.required ? '并非每个事件都提供同类型数据；必填字段请改用固定值或其他来源。' : '没有同类型数据时沿用字段默认值；未设默认时使用类型默认值，引用留空。'}</small>}
     {context.routeProblems.filter(item => item.ownerId === host.id && item.behavior?.behaviorId === instance.id && item.behavior.pinId === pin.id).map(problem => <small key={problem.message} role="status" className="ui-inspector-notice">{problem.message}</small>)}
   </div>;
 }

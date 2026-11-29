@@ -2,6 +2,7 @@ import { projectGraphs } from './project-resources';
 import type { TextSourceLocation } from './text-script';
 import { textReferenceSpans, type TextReferenceSpan } from './text-references';
 import { textHeading, type TextHeadingKind } from './text-headings';
+import { choiceFieldText, projectChoiceHints, type ChoiceHints } from './text-choice';
 import type { Project } from './model';
 import { blueprintCallName } from './blueprint-names';
 
@@ -10,11 +11,12 @@ interface DialogueAnchor { text: string; start: number; end: number }
 interface PerformanceAnchor extends DialogueAnchor { after?: boolean }
 export interface PerformanceFold { sourceLine: number; targetLine: number; after?: boolean }
 export interface TextSourceRange { start: number; end: number }
-export interface TextDocumentOptions { performances?: PerformanceFold[]; range?: TextSourceRange }
+export interface TextFoldRange extends TextSourceRange { key: string; visibleHeading: number; visibleStart: number }
+export interface TextDocumentOptions { performances?: PerformanceFold[]; range?: TextSourceRange; choiceHints?: ChoiceHints }
 interface ReferenceAnchor { text: string; at: number; start: number; end: number; keepNameEdits: boolean; heading?: TextHeadingKind }
 interface ProjectedLine { rawStart: number; start: number; hidden: boolean; performance?: boolean; spans: TextReferenceSpan[] }
 export interface TextDocument {
-  folding?: { document: TextDocument; ranges: { start: number; end: number }[] };
+  folding?: { document: TextDocument; ranges: TextFoldRange[] };
   source: string;
   text: string;
   sourceLines: number[];
@@ -42,6 +44,24 @@ function lineNumberAt(starts: number[], offset: number) {
   return Math.max(1, low);
 }
 
+const visibleStarts = new WeakMap<TextDocument, number[]>();
+const caretLines = new WeakMap<TextDocument, ProjectedLine[]>();
+
+function visibleStartsOf(document: TextDocument) {
+  let starts = visibleStarts.get(document);
+  if (!starts) { starts = lineStarts(document.text); visibleStarts.set(document, starts); }
+  return starts;
+}
+
+export function visibleLineNumberAt(document: TextDocument, offset: number) {
+  return lineNumberAt(visibleStartsOf(document), offset);
+}
+
+export function visibleLineRange(document: TextDocument, line: number): TextSourceRange {
+  const starts = visibleStartsOf(document), index = Math.max(0, Math.min(starts.length - 1, line - 1));
+  return { start: starts[index], end: index + 1 < starts.length ? starts[index + 1] - 1 : document.text.length };
+}
+
 function wrapRangeDocument(source: string, start: number, end: number, firstLine: number, inner: TextDocument): TextDocument {
   const starts = lineStarts(source);
   const projection = starts.map((rawStart, index): ProjectedLine => {
@@ -66,6 +86,7 @@ export function textDocument(source: string, sourceMap: TextSourceLocation[] = [
     const lastLine = Math.max(firstLine, lineNumberAt(starts, Math.max(start, end - 1)));
     const included = (line: number) => line >= firstLine && line <= lastLine;
     const inner = textDocument(source.slice(start, end), sourceMap.filter(item => included(item.sourceLine)).map(item => ({ ...item, sourceLine: item.sourceLine - firstLine + 1 })), {
+      choiceHints: options.choiceHints,
       performances: options.performances?.filter(fold => included(fold.sourceLine) && included(fold.targetLine)).map(fold => ({ ...fold, sourceLine: fold.sourceLine - firstLine + 1, targetLine: fold.targetLine - firstLine + 1 })),
     });
     return wrapRangeDocument(source, start, end, firstLine, inner);
@@ -100,7 +121,7 @@ export function textDocument(source: string, sourceMap: TextSourceLocation[] = [
     starts.push(offset);
     sourceLines.push(visible.length + 1);
     const hidden = !!markerIds[index] || folds.has(index);
-    const spans = hidden ? [] : textReferenceSpans(line);
+    const spans = hidden ? [] : textReferenceSpans(line, options.choiceHints);
     projection.push({ rawStart: rawOffset, start: offset, hidden, performance: folds.has(index) || undefined, spans });
     rawOffset += line.length + (separators[index]?.[0].length ?? 0);
     if (hidden) return;
@@ -149,16 +170,24 @@ export function textDocumentContainsLine(document: TextDocument, sourceLine: num
 }
 
 /** Resolve a caret on the editable surface to the corresponding stored line. */
-export function sourceTextOffset(document: TextDocument, offset: number): number {
-  if (document.folding) return sourceTextOffset(document.folding.document, unfoldedTextOffset(document.folding.ranges, offset));
-  if (document.scope) return document.scope.start + sourceTextOffset(document.scope.inner, offset);
+export function sourceTextOffset(document: TextDocument, offset: number, affinity: 'left' | 'right' = 'right'): number {
+  if (document.folding) return sourceTextOffset(document.folding.document, unfoldedTextOffset(document.folding.ranges, offset, affinity), affinity);
+  if (document.scope) return document.scope.start + sourceTextOffset(document.scope.inner, offset, affinity);
   const at = Math.max(0, Math.min(offset, document.text.length));
-  let line: ProjectedLine | undefined;
-  for (const candidate of document.projection) if (!candidate.hidden && candidate.start <= at) line = candidate;
+  let lines = caretLines.get(document);
+  if (!lines) { lines = document.projection.filter(candidate => !candidate.hidden); caretLines.set(document, lines); }
+  let low = 0, high = lines.length;
+  while (low < high) { const middle = (low + high) >>> 1; if (lines[middle].start <= at) low = middle + 1; else high = middle; }
+  const line = lines[low - 1];
   if (!line) return 0;
   let column = at - line.start;
   for (const span of line.spans) if (column >= span.from) column += span.to - span.from;
   return Math.min(document.source.length, line.rawStart + column);
+}
+
+export function sourceTextSelection(document: TextDocument, selection: TextSourceRange): TextSourceRange {
+  const start = sourceTextOffset(document, selection.start);
+  return { start, end: selection.start === selection.end ? start : sourceTextOffset(document, selection.end, 'left') };
 }
 
 export function visibleTextOffset(document: TextDocument, rawOffset: number): number {
@@ -171,14 +200,28 @@ export function visibleTextOffset(document: TextDocument, rawOffset: number): nu
   return Math.min(document.text.length, line.start + (line.hidden ? 0 : column - line.spans.reduce((count, span) => count + Math.max(0, Math.min(column, span.to) - span.from), 0)));
 }
 
-export function foldedTextOffset(ranges: { start: number; end: number }[], offset: number): number {
-  return offset - ranges.reduce((removed, range) => removed + Math.max(0, Math.min(offset, range.end) - range.start), 0);
+function precedingFold(ranges: TextFoldRange[], offset: number, key: 'start' | 'visibleStart', affinity: 'left' | 'right' = 'right') {
+  let low = 0, high = ranges.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1, position = ranges[middle][key];
+    if (position < offset || position === offset && affinity === 'right') low = middle + 1; else high = middle;
+  }
+  return low - 1;
 }
 
-export function unfoldedTextOffset(ranges: { start: number; end: number }[], offset: number): number {
-  let result = offset;
-  for (const range of ranges) if (result >= range.start) result += range.end - range.start;
-  return result;
+export function textFoldAt(ranges: TextFoldRange[], offset: number) {
+  const range = ranges[precedingFold(ranges, offset, 'start')];
+  return range && offset < range.end ? range : undefined;
+}
+
+export function foldedTextOffset(ranges: TextFoldRange[], offset: number): number {
+  const range = ranges[precedingFold(ranges, offset, 'start')];
+  return range ? range.visibleStart + Math.max(0, offset - range.end) : offset;
+}
+
+export function unfoldedTextOffset(ranges: TextFoldRange[], offset: number, affinity: 'left' | 'right' = 'right'): number {
+  const range = ranges[precedingFold(ranges, offset, 'visibleStart', affinity)];
+  return range ? offset + (range.end - range.visibleStart) : offset;
 }
 
 export function visibleTextLine(document: TextDocument, sourceLine: number): number {
@@ -269,6 +312,7 @@ export function patchTextDocument(document: TextDocument, source: string, edit: 
 
 /** After applying a rename, show the current label at every stable reference. */
 export function refreshTextReferenceNames(project: Project, source: string): string {
+  const choiceHints = { ...projectChoiceHints(project), preserveOptionLabels: true };
   const names = new Map([...project.chapters, ...project.scenes, ...project.nodes, ...project.variables, ...project.assets, ...project.characters, ...project.effects, ...projectGraphs(project), ...projectGraphs(project).flatMap(graph => graph.exposedInputs), ...(project.ui.instances ?? []), ...(project.ui.flowStyles ?? []), ...project.characters.flatMap(character => [...character.expressions, ...(character.features ?? [])])].map(item => [item.id, item.name]));
   const presetNames = new Map(project.gamePresets?.map(preset => [preset.id, preset.name]));
   if (/[@／/]\s*连线过渡\s*[:：]/.test(source)) for (const node of project.nodes) {
@@ -276,7 +320,7 @@ export function refreshTextReferenceNames(project: Project, source: string): str
     if (node.kind === 'interaction') for (const hotspot of node.hotspots) names.set(hotspot.id, hotspot.name);
   }
   return source.split('\n').map(line => {
-    for (const span of textReferenceSpans(line).reverse()) {
+    for (const span of textReferenceSpans(line, choiceHints).reverse()) {
       if (span.from !== span.nameTo) continue;
       const id = line.slice(span.from, span.to).match(/^【([^】]+)】$/)?.[1];
       const graph = id && /^\s*[@／/]\s*$/.test(line.slice(0, span.nameFrom)) ? projectGraphs(project).find(graph => graph.id === id) : undefined;
@@ -286,6 +330,10 @@ export function refreshTextReferenceNames(project: Project, source: string): str
       const name = graph ? blueprintCallName(graph) : id && !portKey ? (presetReference ? presetNames : names).get(id) : undefined;
       if (name) {
         const quote = line[span.nameFrom - 1];
+        if (quote !== '"' && quote !== "'" && /^\s*[@／/]\s*选项\s*[:：]/.test(line)) {
+          line = line.slice(0, span.nameFrom) + choiceFieldText(name + line.slice(span.from, span.to)) + line.slice(span.to);
+          continue;
+        }
         // A renamed transition owner/port may introduce commas or newlines.
         // Quote its whole reference instead of changing the argument count.
         if (quote !== '"' && quote !== "'" && (presetCommand || /^\s*[@／/]\s*连线过渡\s*[:：]/.test(line)) && /[\r\n"'\\，,;；=＝：:\[\]{}]/.test(name)) {
@@ -335,10 +383,22 @@ export function editTextDocument(document: TextDocument, edit: TextEdit): string
 }
 
 /** Return caret mapping as well as source, including newly inserted references. */
-export function applyTextDocumentEdit(document: TextDocument, edit: TextEdit): { source: string; sourceOffset: (offset: number) => number } {
+export function applyTextDocumentEdit(document: TextDocument, edit: TextEdit, selection: TextSourceRange = edit): { source: string; sourceOffset: (offset: number) => number; revealFolds?: string[] } {
   if (document.folding) {
     const { ranges, document: base } = document.folding;
-    const start = unfoldedTextOffset(ranges, edit.start), end = unfoldedTextOffset(ranges, edit.end);
+    const start = unfoldedTextOffset(ranges, edit.start, 'right');
+    let end = edit.start === edit.end ? start : unfoldedTextOffset(ranges, edit.end, 'left');
+    const revealFolds: string[] = [];
+    for (let index = precedingFold(ranges, edit.start, 'visibleStart') + 1; index < ranges.length && ranges[index].visibleStart <= edit.end; index++) {
+      const range = ranges[index];
+      if (selection.start > range.visibleHeading || selection.end < range.visibleStart || edit.start > range.visibleHeading) revealFolds.push(range.key);
+      else if (range.visibleStart === edit.end) end = range.end;
+    }
+    if (revealFolds.length) {
+      const backwards = edit.end === selection.start && selection.start === selection.end;
+      return { source: document.source, revealFolds, sourceOffset: offset => sourceTextOffset(document, offset < edit.start ? offset
+        : offset <= edit.start + edit.text.length ? (backwards ? edit.end : edit.start) : offset + edit.end - edit.start - edit.text.length) };
+    }
     const result = applyTextDocumentEdit(base, { ...edit, start, end });
     const visibleDelta = edit.text.length - (edit.end - edit.start), baseDelta = edit.text.length - (end - start);
     return { source: result.source, sourceOffset: offset => result.sourceOffset(offset <= edit.start ? unfoldedTextOffset(ranges, offset) : offset <= edit.start + edit.text.length ? start + offset - edit.start : unfoldedTextOffset(ranges, offset - visibleDelta) + baseDelta) };

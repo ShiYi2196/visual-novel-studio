@@ -4,7 +4,9 @@ import { assetFiles, projectSchema, type Asset, type Project } from '../core/mod
 import { historyTemplateAssets, legacyTemplateHistory, repairTemplateHistory } from '../core/template-history';
 import { legacyTemplateFlowText, legacyTemplateVoiceArtwork, repairTemplateFlow, restoreTemplateVoiceArtwork, templateFlowFontId, templateVoiceArtworkAssetIds } from '../core/template-repairs';
 import { templateVoiceCollectionComponents } from '../core/template-voice-collection';
-import { assetSourcePath, containedPath, PROJECT_FILENAME } from './project-store';
+import { containedPath, PROJECT_FILENAME } from './project-store';
+import { withProjectAssetFile } from './network-asset-access';
+import { assetSourceInfo, readAssetBytes } from './network-file-reader';
 import { resolveResourcePath } from './resource-paths';
 
 export type LegacyTemplateCompatibilitySources = string | readonly string[];
@@ -53,7 +55,7 @@ async function prepareAsset(id: string, sources: CompatibilitySource[]) {
     const original = source.project.assets.find(asset => asset.id === id && asset.kind === kind);
     if (!original) continue;
     try {
-      const files = await Promise.all(assetFiles(original).map(async relative => ({ relative, contents: await fs.readFile(assetSourcePath(source.directory, original, relative)) })));
+      const files = await Promise.all(assetFiles(original).map(async relative => ({ relative, contents: await withProjectAssetFile(source.project, source.directory, original, relative, (file, signal) => readAssetBytes(file, 256 * 1024 * 1024, signal)) })));
       const { externalPath: _externalPath, externalFiles: _externalFiles, ...asset } = original;
       return { asset, files };
     } catch {}
@@ -119,7 +121,7 @@ export async function repairLegacyTemplateAssets(project: Project, root: string,
     if (!legacyAssetIds.has(asset.id)) continue;
     for (const relative of assetFiles(asset)) {
       try {
-        if ((await fs.stat(assetSourcePath(root, asset, relative))).isFile()) continue;
+        await withProjectAssetFile(project, root, asset, relative, assetSourceInfo); continue;
       } catch {}
       unavailableIds.add(asset.id);
       notices.push(`此旧工程已打开，但旧模板素材文件缺失或不可读：${asset.name}（${relative}）。请补齐原文件；已有素材记录和文件不会被覆盖。`);

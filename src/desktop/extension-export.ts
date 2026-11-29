@@ -7,39 +7,56 @@ import { extensionCoverPath } from '../core/extension-cover';
 import { extensionManifestSchema } from '../core/extension-state';
 import { extensionMediaDigest } from '../core/extension-package';
 import { extensionManifestFile, mediaContentProblem, validExtensionCover } from './extension-library';
-import { assetSourcePath, PROJECT_FILENAME } from './project-store';
+import { PROJECT_FILENAME } from './project-store';
+import { networkShare, withProjectAssetFile, type AssetOwner } from './network-asset-access';
+import { readAssetBytes } from './network-file-reader';
 
 const maxFileBytes = 256 * 1024 * 1024;
 const maxPackageBytes = 2 * 1024 * 1024 * 1024;
 const sha256 = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
 export interface ExtensionExportOptions extends ExtensionBuildOptions { sourceFileDigests?: ReadonlyMap<string, string> }
 
-async function rejectLinkedPath(file: string) {
+async function rejectLinkedPath(file: string, signal?: AbortSignal) {
   const resolved = path.resolve(file), { root } = path.parse(resolved);
   let current = root;
   for (const part of resolved.slice(root.length).split(path.sep).filter(Boolean)) {
+    signal?.throwIfAborted();
     current = path.join(current, part);
     const info = await fs.lstat(current);
     if (info.isSymbolicLink()) throw new Error('素材路径经过了符号链接；请先将素材复制到作品素材文件夹。');
   }
 }
 
-export async function readExtensionAssetFile(projectRoot: string, asset: Asset, relative: string) {
-  const file = assetSourcePath(projectRoot, asset, relative);
-  await rejectLinkedPath(file);
+export function readExtensionAssetFile(projectRoot: string, asset: Asset, relative: string, owner: AssetOwner = { id: '', name: '扩展素材' }) {
+  return withProjectAssetFile(owner, projectRoot, asset, relative, (file, signal) => readExtensionAssetBytes(file, asset, relative, signal));
+}
+
+async function readExtensionAssetBytes(file: string, asset: Asset, relative: string, signal?: AbortSignal) {
+  if (networkShare(file)) {
+    const bytes = await readAssetBytes(file, maxFileBytes, signal), expected = extensionMediaDigest(relative);
+    const problem = mediaContentProblem(relative, bytes);
+    if (!bytes.length || problem || expected && sha256(bytes) !== expected) throw new Error(`素材“${asset.name}”无法通过扩展媒体校验：${problem ?? '内容为空或摘要不符'}`);
+    return bytes;
+  }
+  await rejectLinkedPath(file, signal);
+  signal?.throwIfAborted();
   const handle = await fs.open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
   try {
+    signal?.throwIfAborted();
     const before = await handle.stat();
     if (!before.isFile() || before.size <= 0 || before.size > maxFileBytes) throw new Error(`素材“${asset.name}”为空、过大或不是普通文件。`);
     const bytes = Buffer.allocUnsafe(before.size);
     let offset = 0;
     while (offset < bytes.length) {
-      const { bytesRead } = await handle.read(bytes, offset, bytes.length - offset, offset);
+      signal?.throwIfAborted();
+      const { bytesRead } = await handle.read(bytes, offset, Math.min(bytes.length - offset, 1024 * 1024), offset);
       if (!bytesRead) throw new Error(`读取素材“${asset.name}”时文件已改变。`);
       offset += bytesRead;
     }
+    signal?.throwIfAborted();
     const after = await handle.stat();
     if (after.size !== before.size || after.mtimeMs !== before.mtimeMs || after.ctimeMs !== before.ctimeMs) throw new Error(`读取素材“${asset.name}”时文件已改变。`);
+    signal?.throwIfAborted();
     const named = await fs.lstat(file);
     if (!named.isFile() || named.isSymbolicLink() || named.dev !== before.dev || named.ino !== before.ino) throw new Error(`读取素材“${asset.name}”时文件路径已改变。`);
     const problem = mediaContentProblem(relative, bytes);
@@ -77,7 +94,7 @@ export async function exportExtension(project: Project, projectRoot: string, par
   const hashes: Record<string, string> = {}, contents = new Map<string, Buffer>();
   let total = 0;
   for (const { asset, file } of extensionSourceFiles(draft.contents)) {
-    const bytes = await readExtensionAssetFile(projectRoot, asset, file), digest = sha256(bytes);
+    const bytes = await readExtensionAssetFile(projectRoot, asset, file, project), digest = sha256(bytes);
     const source = file.replaceAll('\\', '/');
     if (options?.sourceFileDigests && options.sourceFileDigests.get(source) !== digest) throw new Error(`来源扩展素材“${asset.name}”未通过清单校验，不会制作新版。`);
     hashes[source] = digest;

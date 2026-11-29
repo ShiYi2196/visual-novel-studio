@@ -55,7 +55,7 @@ test('本机旧模板的目录提示与升级预览只读，版本令牌来自�
   const [item] = await library.list();
   assert.equal(item.id, templateId);
   assert.equal(item.legacyUiCount, 2);
-  assert.ok(item.customized && item.available && !item.builtin);
+  assert.ok(item.customized && item.available && item.builtin);
   const preview = await library.previewUpgrade(templateId);
   assert.equal(preview.id, templateId);
   assert.equal(preview.revision, hash(original));

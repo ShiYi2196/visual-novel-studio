@@ -464,68 +464,135 @@ function projectBehaviorInputs(components: UiComponent[], ids: BundledUiObjectMa
   }
 }
 
+function migrationPropertyFields(node: BlueprintNode) {
+  const definition = node.type === 'setUiProperty' ? blueprintUiPropertyDefinition(node) : undefined;
+  const fields = definition?.rows?.map(row => row.property) ?? [String(node.properties.property ?? (node.type === 'stopUiAnimation' ? 'all' : 'visible'))];
+  return { definition, fields };
+}
+
+function migrationPropertyReceivers(parts: BundledUiObjectIds, node: BlueprintNode, property: ReturnType<typeof migrationPropertyFields>) {
+  if (property.definition?.problems.length) throw new Error(property.definition.problems.join('；'));
+  if (node.type === 'resetUiComponent' || node.type === 'stopUiAnimation' && property.fields.includes('all')) throw new Error('操作涉及整个旧控件，不能只重置拆分后的某一个组件。');
+  const targets = property.fields.map(field => bundledUiPropertyTarget(parts, field));
+  if (new Set(targets.map(target => target.id)).size !== 1) throw new Error('原子属性操作不能无损分配给多个组件。');
+  return targets;
+}
+
+function linkedMigrationLiterals(graph: BlueprintGraph, ids: BundledUiObjectMap, reject?: RejectMigration, protectedGraph = false) {
+  const nodes = new Map(graph.nodes.map(node => [node.id, node]));
+  const fixedTargets = new Map<string, string>(), rewrites = new Map<string, string>();
+  const inputs = new Map<string, typeof graph.links[number]>(), consumers = new Map<string, typeof graph.links>();
+  for (const link of graph.links) {
+    if (link.toPinId === 'componentId' && !inputs.has(link.toNodeId)) inputs.set(link.toNodeId, link);
+    if (link.fromPinId !== 'value') continue;
+    const node = nodes.get(link.fromNodeId);
+    if (node?.type !== 'literal' || typeof node.properties.value !== 'string' || !node.pins.some(pin => pin.id === 'value' && pin.direction === 'output' && pin.dataType === 'component')) continue;
+    const group = consumers.get(node.id);
+    if (group) group.push(link); else consumers.set(node.id, [link]);
+  }
+  for (const [literalId, uses] of consumers) {
+    const literal = nodes.get(literalId)!, id = literal.properties.value as string, parts = ids.get(id);
+    const targetFor = (link: typeof graph.links[number]) => {
+      const node = nodes.get(link.toNodeId);
+      return node && propertyNodes.has(node.type) && inputs.get(node.id) === link ? node : undefined;
+    };
+    for (const link of uses) {
+      const target = targetFor(link);
+      if (target) fixedTargets.set(target.id, id);
+    }
+    if (!parts) continue;
+    try {
+      const receivers = uses.map(link => {
+        const target = targetFor(link);
+        return target ? migrationPropertyReceivers(parts, target, migrationPropertyFields(target))[0].id : id;
+      });
+      const next = receivers[0];
+      if (receivers.some(receiver => receiver !== next)) throw new Error('同一个固定组件值接入了不同的功能，拆分后需要不同的接收端。');
+      if (next === id) continue;
+      if (protectedGraph) throw new Error('固定值属于扩展托管蓝图，不能改写它的引用。');
+      rewrites.set(literalId, next);
+    } catch (error) {
+      if (!reject) throw error;
+      reject(id, `蓝图“${graph.name}”的“${literal.name}”：${migrationMessage(error)}`);
+    }
+  }
+  return { fixedTargets, rewrites };
+}
+
 function migrateGraphReferences(graphs: BlueprintGraph[], ids: BundledUiObjectMap, pageOf: (id: string) => string | undefined, reject?: RejectMigration, protectedGraphs: ReadonlySet<string> = new Set()) {
   let count = 0;
   const definitions = new Map(graphs.map(graph => [graph.id, graph]));
-  for (const graph of graphs) for (const original of graph.nodes) {
-    const propertyNode = propertyNodes.has(original.type);
-    const typedPins = original.pins.filter(pin => pin.dataType === 'component');
-    const keys = new Set(['componentId', ...typedPins.map(pin => pin.id)]);
-    if (propertyNode || original.type.startsWith('event') || original.type === 'uiComponentRoute') keys.add('target');
-    const references = new Set<string>();
-    for (const value of [...Array.from(keys, key => original.properties[key]), ...typedPins.map(pin => pin.defaultValue)]) {
-      if (typeof value === 'string' && ids.has(value)) references.add(value);
-    }
-    const linked = propertyNode && graph.links.some(link => link.toNodeId === original.id && keys.has(link.toPinId));
-    if (linked && reject) {
-      const properties = original.type === 'setUiProperty' ? blueprintUiPropertyDefinition(original).rows?.map(row => row.property) : undefined;
-      for (const [id, parts] of ids) {
-        if (graph.uiPageId && graph.uiPageId !== pageOf(id)) continue;
-        const unsafe = (properties ?? [String(original.properties.property ?? (original.type === 'stopUiAnimation' ? 'all' : 'visible'))]).some(property => {
-          try { return property === 'all' || original.type === 'resetUiComponent' || bundledUiPropertyTarget(parts, property).id !== id; } catch { return true; }
-        });
-        if (unsafe) reject(id, `蓝图“${graph.name}”动态选择属性目标，无法保证拆分后仍指向同一对象。`);
-      }
-    }
-    if (!references.size) continue;
-    const node = structuredClone(original);
-    try {
-      const route = parseUiComponentRouteProperty(original);
-      const properties = propertyNode && node.type === 'setUiProperty' ? blueprintUiPropertyDefinition(original) : undefined;
-      if (properties && properties.problems.length) throw new Error(properties.problems.join('；'));
-      const fields = properties && properties.rows ? properties.rows.map(row => row.property) : [String(original.properties.property ?? (node.type === 'stopUiAnimation' ? 'all' : 'visible'))];
-      let propertyNames: string[] | undefined;
-      const remap = (value: unknown, pinId: string) => {
-        const parts = typeof value === 'string' && ids.get(value);
-        if (!parts) return;
-        if (!propertyNode) return route && pinId === 'target' ? routeReceiver(parts, route) : graphReceiver(parts, node, pinId, definitions);
-        if (node.type === 'resetUiComponent' || node.type === 'stopUiAnimation' && fields.includes('all')) throw new Error('操作涉及整个旧控件，不能只重置拆分后的某一个组件。');
-        const targets = fields.map(field => bundledUiPropertyTarget(parts, field)), names = targets.map(target => target.property);
-        if (new Set(targets.map(target => target.id)).size !== 1 || propertyNames && !sameProjectValue(names, propertyNames)) throw new Error('原子属性操作不能无损分配给多个组件。');
-        propertyNames = names;
-        return targets[0].id;
-      };
-      for (const key of keys) {
-        const target = remap(node.properties[key], key);
-        if (target) node.properties[key] = target;
-      }
-      for (const pin of node.pins.filter(pin => pin.dataType === 'component')) {
-        const target = remap(pin.defaultValue, pin.id);
-        if (target) pin.defaultValue = target;
-      }
-      if (propertyNames && !sameProjectValue(fields, propertyNames)) {
-        const names: string[] = propertyNames;
-        if (!properties || properties.legacy) node.properties.property = names[0];
-        else node.properties.propertyWrites = JSON.stringify(properties.rows!.map((row, index) => ({ ...row, property: names[index] })));
-      }
-      if (!sameProjectValue(node, original)) {
-        if (protectedGraphs.has(graph.id)) throw new Error('节点属于扩展托管蓝图，不能改写它的引用。');
+  for (const graph of graphs) {
+    const { fixedTargets, rewrites } = linkedMigrationLiterals(graph, ids, reject, protectedGraphs.has(graph.id));
+    for (const original of graph.nodes) {
+      const literalReceiver = rewrites.get(original.id);
+      if (literalReceiver) {
         count++;
-        if (!reject) Object.assign(original, node);
+        if (!reject) {
+          const pin = original.pins.find(pin => pin.id === 'value' && pin.direction === 'output');
+          if (pin?.defaultValue !== undefined && pin.defaultValue === original.properties.value) pin.defaultValue = literalReceiver;
+          original.properties.value = literalReceiver;
+        }
+        continue;
       }
-    } catch (error) {
-      if (!reject) throw error;
-      for (const id of references) reject(id, `蓝图“${graph.name}”的“${node.name}”：${migrationMessage(error)}`);
+      const propertyNode = propertyNodes.has(original.type);
+      const typedPins = original.pins.filter(pin => pin.dataType === 'component');
+      const keys = new Set(['componentId', ...typedPins.map(pin => pin.id)]);
+      if (propertyNode || original.type.startsWith('event') || original.type === 'uiComponentRoute') keys.add('target');
+      const fixedTarget = fixedTargets.get(original.id);
+      const references = new Set<string>();
+      for (const value of [fixedTarget, ...Array.from(keys, key => original.properties[key]), ...typedPins.map(pin => pin.defaultValue)]) {
+        if (typeof value === 'string' && ids.has(value)) references.add(value);
+      }
+      const linked = propertyNode && graph.links.some(link => link.toNodeId === original.id && keys.has(link.toPinId) && (fixedTarget === undefined || link.toPinId !== 'componentId'));
+      if (linked && reject) {
+        const { fields } = migrationPropertyFields(original);
+        for (const [id, parts] of ids) {
+          if (graph.uiPageId && graph.uiPageId !== pageOf(id)) continue;
+          const unsafe = fields.some(property => {
+            try { return property === 'all' || original.type === 'resetUiComponent' || bundledUiPropertyTarget(parts, property).id !== id; } catch { return true; }
+          });
+          if (unsafe) reject(id, `蓝图“${graph.name}”动态选择属性目标，无法保证拆分后仍指向同一对象。`);
+        }
+      }
+      if (!references.size) continue;
+      const node = structuredClone(original);
+      try {
+        const route = parseUiComponentRouteProperty(original);
+        const property = migrationPropertyFields(original), { definition, fields } = property;
+        let propertyNames: string[] | undefined;
+        const remap = (value: unknown, pinId: string) => {
+          const parts = typeof value === 'string' && ids.get(value);
+          if (!parts) return;
+          if (!propertyNode) return route && pinId === 'target' ? routeReceiver(parts, route) : graphReceiver(parts, node, pinId, definitions);
+          const targets = migrationPropertyReceivers(parts, node, property), names = targets.map(target => target.property);
+          if (propertyNames && !sameProjectValue(names, propertyNames)) throw new Error('原子属性操作不能无损分配给多个组件。');
+          propertyNames = names;
+          return targets[0].id;
+        };
+        remap(fixedTarget, 'componentId');
+        for (const key of keys) {
+          const target = remap(node.properties[key], key);
+          if (target) node.properties[key] = target;
+        }
+        for (const pin of node.pins.filter(pin => pin.dataType === 'component')) {
+          const target = remap(pin.defaultValue, pin.id);
+          if (target) pin.defaultValue = target;
+        }
+        if (propertyNames && !sameProjectValue(fields, propertyNames)) {
+          const names: string[] = propertyNames;
+          if (!definition || definition.legacy) node.properties.property = names[0];
+          else node.properties.propertyWrites = JSON.stringify(definition.rows!.map((row, index) => ({ ...row, property: names[index] })));
+        }
+        if (!sameProjectValue(node, original)) {
+          if (protectedGraphs.has(graph.id)) throw new Error('节点属于扩展托管蓝图，不能改写它的引用。');
+          count++;
+          if (!reject) Object.assign(original, node);
+        }
+      } catch (error) {
+        if (!reject) throw error;
+        for (const id of references) reject(id, `蓝图“${graph.name}”的“${node.name}”：${migrationMessage(error)}`);
+      }
     }
   }
   return count;

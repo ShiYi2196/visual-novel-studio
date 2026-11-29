@@ -12,7 +12,7 @@ import { UiAddMenu } from './UiAddMenu';
 import { insertUiAuthoringObject, insertUiObjectRecipe, uiObjectRecipes, type UiObjectRecipeKind } from '../core/ui-object-recipes';
 import { uiNativePageKinds, uiSingletonKinds } from '../core/ui-component-catalog';
 import { availableBlueprintName } from '../core/blueprint-names';
-import { UiLogicEditor } from './UiLogicEditor';
+import { lazyWorkspace } from './lazy-workspace';
 import { createUiAuthoringSession, type UiAuthoringSession } from './ui-authoring-session';
 import { useUiPreviewWindow, type UiPreviewWindowControls } from './useUiPreviewWindow';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
@@ -100,6 +100,8 @@ import './ui-layout-toolbar.css';
 import { actionName, uiPageNames, componentNames, componentName, preferenceNames, bindingNames } from './UiNames';
 export { uiPageNames, componentNames, componentName, preferenceNames, bindingNames } from './UiNames';
 const specialPageKinds = uiNativePageKinds;
+
+const UiLogicEditor = lazyWorkspace('界面事件图', () => import('./UiLogicEditor').then(module => module.UiLogicEditor));
 
 export interface UiFocus { target: NonNullable<Diagnostic['ui']>; request: number; field?: 'action'; saveMode?: 'save' | 'load' }
 interface FlowEditorSession {

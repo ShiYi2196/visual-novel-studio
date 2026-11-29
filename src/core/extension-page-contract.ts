@@ -119,7 +119,10 @@ export function releasePageContract(project: Project, state: ProjectExtensions, 
     }
     const changingInput = direction === 'inputs' && !!next && !sameUiPageParameterContract(current, next);
     const uses = (graph: BlueprintGraph) => graphUses(project, graph, address, direction, id, changingInput);
-    const confirmationUses = direction === 'inputs' && uiPageInterfaceUsages(project, address, direction, id).some(use => use.kind === 'transform' || use.kind === 'button' && (changingInput || use.supplied));
+    const references = uiPageInterfaceUsages(project, address, direction, id);
+    const controllerUse = references.find(use => use.kind === 'controller' && !(upgrading && use.ownerPage === slot && use.schemeId === adoption.schemeId));
+    if (controllerUse) { impacts.push(`${name}仍被${controllerUse.label}使用，保留为作品自己的接口。`); continue; }
+    const confirmationUses = direction === 'inputs' && references.some(use => use.kind === 'transform' || use.kind === 'button' && (changingInput || use.supplied));
     if (confirmationUses) { impacts.push(`${name}仍被二次确认或对象变换使用，保留为作品自己的接口。`); continue; }
     if (graphs.some(uses) || drafts.some(draft => !draft.declared?.[direction].some(port => port.id === id) && draft.graphs.some(uses))
       || direction === 'inputs' && steps.some(step => step.kind === 'page' && step.pageId === address && (changingInput || Object.hasOwn(step.inputs ?? {}, id)))) {

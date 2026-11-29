@@ -9,8 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { assetFiles, createAuthoringProject as createProject, type Project } from '../core/model';
 import { projectFolderName } from '../core/project-templates';
 import type { ExportTool, PreviewOptions, PreviewCommand, PreviewViewport, ProjectSession, RunResult, RuntimeEvent } from '../core/bridge';
-import { atomicWrite, autosaveProject, containedPath, assetSourcePath, importAsset, loadProject as readProject, parseProject, PROJECT_FILENAME, saveProject, WriteQueue } from './project-store';
-import { resolveResourcePath } from './resource-paths';
+import { atomicWrite, containedPath, importAsset, loadProject as readProject, parseProject, prepareProjectRecovery, PROJECT_FILENAME, saveProject, WriteQueue } from './project-store';
 import { runRenpy, spawnRenpy } from '../runtime/service';
 import { androidSigningDirectory, checkExportEnvironment, exportBuildDirectory, exportProject } from '../runtime/game-export';
 import { exportDiagnostics, exportPlatformNames, exportSettings } from '../core/export-settings';
@@ -32,12 +31,12 @@ import { ContentWindowController } from './content-window';
 import { ExtensionWindowController } from './extension-window';
 import { ExportSetupController } from './export-setup';
 import { RecentProjects } from './recent-projects';
-import { autosaveAtLocation, discardProjectRecovery, loadRelocatedProject, projectFileExists, recoverProjectAtLocation } from './project-location';
+import { continueProjectAtLocation, discardOwnedFallbackRecovery, discardProjectRecovery, loadRelocatedProject, projectFileExists, recoverProjectAtLocation, recoverySnapshotFromSession, sameRecoverySnapshot, writeProjectRecoveryAtLocation } from './project-location';
 import { revealExportResult } from './export-result';
 import { TemplateLibrary } from './template-library';
 import { legacyTemplateSources } from './legacy-template-compatibility';
 import { disposeImageMetadataWorkers } from './image-metadata-worker-pool';
-import { projectDraftSchema, projectRecoveryOptionsSchema } from '../core/project-draft-schema';
+import { projectDraftSchema } from '../core/project-draft-schema';
 import { checkProjectFormatError, requireProjectFormat } from '../core/project-format';
 import { extensionCommandSchema, parseExtensionManifest, planExtension } from '../core/extensions';
 import { isExtensionMediaPath } from '../core/extension-package';
@@ -60,6 +59,13 @@ import { EditorPluginLibrary } from './editor-plugin-library';
 import { EditorPluginRunner } from './editor-plugin-runner';
 import { EditorPluginService } from './editor-plugin-service';
 import { editorPluginCancelKeySchema } from '../core/extension-window';
+import { CloseRequest } from './close-request';
+import { assertProjectDiskRevision, inspectProjectDisk, ProjectSaveConflictError, readProjectDiskRevision, sameProjectDiskRevision } from './project-disk-revision';
+import { projectComparison } from './project-comparison';
+import { configureDesktopAssetSecurity } from './asset-security-dialogs';
+import { checkLocalAssetLinks, withProjectAssetFile } from './network-asset-access';
+import { serveProjectAsset, serveUnlistedProjectFile } from './project-asset-response';
+import { assetSourceInfo } from './network-file-reader';
 
 const devLauncher = !app.isPackaged && process.env.VNS_DEV_LAUNCHER === '1';
 // Keep diagnostic fields explicit: never include project data, URLs or window titles.
@@ -92,9 +98,17 @@ let closeApproved = false;
 let closeRequested = false;
 let finalizingClose = false;
 let closingTask: Promise<void> | undefined;
-let closeCheck: { id: string; finish: (unchanged: boolean) => void } | undefined;
+type ClosingSnapshot = 'unchanged' | 'changed' | 'unavailable';
+let closeCheck: { id: string; finish: (result: ClosingSnapshot) => void } | undefined;
+let closeFallback: Promise<void> | undefined;
+const closeRequest = new CloseRequest(id => { void offerUnresponsiveClose(id); });
 let exporting = false;
 const writes = new WriteQueue();
+const aiSettingsWrites = new Set<Promise<unknown>>();
+function trackAiSettingsWrite<Value>(pending: Promise<Value>): Promise<Value> {
+  aiSettingsWrites.add(pending);
+  return pending.finally(() => { aiSettingsWrites.delete(pending); });
+}
 const resources = app.isPackaged ? path.join(process.resourcesPath, 'resources') : path.join(app.getAppPath(), 'resources');
 const contentRoot = !app.isPackaged && process.env.VNS_CONTENT_ROOT ? path.resolve(process.env.VNS_CONTENT_ROOT) : resources;
 const templateRoot = path.join(app.getPath('userData'), 'templates');
@@ -112,6 +126,7 @@ const editorPluginService = new EditorPluginService({
   cancel: () => editorPluginRunner.cancel(),
 });
 configureRuntimeExtensionLibrary(runtimeExtensions);
+configureDesktopAssetSecurity(() => window);
 const extensionMounts = new ExtensionDevelopmentMounts(path.join(app.getPath('userData'), 'extension-development-mounts.json'), path.join(app.getPath('userData'), 'extension-development-snapshots'));
 const loadProject = async (file: string): Promise<ProjectSession> => ({ ...await readProject(file, compatibilitySources), template: templates.identify(file) });
 const testRoot = !app.isPackaged ? process.env.VNS_TEST_ROOT : undefined;
@@ -157,6 +172,67 @@ const extensionWindow: ExtensionWindowController = new ExtensionWindowController
 
 const recentProjects = new RecentProjects(prefsPath());
 async function remember() { if (!templates.identify(session.path)) await recentProjects.remember(session.path, session.project.name, session.project.id); }
+async function recoveryProjectIdentity(file: string, requestedId?: unknown) {
+  if (requestedId !== undefined && (typeof requestedId !== 'string' || !requestedId)) throw new Error('工程身份无效，请刷新最近项目后重试。');
+  const key = path.normalize(file).toLowerCase();
+  const currentId = session.path && path.normalize(session.path).toLowerCase() === key ? session.project.id : undefined;
+  const entries = (await recentProjects.list()).filter(item => item.path.toLowerCase() === key);
+  if (requestedId !== undefined) {
+    if (requestedId !== currentId && !entries.some(item => item.projectId === requestedId)) throw new Error('最近项目中的工程身份已变化，请刷新列表后重试。');
+    return requestedId;
+  }
+  return currentId ?? entries[0]?.projectId;
+}
+async function cancelEditorClose(notifyRenderer = false) {
+  const id = closeRequest.cancel();
+  closeRequested = false; finalizingClose = false;
+  aiWindow.cancelClosePreparation();
+  if (notifyRenderer && id && !window.isDestroyed() && !window.webContents.isDestroyed()) window.webContents.send('studio:close-cancelled', id);
+  await previewController.setDialogBlocked(false);
+}
+
+async function offerUnresponsiveClose(id: string) {
+  if (closeFallback || closingTask || !closeRequest.matches(id) || !closeRequest.waiting || window.isDestroyed()) return;
+  closeFallback = (async () => {
+    try {
+      const crashed = window.webContents.isCrashed();
+      const choice = await dialog.showMessageBox(window, {
+        type: 'warning', title: '编辑器未能确认关闭',
+        message: crashed ? '编辑界面已停止运行，无法取得最新编辑内容。' : '编辑界面尚未回应关闭请求。',
+        detail: '可以继续等待，或保留已经写入的自动恢复副本后关闭。关闭后重新打开作品可恢复最近的副本；尚未发送到主进程的编辑可能无法恢复。不会删除现有工程、备份或恢复副本。',
+        buttons: ['继续等待', '保留恢复副本并关闭', '取消关闭'], defaultId: crashed ? 2 : 0, cancelId: 2, noLink: true,
+      });
+      if (!closeRequest.matches(id) || !closeRequest.waiting || window.isDestroyed()) return;
+      if (choice.response === 0) {
+        finalizingClose = false;
+        aiWindow.cancelClosePreparation();
+        closeRequest.wait();
+        if (!window.webContents.isCrashed()) window.webContents.send('studio:close-request', id, closeRequest.responded);
+        return;
+      }
+      if (choice.response !== 1) { await cancelEditorClose(true); return; }
+      closeRequest.accept(id);
+      finalizingClose = true;
+      const closingProjectId = session.project.id;
+      extensionWindow.assertIdleForEditorClose();
+      await aiWindow.prepareToClose();
+      await writes.run(async () => undefined);
+      await Promise.all(aiSettingsWrites);
+      if (session.project.id !== closingProjectId) throw new Error('当前工程已切换，请重新关闭窗口。');
+      aiWindow.assertPreparedToClose();
+      extensionWindow.assertIdleForEditorClose();
+      closeApproved = true;
+      closeRequest.cancel();
+      window.destroy();
+    } catch (error) {
+      await cancelEditorClose(true);
+      if (!window.isDestroyed()) await dialog.showMessageBox(window, { type: 'error', title: '未能完成关闭', message: errorMessage(error), detail: '工程和恢复副本已保留，窗口仍保持打开。', buttons: ['返回编辑'], noLink: true });
+    }
+  })();
+  try { await closeFallback; }
+  finally { closeFallback = undefined; }
+}
+
 async function locateSdk(): Promise<string | null> {
   if (app.isPackaged) {
     try { return await exportSetup.ensureRuntime(); }
@@ -169,11 +245,26 @@ async function locateSdk(): Promise<string | null> {
   return null;
 }
 
-async function chooseSave(project: Project, saveAs = false): Promise<ProjectSession | null> {
+async function chooseSave(project: Project, saveAs = false, rawRecovery?: unknown): Promise<ProjectSession | null> {
   const savingDraft = !session.path && session.project.id === project.id;
+  const originalSessionId = session.project.id, originalSessionPath = session.path;
+  const assertSession = () => {
+    if (session.project.id !== originalSessionId || session.path !== originalSessionPath) throw new Error('保存期间当前工程已切换，请在当前工程中重新保存。');
+  };
   let file = !saveAs && session.project.id === project.id ? session.path : null;
+  let expectedRevision = file ? session.diskRevision : undefined;
   if (file && !await projectFileExists(file)) {
-    await writes.run(() => autosaveAtLocation(file, project, app.getPath('userData')));
+    await writes.run(async () => {
+      assertSession();
+      if (rawRecovery !== undefined && (!rawRecovery || typeof rawRecovery !== 'object' || !('project' in rawRecovery))) throw new Error('保存恢复内容需要完整的工程与界面快照。');
+      const snapshot = rawRecovery as import('../core/bridge').ProjectRecoverySnapshot | undefined;
+      const recovery = snapshot ?? (session.uiDraft ? recoverySnapshotFromSession(session) : { project, projectDirty: true });
+      const prepared = prepareProjectRecovery(recovery.project, { uiDraft: recovery.uiDraft, projectDirty: recovery.projectDirty });
+      if (prepared.project.id !== project.id) throw new Error('保存恢复内容不属于当前工程。');
+      const result = await writeProjectRecoveryAtLocation(file, prepared, app.getPath('userData'), session);
+      session = { ...session, project: prepared.project, uiDraft: prepared.uiDraft, recovered: true, recoveredProjectDirty: prepared.projectDirty, recoveryStamp: result.recoveryStamp };
+      initialSession = Promise.resolve(session);
+    });
     throw new Error('工程文件已移动或不可用，编辑内容已暂存。请点击“重新定位工程”选择新位置，再保存。');
   }
   if (!file) {
@@ -186,15 +277,50 @@ async function chooseSave(project: Project, saveAs = false): Promise<ProjectSess
       if (choice.canceled || !choice.filePath) return null;
       file = choice.filePath;
     }
+    expectedRevision = null;
   }
   const sourceDir = projectDirectory(project);
-  await writes.run(async () => {
-    session = sourceDir ? await saveProject(file!, project, sourceDir) : await saveNewProject(file!, project);
-    session.template = templates.identify(session.path);
-    initialSession = Promise.resolve(session);
-  });
+  for (;;) {
+    assertSession();
+    const actual = await readProjectDiskRevision(file);
+    if (!sameProjectDiskRevision(expectedRevision, actual)) {
+      const disk = await inspectProjectDisk(file);
+      const choice = await dialog.showMessageBox(extensionWindow.actionDialogOwner(), {
+        type: 'warning', title: '工程文件已被外部修改', message: '磁盘上的工程已变化，尚未覆盖。',
+        detail: `${file}\n\n${disk.projectId && disk.projectId !== project.id ? '此位置现在属于另一部作品。' : disk.error ?? '可能有另一个编辑窗口或程序修改了此文件。'}\n可以先比较内容，另存一份，或明确覆盖本次核对的磁盘版本。`,
+        buttons: ['比较内容', '另存一份', '覆盖磁盘内容', '取消'], defaultId: 3, cancelId: 3, noLink: true,
+      });
+      assertSession();
+      if (choice.response === 0) {
+        await dialog.showMessageBox(extensionWindow.actionDialogOwner(), { type: 'info', title: '比较工程内容', message: '编辑内容与磁盘版本', detail: projectComparison(project, disk.value), buttons: ['返回选择'], noLink: true });
+        continue;
+      }
+      if (choice.response === 1) return chooseSave(project, true, rawRecovery);
+      if (choice.response !== 2) return null;
+      expectedRevision = disk.revision;
+    }
+    try {
+      await writes.run(async () => {
+        assertSession();
+        const previousSession = session;
+        session = sourceDir ? await saveProject(file!, project, sourceDir, async () => assertSession(), expectedRevision, file === session.path ? session.recoveryStamp : undefined) : await saveNewProject(file!, project, expectedRevision);
+        if (file === previousSession.path && !session.compatibilityNotice) {
+          try { await discardOwnedFallbackRecovery(file!, app.getPath('userData'), previousSession); }
+          catch { session.compatibilityNotice = '工程已保存，但本机的私有恢复副本未能清理。恢复内容已保留。'; }
+        }
+        if (savingDraft && !session.compatibilityNotice) {
+          try { await discardProjectRecovery(null, app.getPath('userData'), previousSession); }
+          catch { session.compatibilityNotice = '工程已保存，但未保存工程的恢复副本未能清理。恢复内容已保留。'; }
+        }
+        session.template = templates.identify(session.path);
+        initialSession = Promise.resolve(session);
+      });
+      break;
+    } catch (error) {
+      if (!(error instanceof ProjectSaveConflictError)) throw error;
+    }
+  }
   await remember();
-  if (savingDraft) await fs.rm(`${draftPath()}.autosave`, { force: true });
   return session;
 }
 
@@ -640,35 +766,46 @@ function registerHandlers() {
     const file = session.path;
     return { path: file, missing: !!file && !await projectFileExists(file) };
   });
-  ipcMain.handle('studio:project-recover', (_event, file: string) => writes.run(async () => {
+  ipcMain.handle('studio:project-recover', (_event, file: string, requestedId?: unknown) => writes.run(async () => {
     if (typeof file !== 'string' || !path.isAbsolute(file)) throw new Error('工程路径无效。');
-    const next = await recoverProjectAtLocation(file, app.getPath('userData'), compatibilitySources);
+    const expectedId = await recoveryProjectIdentity(file, requestedId);
+    const next = await recoverProjectAtLocation(file, app.getPath('userData'), compatibilitySources, expectedId);
     previewController.stop(); session = next; initialSession = Promise.resolve(session); return session;
   }));
-  ipcMain.handle('studio:project-relocate', async (_event, file: string, current?: unknown) => {
+  ipcMain.handle('studio:project-relocate', async (_event, file: string, current?: unknown, requestedId?: unknown) => {
     if (typeof file !== 'string' || !path.isAbsolute(file)) throw new Error('工程路径无效。');
-    const snapshot = current ? parseProject(current).project : undefined;
-    if (snapshot && (session.path !== file || session.project.id !== snapshot.id)) throw new Error('当前工程已切换，请重新定位当前工程。');
-    const entry = (await recentProjects.list()).find(item => item.path.toLowerCase() === path.normalize(file).toLowerCase());
-    const recovered = await recoverProjectAtLocation(file, app.getPath('userData'), compatibilitySources).catch(error => { checkProjectFormatError(error); return undefined; });
-    const expectedId = snapshot?.id ?? entry?.projectId ?? recovered?.project.id;
+    if (current !== undefined && (!current || typeof current !== 'object' || !('project' in current))) throw new Error('重新定位需要完整的工程与界面恢复快照。');
+    const rawSnapshot = current as import('../core/bridge').ProjectRecoverySnapshot | undefined;
+    const snapshot = rawSnapshot && prepareProjectRecovery(rawSnapshot.project, { uiDraft: rawSnapshot.uiDraft, projectDirty: rawSnapshot.projectDirty });
+    if (snapshot && requestedId !== undefined && requestedId !== snapshot.project.id) throw new Error('恢复快照与选择的工程身份不同。');
+    const assertSession = () => {
+      if (snapshot && (session.path !== file || session.project.id !== snapshot.project.id)) throw new Error('当前工程已切换，请重新定位当前工程。');
+    };
+    assertSession();
+    const selectedId = await recoveryProjectIdentity(file, requestedId ?? snapshot?.project.id);
+    const recovered = await recoverProjectAtLocation(file, app.getPath('userData'), compatibilitySources, selectedId).catch(error => { checkProjectFormatError(error); return undefined; });
+    const expectedId = selectedId ?? recovered?.project.id;
     const choice = await dialog.showOpenDialog(window, { title: '重新定位工程：选择移动后的 project.vns.json', properties: ['openFile'], filters: [{ name: '叙事工坊项目', extensions: ['json'] }] });
     if (choice.canceled || !choice.filePaths[0]) return null;
     let next = await loadRelocatedProject(choice.filePaths[0], expectedId, compatibilitySources);
-    if (snapshot) next = { ...next, project: snapshot, recovered: true };
-    else if (recovered && JSON.stringify(recovered.project) !== JSON.stringify(next.project)) {
+    let continuing = snapshot ?? (recovered && recoverySnapshotFromSession(recovered));
+    if (!snapshot && continuing && !sameRecoverySnapshot(continuing, recoverySnapshotFromSession(next))) {
       const answer = await dialog.showMessageBox(window, { type: 'question', title: '选择要继续的内容', message: '旧位置的恢复内容与新位置的工程不同。', detail: '选择这次继续编辑的版本。工程文件仅在你保存时更新。', buttons: ['使用新位置的内容', '保留旧位置的恢复内容', '取消'], defaultId: 0, cancelId: 2 });
       if (answer.response === 2) return null;
-      if (answer.response === 1) next = { ...next, project: recovered.project, recovered: true };
+      if (answer.response === 0) continuing = undefined;
     }
     return writes.run(async () => {
+      assertSession();
+      if (continuing) next = await continueProjectAtLocation(next, continuing);
+      else await assertProjectDiskRevision(next.path!, next.diskRevision);
       await recentProjects.remember(next.path, next.project.name, next.project.id, file);
       previewController.stop(); session = next; initialSession = Promise.resolve(session); return session;
     });
   });
-  ipcMain.handle('studio:project-hub-forget', (_event, file: unknown) => {
+  ipcMain.handle('studio:project-hub-forget', async (_event, file: unknown, requestedId?: unknown) => {
     if (typeof file !== 'string' || !path.isAbsolute(file)) throw new Error('工程路径无效。');
-    return recentProjects.forget(file);
+    if (requestedId !== undefined) await recoveryProjectIdentity(file, requestedId);
+    return recentProjects.forget(file, requestedId as string | undefined);
   });
   ipcMain.handle('studio:project-hub-recover', () => writes.run(async () => {
     const recovered = await loadProject(draftPath());
@@ -688,12 +825,14 @@ function registerHandlers() {
   });
   ipcMain.handle('studio:ai-config', () => aiService.getConfig());
   ipcMain.handle('studio:ai-config-save', async (_event, config) => {
-    const view = await aiService.saveConfig(config);
+    if (finalizingClose) throw new Error('编辑器正在关闭，请取消关闭后再保存 AI 设置。');
+    const view = await trackAiSettingsWrite(aiService.saveConfig(config));
     for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.webContents.send('studio:ai-config-changed', view);
     return view;
   });
   ipcMain.handle('studio:ai-config-reset', async (_event, recoveryId) => {
-    const result = await aiService.resetConfig(recoveryId);
+    if (finalizingClose) throw new Error('编辑器正在关闭，请取消关闭后再恢复 AI 设置。');
+    const result = await trackAiSettingsWrite(aiService.resetConfig(recoveryId));
     for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.webContents.send('studio:ai-config-changed', result.config);
     return result;
   });
@@ -752,8 +891,11 @@ function registerHandlers() {
       });
     }
     return writes.run(async () => {
-      await autosaveProject(draftPath(), project);
-      session = { project, path: null, recovered: false };
+      const result = await writeProjectRecoveryAtLocation(null, prepareProjectRecovery(project), app.getPath('userData'), {
+        project, recoveryStamp: session.path ? undefined : session.recoveryStamp,
+      });
+      session = { project, path: null, recovered: false, recoveryStamp: result.recoveryStamp };
+      initialSession = Promise.resolve(session);
       await remember();
       return session;
     });
@@ -801,24 +943,27 @@ function registerHandlers() {
     });
   });
   ipcMain.on('studio:close-check-result', (event, result: { id?: string; unchanged?: boolean }) => {
-    if (event.sender === window.webContents && result?.id === closeCheck?.id) closeCheck?.finish(result.unchanged === true);
+    if (event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame && result?.id === closeCheck?.id) closeCheck?.finish(result.unchanged === true ? 'unchanged' : 'changed');
   });
-  const confirmClosingSnapshot = () => new Promise<boolean>(resolve => {
+  const confirmClosingSnapshot = () => new Promise<ClosingSnapshot>(resolve => {
     const id = randomUUID();
-    const timer = setTimeout(() => finish(false), 5000);
-    const finish = (unchanged: boolean) => {
+    const timer = setTimeout(() => finish('unavailable'), 5000);
+    const finish = (result: ClosingSnapshot) => {
       if (closeCheck?.id !== id) return;
-      clearTimeout(timer); closeCheck = undefined; resolve(unchanged);
+      clearTimeout(timer); closeCheck = undefined; resolve(result);
     };
     closeCheck = { id, finish };
-    if (window.isDestroyed() || window.webContents.isCrashed()) finish(false);
+    if (window.isDestroyed() || window.webContents.isCrashed()) finish('unavailable');
     else window.webContents.send('studio:close-check', id);
   });
-  ipcMain.handle('studio:close-save', (event, input: { project: unknown; dirty: boolean } | null) => {
-    if (event.sender !== window.webContents) throw new Error('关闭需要从主编辑器发起。');
+  ipcMain.handle('studio:close-save', async (event, input: { project: unknown; dirty: boolean } | null, requestId: unknown) => {
+    if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame) throw new Error('关闭需要从主编辑器发起。');
+    if (closeFallback) await closeFallback;
+    if (!closeRequest.matches(requestId)) return;
     if (closingTask) return closingTask;
-    if (!closeRequested) return;
-    if (input === null) { closeRequested = false; aiWindow.cancelClosePreparation(); return previewController.setDialogBlocked(false); }
+    if (!closeRequested || !closeRequest.accept(requestId)) return;
+    if (input === null) return cancelEditorClose();
+    let resumeFallback = false;
     closingTask = (async () => {
     try {
       const closingProjectId = session.project.id;
@@ -826,30 +971,36 @@ function registerHandlers() {
       if (closingProjectId !== project.id) throw new Error('当前工程已切换，请重新关闭窗口。');
       if (input.dirty) {
         const choice = await dialog.showMessageBox(window, { type: 'question', title: '保存工程', message: `是否保存对“${project.name}”的修改？`, detail: '自动恢复副本用于意外退出后的恢复；选择“不保存”将放弃本次未保存的修改。', buttons: ['保存', '不保存', '取消'], defaultId: 0, cancelId: 2, noLink: true });
-        if (choice.response === 2) { closeRequested = false; await previewController.setDialogBlocked(false); return; }
+        if (choice.response === 2) { await cancelEditorClose(); return; }
         finalizingClose = true;
-        if (choice.response === 0 && !await chooseSave(parseProject(project).project)) { finalizingClose = false; closeRequested = false; await previewController.setDialogBlocked(false); return; }
+        if (choice.response === 0 && !await chooseSave(parseProject(project).project)) { await cancelEditorClose(); return; }
       }
       finalizingClose = true;
       await aiWindow.prepareToClose();
       if (session.project.id !== closingProjectId) throw new Error('当前工程已切换，请重新关闭窗口。');
       aiWindow.assertPreparedToClose();
       await writes.run(async () => undefined);
-      if (!await confirmClosingSnapshot()) throw new Error('等待关闭时工程发生了变化或未能确认，修改已保留，请重新关闭窗口。');
+      await Promise.all(aiSettingsWrites);
+      const snapshot = await confirmClosingSnapshot();
+      if (snapshot === 'unavailable') { resumeFallback = true; return; }
+      if (snapshot === 'changed') throw new Error('等待关闭时工程发生了变化，修改已保留，请重新关闭窗口。');
       if (session.project.id !== closingProjectId) throw new Error('当前工程已切换，请重新关闭窗口。');
       aiWindow.assertPreparedToClose();
       extensionWindow.assertIdleForEditorClose();
-      if (input.dirty) await writes.run(() => discardProjectRecovery(session.path, app.getPath('userData')));
+      if (input.dirty) await writes.run(() => discardProjectRecovery(session.path, app.getPath('userData'), session));
       extensionWindow.assertIdleForEditorClose();
       closeApproved = true;
+      closeRequest.cancel();
       window.close();
     } catch (error) {
-      closeRequested = false; finalizingClose = false;
-      aiWindow.cancelClosePreparation();
+      if (!window.isDestroyed() && window.webContents.isCrashed()) { resumeFallback = true; return; }
+      await cancelEditorClose();
       await dialog.showMessageBox(window, { type: 'error', title: '未能完成关闭', message: errorMessage(error), detail: '窗口保持打开，修改尚未丢弃。请修正问题或手动保存工程后再退出。' });
-      await previewController.setDialogBlocked(false);
     }
-    })().finally(() => { closingTask = undefined; });
+    })().finally(() => {
+      closingTask = undefined;
+      if (resumeFallback && !window.isDestroyed() && closeRequest.resume(requestId)) void offerUnresponsiveClose(requestId);
+    });
     return closingTask;
   });
   ipcMain.handle('studio:open', async () => {
@@ -863,24 +1014,23 @@ function registerHandlers() {
     });
     return session;
   });
-  ipcMain.handle('studio:save', (event, input: unknown, saveAs: boolean) => {
+  ipcMain.handle('studio:save', (event, input: unknown, saveAs: boolean, recovery?: unknown) => {
     if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame) throw new Error('保存作品需要从主编辑器发起。');
-    return chooseSave(parseProject(input).project, saveAs);
+    return chooseSave(parseProject(input).project, saveAs, recovery);
   });
   ipcMain.handle('studio:autosave', async (_event, input: unknown, rawOptions: unknown) => {
-    const project = parseProject(input).project;
-    const options = projectRecoveryOptionsSchema.parse(rawOptions ?? {});
-    if (options.uiDraft && options.uiDraft.id !== project.id) throw new Error('界面恢复草稿不属于此工程。');
+    const prepared = prepareProjectRecovery(input, rawOptions);
+    const { project, uiDraft, projectDirty } = prepared;
     return writes.run(async () => {
       if (finalizingClose || session.project.id !== project.id) return { savedAt: 0 };
-      if (options.clear) {
-        await discardProjectRecovery(session.path, app.getPath('userData'));
-        session = { ...session, project, uiDraft: undefined, recoveredProjectDirty: undefined, recovered: false };
+      if (prepared.clear) {
+        await discardProjectRecovery(session.path, app.getPath('userData'), session);
+        session = { ...session, project, uiDraft: undefined, recoveredProjectDirty: undefined, recovered: false, recoveryStamp: undefined };
         initialSession = Promise.resolve(session);
         return { savedAt: 0 };
       }
-      const result = await autosaveAtLocation(session.path, project, app.getPath('userData'), options);
-      session = { ...session, project, uiDraft: options.uiDraft, recoveredProjectDirty: options.projectDirty ?? true, recovered: true };
+      const result = await writeProjectRecoveryAtLocation(session.path, prepared, app.getPath('userData'), session);
+      session = { ...session, project, uiDraft, recoveredProjectDirty: projectDirty, recovered: true, recoveryStamp: result.recoveryStamp };
       initialSession = Promise.resolve(session);
       return result;
     });
@@ -924,22 +1074,26 @@ function registerHandlers() {
     const project = parseProject(input).project, directory = projectDirectory(project);
     const asset = project.assets.find(item => item.id === assetId);
     if (!directory || !asset) throw new Error('请先保存作品并选择有效素材。');
-    const file = assetSourcePath(directory, asset);
-    await fs.access(file);
-    if (isResolvedSharedMedia(directory, asset.path, file)) {
-      const answer = await dialog.showMessageBox(window, {
-        type: 'warning', title: '查看扩展原始文件', message: '此文件来自共享扩展包。',
-        detail: '查看不会修改文件。直接移动、删除或修改它可能影响多个作品，并导致更新或校验失败。要换成自己的素材，请先导入新文件，再替换作品中的引用。',
-        buttons: ['查看原始文件', '取消'], defaultId: 1, cancelId: 1, noLink: true,
-      });
-      if (answer.response !== 0) return;
-    }
-    shell.showItemInFolder(file);
+    await withProjectAssetFile(project, directory, asset, asset.path, async (file, signal) => {
+      await assetSourceInfo(file, signal);
+      signal?.throwIfAborted();
+      if (isResolvedSharedMedia(directory, asset.path, file)) {
+        const answer = await dialog.showMessageBox(window, {
+          type: 'warning', title: '查看扩展原始文件', message: '此文件来自共享扩展包。',
+          detail: '查看不会修改文件。直接移动、删除或修改它可能影响多个作品，并导致更新或校验失败。要换成自己的素材，请先导入新文件，再替换作品中的引用。',
+          buttons: ['查看原始文件', '取消'], defaultId: 1, cancelId: 1, noLink: true,
+        });
+        if (answer.response !== 0) return;
+      }
+      signal?.throwIfAborted();
+      shell.showItemInFolder(file);
+    }, { retry: true });
   });
   ipcMain.handle('studio:resource-directory', async (_event, input: unknown) => {
     const project = parseProject(input).project, directory = projectDirectory(project);
     if (!directory) throw new Error('请先保存作品。');
     const folder = containedPath(directory, project.resourceSettings?.directory ?? 'assets');
+    await checkLocalAssetLinks(folder, path.resolve(directory));
     await fs.mkdir(folder, { recursive: true });
     const error = await shell.openPath(folder);
     if (error) throw new Error(error);
@@ -1063,10 +1217,7 @@ app.whenReady().then(async () => {
         if (parts.length !== 2) return new Response('Not found', { status: 404 });
         const preview = aiAuthoring.previewAsset(parts[0], decodeURIComponent(parts[1]));
         if (!preview) return new Response('Not found', { status: 404 });
-        const file = await fs.realpath(assetSourcePath(preview.directory, preview.asset));
-        const base = await fs.realpath(preview.directory);
-        if (!preview.asset.externalPath && !preview.asset.externalFiles && !file.toLowerCase().startsWith((base + path.sep).toLowerCase()) && !isResolvedSharedMedia(base, preview.asset.path, file)) return new Response('Not found', { status: 404 });
-        return await assetResponse(file, request);
+        return await serveProjectAsset(session.project, preview.directory, preview.asset, preview.asset.path, request);
       }
       if (url.hostname === 'extension-cover') {
         if (request.method !== 'GET' && request.method !== 'HEAD' || url.username || url.password || url.port || request.signal.aborted) return new Response(null, { status: 404 });
@@ -1090,20 +1241,18 @@ app.whenReady().then(async () => {
       }
       if (url.hostname !== 'project') return new Response('Not found', { status: 404 });
       const relative = decodeURIComponent(url.pathname.slice(1));
+      const directory = session.path && path.dirname(session.path);
+      const asset = session.project.assets.find(item => assetFiles(item).includes(relative));
+      if (asset && directory) return await serveProjectAsset(session.project, directory, asset, relative, request);
+      if (directory) return await serveUnlistedProjectFile(directory, relative, request);
       if (isExtensionMediaPath(relative)) {
-        const local = session.path && containedPath(path.dirname(session.path), relative);
-        if (!local || !existsSync(local)) {
-          const shared = resolveSharedExtensionMedia(relative);
-          if (shared) return assetResponse(shared, request);
+        const shared = resolveSharedExtensionMedia(relative);
+        if (shared) {
+          await checkLocalAssetLinks(shared, undefined, request.signal);
+          return await assetResponse(shared, request);
         }
       }
-      if (!session.path) return new Response('No project', { status: 404 });
-      const asset = session.project.assets.find(item => assetFiles(item).includes(relative));
-      const file = asset ? assetSourcePath(path.dirname(session.path), asset, relative) : resolveResourcePath(path.dirname(session.path), relative);
-      const real = await fs.realpath(file);
-      const base = await fs.realpath(path.dirname(session.path));
-      if (!asset?.externalPath && !asset?.externalFiles && !real.toLowerCase().startsWith((base + path.sep).toLowerCase()) && !(asset && isResolvedSharedMedia(base, relative, real))) return new Response('Not found', { status: 404 });
-      return await assetResponse(real, request);
+      return new Response('No project', { status: 404 });
     } catch { return new Response('Not found', { status: 404 }); }
   });
   registerHandlers();
@@ -1131,17 +1280,23 @@ app.whenReady().then(async () => {
     }
     if (!closeRequested) {
       closeRequested = true;
-      // The native playtest owns a separate surface above the editor. Hide it
-      // before asking the renderer to show a save dialog, retaining its geometry.
+      const requestId = closeRequest.begin();
       void previewController.setDialogBlocked(true).then(() => {
-        if (!window.isDestroyed()) window.webContents.send('studio:close-request');
-      });
+        if (!window.isDestroyed() && closeRequest.matches(requestId)) {
+          if (window.webContents.isCrashed()) void offerUnresponsiveClose(requestId);
+          else window.webContents.send('studio:close-request', requestId);
+        }
+      }).catch(() => { void offerUnresponsiveClose(requestId); });
     }
   });
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => { if (mainFrame && !inPlace) { previewController.stop(false); aiAuthoring.cancelAll(); aiWindow.dispose(); uiPreviewWindow.dispose(); contentWindow.dispose(); extensionWindow.dispose(); } });
-  window.webContents.on('render-process-gone', () => { extensionWindow.dispose(); contentWindow.dispose(); });
-  window.on('closed', () => { aiWindow.dispose(); uiPreviewWindow.dispose(); contentWindow.dispose(); extensionWindow.dispose(); });
+  window.webContents.on('render-process-gone', () => {
+    extensionWindow.dispose(); contentWindow.dispose();
+    closeCheck?.finish('unavailable');
+    if (closeRequested && closeRequest.id) void offerUnresponsiveClose(closeRequest.id);
+  });
+  window.on('closed', () => { closeRequest.cancel(); closeCheck?.finish('unavailable'); aiWindow.dispose(); uiPreviewWindow.dispose(); contentWindow.dispose(); extensionWindow.dispose(); });
   if (process.env.VNS_DEV_URL && !app.isPackaged) await window.loadURL(process.env.VNS_DEV_URL);
   else await window.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
   window.show();

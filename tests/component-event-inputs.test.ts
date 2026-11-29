@@ -63,9 +63,9 @@ test('timer payloads preserve cumulative values and use optional defaults in oth
   const result = inspect();
   assert.deepEqual(result.problems, []);
   assert.equal(result.bindings.length, 5);
-  assert.deepEqual(args(), { ticks: 0, seconds: 0 });
+  assert.deepEqual(args(), { ticks: 0, seconds: 0, sample: 0 });
   assert.deepEqual(args({ count: 4, elapsed: 4.25 }), { ticks: 4, seconds: 4.25, sample: 4 });
-  assert.deepEqual(args({ count: '不适用', elapsed: false }), { ticks: 0, seconds: 0 });
+  assert.deepEqual(args({ count: '不适用', elapsed: false }), { ticks: 0, seconds: 0, sample: 0 });
 });
 
 test('numeric and text event bindings coexist and only matching fields consume the payload', () => {
@@ -74,8 +74,8 @@ test('numeric and text event bindings coexist and only matching fields consume t
   field('text', { type: 'string', defaultValue: '待填写' }, { source: 'value' });
   field('optional', { type: 'boolean' }, { source: 'value' });
   assert.deepEqual(inspect().problems, []);
-  assert.deepEqual(args({ value: 7 }), { numeric: 7, text: '待填写' });
-  assert.deepEqual(args({ value: '新内容' }), { numeric: 5, text: '新内容' });
+  assert.deepEqual(args({ value: 7 }), { numeric: 7, text: '待填写', optional: false });
+  assert.deepEqual(args({ value: '新内容' }), { numeric: 5, text: '新内容', optional: false });
 });
 
 test('zero false and empty text are compatible event values rather than missing input', () => {
@@ -301,7 +301,7 @@ test('message names use the subscribed channel independent of payload type and o
   field('channel', { type: 'string', defaultValue: '尚无消息' }, { source: 'messageName' });
   field('optional_channel', { type: 'string' }, { source: 'messageName' });
   assert.deepEqual(inspect().problems, []);
-  assert.deepEqual(args(), { channel: '尚无消息' });
+  assert.deepEqual(args(), { channel: '尚无消息', optional_channel: '' });
   assert.deepEqual(args({ messageName: 'signal', message: 5 }), { channel: 'signal', optional_channel: 'signal' });
   graph.exposedInputs[0].required = true;
   assert.match(inspect().problems.map(problem => problem.message).join('；'), /消息名称仅由收到消息事件提供/);

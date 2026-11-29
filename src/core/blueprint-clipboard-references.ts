@@ -4,6 +4,7 @@ import { actorMotionPhaseLabels, parseActorMotionSelection, type ActorMotionPhas
 import { blueprintActorExpression } from './blueprint-actor-inputs';
 import { blueprintAssetKindNames, blueprintAssetNodeKind } from './blueprint-asset-node';
 import { rawSavedBlueprintAction } from './blueprint-authoring';
+import { reviewBlueprintComponentReferences } from './blueprint-clipboard-component-references';
 import { blueprintStatePageId, blueprintStateScope, blueprintStateVariable } from './blueprint-state';
 import { isBlueprintModuleReference } from './blueprint-tasks';
 import { characterDisplayPreset } from './character-presets';
@@ -31,10 +32,10 @@ function eventKey(node: BlueprintNode, graph: BlueprintGraph) {
   if (!node.type.startsWith('event') || node.type === 'event') return;
   const properties = node.properties;
   return JSON.stringify([node.type, properties.componentId, properties.pageId || graph.uiPageId, properties.uiInstanceId || graph.uiInstanceId,
-    properties.trigger, properties.phase, properties.key, properties.interval, properties.repeat]);
+    properties.trigger, properties.phase, properties.key, properties.interval, properties.repeat, node.type === 'eventComponentMessage' ? properties.message : undefined]);
 }
 
-type ReviewedVariables = { grouped: ReadonlySet<string>; mappedPages: ReadonlySet<string> };
+type ReviewedVariables = { grouped?: ReadonlySet<string>; mappedPages?: ReadonlySet<string>; componentNodes?: ReadonlySet<string> };
 
 function inspectReferences(project: Project, graph: BlueprintGraph, nodes: readonly BlueprintNode[], links: readonly BlueprintLink[], fragment?: BlueprintFragment, reviewed?: ReviewedVariables) {
   const foreign = !!fragment && project.id !== fragment.source.projectId;
@@ -132,7 +133,7 @@ function inspectReferences(project: Project, graph: BlueprintGraph, nodes: reado
       } else if (pin.dataType === 'character') reference(field, '角色', id, characters.get(id));
       else if (pin.dataType === 'scene') reference(field, '场景', id, scenes.get(id));
       else if (pin.dataType === 'stageObject') stageObject(field, id);
-      else if (pin.dataType === 'ui') { if (pin.id !== 'pageId' || !reviewed?.mappedPages.has(node.id)) page(field, id, node.type === 'uiAction' && pin.id === 'screen' ? 'menu' : pin.id === 'pageId' ? 'page' : 'value'); }
+      else if (pin.dataType === 'ui') { if (pin.id !== 'pageId' || !reviewed?.mappedPages?.has(node.id)) page(field, id, node.type === 'uiAction' && pin.id === 'screen' ? 'menu' : pin.id === 'pageId' ? 'page' : 'value'); }
       else if (pin.dataType === 'component') {
         const confirmationArgument = node.type === 'confirmMessage' && pin.id.startsWith('arg_');
         const controls = confirmationArgument ? allComponents ??= byId(declaredUiComponents(project)) : graphComponents();
@@ -148,7 +149,7 @@ function inspectReferences(project: Project, graph: BlueprintGraph, nodes: reado
       reference('component', graph.uiPageId ? '当前页面和方案中的控件' : '控件', properties.componentId, graphComponents().get(properties.componentId), foreign || otherPage || otherScheme);
     }
     if (properties.uiInstanceId && properties.uiInstanceId !== 'base') reference('scheme', '界面方案', properties.uiInstanceId, project.ui.instances?.find(item => item.id === properties.uiInstanceId));
-    if (typeof properties.pageId === 'string' && !node.pins.some(pin => pin.id === 'pageId') && !reviewed?.mappedPages.has(node.id)) page('page', properties.pageId);
+    if (typeof properties.pageId === 'string' && !node.pins.some(pin => pin.id === 'pageId') && !reviewed?.mappedPages?.has(node.id)) page('page', properties.pageId);
     if (isBlueprintModuleReference(node.type)) module('module', properties.graphId);
     if (node.type === 'effect') reference('effect', '演出效果', properties.effectId, effects.get(String(properties.effectId)));
     if (node.type === 'playUiAnimation' || node.type === 'stopUiAnimationPlayback') {
@@ -162,15 +163,15 @@ function inspectReferences(project: Project, graph: BlueprintGraph, nodes: reado
     };
     if (node.type === 'getVariable' || node.type === 'setVariable') {
       const scope = blueprintStateScope(project, node);
-      if (!reviewed?.grouped.has(node.id)) {
+      if (!reviewed?.grouped?.has(node.id)) {
         const variable = blueprintStateVariable(project, graph, node);
         reference('variable', scopeNames[scope], properties.variableId, variable, foreign || scope === 'call' && otherGraph || scope === 'page' && !properties.pageId && otherPage);
         checkMemberType(variable?.type);
         if (foreign && !properties.scope && properties.variableId) warn('旧节点未写明状态的保存方式，请核对它应使用作品变量还是本机变量。');
       }
-      if (scope === 'page' && !wiredTo('pageId') && (otherPage || reviewed?.mappedPages.has(node.id)) && blueprintStatePageId(graph, node) !== graph.uiPageId) warn('运行时需要该变量所属的页面处于打开状态。');
+      if (scope === 'page' && !wiredTo('pageId') && (otherPage || reviewed?.mappedPages?.has(node.id)) && blueprintStatePageId(graph, node) !== graph.uiPageId) warn('运行时需要该变量所属的页面处于打开状态。');
     }
-    if (node.type === 'getInput' || node.type === 'setOutput') {
+    if (node.type === 'setOutput' || node.type === 'getInput' && !reviewed?.componentNodes?.has(node.id)) {
       const input = node.type === 'getInput', id = input ? properties.inputId : properties.outputId;
       const parameter = (input ? graph.exposedInputs : graph.exposedOutputs).find(item => item.id === id);
       reference('interface', input ? '蓝图输入' : '蓝图输出', id, parameter, otherGraph);
@@ -247,6 +248,8 @@ export function blueprintFragmentReferenceNames(project: Project, source: Bluepr
   return inspectReferences(project, source, nodes, source.links.filter(link => selected.has(link.fromNodeId) && selected.has(link.toNodeId))).names;
 }
 
-export function blueprintFragmentWarnings(project: Project, target: BlueprintGraph, fragment: BlueprintFragment, reviewed?: ReviewedVariables): string[] {
-  return inspectReferences(project, target, fragment.nodes, fragment.links, fragment, reviewed).warnings;
+export function blueprintFragmentWarnings(project: Project, target: BlueprintGraph, fragment: BlueprintFragment, reviewed?: ReviewedVariables, componentReview = reviewBlueprintComponentReferences(project, target, fragment)): string[] {
+  const componentNodes = new Set(Object.keys(componentReview.references));
+  const warnings = inspectReferences(project, target, fragment.nodes, fragment.links, fragment, { ...reviewed, componentNodes }).warnings;
+  return [...componentReview.conflicts, ...componentReview.warnings, ...warnings];
 }

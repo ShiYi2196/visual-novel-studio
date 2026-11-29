@@ -1,17 +1,18 @@
 import { behaviorScriptProblem, compileBehaviorScript } from '../core/behavior-script';
-import { effectiveUiComponents, type Project, type UiComponent } from '../core/model';
+import { effectiveUiComponents, type BlueprintGraph, type Project, type UiComponent } from '../core/model';
 import { projectGraphs } from '../core/project-resources';
 import { parameterSuits } from '../core/game-data';
 import { uiRepeatRow } from '../core/ui-repeat';
 import { uiBehaviorPageDispatch } from '../core/ui-behavior-dispatch';
 import { pythonBlockLiteral } from './literals';
-import { componentDefinitionV2 } from '../core/component-v2-contract';
+import { componentDefinitionV2, componentInputDefault } from '../core/component-v2-contract';
 import { createBehaviorScriptInterpreter } from './behavior-script-interpreter';
 
 export function createBehaviorScriptRuntime(project: Project): string {
+  const inputDefaults = (graph: BlueprintGraph) => Object.fromEntries(graph.exposedInputs.map(pin => [pin.id, componentInputDefault(graph, pin)]));
   const scripts = Object.fromEntries(projectGraphs(project).filter(graph => graph.script).map(graph => {
     const problem = behaviorScriptProblem(graph); if (problem) throw new Error('脚本函数“' + graph.name + '”：' + problem);
-    return [graph.id, { ...compileBehaviorScript(graph.script!.source, { version: graph.script!.version }), defaults: Object.fromEntries(graph.exposedInputs.map(pin => [pin.id, componentDefinitionV2(graph)?.fields?.[pin.id]?.defaultValue ?? pin.defaultValue])) }];
+    return [graph.id, { ...compileBehaviorScript(graph.script!.source, { version: graph.script!.version }), defaults: inputDefaults(graph) }];
   }));
   const pages = new Map<string, UiComponent[]>();
   for (const component of effectiveUiComponents(project.ui)) {
@@ -19,12 +20,12 @@ export function createBehaviorScriptRuntime(project: Project): string {
     if (peers) peers.push(component); else pages.set(id, [component]);
   }
   for (const page of project.ui.customPages) pages.set(page.id, page.components);
-  const defaults = new Map<string, Record<string, unknown>>(projectGraphs(project).filter(graph => componentDefinitionV2(graph)).map(graph => [graph.id, Object.fromEntries(graph.exposedInputs.map(pin => [pin.id, componentDefinitionV2(graph)?.fields?.[pin.id]?.defaultValue ?? pin.defaultValue]))]));
+  const defaults = new Map<string, Record<string, unknown>>(projectGraphs(project).filter(graph => componentDefinitionV2(graph)).map(graph => [graph.id, inputDefaults(graph)]));
   const inputPages = new Map<string, string>();
   const bindings = Object.fromEntries([...pages].flatMap(([pageId, peers]) => {
     const { entries } = uiBehaviorPageDispatch(project, peers);
     return entries.size ? [[pageId, Object.fromEntries([...entries].map(([key, group]) => [key, group.map(({ host, behavior, graph, source, eventId, entryNodeId, scriptFunction, intervalSeconds, message }) => {
-      if (!defaults.has(graph.id)) defaults.set(graph.id, Object.fromEntries(graph.exposedInputs.map(pin => [pin.id, componentDefinitionV2(graph)?.fields?.[pin.id]?.defaultValue ?? pin.defaultValue])));
+      if (!defaults.has(graph.id)) defaults.set(graph.id, inputDefaults(graph));
       if (behavior.definition && (behavior.event === 'textCommitted' || behavior.event === 'valueChanged')) inputPages.set(source.id, pageId);
       return { host: host.id, id: behavior.id, graphId: graph.id, inputs: behavior.inputs, ...(componentDefinitionV2(graph) ? { version: 2, source: source.id, event: behavior.event, eventId, entryNodeId, scriptFunction, intervalSeconds, message } : {}), ...(behavior.enabled === false ? { enabled: false } : {}), ...(behavior.definition ? { definition: true } : {}) };
     })]))]] : [];
@@ -205,14 +206,14 @@ ${createBehaviorScriptInterpreter().split('\n').map(line => line ? '    ' + line
             if str(error).startswith("函数“"): raise
             fail(str(error), state["location"])
 
-    def vn_script_emit(component_id, event, payload=None, page_id=None):
+    def vn_script_emit(component_id, event, payload=None, page_id=None, page_task=None):
         global vn_bp_task
         page_id = page_id or vn_ui_component_pages.get(component_id)
         if event != "show" and (component_id is None or vn_ui_component_pages.get(component_id) != page_id): return
         group = vn_script_bindings.get(page_id, {}).get(event + ":" + ("" if event == "show" else component_id), ())
         if not group: return
         previous = vn_bp_task
-        event_task = vn_bp_task_create(page_id)
+        event_task = page_task if page_task is not None else vn_bp_task_create(page_id)
         source_task = vn_ui_component_bind_task(event_task, component_id)
         try:
             payload = payload or {}
@@ -245,9 +246,9 @@ ${createBehaviorScriptInterpreter().split('\n').map(line => line ? '    ' + line
         finally:
             vn_bp_task = previous
 
-    def vn_script_page_show(page_id):
+    def vn_script_page_show(page_id, page_task=None):
         if renpy.game.after_rollback: return
-        if "vn_component_page_mount" in globals(): vn_component_page_mount(page_id)
-        vn_script_emit(None, "show", page_id=page_id)
+        if "vn_component_page_mount" in globals(): vn_component_page_mount(page_id, page_task)
+        vn_script_emit(None, "show", page_id=page_id, page_task=page_task)
 `;
 }

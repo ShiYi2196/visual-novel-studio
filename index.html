@@ -1,5 +1,7 @@
 <!doctype html>
 <html lang="zh-CN">
-  <head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><title>Visual Novel Studio</title></head>
-  <body><div id="root"></div><script type="module" src="/src/renderer/main.tsx"></script></body>
+  <head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><title>Visual Novel Studio</title>
+    <style>.studio-boot{position:fixed;inset:0;display:grid;place-items:center;color-scheme:light dark;color:CanvasText;background:Canvas;font:14px system-ui,sans-serif}</style>
+  </head>
+  <body><div id="root"><div class="studio-boot" role="status">正在打开叙事工坊…</div></div><script type="module" src="/src/renderer/main.tsx"></script></body>
 </html>

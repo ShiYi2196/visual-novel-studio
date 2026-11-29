@@ -18,6 +18,7 @@ import { parseTextCondition, textCondition } from './text-conditions';
 import { parameterAssetFromText, parameterAssetText, parameterReference, parameterTypeName } from './parameter-sets';
 import { parameterAssignmentPattern, parameterConditionalAssignment } from './parameter-references';
 import { textHeading } from './text-headings';
+import { choiceCommandText, choiceFields, projectChoiceHints, readChoiceField } from './text-choice';
 import { currentScriptText } from './script-text';
 import { createMediaVisual, isSimpleMediaVisual, mediaLifetime, mediaLifetimeNames, parseMediaLifetime, parseVisualRule, parseVisualTransitions, visualTransitionText } from './media-command';
 import { canonicalImageVisual, defaultImageTransform, imageTransform, imageTransformText, parseImageTransform } from './image-transform';
@@ -560,6 +561,8 @@ export function applyTextScript(input: Project, source: string, sourceName?: str
   const issue = (message: string, sourceLine: number, nodeId?: string) => issues.push({ severity: 'error', message, sourceLine, nodeId });
   const lines = content.split('\n');
   const effects: EffectDefinition[] = [];
+  const oldChoiceHints = projectChoiceHints(input), declaredChoiceTargets = new Map<string, string>();
+  const choiceHints = { ...oldChoiceHints, targetNames: (id: string) => [declaredChoiceTargets.get(id), ...oldChoiceHints.targetNames(id)] };
   // A later explicit declaration owns its ID before any implicit copy is matched.
   const explicitNodeIds = new Set<string>();
   let scanningEffectBody = false;
@@ -571,11 +574,10 @@ export function applyTextScript(input: Project, source: string, sourceName?: str
     else if (/^\s*[@／/]?效果结束\s*$/.test(raw)) scanningEffectBody = false;
     else if (!scanningEffectBody) {
       const heading = textHeading(raw);
-      const identity = heading ? reference(raw.slice(heading.nameFrom!)).id
-        : /^\s*[@／/]/.test(raw) && (command?.name === '节点标记' || command?.name === '实例')
-          ? reference(command.value).id ?? (command.name === '实例' && referenceId.test(command.value.trim()) && oldNodesById.has(command.value.trim()) ? command.value.trim() : undefined)
-          : undefined;
+      const declaration = heading ? reference(raw.slice(heading.nameFrom!)) : /^\s*[@／/]/.test(raw) && (command?.name === '节点标记' || command?.name === '实例') ? reference(command.value) : undefined;
+      const identity = declaration?.id ?? (declaration && command?.name === '实例' && referenceId.test(declaration.name) && oldNodesById.has(declaration.name) ? declaration.name : undefined);
       if (identity) {
+        if (declaration?.id && declaration.name && (heading || command?.name === '节点标记')) declaredChoiceTargets.set(identity, declaration.name);
         const kind = heading?.kind === '章节' ? 'chapter' : heading?.kind === '小章节' ? 'scene' : 'node';
         occupiedStoryIds[kind].add(identity);
         if (kind === 'node') explicitNodeIds.add(identity);
@@ -1105,16 +1107,23 @@ export function applyTextScript(input: Project, source: string, sourceName?: str
         if (current?.kind !== 'choice' && (pendingActions.length || pendingVoiceId || pendingTextPresentation || pendingLineId)) addDialogue('旁白', '', false, false);
         if (current?.kind !== 'choice') beginOperation('choice', `选择 ${project.nodes.length + 1}`);
         const choice = current as Extract<StoryNode, { kind: 'choice' }>;
-        const parts = value.split(/\s*(?:->|→|前往)\s*/);
         const original = oldNodesById.get(choice.id);
-        const oldChoice = original?.kind === 'choice' ? original.choices.find(item => item.text === parts[0] && !choice.choices.some(option => option.id === item.id)) ?? original.choices[choice.choices.length] : undefined;
         const marked = pendingChoiceId?.nodeId === choice.id ? pendingChoiceId.id : undefined;
         pendingChoiceId = undefined;
         if (marked && choice.choices.some(option => option.id === marked)) { issue(`选项标记重复：${marked}`, index + 1, choice.id); continue; }
+        const previous = original?.kind === 'choice' ? (marked ? original.choices.find(option => option.id === marked) : original.choices[choice.choices.length]) : undefined;
+        const fields = choiceFields(value, choiceHints, previous?.text);
+        if (fields.ambiguous) { issue('选项含多个无法区分的分隔符，请用双引号分别包住选项文字与目标。', index + 1, choice.id); continue; }
+        let label: string, target: string;
+        try {
+          label = previous?.text === fields.label ? fields.label : readChoiceField(fields.label);
+          target = readChoiceField(fields.target);
+        } catch (error) { issue((error as Error).message, index + 1, choice.id); continue; }
+        const oldChoice = original?.kind === 'choice' ? original.choices.find(item => item.text === label && !choice.choices.some(option => option.id === item.id)) ?? original.choices[choice.choices.length] : undefined;
         const optionId = marked ?? (oldChoice && !choice.choices.some(option => option.id === oldChoice.id) ? oldChoice.id : key('option', `${choice.id}/${choice.choices.length}`));
-        choice.choices.push({ id: optionId, text: parts[0] });
-        if (parts[1] && parts[1] !== '无') links.push({ nodeId: choice.id, port: optionId, name: parts[1], sourceLine: index + 1 });
-        else if (parts[1] === '无') continue;
+        choice.choices.push({ id: optionId, text: label });
+        if (target && target !== '无') links.push({ nodeId: choice.id, port: optionId, name: target, sourceLine: index + 1 });
+        else if (target === '无') continue;
         else issue('选项需要指定前往的章节、小章节或段落。', index + 1, choice.id);
         continue;
       }
@@ -1843,7 +1852,7 @@ function writeProjectText(project: Project, bodies?: WeakMap<TextPassage, string
           output.push(standaloneText(node.name, node.playback));
           output.push(...nextLines(node, node.next));
         }
-        else if (node.kind === 'choice' && !/[\r\n]/.test(node.prompt) && !node.choices.some(choice => choice.condition || /[\r\n]|->|→/.test(choice.text))) output.push(`@选择：${node.prompt}`, ...node.choices.flatMap(choice => [...(node.transitions && Object.keys(node.transitions).length ? [`@选项标记：${choice.id}`] : []), `@选项：${choice.text} -> ${name(choice.target)}`]));
+        else if (node.kind === 'choice' && !/[\r\n]/.test(node.prompt) && !node.choices.some(choice => choice.condition)) output.push(`@选择：${node.prompt}`, ...node.choices.flatMap(choice => [...(node.transitions && Object.keys(node.transitions).length ? [`@选项标记：${choice.id}`] : []), choiceCommandText(choice.text, name(choice.target))]));
         else if (node.kind === 'condition') output.push(`@条件：${textCondition(project, node.condition)}`, `@满足：${name(node.yes)}`, `@不满足：${name(node.no)}`);
         else if (node.kind === 'set') output.push(`@设置：${node.when ? '如果 ' + textCondition(project, node.when) + '，' : ''}${parameterReference(variablesById.get(node.variableId) ?? { id: node.variableId, name: '已删除参数' })} ${node.operation === 'add' ? '+=' : '='} ${(() => { const variable = variablesById.get(node.variableId); return variable?.type === 'asset' ? JSON.stringify(parameterAssetText(project, variable, node.value)) : typeof node.value === 'string' ? JSON.stringify(node.value) : node.value; })()}`, ...nextLines(node, node.next));
         else if (node.kind === 'minigame' && node.template === 'preset' && node.presetId) {

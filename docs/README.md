@@ -14,6 +14,7 @@ Windows 中文视觉小说编辑器，可编辑剧本、流程图、蓝图、舞
 ## 使用文档
 
 - [使用说明](docs/user-guide.md)：创建、保存、试玩、界面和玩家剧情图。
+- [界面对象与组件](docs/ui-components-authoring.md)：搭建界面，制作和复用组件。
 - [v0.8.1 更新说明](docs/release-0.8.1.md)：本版功能、更新方法和下载校验。
 - [便携版](docs/portable.md)：解压、data 保留和换机。
 - [游戏导出](docs/game-export.md)：Windows 和 Android 的环境及格式。
@@ -21,6 +22,6 @@ Windows 中文视觉小说编辑器，可编辑剧本、流程图、蓝图、舞
 - [蓝图](docs/blueprint-authoring.md)、[时间轴与参数](docs/authoring-tracks-and-parameters.md)、[模板管理](docs/starter-template.md)。
 - [AI 创作助手](docs/ai-assistant.md)：连接设置、参考资料和方案审阅。
 
-安装程序、便携 ZIP 和校验清单见 [v0.8.1 下载页](https://github.com/2196328649/visual-novel-studio/releases/tag/v0.8.1)。更新前关闭旧程序并备份作品；便携版解压到新目录后复制旧版 `data`。素材与依赖许可见 `resources/SAMPLE-CREDITS.md` 和 `resources/THIRD-PARTY-NOTICES.txt`。
+安装程序、便携 ZIP 和校验清单见 [v0.8.1 下载页](https://github.com/2196328649/visual-novel-studio/releases/tag/v0.8.1)。更新前关闭旧程序并备份作品；便携版解压到新目录后复制旧版 `data`。参见[随附内容说明](resources/CONTENT-NOTICES.md)和[第三方许可](resources/THIRD-PARTY-NOTICES.txt)。
 
-本文件在发行包中放在程序根目录；源码维护说明见仓库根 README。
+在发行包中，本文件位于程序的 `resources` 目录；其旁的 `docs` 是可离线阅读的创作者指南。

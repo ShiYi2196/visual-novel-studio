@@ -38,6 +38,8 @@ function ClipboardDialogView({ value, project, graph, close, restoreFocus, submi
     try { return { review: reviewBlueprintFragmentPaste(project, graph, fragment, choices, groups) }; }
     catch (error) { return { issue: errorMessage(error) }; }
   }, [project, graph, fragment, choices, groups]);
+  const review = preview?.review, conflicts = new Set(review?.conflicts);
+  const warnings = review?.warnings.filter(warning => !conflicts.has(warning)) ?? [];
   const choose = (key: string, target: string) => {
     setError(undefined);
     setChoices(previous => { const next = new Map(previous); if (target) next.set(key, target); else next.delete(key); return next; });
@@ -55,16 +57,20 @@ function ClipboardDialogView({ value, project, graph, close, restoreFocus, submi
   }}>
     <h2>{title}</h2>
     {value.kind === 'review' ? <><p>{fragmentSummary(value.fragment)}。{groups.length ? '未替换的变量保留原引用。' : '不会导入外部资源。'}</p>
+      {!!conflicts.size && <section className="blueprint-review-warnings" aria-label="不兼容的组件引用">
+        <h3>不兼容的组件引用</h3><p role="alert">不能粘贴。请先调整目标声明，或在来源中重新选择节点。</p>
+        <ul>{Array.from(conflicts, conflict => <li key={conflict}>{conflict}</li>)}</ul>
+      </section>}
       <BlueprintVariableMappingFields groups={groups} choices={choices} onChoose={choose} />
-      {!!preview?.review?.warnings.length && <section className="blueprint-review-warnings"><h3>待核对事项</h3><ul>{preview.review.warnings.map(warning => <li key={warning}>{warning}</li>)}</ul></section>}
+      {!!warnings.length && <section className="blueprint-review-warnings" aria-label="待核对事项"><h3>待核对事项</h3><ul>{warnings.map(warning => <li key={warning}>{warning}</li>)}</ul></section>}
       {boundaryNotice(value.fragment) && <p>{boundaryNotice(value.fragment)}。</p>}</>
       : <><p>{value.kind === 'copy' ? '未能写入系统剪贴板。分享文本已选中，可以手动复制。' : '未能读取系统剪贴板。请在这里粘贴收到的完整分享文本。'}</p>
         <textarea ref={field} autoFocus aria-label="蓝图分享文本" spellCheck={false} readOnly={value.kind === 'copy'} value={value.kind === 'copy' ? value.text : text} onChange={event => { setText(event.target.value); setError(undefined); }} /></>}
     {(preview?.issue || error) && <p role="alert">{preview?.issue || error}</p>}
     <footer>{choices.size > 0 && <button type="button" className="text-button blueprint-mapping-reset" onClick={() => { setChoices(keepReferences); setError(undefined); }}>清除映射</button>}
       <button type="button" className="small-button" autoFocus={value.kind === 'review'} onClick={close}>{value.kind === 'copy' ? '关闭' : '取消'}</button>
-      {value.kind !== 'copy' && <button type="button" className="primary" disabled={value.kind === 'paste' ? !text.trim() : !preview?.review}
-        onClick={() => setError(submit(text, preview?.review ? { choices, reviewKey: preview.review.reviewKey } : undefined))}>{choices.size ? '应用映射并粘贴' : preview?.review?.needsReview ? '仍然粘贴' : '粘贴'}</button>}</footer>
+      {value.kind !== 'copy' && <button type="button" className="primary" disabled={value.kind === 'paste' ? !text.trim() : !review || !!conflicts.size}
+        onClick={() => setError(submit(text, review ? { choices, reviewKey: review.reviewKey } : undefined))}>{conflicts.size ? '无法粘贴' : choices.size ? '应用映射并粘贴' : review?.needsReview ? '仍然粘贴' : '粘贴'}</button>}</footer>
   </dialog>, document.body);
 }
 

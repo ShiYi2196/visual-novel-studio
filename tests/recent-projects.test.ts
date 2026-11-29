@@ -4,6 +4,9 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { RecentProjects } from '../src/desktop/recent-projects';
+import { createProject } from '../src/core/model';
+import { projectRecoveryFile } from '../src/desktop/project-location';
+import { autosaveProject } from '../src/desktop/project-store';
 
 test('recent projects migrate the prior workspace, deduplicate, detect missing files and only remove records', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'vns-recents-'));
@@ -25,4 +28,24 @@ test('recent project writes are serialized and malformed preferences are recover
   await fs.writeFile(items[0].path + '.autosave', '{}'); assert.equal((await recent.list())[0].available, false);
   assert.equal((await recent.list())[0].recoveryAvailable, true);
   await recent.forget(items[0].path); assert.equal((await recent.list()).some(item => item.path === items[0].path), false);
+});
+
+for (const legacy of [false, true]) test(`reopening a replaced path retains only the private recovery owner (${legacy ? 'old address' : 'project-scoped address'})`, async context => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'vns-recent-owners-'));
+  context.after(async () => { assert.equal(path.relative(root, await fs.realpath(root)), ''); await fs.rm(root, { recursive: true, force: true }); });
+  const workspace = path.join(root, 'workspace.json'), file = path.join(root, 'project.vns.json'), relocated = path.join(root, 'moved.vns.json');
+  const owner = createProject('原工程'), other = createProject('替入的工程');
+  const recent = new RecentProjects(workspace);
+  await fs.writeFile(file, JSON.stringify(other)); await fs.writeFile(file + '.previous', JSON.stringify(other));
+  await recent.remember(file, owner.name, legacy ? undefined : owner.id);
+  const fallback = projectRecoveryFile(root, file, legacy ? undefined : owner.id);
+  await autosaveProject(fallback, owner);
+  const rows = async () => (await new RecentProjects(workspace).list()).map(item => [item.path, item.projectId, item.privateRecoveryAvailable]);
+  assert.deepEqual(await rows(), [[file, owner.id, true]]);
+  await recent.remember(file, other.name, other.id); await recent.remember(file, other.name, other.id);
+  assert.deepEqual(await rows(), [[file, other.id, false], [file, owner.id, true]]);
+  await recent.forget(file, other.id); assert.deepEqual(await rows(), [[file, owner.id, true]]);
+  await recent.remember(file, other.name, other.id); await recent.remember(relocated, owner.name, owner.id, file);
+  assert.deepEqual(await rows(), [[relocated, owner.id, false], [file, other.id, false]]);
+  assert.equal(JSON.parse(await fs.readFile(fallback + '.autosave', 'utf8')).project.id, owner.id);
 });

@@ -62,6 +62,7 @@ export function AiAssistant({ selectedUiPage, selectedUiAnimation, selectedParam
   const [editingId,setEditingId]=useState<string>(),[streamText,setStreamText]=useState('');
   const streamRef=useRef(''),followBottom=useRef(true),sessionLock=useRef(false),closing=useRef(false);
   const [managing,setManaging]=useState(false),[preparingClose,setPreparingClose]=useState(false);
+  const [closeRegistered, setCloseRegistered] = useState(false), [registrationError, setRegistrationError] = useState(''), [registrationAttempt, setRegistrationAttempt] = useState(0);
   const [stopping, setStopping] = useState(false), stoppingJob = useRef<Promise<void> | undefined>(undefined);
   const [sidebarVisible, setSidebarVisible] = useState(() => window.innerWidth > 700);
   const closeRequest=useRef<string | undefined>(undefined),closeTimer=useRef<ReturnType<typeof setTimeout> | undefined>(undefined),componentMounted=useRef(true);
@@ -278,7 +279,7 @@ export function AiAssistant({ selectedUiPage, selectedUiAnimation, selectedParam
       if(requestId)await bridge.completeAiClose?.(requestId,message).catch(()=>{});
       return;
     }
-    if(requestId&&!conversations.ready){
+    if(requestId&&!conversations.ready&&conversations.capture()){
       const message='聊天记录仍在读取，请稍后再关闭编辑器。';setError(message);
       await bridge.completeAiClose?.(requestId,message).catch(()=>{});return;
     }
@@ -304,13 +305,19 @@ export function AiAssistant({ selectedUiPage, selectedUiAnimation, selectedParam
     }
   })(); };
   const close=()=>prepareClose();
-  useEffect(()=>bridge.onAiBeforeClose?.(prepareClose));
-  useEffect(()=>bridge.onAiCloseCancelled?.(releaseClose));
-  useEffect(()=>{
-    if(!standalone)return;
-    void bridge.readyAiClose?.(project.id,true).catch(error=>{if(componentMounted.current)setError(aiError(error));});
-    return()=>{void bridge.readyAiClose?.(project.id,false).catch(()=>{});};
-  },[bridge,standalone,project.id]);
+  const closeHandlers = useRef({ prepareClose, releaseClose }); closeHandlers.current = { prepareClose, releaseClose };
+  useEffect(() => {
+    const removeBefore = bridge.onAiBeforeClose?.(id => closeHandlers.current.prepareClose(id));
+    const removeCancelled = bridge.onAiCloseCancelled?.(id => closeHandlers.current.releaseClose(id));
+    return () => { removeBefore?.(); removeCancelled?.(); };
+  }, [bridge]);
+  useEffect(() => {
+    if (!standalone) return;
+    let active = true;
+    if (!bridge.readyAiClose || !bridge.onAiBeforeClose || !bridge.onAiCloseCancelled) { setRegistrationError('无法连接聊天保存服务。'); return; }
+    void bridge.readyAiClose(project.id, true).then(() => { if (active) setCloseRegistered(true); }).catch(error => { if (active) setRegistrationError(aiError(error)); });
+    return () => { active = false; void bridge.readyAiClose?.(project.id, false).catch(() => {}); };
+  }, [bridge, standalone, project.id, registrationAttempt]);
   const applyWorkflow = (item: ConversationMessage) => {
     if (!item.workflow || item.workflow.applied || !onApplyWorkflow || readOnlyMessage) return;
     void perform(item.id, () => onApplyWorkflow(item.workflow!.proposal), () => setHistory(current => current.map(message => message.id === item.id ? { ...message, workflow: { ...message.workflow!, applied: true } } : message)));
@@ -420,5 +427,9 @@ export function AiAssistant({ selectedUiPage, selectedUiAnimation, selectedParam
     </div>
   </>;
   const freezeHandlers = { inert: preparingClose||managing, onClickCapture: (event:MouseEvent) => {if(closing.current||sessionLock.current){event.preventDefault();event.stopPropagation();}} };
+  if (standalone && !closeRegistered) return <main className="ai-window-loading" aria-label="AI 助手">
+    {registrationError ? <><p role="alert">{registrationError}</p><button type="button" className="small-button" onClick={() => { setRegistrationError(''); setRegistrationAttempt(value => value + 1); }}>重新连接</button></> : <p role="status">正在连接聊天记录…</p>}
+    <button type="button" className="small-button" onClick={() => window.close()}>关闭窗口</button>
+  </main>;
   return standalone ? <section {...dragHandlers} {...freezeHandlers} className="ai-assistant ai-assistant-window" aria-label="AI 助手">{content}</section> : createPortal(<dialog {...dragHandlers} {...freezeHandlers} ref={dialog} className="ai-assistant ai-assistant-dialog" aria-label="AI 助手" onCancel={event => { event.preventDefault(); close(); }} onKeyDown={event => { if (['F5', 'F6'].includes(event.key)) event.stopPropagation(); }}>{content}</dialog>, document.body);
 }

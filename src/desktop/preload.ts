@@ -199,16 +199,16 @@ const bridge: StudioBridge = {
   previewTemplateUpgrade: id => ipcRenderer.invoke('studio:template-upgrade-preview', id),
   upgradeTemplate: (id, revision) => ipcRenderer.invoke('studio:template-upgrade', id, revision),
   openRecentProject: file => ipcRenderer.invoke('studio:project-hub-open', file),
-  relocateProject: (file, current) => ipcRenderer.invoke('studio:project-relocate', file, current),
-  recoverRecentProject: file => ipcRenderer.invoke('studio:project-recover', file),
+  relocateProject: (file, current, expectedId) => ipcRenderer.invoke('studio:project-relocate', file, current, expectedId),
+  recoverRecentProject: (file, expectedId) => ipcRenderer.invoke('studio:project-recover', file, expectedId),
   checkProjectLocation: () => ipcRenderer.invoke('studio:project-location'),
-  forgetRecentProject: file => ipcRenderer.invoke('studio:project-hub-forget', file),
+  forgetRecentProject: (file, expectedId) => ipcRenderer.invoke('studio:project-hub-forget', file, expectedId),
   recoverDraftProject: () => ipcRenderer.invoke('studio:project-hub-recover'),
   chooseProjectDirectory: () => ipcRenderer.invoke('studio:project-hub-directory'),
   createProjectFromHub: (name, template, directory) => ipcRenderer.invoke('studio:project-hub-create', name, template, directory),
   create: (name, template) => ipcRenderer.invoke('studio:new', name, template),
   open: () => ipcRenderer.invoke('studio:open'),
-  save: (project, saveAs) => ipcRenderer.invoke('studio:save', project, saveAs),
+  save: (project, saveAs, recovery) => ipcRenderer.invoke('studio:save', project, saveAs, recovery),
   autosave: (project, options) => ipcRenderer.invoke('studio:autosave', project, options),
   importAssets: (project, options) => ipcRenderer.invoke('studio:import', project, options),
   discoverAssets: project => ipcRenderer.invoke('studio:discover-assets', project),
@@ -244,36 +244,48 @@ const bridge: StudioBridge = {
     return () => ipcRenderer.removeListener('studio:runtime', listener);
   },
   onCloseRequested(snapshot, beforeClose, afterClose) {
-    let active = true, handling = false, prepared: string | undefined;
-    const listener = () => {
-      if (handling) return;
-      handling = true;
+    let active = true, handling: string | undefined, pending: string | undefined, prepared: string | undefined;
+    const listener = (_event: Electron.IpcRendererEvent, requestId: string, retry = false) => {
+      if (!active || typeof requestId !== 'string') return;
+      if (handling) { if (handling !== requestId || retry) pending = requestId; return; }
+      handling = requestId;
       void (async () => {
         let failure: string | undefined;
         try {
           const allow = await (beforeClose?.() ?? true);
+          if (!active || handling !== requestId) return;
           const input = active && allow ? snapshot() : null;
           prepared = input ? JSON.stringify(input) : undefined;
-          await ipcRenderer.invoke('studio:close-save', input);
+          await ipcRenderer.invoke('studio:close-save', input, requestId);
         } catch (error) {
           failure = (error instanceof Error ? error.message : String(error)).slice(0, 6000);
-          // A failed preparation must release the native close request too.
-          await ipcRenderer.invoke('studio:close-save', null).catch(() => undefined);
+          if (handling === requestId) await ipcRenderer.invoke('studio:close-save', null, requestId).catch(() => undefined);
         } finally {
-          prepared = undefined; handling = false;
-          if (active) afterClose?.(failure);
+          if (handling === requestId) {
+            prepared = undefined; handling = undefined;
+            if (active) afterClose?.(failure);
+            const next = pending; pending = undefined;
+            if (active && next) queueMicrotask(() => listener(_event, next));
+          }
         }
       })();
     };
+    const cancelled = (_event: Electron.IpcRendererEvent, requestId: string) => {
+      if (handling !== requestId) return;
+      handling = undefined; prepared = undefined;
+      if (pending === requestId) pending = undefined;
+      if (active) afterClose?.();
+    };
     const check = (_event: Electron.IpcRendererEvent, id: string) => {
       let unchanged = false;
-      try { unchanged = active && handling && prepared !== undefined && JSON.stringify(snapshot()) === prepared; }
+      try { unchanged = active && handling !== undefined && prepared !== undefined && JSON.stringify(snapshot()) === prepared; }
       catch { /* An unreadable or changed snapshot keeps the editor open. */ }
       ipcRenderer.send('studio:close-check-result', { id, unchanged });
     };
     ipcRenderer.on('studio:close-request', listener);
     ipcRenderer.on('studio:close-check', check);
-    return () => { active = false; prepared = undefined; ipcRenderer.removeListener('studio:close-request', listener); ipcRenderer.removeListener('studio:close-check', check); };
+    ipcRenderer.on('studio:close-cancelled', cancelled);
+    return () => { active = false; handling = undefined; pending = undefined; prepared = undefined; ipcRenderer.removeListener('studio:close-request', listener); ipcRenderer.removeListener('studio:close-check', check); ipcRenderer.removeListener('studio:close-cancelled', cancelled); };
   },
 };
 contextBridge.exposeInMainWorld('studio', bridge);

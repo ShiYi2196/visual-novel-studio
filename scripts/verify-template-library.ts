@@ -2,8 +2,9 @@ import { expect, type ElectronApplication, type Page } from '@playwright/test';
 import { promises as fs, createReadStream } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
-import { launchDesktopFixture } from './lib/desktop-fixture';
+import { installedExecutable, launchDesktopFixture } from './lib/desktop-fixture';
 import { openStoryMode } from './lib/story-workspace';
+import { cleanVerificationDirectories } from './lib/verification-cleanup';
 import { assetFiles, createProject, type Project } from '../src/core/model';
 import { autosaveProject } from '../src/desktop/project-store';
 
@@ -51,12 +52,12 @@ const changeSetting = async (label: string, value: string) => {
 try {
   await launch();
   const builtins = (await hub()).templates;
-  expect(builtins.map(item => item.id)).toEqual(['builtin:studio-martial-growth']);
-  expect(builtins.some(item => /aihong/i.test(item.id))).toBe(false);
-  const builtinName = builtins.find(item => item.id === 'builtin:studio-martial-growth')!.name;
+  expect(builtins.map(item => item.id)).toEqual(installedExecutable ? [] : ['aihong']);
+  const aihong = builtins.find(item => item.id === 'aihong');
+  if (aihong) expect(aihong).toMatchObject({ builtin: true, available: true, customized: false });
   await expect(page.getByText(/分支入门/)).toHaveCount(0);
   await page.getByRole('button', { name: '模板库', exact: true }).click();
-  await expect(card(builtinName)).toBeVisible();
+  if (aihong) await expect(card(aihong.name)).toBeVisible();
   await page.getByRole('button', { name: '新建模板', exact: true }).click();
   await page.getByLabel('模板名称', { exact: true }).fill('基础对白模板');
   await page.getByRole('button', { name: '创建并编辑模板', exact: true }).click();
@@ -106,23 +107,27 @@ try {
   expect((await read(copy.path!)).scriptText!.content).toContain('这是副本独有的内容。');
   checks.push('改名与模板列表重启保留；自制模板可新建独立工程，修改工程不会回写模板');
 
-  phase = 'built-in editing and assets';
-  const builtinFile = path.join(root, 'resources/templates/studio-martial-growth/project.vns.json'), builtinBefore = await digest(builtinFile);
-  await page.getByRole('button', { name: '模板库', exact: true }).click();
-  await card(builtinName).getByRole('button', { name: '打开编辑', exact: true }).click();
-  await expect(page.locator('.template-editing-badge')).toBeVisible({ timeout: 90000 });
-  const builtin = await current(); expect(builtin.path).toContain(path.join(profile, 'templates', 'builtin-studio-martial-growth'));
-  await changeSetting('版本', '2.3.4');
-  await page.screenshot({ path: path.join(output, 'template-editor.png') });
-  await back();
-  await expect(card(builtinName)).toContainText('已在本机修改');
-  expect(await digest(builtinFile)).toBe(builtinBefore);
-  const builtinGameFile = await createGame(builtinName, '使用编辑后的玩法模板');
-  const builtinGame = await read(builtinGameFile);
-  expect(builtinGame.version).toBe('2.3.4'); expect(builtinGame.assets.length).toBe(builtin.project.assets.length);
-  for (const asset of builtinGame.assets) for (const file of assetFiles(asset)) await fs.access(path.join(path.dirname(builtinGameFile), file));
-  expect(await digest(builtinFile)).toBe(builtinBefore);
-  checks.push('纯界面模板不出现在新建模板；玩法模板本机编辑生效，程序自带模板未改变');
+  if (aihong) {
+    phase = 'aihong editing and assets';
+    const builtinFile = path.join(root, 'resources/templates/aihong/project.vns.json'), builtinBefore = await digest(builtinFile);
+    await page.getByRole('button', { name: '模板库', exact: true }).click();
+    await card(aihong.name).getByRole('button', { name: '打开编辑', exact: true }).click();
+    await expect(page.locator('.template-editing-badge')).toBeVisible({ timeout: 90000 });
+    const builtin = await current();
+    expect(builtin.path).toBe(path.join(profile, 'templates', 'aihong', 'project.vns.json'));
+    expect(builtin.template).toEqual({ id: 'aihong' });
+    await changeSetting('版本', '2.3.4');
+    await page.screenshot({ path: path.join(output, 'template-editor.png') });
+    await back();
+    await expect(card(aihong.name)).toContainText('已在本机修改');
+    expect(await digest(builtinFile)).toBe(builtinBefore);
+    const builtinGameFile = await createGame(aihong.name, '使用编辑后的哀鸿模板');
+    const builtinGame = await read(builtinGameFile);
+    expect(builtinGame.version).toBe('2.3.4'); expect(builtinGame.assets.length).toBe(builtin.project.assets.length);
+    for (const asset of builtinGame.assets) for (const file of assetFiles(asset)) await fs.access(path.join(path.dirname(builtinGameFile), file));
+    expect(await digest(builtinFile)).toBe(builtinBefore);
+    checks.push('哀鸿只显示一个入口；本机编辑生效，模板源未改变，复制包含引用素材');
+  }
 
   phase = 'existing editor creation entry';
   await page.getByRole('button', { name: '新建工程', exact: true }).click();
@@ -148,4 +153,8 @@ try {
   await page?.screenshot({ path: path.join(output, 'failure.png') }).catch(() => undefined);
   await fs.writeFile(path.join(output, 'failure.txt'), `${phase}\n${String(error)}\n${errors.join('\n')}`);
   console.error('Failed:', phase, output); throw error;
-} finally { await app?.close().catch(() => undefined); }
+} finally {
+  await app?.close().catch(() => undefined);
+  const cleanup = await cleanVerificationDirectories(output, ['profile', 'projects']);
+  expect(cleanup.errors).toEqual([]);
+}

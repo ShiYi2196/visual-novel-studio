@@ -6,10 +6,11 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { Project } from '../core/model';
 import type { PreviewCommand, PreviewOptions, PreviewPhase, PreviewViewport, RunResult, RuntimeEvent } from '../core/bridge';
-import { buildProject, clearRuntimeExtensionBuild, spawnRenpy } from '../runtime/service';
+import { buildProject, clearGeneratedGameFolders, clearRuntimeExtensionBuild, spawnRenpy } from '../runtime/service';
 import { diagnosticsFromLog, runtimePosition, type SourceMap } from '../runtime/diagnostics';
 import { atomicWrite } from './project-store';
 import { prepareRuntimeExtensions } from './runtime-extension-library';
+import { verifyCompiledGameAssets } from '../runtime/game-asset-copy';
 
 interface Session {
   id: string; abort: AbortController; child?: ChildProcess; options: PreviewOptions;
@@ -132,12 +133,12 @@ export class PreviewController {
     try {
       const sdk = this.host.sdk();
       if (!sdk) throw new Error('未找到 Ren\'Py 运行时，请检查编辑器运行环境。');
-      const result = await buildProject({ project, projectDir: this.host.projectDirectory(project), sdkRoot: sdk, spineRuntimeDir: path.join(this.host.resources, 'spine'), outputDir: session.buildPath, development: true, preview: session.options, previewHost: true, signal: session.abort.signal });
+      const result = await buildProject({ project, projectDir: this.host.projectDirectory(project), sdkRoot: sdk, spineRuntimeDir: path.join(this.host.resources, 'spine'), outputDir: session.buildPath, development: true, preview: session.options, previewHost: true, freshGame: true, signal: session.abort.signal });
       if (session !== this.current) return cancelled;
       if (!result.ok) { this.fail(session, result.diagnostics.find(d => d.severity === 'error')?.message ?? '试玩编译失败', result); return result; }
       session.sourceMap = JSON.parse(await fs.readFile(path.join(session.buildPath, 'source-map.json'), 'utf8'));
-      try { await prepareRuntimeExtensions(project, this.host.projectDirectory(project)); }
-      catch (error) { await clearRuntimeExtensionBuild(path.join(session.buildPath, 'game')); throw error; }
+      try { await prepareRuntimeExtensions(project, this.host.projectDirectory(project)); await verifyCompiledGameAssets(path.join(session.buildPath, 'game'), result); }
+      catch (error) { await clearGeneratedGameFolders(path.join(session.buildPath, 'game')); await clearRuntimeExtensionBuild(path.join(session.buildPath, 'game')); throw error; }
       if (session !== this.current) return cancelled;
       this.state(session, 'starting', '正在启动游戏，等待首帧画面…');
       const handle = this.host.window().getNativeWindowHandle();

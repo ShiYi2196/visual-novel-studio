@@ -1,5 +1,5 @@
 import { projectGraphs } from './project-resources';
-import type { Project } from './model';
+import type { BlueprintGraph, Project } from './model';
 
 export interface ClipPlacement { nodeId: string; trackId: string; at: number; duration: number }
 const epsilon = .00001;
@@ -90,12 +90,14 @@ export function timelineOverlap(clips: ClipPlacement[]) {
 
 /** Reserve a contiguous range for each nested timeline, so it behaves as one
  * layer in its parent while retaining its own internal track order. */
-export function timelineLayerPlans(project: Project) {
+export function timelineLayerPlans(project: Project, prepareGraphIds?: ReadonlySet<string>) {
   type Plan = { span: number; offsets: Map<string, number> };
+  const graphs = new Map<string, BlueprintGraph>();
+  for (const graph of projectGraphs(project)) if (!graphs.has(graph.id)) graphs.set(graph.id, graph);
   const plans = new Map<string, Plan>();
   const visit = (id: string, ancestors = new Set<string>()): Plan => {
     const cached = plans.get(id); if (cached) return cached;
-    const graph = projectGraphs(project).find(graph => graph.id === id);
+    const graph = graphs.get(id);
     if (!graph?.timeline || ancestors.has(id) || ancestors.size >= 16) return { span: 1, offsets: new Map() };
     const active = new Set(ancestors).add(id), offsets = new Map<string, number>();
     let span = 0;
@@ -108,6 +110,6 @@ export function timelineLayerPlans(project: Project) {
     }
     const plan = { span: Math.max(1, span), offsets }; plans.set(id, plan); return plan;
   };
-  projectGraphs(project).forEach(graph => visit(graph.id));
+  for (const id of graphs.keys()) if (!prepareGraphIds || prepareGraphIds.has(id)) visit(id);
   return plans;
 }

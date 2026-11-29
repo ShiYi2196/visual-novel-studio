@@ -231,7 +231,7 @@ export function createUiConfirmationRuntime(project: Project, components: readon
         session["confirmationRequest"] = True
         try:
             vn_bp_task = record["task"]
-            completion = vn_ui_interface_request_close(page_id, result, reason, supplied, force)
+            completion = vn_ui_interface_request_close(page_id, result, reason, supplied, force, record=record)
             if completion is None:
                 return
             if not force:

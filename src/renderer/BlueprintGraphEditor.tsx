@@ -186,7 +186,7 @@ function GraphEditor({ onRememberView, onLocateUsage, onOpenGraph, hideGraphPick
   const [message, setMessage] = useState('');
   // Why the latest commit was rejected, for callers that report the result themselves.
   const commitFailure = useRef<string | undefined>(undefined);
-  const commit = useCallback((label: string, edit: Parameters<Commit>[1], options?: Parameters<Commit>[2], verify?: (before: Project, after: Project) => void, canvasId?: string) => {
+  const commit = useCallback((label: string, edit: Parameters<Commit>[1], options?: Parameters<Commit>[2], verifyPaste?: (before: Project, after: Project) => string[], canvasId?: string) => {
     let applied = false, cancelled = false, failure: unknown;
     try {
       const result = commitProject(label, draft => {
@@ -198,15 +198,16 @@ function GraphEditor({ onRememberView, onLocateUsage, onOpenGraph, hideGraphPick
             const target = projectGraphs(draft).find(item => item.id === canvasId)!;
             target.nodes = cloneData(projection.nodes); target.links = cloneData(projection.links);
           }
-          const editingBase = projection && verify ? projectEditSnapshot(draft) : before;
-          edit(draft); synchronizeBlueprintSignatures(draft, before); assertTimelineEditDoesNotOverlap(before, draft); verify?.(editingBase, draft);
+          const editingBase = projection && verifyPaste ? projectEditSnapshot(draft) : before;
+          edit(draft); synchronizeBlueprintSignatures(draft, before); assertTimelineEditDoesNotOverlap(before, draft);
+          const pastedNodeIds = verifyPaste?.(editingBase, draft);
           if (original) {
             const target = projectGraphs(draft).find(item => item.id === canvasId);
             const baseline = projection ?? original;
             if (target && (projection || target.componentDefinition)) {
               const changed = !sameProjectValue(baseline.nodes, target.nodes) || !sameProjectValue(baseline.links, target.links);
               if (changed && (baseline.nodes.some(node => node.type === 'uiComponentRoute') || target.nodes.some(node => node.type === 'uiComponentRoute'))) {
-                syncUiBehaviorRoutesFromGraph(target, true);
+                syncUiBehaviorRoutesFromGraph(target, true, pastedNodeIds);
                 if (target.nodes.some(node => node.type === 'uiComponentRoute')) requireProjectFormat(draft, uiPolishProjectFormat);
               } else if (projection && !changed) { target.nodes = original.nodes; target.links = original.links; }
             }
@@ -223,7 +224,7 @@ function GraphEditor({ onRememberView, onLocateUsage, onOpenGraph, hideGraphPick
     else if (applied) setMessage('');
     return applied && !failure;
   }, [commitProject]);
-  const commitCanvas = useCallback((label: string, edit: Parameters<Commit>[1], options?: Parameters<Commit>[2], verify?: (before: Project, after: Project) => void) => commit(label, edit, options, verify, activeGraphId), [commit, activeGraphId]);
+  const commitCanvas = useCallback((label: string, edit: Parameters<Commit>[1], options?: Parameters<Commit>[2], verifyPaste?: (before: Project, after: Project) => string[]) => commit(label, edit, options, verifyPaste, activeGraphId), [commit, activeGraphId]);
   const [encapsulation, setEncapsulation] = useState<{ graphId: string; nodeIds: string[] }>();
   const [interfaceChange, setInterfaceChange] = useState<{ graphId: string; change: BlueprintInterfaceChange }>();
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; position: { x: number; y: number }; wire?: WireOrigin }>();
@@ -256,10 +257,14 @@ function GraphEditor({ onRememberView, onLocateUsage, onOpenGraph, hideGraphPick
         if ((!target.componentDefinition || target.kind !== 'function') && fragment.nodes.some(node => node.type === 'uiComponentRoute')) throw new Error('页面功能接线只能粘贴到已开启界面组件定义的函数蓝图。');
         const reviewed = reviewBlueprintFragmentPaste(current, target, fragment, approval.choices);
         if (reviewed.reviewKey !== approval.reviewKey) throw new Error('目标引用已变化，未粘贴片段。请核对最新的变量和提示再确认。');
+        if (reviewed.conflicts.length) throw new Error(reviewed.conflicts[0]);
         mapped = reviewed.fragment;
         assertBlueprintFragmentCalls(current, target, mapped);
         inserted = pasteBlueprintFragment(findTarget(draft), mapped, position);
-      }, { separate: true }, (before, after) => { assertBlueprintFragmentIntact(findTarget(before), findTarget(projectReadSnapshot(after)), mapped, inserted!); });
+      }, { separate: true }, (before, after) => {
+        assertBlueprintFragmentIntact(findTarget(before), findTarget(projectReadSnapshot(after)), mapped, inserted!);
+        return inserted!.nodeIds;
+      });
       if (!accepted || !inserted) return commitFailure.current || '片段未粘贴，请检查当前工程或界面草稿。';
       pendingSelection.current = new Set(inserted.nodeIds);
       setSelectedId(inserted.nodeIds[0]); setSelectedEdgeId(); setInspectorTab('node'); revealNodeDetails(inserted.nodeIds[0]);

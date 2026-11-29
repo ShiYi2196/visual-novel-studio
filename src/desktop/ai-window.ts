@@ -19,6 +19,8 @@ export class AiWindowController {
   private loading?: Promise<void>;
   private context?: AiWorkspaceContext;
   private closeReadyProject?: string;
+  private chatActivated = false;
+  private waitingForWindowClose = false;
   private closePreparation?: { id: string; assistant: BrowserWindow; projectId?: string; sent: boolean; prepared: boolean; task: Promise<void>; resolve: () => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> };
   private pending = new Map<string, { resolve: (result?: AiEditorResult) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
   constructor(private options: { editor: () => BrowserWindow; desktopDir: string; devUrl?: string }) {}
@@ -49,6 +51,7 @@ export class AiWindowController {
     if (this.closePreparation) return this.closePreparation.task;
     const assistant = this.window;
     if (!assistant || assistant.isDestroyed()) return Promise.resolve();
+    if (!this.chatActivated) { assistant.destroy(); return Promise.resolve(); }
     if (assistant.webContents.isCrashed()) return Promise.reject(new Error('AI 助手没有响应，请先重新打开助手再退出。'));
     const id = randomUUID();
     let resolve!: () => void, reject!: (error: Error) => void;
@@ -93,14 +96,22 @@ export class AiWindowController {
     const width = Math.min(940, area.width), height = Math.min(850, area.height);
     const assistant = new BrowserWindow({ width, height, minWidth: 420, minHeight: 480, x: Math.max(area.x, Math.min(area.x + area.width - width, editorBounds.x + editorBounds.width - 60)), y: Math.max(area.y, Math.min(area.y + area.height - height, editorBounds.y)), title: 'AI 助手 · 叙事工坊', show: false, backgroundColor: '#222930', webPreferences: { preload: path.join(this.options.desktopDir, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
     this.window = assistant; this.allowClose=false; this.closeReadyProject=undefined;
-    assistant.on('close', event=>{if(!this.allowClose&&!this.loading&&!assistant.webContents.isCrashed()){event.preventDefault();if(!this.closePreparation)assistant.webContents.send('studio:ai-before-close');}});
+    this.chatActivated = false; this.waitingForWindowClose = false;
+    assistant.on('close', event => {
+      if (this.allowClose || assistant.webContents.isCrashed()) return;
+      if (!this.chatActivated) { this.allowClose = true; return; }
+      event.preventDefault();
+      if (this.closePreparation) return;
+      if (this.closeReadyProject) assistant.webContents.send('studio:ai-before-close');
+      else this.waitingForWindowClose = true;
+    });
     assistant.setMenuBarVisibility(false);
     assistant.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    assistant.on('closed', () => { if (this.window === assistant) {this.window = undefined;this.closeReadyProject=undefined;} this.rejectPending(); this.signal(false); });
-    this.loading = this.options.devUrl ? assistant.loadURL(new URL('#ai-assistant', this.options.devUrl).toString()) : assistant.loadFile(path.join(this.options.desktopDir, '..', 'dist', 'index.html'), { hash: 'ai-assistant' });
-    try { await this.loading; if (!assistant.isDestroyed()) { assistant.show(); assistant.focus(); this.signal(true); } }
-    catch (error) { if (!assistant.isDestroyed()) assistant.destroy(); throw error; }
-    finally { this.loading = undefined; }
+    assistant.on('closed', () => { if (this.window === assistant) { this.window = undefined; this.closeReadyProject = undefined; this.rejectPending(); this.signal(false); } });
+    const loading = this.loading = this.options.devUrl ? assistant.loadURL(new URL('#ai-assistant', this.options.devUrl).toString()) : assistant.loadFile(path.join(this.options.desktopDir, '..', 'dist', 'index.html'), { hash: 'ai-assistant' });
+    try { await loading; if (!assistant.isDestroyed()) { assistant.show(); assistant.focus(); this.signal(true); } }
+    catch (error) { if (!assistant.isDestroyed()) { assistant.destroy(); throw error; } }
+    finally { if (this.loading === loading) this.loading = undefined; }
   }
   close() { this.allowClose=true; this.window?.close(); }
   dispose() { this.close(); this.rejectPending(); this.context = undefined; }
@@ -111,8 +122,16 @@ export class AiWindowController {
     ipcMain.handle('studio:ai-close-ready', (event, raw) => {
       this.requireAssistant(event);
       const state=z.object({projectId:conversationId,ready:z.boolean()}).parse(raw);
-      if(state.projectId!==this.context?.project.id)return;
-      if(state.ready){this.closeReadyProject=state.projectId;this.sendClosePreparation();}
+      if (state.projectId !== this.context?.project.id) {
+        if (state.ready) throw new Error('工程已切换，请重新连接助手。');
+        return;
+      }
+      if (state.ready) {
+        if (this.allowClose) throw new Error('助手窗口正在关闭。');
+        this.closeReadyProject = state.projectId; this.chatActivated = true;
+        this.sendClosePreparation();
+        if (this.waitingForWindowClose && !this.closePreparation) { this.waitingForWindowClose = false; event.sender.send('studio:ai-before-close'); }
+      }
       else if(this.closeReadyProject===state.projectId)this.closeReadyProject=undefined;
     });
     ipcMain.handle('studio:ai-close-prepared', (event, raw) => {

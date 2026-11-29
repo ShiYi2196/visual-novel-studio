@@ -27,6 +27,7 @@ export function AiWindow() {
   if (!studio || !context) return <main className="ai-window-loading" aria-label="AI 助手">
     <h2>{error ? '未能连接主编辑器' : '正在连接主编辑器'}</h2>
     {error ? <><p role="alert">{error}</p><p>确认主编辑器中已打开作品，再重新连接；也可关闭此窗，从主编辑器再次打开助手。</p><button type="button" className="small-button" autoFocus onClick={() => { setError(''); setAttempt(value => value + 1); }}>重新连接主编辑器</button></> : <p role="status">正在读取当前作品…</p>}
+    <button type="button" className="small-button" onClick={() => window.close()}>关闭窗口</button>
   </main>;
   const run = async (action: AiEditorAction) => {
     if (!studio.runAiEditorAction) throw new Error('无法连接主编辑器，请重新打开助手。');

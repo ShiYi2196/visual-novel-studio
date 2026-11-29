@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { bundledDocumentMappings, verifyBundledDocumentLinks } from './lib/packaged-documents.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const execute = promisify(execFile);
@@ -71,27 +72,18 @@ async function checkAsar(application) {
   }
   return { sha256: await digest(archive), files: files.length, buildFiles: buildFiles.length };
 }
-async function checkDocs(application) {
-  const packagedRoot = path.join(application, 'resources'), docRoot = path.join(packagedRoot, 'docs');
-  const docFilter = metadata.build.extraResources.find(item => item.from === 'docs').filter;
-  const delivered = await collect(docRoot);
-  assert.deepEqual(delivered.map(item => item.path).sort(), [...docFilter].sort(), 'Only approved user documentation may be packaged.');
-  for (const item of delivered) {
-    assert.equal(item.sha256, await digest(path.join(root, 'docs', item.path)), `Bundled documentation differs: ${item.path}`);
+async function checkDocs(application, manifest, portable = false) {
+  const mapping = bundledDocumentMappings(metadata, portable);
+  const packaged = new Map(manifest.map(item => [item.path, item]));
+  const docPrefix = 'resources/docs/';
+  const delivered = [...packaged.keys()].filter(file => file.startsWith(docPrefix)).sort();
+  assert.deepEqual(delivered, [...mapping.keys()].filter(file => file.startsWith(docPrefix)).sort(), 'Only approved user documentation may be packaged.');
+  const documents = new Map();
+  for (const [installed, source] of mapping) {
+    assert.equal(packaged.get(installed)?.sha256, await digest(path.join(root, source)), `Bundled documentation differs: ${installed}`);
+    documents.set(installed, await fs.readFile(path.join(application, installed), 'utf8'));
   }
-  assert.equal(await digest(path.join(packagedRoot, 'README.md')), await digest(path.join(root, 'docs/README.md')));
-  for (const file of [path.join(packagedRoot, 'README.md'), ...delivered.map(item => path.join(docRoot, item.path))]) {
-    const text = await fs.readFile(file, 'utf8');
-    assert.ok(!/启动开发版\.cmd|运行开发版本\.cmd|LiuXiangdong|docs\/handoff-|artifacts\/[\w-]+\//i.test(text), `User documentation contains local/internal content: ${file}`);
-    for (const match of text.matchAll(/\]\(([^)]+)\)/g)) {
-      const target = match[1].replace(/^<|>$/g, '').split('#')[0];
-      if (!target || /^[a-z][a-z\d+.-]*:/i.test(target)) continue;
-      const absolute = path.resolve(path.dirname(file), target);
-      assert.ok(contained(packagedRoot, absolute), `Documentation link escapes the package: ${target}`);
-      assert.ok((await fs.stat(absolute)).isFile(), `Bundled documentation link is missing: ${target}`);
-    }
-  }
-  return { files: delivered.length, localLinksVerified: true };
+  return { files: delivered.length, ...verifyBundledDocumentLinks(documents, new Set(packaged.keys())) };
 }
 try {
   const expected = await collect(source);
@@ -103,15 +95,15 @@ try {
   const resources = path.join(source, 'resources/resources');
   const required = [
     'runtime/renpy.py', 'runtime/LICENSE.txt', 'runtime/lib/py3-windows-x86_64/python.exe',
-    'single-exe/launcher.exe', 'single-exe/icon-tool.exe', 'templates/studio-martial-growth/project.vns.json',
+    'single-exe/launcher.exe', 'single-exe/icon-tool.exe',
     'spine/vns_spine.py', 'spine/vns_spine.dll', 'spine/LICENSE-Spine.txt',
     'spine/android/armeabi-v7a/libvns_spine.so', 'spine/android/arm64-v8a/libvns_spine.so',
     'spine/android/x86_64/libvns_spine.so', 'tools/unpack_verified.py', 'THIRD-PARTY-NOTICES.txt', 'CONTENT-NOTICES.md',
   ];
   for (const relative of required) assert.ok((await fs.stat(path.join(resources, relative))).size > 0, `Runtime resource missing: ${relative}`);
-  assert.ok(!expected.some(item => /(?:^|\/)resources\/resources\/(?:templates\/(?:aihong|studio-neutral|studio-wayfarer)\/|example\/|extensions\/(?:.*\/)?(?:local\.aihong-[^/]+|studio\.(?:aihong-interface-layout|neutral|wayfarer|wayfarer-kit)(?:-\d+\.\d+\.\d+)?)\/)/i.test(item.path)));
+  assert.ok(!expected.some(item => /(?:^|\/)resources\/resources\/(?:templates\/(?:aihong|hungry-lamb|studio-neutral|studio-wayfarer|studio-martial-growth)\/|example\/|extensions\/(?:.*\/)?(?:local\.aihong-[^/]+|studio\.(?:aihong-interface-layout|neutral|wayfarer|wayfarer-kit)(?:-\d+\.\d+\.\d+)?)\/)/i.test(item.path)));
   report.checks.push({ kind: 'build', files: expected.length, bytes: expected.reduce((sum, file) => sum + file.bytes, 0), requiredResources: required.length,
-    asar: await checkAsar(source), docs: await checkDocs(source) });
+    asar: await checkAsar(source), docs: await checkDocs(source, expected) });
   const archives = [
     { kind: 'installer', filename: `Visual Novel Studio Setup ${version}.exe` },
     { kind: 'portable', filename: `Visual-Novel-Studio-${version}-portable-win-x64.zip` },
@@ -149,10 +141,9 @@ try {
     for (const file of expected) assert.deepEqual(actualFiles.get(file.path), file, `${kind} payload differs from the current build: ${file.path}`);
     if (kind === 'portable') {
       assert.deepEqual(JSON.parse(await fs.readFile(path.join(application, 'portable.json'), 'utf8')), { format: 1, version, dataDirectory: 'data' });
-      assert.equal(await digest(path.join(application, '使用说明.md')), await digest(path.join(root, 'docs/portable.md')));
     }
     report.checks.push({ kind, filename, bytes: (await fs.stat(archive)).size, sha256: await digest(archive), application,
-      files: actual.length, payloadMatchesBuild: true, asar: await checkAsar(application), docs: await checkDocs(application) });
+      files: actual.length, payloadMatchesBuild: true, asar: await checkAsar(application), docs: await checkDocs(application, actual, kind === 'portable') });
   }
   report.status = 'passed';
 } catch (error) {

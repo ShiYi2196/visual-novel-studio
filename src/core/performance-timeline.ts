@@ -324,13 +324,13 @@ export function addTimelineActorAnimation(project: Project, graph: BlueprintGrap
   arrangePerformanceTimeline(project, graph, [...model.clips, { nodeId: animation.id, trackId: track.id, at: sourceClip.at, duration: 1 }], [...model.tracks, track]);
   return animation.id;
 }
-export function performanceTimeline(project: Project, graph: BlueprintGraph) {
+export function performanceTimeline(project: Project, graph: BlueprintGraph, samplingFallback?: ReadonlySet<string>) {
   const path = timelinePath(graph, project), tracks = [...(graph.timeline?.tracks ?? [])], clips: TimelineClip[] = [];
   const actionsByNode = new Map<string, StageAction[]>();
   const scopes = new WeakMap<BlueprintGraph['nodes'], ReturnType<typeof timelineSamplingGraphIds>>();
   const samplingGraphIds: typeof timelineSamplingGraphIds = (currentProject, isolated) => {
     if (!scopes.has(isolated.nodes)) scopes.set(isolated.nodes, timelineSamplingGraphIds(currentProject, isolated));
-    return scopes.get(isolated.nodes);
+    return scopes.get(isolated.nodes) ?? samplingFallback;
   };
   let at = 0, until = 0;
   for (const node of path.nodes) {
@@ -367,27 +367,60 @@ export function performanceTimeline(project: Project, graph: BlueprintGraph) {
   return { tracks, clips, until: Math.max(until, at), reason: path.reason, actionsByNode };
 }
 
+const layoutInputs = ({ nodes: _nodes, entryId: _entryId, ...inputs }: Project) => inputs;
+const displayedLayouts = new WeakMap<Project['blueprints'], { inputs: ReturnType<typeof layoutInputs>; graph: BlueprintGraph }>();
+
 /** Preview the displayed rows of an old overlapping timeline without editing its source. */
 export function timelinePreviewLayout(project: Project, graph: BlueprintGraph, model?: ReturnType<typeof performanceTimeline>): Project {
   if (!graph.timeline) return project;
   model ??= performanceTimeline(project, graph);
   if (model.reason) return project;
-  return withProjectGraphs({ ...project }, projectGraphs(project).map(item => item.id === graph.id ? { ...graph, timeline: { ...graph.timeline!, tracks: model.tracks, clips: model.clips.map(({ nodeId, trackId }) => ({ nodeId, trackId })) } } : item));
+  const displayed = { ...graph, timeline: { ...graph.timeline, tracks: model.tracks, clips: model.clips.map(({ nodeId, trackId }) => ({ nodeId, trackId })) } };
+  const preview = withProjectGraphs(project, projectGraphs(project).map(item => item.id === graph.id ? displayed : item));
+  displayedLayouts.set(preview.blueprints, { inputs: layoutInputs(preview), graph: displayed });
+  return preview;
+}
+
+/** Reuse the editor's explicit layout in its immutable preview projection (the
+ * renderer changes the story entry and lines only). Do not cache authored data. */
+export function createTimelinePlaybackLayout(project: Project, reuseDisplayedLayout = false) {
+  const layouts = new Map<BlueprintGraph, BlueprintGraph>();
+  const displayed = reuseDisplayedLayout ? displayedLayouts.get(project.blueprints) : undefined;
+  if (displayed) {
+    const inputs = layoutInputs(project), entries = Object.entries(displayed.inputs);
+    if (Object.keys(inputs).length === entries.length && entries.every(([key, value]) => Object.hasOwn(inputs, key) && Object.is(inputs[key as keyof typeof inputs], value))) {
+      layouts.set(displayed.graph, displayed.graph);
+    }
+  }
+  return (graphIds?: ReadonlySet<string>) => prepareTimelineLayouts(project, graphIds, layouts);
 }
 
 /** Use the same legacy row separation for every playback path, including nested calls.
  * Node sampling skips this pass: layers do not affect timing, and sampling must
  * not recursively rebuild the layouts it is currently measuring. */
-export function timelinePlaybackLayout(project: Project): Project {
+export function timelinePlaybackLayout(project: Project, graphIds?: ReadonlySet<string>): Project {
+  return prepareTimelineLayouts(project, graphIds);
+}
+
+function prepareTimelineLayouts(project: Project, graphIds?: ReadonlySet<string>, layouts?: Map<BlueprintGraph, BlueprintGraph>): Project {
+  if (graphIds?.size === 0) return project;
   let changed = false;
   const blueprints = projectGraphs(project).map(graph => {
-    if (!graph.timeline) return graph;
-    const model = performanceTimeline(project, graph);
-    if (model.reason) return graph;
-    const clips = model.clips.map(({ nodeId, trackId }) => ({ nodeId, trackId }));
-    if (JSON.stringify(graph.timeline.tracks) === JSON.stringify(model.tracks) && JSON.stringify(graph.timeline.clips) === JSON.stringify(clips)) return graph;
-    changed = true;
-    return { ...graph, timeline: { ...graph.timeline, tracks: model.tracks, clips } };
+    if (graphIds && !graphIds.has(graph.id) || !graph.timeline) return graph;
+    let result = layouts?.get(graph);
+    if (!result) {
+      result = graph;
+      const model = performanceTimeline(project, graph, graphIds);
+      if (!model.reason) {
+        const clips = model.clips.map(({ nodeId, trackId }) => ({ nodeId, trackId }));
+        if (JSON.stringify(graph.timeline.tracks) !== JSON.stringify(model.tracks) || JSON.stringify(graph.timeline.clips) !== JSON.stringify(clips)) {
+          result = { ...graph, timeline: { ...graph.timeline, tracks: model.tracks, clips } };
+        }
+      }
+      layouts?.set(graph, result);
+    }
+    changed ||= result !== graph;
+    return result;
   });
   return changed ? withProjectGraphs({ ...project }, blueprints) : project;
 }

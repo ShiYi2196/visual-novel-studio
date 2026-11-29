@@ -1,5 +1,6 @@
 import { memo } from 'react';
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
+import '@xyflow/react/dist/style.css';
 import { Cable, Calculator, ChevronDown, ChevronRight, GitBranch, Package, Settings2, Workflow, Zap } from 'lucide-react';
 import { blueprintCatalog, blueprintOutputLabel, blueprintTypeNames, type BlueprintDataType } from '../core/blueprint';
 import { blueprintGetterNode, blueprintNodePresentation } from '../core/blueprint-presentation';

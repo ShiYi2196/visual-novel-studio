@@ -7,7 +7,7 @@ import { parameterSuits } from './game-data';
 import { uiRepeatDataProblem, uiRepeatRow } from './ui-repeat';
 import { isUiBehaviorDefinition, uiBehaviorDefinitionProblem, uiBehaviorIsRouteOnly, uiBehaviorTargetMatches } from './ui-behavior-definition';
 import { uiObjectComponentHasInput } from './ui-object-projection';
-import { componentDefinitionV2, componentFieldForPin, componentFieldPinType, componentFieldValueProblem, componentReferenceValueProblem, uiComponentArguments, uiComponentEvents } from './component-v2-contract';
+import { componentDefinitionV2, componentFieldForPin, componentFieldPinType, componentFieldValueProblem, componentInputDefault, componentReferenceField, componentReferenceValueProblem, uiComponentArguments, uiComponentEvents } from './component-v2-contract';
 import type { ComponentEvent } from './component-v2-schema';
 import { uiBuiltinFieldProblem } from './ui-builtin-components';
 
@@ -60,8 +60,8 @@ function version2InputProblems(project: Project, peers: readonly UiComponent[], 
     const input = behavior.inputs[pin.id], field = componentFieldForPin(graph, pin);
     if (!field) { issues.push(`输入“${pin.name}”没有字段类型声明。`); continue; }
     const issue = (problem: string) => issues.push(`输入“${pin.name}”：${problem}`);
-    const fallback = field.defaultValue ?? pin.defaultValue;
-    if (!input && !pin.required && (fallback === undefined || fallback === '' && ['component', 'object', 'asset', 'variable'].includes(field.type))) continue;
+    const fallback = componentInputDefault(graph, pin, field);
+    if (!input && !pin.required && fallback === '' && componentReferenceField(field)) continue;
     const expected = componentFieldPinType(field);
     if (input?.source === 'source') {
       if (field.type !== 'object' && field.type !== 'component') { issue('触发对象来源只用于对象或组件字段。'); continue; }
@@ -100,7 +100,7 @@ function version2InputProblems(project: Project, peers: readonly UiComponent[], 
         continue;
       }
       if (pin.required) { issue(input.source === 'messageName' ? '消息名称仅由收到消息事件提供，类型为文字。' : input.source === 'message' ? '消息载荷与字段类型不符。' : '当前事件不提供此类型的值。'); continue; }
-      if (fallback === undefined || fallback === '' && ['component', 'object', 'asset', 'variable'].includes(field.type)) continue;
+      if (fallback === '' && componentReferenceField(field)) continue;
     }
     if (input?.source === 'constant' && (['component', 'object', 'asset', 'variable'].includes(field.type) || field.type === 'list' && ['component', 'object', 'asset', 'variable'].includes(field.itemType ?? ''))) {
       issue('资源引用需要显式选择目标，不能写成普通常量。'); continue;
@@ -113,7 +113,7 @@ function version2InputProblems(project: Project, peers: readonly UiComponent[], 
     if (input?.source === 'variable' && field.access === 'readWrite' && input.access !== 'readWrite') { issue('此字段需要明确允许修改变量。'); continue; }
     if (input?.source === 'list' && (field.type !== 'list' || input.itemType !== field.itemType || field.access === 'readWrite' && input.access !== 'readWrite')) { issue('列表项类型或权限不匹配。'); continue; }
     const value = uiComponentArguments(graph, behavior, host.id, {}, { parameter: () => undefined })[pin.id];
-    if (value === undefined) { issue('缺少必填值。'); continue; }
+    if (value === undefined || value === '' && componentReferenceField(field)) { issue(pin.required ? '缺少必填值。' : '没有可用的字段值。'); continue; }
     const problem = componentFieldValueProblem(field, value) ?? componentReferenceValueProblem(project, peers, field, value, host);
     if (problem) issue(problem);
     if (['component', 'object'].includes(field.type) || field.type === 'list' && ['component', 'object'].includes(field.itemType ?? '')) {

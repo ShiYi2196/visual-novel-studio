@@ -118,19 +118,23 @@ init python:
         if confirmation: record["confirmation"] = True
         return vn_ui_interface_store(key, record)
 
-    def vn_ui_interface_record(page_id, readonly=False):
+    def vn_ui_interface_record(page_id, readonly=False, task=None):
         context = vn_ui_lifecycle_context or {}
         if context.get("phase") == "closed" and context.get("page") == page_id:
             if not readonly:
                 raise Exception("关闭完成通知中的页面已经释放；不能写入或取得重新打开的同名实例。")
             return context["snapshot"]
-        task, key = vn_ui_state_owner(page_id)
+        if task is None:
+            task, key = vn_ui_state_owner(page_id)
+        else:
+            if task.get("page") != page_id or not vn_bp_task_alive(task): raise Exception("页面实例已关闭。")
+            key = vn_ui_interface_key(task)
         record = vn_ui_interface_records.get(key)
         if key in vn_ui_interface_recovery:
             raise Exception("存档中的页面接口记录版本不受支持；原记录已隔离保留，请退出页面后重新打开。")
         if record is None:
             # A saved instance from before typed interfaces never replays Created.
-            inputs = vn_ui_page_sessions.get(page_id, {}).get("inputs", {})
+            inputs = (task.get("native") or vn_ui_page_sessions.get(page_id, {})).get("inputs", {})
             record = vn_ui_interface_prepare(page_id, inputs, task=task, migrated=True)
         if record.get("version") != 1:
             raise Exception("存档中的页面接口记录版本不受支持。")
@@ -225,8 +229,8 @@ init python:
         renpy.log("VNS 页面生命周期失败：" + str(failure))
         renpy.notify("页面已关闭，但关闭完成事件失败。请查看运行日志。")
 
-    def vn_ui_interface_created(page_id):
-        record = vn_ui_interface_record(page_id)
+    def vn_ui_interface_created(page_id, task=None):
+        record = vn_ui_interface_record(page_id, task=task)
         if record.get("created"):
             return
         record = vn_ui_interface_store(record["key"], dict(record, created=True))
@@ -235,16 +239,17 @@ init python:
         if current:
             vn_ui_interface_store(record["key"], dict(current, createdDone=True))
 
-    def vn_ui_interface_for_close(page_id):
-        task = vn_bp_task if vn_bp_task and vn_bp_task.get("page") == page_id else vn_bp_task_create(page_id)
+    def vn_ui_interface_for_close(page_id, task=None):
+        if task is None: task = vn_bp_task if vn_bp_task and vn_bp_task.get("page") == page_id else vn_bp_task_create(page_id)
         key = vn_ui_interface_key(task)
         record = vn_ui_interface_records.get(key)
         if record is None:
-            record = vn_ui_interface_prepare(page_id, vn_ui_page_sessions.get(page_id, {}).get("inputs", {}), task=task, migrated=True)
+            inputs = (task.get("native") or vn_ui_page_sessions.get(page_id, {})).get("inputs", {})
+            record = vn_ui_interface_prepare(page_id, inputs, task=task, migrated=True)
         return record
 
-    def vn_ui_interface_request_close(page_id, result, reason, supplied=None, force=False):
-        record = vn_ui_interface_for_close(page_id)
+    def vn_ui_interface_request_close(page_id, result, reason, supplied=None, force=False, record=None):
+        if record is None: record = vn_ui_interface_for_close(page_id)
         key = record["key"]
         if key in vn_ui_interface_recovery:
             # Do not interpret unknown state or execute its callbacks.

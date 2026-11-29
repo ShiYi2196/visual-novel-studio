@@ -6,6 +6,7 @@ import { behaviorScriptPins, compileBehaviorScript } from '../src/core/behavior-
 import { createBlueprintGraph } from '../src/core/blueprint';
 import { createProject, type BlueprintGraph, type Project } from '../src/core/model';
 import { createComponentV2Runtime } from '../src/runtime/component-v2-runtime';
+import { compileProject } from '../src/runtime/compiler';
 import { createBehaviorScriptRuntime } from '../src/runtime/behavior-script-runtime';
 import { createUiAnimationRuntime } from '../src/runtime/ui-animation-runtime';
 import { createBlueprintStateRuntime } from '../src/runtime/blueprint-state-runtime';
@@ -436,6 +437,7 @@ def dispatch(owner, binding, payload):
 def run(graph, **values):
     delivered.append(("page", values["event_values"]["receive"]["value"]))
     assert "component_inputs" not in values
+    assert vn_ui_interface_key(values["page_task"]) == vn_ui_interface_key(task)
 vn_component_dispatch_binding, vn_run_blueprint = dispatch, run
 vn_component_commit_messages(vn_component_prepare_messages(task, [dict(name="done", value=1), dict(name="done", value=2)]))
 vn_component_poll()
@@ -446,6 +448,134 @@ delivered.clear()
 vn_component_poll()
 assert delivered == [("page", 1)], delivered
 assert vn_component_message_delivery is None and vn_component_message_budget == 0
+`);
+});
+
+test('native messages complete each timer chain first, with one 256-message budget for the whole batch', () => {
+  runPython(fixture().project, `
+timers = [dict(version=2, host=identity, id="counter_mount", graphId="counter", event="timer", eventId="tick") for identity in ("left", "right", "other")]
+vn_script_bindings = {"inventory": {"timer:": timers}}
+for identity in ("right", "other"): vn_component_mount(task, identity, "counter_mount", "counter")
+vn_component_page_messages = [dict(graph="page_listener", entry="receive", page="inventory", message=name) for name in ("ping", "pong")]
+events, burst = [], [0]
+def enqueue(name, count): vn_component_commit_messages(vn_component_prepare_messages(task, [dict(name=name)] * count))
+def timer(owner, binding, payload):
+    identity = binding["host"]
+    events.append(identity)
+    if burst[0] and identity != "other": enqueue("bounded", burst[0])
+    elif identity == "left": enqueue("ping", 1)
+def receive(graph, **values):
+    message = values["event_values"]["receive"]["messageName"]
+    assert vn_ui_interface_key(values["page_task"]) == vn_ui_interface_key(task)
+    events.append(message)
+    if message == "ping": enqueue("pong", 1)
+vn_component_dispatch_binding, vn_run_blueprint = timer, receive
+vn_component_poll()
+clock[0] = 1.0
+vn_component_poll()
+assert events == ["left", "ping", "pong", "right", "other"], events
+for count in (128, 129, 128):
+    burst[0], events = count, []
+    clock[0] += 1
+    try: vn_component_poll()
+    except Exception as error:
+        assert count == 129 and "超过 256" in str(error), str(error)
+    else: assert count == 128
+    assert events == (["left", "right"] if count == 129 else ["left", "right", "other"]), events
+    assert not vn_component_timer_queue and not vn_component_messages and vn_component_message_budget == 0
+    assert all(not record["timers"]["tick"]["running"] for record in vn_component_instances.values())
+`);
+});
+
+test('page-message tasks identify their real host even when native and overlay tokens have the same number', () => {
+  const project = lifecycleFixture();
+  runPython(project, `${pageRuntime(project)}
+lower = open_page(1)
+upper = open_page(1, native=True, confirmation=True)
+vn_ui_confirmation_current = lambda page=None: upper["task"]["native"]
+assert vn_ui_interface_key(vn_bp_task_create("inventory")) == upper["key"]
+def message_graph(graph_id, **values):
+    global vn_bp_task
+    previous = vn_bp_task
+    try:
+        owner = values["page_task"]
+        vn_bp_task = vn_bp_page_event_task("inventory", dict(owner, componentInstance=("left", "counter_mount"), componentGraph="counter"))
+        assert vn_bp_task is not None and "componentInstance" not in vn_bp_task and "componentGraph" not in vn_bp_task
+        vn_ui_interface_set_output("inventory", "total", values["event_values"]["receive"]["value"], "number")
+    finally: vn_bp_task = previous
+vn_run_blueprint = message_graph
+for record, value in ((upper, 29), (lower, 13)):
+    message = vn_component_prepare_messages(record["task"], [dict(name="done", value=value)])[0]
+    vn_component_dispatch_page_message(message, dict(graph="page_graph", entry="receive", page="inventory"), vn_component_message_payload(message))
+assert vn_ui_interface_records[lower["key"]]["outputs"]["total"] == 13
+assert vn_ui_interface_records[upper["key"]]["outputs"]["total"] == 29
+assert vn_bp_page_event_task("another", lower["task"]) is None
+vn_ui_page_sessions["inventory"]["token"] = 2
+assert vn_bp_page_event_task("inventory", lower["task"]) is None
+assert vn_ui_interface_key(vn_bp_page_event_task("inventory", upper["task"])) == upper["key"]
+`);
+});
+
+test('a waiting component callback blocks only its own host, including previously saved guard keys', () => {
+  const story = compileProject(createProject('同编号等待回调')).files['game/story.rpy'];
+  const callback = story.match(/^    def vn_run_blueprint\([^\n]+\):\n(?:^        [^\n]*\n)+/m)?.[0];
+  assert.ok(callback?.includes('return vn_ui_native_dispatch_navigation()'));
+  const project = lifecycleFixture();
+  runPython(project, `${pageRuntime(project)}
+${python(callback!)}
+lower, upper = open_page(7), open_page(7, native=True, confirmation=True)
+context.music = {}
+vn_bp_live_frames, vn_running_blueprint_events = {}, {}
+vn_ui_component_event_task = lambda task, *args: task
+vn_ui_focus_snapshot = vn_ui_native_dispatch_navigation = lambda: None
+vn_ui_restore_focus = vn_bp_close_label_frames_since = lambda value: None
+vn_ui_blueprint_audio_restore = lambda *args: None
+def enter(record):
+    global vn_bp_task
+    previous = vn_bp_task
+    vn_bp_task = record["task"]
+    try: vn_run_blueprint("counter", event_id="tick", page_id="inventory", component_instance=("left", "counter_mount"))
+    finally: vn_bp_task = previous
+observed = []
+def dispatch(*args, **values):
+    observed.append(vn_ui_interface_key(values["vn_bp_task"]))
+    if len(observed) == 1:
+        enter(lower)
+        enter(upper)
+    elif len(observed) == 2: enter(upper)
+renpy.call_in_new_context = dispatch
+enter(lower)
+assert observed == [lower["key"], upper["key"]] and not vn_running_blueprint_events, observed
+legacy_key = ("counter__tick", "inventory", 7, None, None, None, None, None, ("left", "counter_mount"))
+vn_running_blueprint_events[legacy_key] = dict(lower["task"], componentGraph="counter", componentInstance=("left", "counter_mount"))
+observed.clear()
+renpy.call_in_new_context = lambda *args, **values: observed.append(vn_ui_interface_key(values["vn_bp_task"]))
+enter(lower)
+enter(upper)
+assert observed == [upper["key"]] and set(vn_running_blueprint_events) == {legacy_key}, observed
+`);
+});
+
+test('automatic overlay completion preserves a confirmation with the same template and exact numeric token', () => {
+  const project = lifecycleFixture();
+  runPython(project, `${pageRuntime(project)}
+lower, upper = open_page(7), open_page(7, native=True, confirmation=True)
+vn_ui_confirmation_current = lambda page=None: upper["task"]["native"]
+vn_component_script_execute = lambda *args: None
+vn_ui_lifecycle_handlers = {}
+vn_ui_interface_store(lower["key"], dict(lower, outputs=dict(total=13)))
+vn_ui_interface_store(upper["key"], dict(upper, outputs=dict(total=29)))
+vn_ui_page_sessions["inventory"].update(didShow=True, auto=.5)
+vn_ui_pages_auto_tick()
+clock[0] = 1
+vn_ui_pages_auto_tick()
+assert ("page", "inventory", 7) not in vn_ui_interface_records and "inventory" not in vn_ui_open_pages
+assert vn_ui_page_completions[7]["reason"] == "completed" and vn_ui_page_completions[7]["outputs"]["total"] == 13
+assert vn_ui_interface_records[upper["key"]]["outputs"]["total"] == 29 and vn_bp_task_alive(upper["task"])
+assert set(vn_component_instances) == {upper["key"] + ("left", "counter_mount")}
+next_page = open_page(8)
+vn_ui_close_page("inventory", "过期回调", page_task=lower["task"])
+assert vn_ui_page_token("inventory") == 8 and next_page["key"] in vn_ui_interface_records and upper["key"] in vn_ui_interface_records
 `);
 });
 

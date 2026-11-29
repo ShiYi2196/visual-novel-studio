@@ -54,20 +54,25 @@ async function writeSample(root: string, segments: string[], text: string) {
 }
 
 export async function createGeneralizationSamples(output: string) {
-  const documents = generalizationSampleDocuments().filter(item => !retiredBundledTemplateIds.has(item.folder)), root = path.resolve(output);
+  const documents = generalizationSampleDocuments().map(item => ({ ...item,
+    packageId: retiredBundledExtensionIds.has(item.metadata.id) ? undefined : item.metadata.id,
+    templateSlug: retiredBundledTemplateIds.has(item.folder) ? undefined : item.folder,
+  })).filter(item => item.packageId || item.templateSlug), root = path.resolve(output);
   await fs.mkdir(root, { recursive: true });
   assert.ok((await fs.lstat(root)).isDirectory() && !(await fs.lstat(root)).isSymbolicLink());
   assert.equal((await fs.realpath(root)).toLowerCase(), root.toLowerCase());
   for (const item of documents) {
-    if (!retiredBundledExtensionIds.has(item.metadata.id)) {
-      await writeSample(root, ['extensions', item.metadata.id, PROJECT_FILENAME], item.projectText);
-      await writeSample(root, ['extensions', item.metadata.id, extensionManifestFile], JSON.stringify(item.source.manifest, null, 2) + '\n');
-      await writeSample(root, ['extensions', item.metadata.id, 'README.txt'], item.readme);
+    if (item.packageId) {
+      await writeSample(root, ['extensions', item.packageId, PROJECT_FILENAME], item.projectText);
+      await writeSample(root, ['extensions', item.packageId, extensionManifestFile], JSON.stringify(item.source.manifest, null, 2) + '\n');
+      await writeSample(root, ['extensions', item.packageId, 'README.txt'], item.readme);
     }
-    await writeSample(root, ['templates', item.folder, PROJECT_FILENAME], item.templateText);
-    await writeSample(root, ['templates', item.folder, 'README.txt'], item.readme.replace(item.metadata.name, item.template.name));
+    if (item.templateSlug) {
+      await writeSample(root, ['templates', item.templateSlug, PROJECT_FILENAME], item.templateText);
+      await writeSample(root, ['templates', item.templateSlug, 'README.txt'], item.readme.replace(item.metadata.name, item.template.name));
+    }
   }
-  return documents.map(item => ({ packageId: retiredBundledExtensionIds.has(item.metadata.id) ? undefined : item.metadata.id, template: item.folder, pages: item.selection.pages.length,
+  return documents.map(item => ({ packageId: item.packageId, template: item.templateSlug, pages: item.selection.pages.length,
     blueprints: item.source.project.blueprints.length, resources: item.source.manifest.provides.length }));
 }
 

@@ -11,7 +11,7 @@ import { extensionThemeNames, readThemeSetting } from '../core/extension-theme';
 import { bindingAccessNames, bindingTargetName, extensionBindingMatches } from '../core/extension-bindings';
 import { parameterKindNames } from '../core/parameter-sets';
 import type { BlueprintGraph, Project, UiPrefab } from '../core/model';
-import { ExtensionAuthor } from './ExtensionAuthor';
+import { lazyWorkspace } from './lazy-workspace';
 import { ExtensionPageContract } from './ExtensionPageContract';
 import { ExtensionThemeDetails, themeScope, themeValueSummary } from './ExtensionThemeDetails';
 import { ExtensionFlowStyleDetails, flowStyleScope } from './ExtensionFlowStyleDetails';
@@ -27,6 +27,8 @@ import { RuntimeExtensionBrowser, type RuntimeExtensionEdit } from './RuntimeExt
 import { EditorPluginBrowser } from './EditorPluginBrowser';
 import type { ExtensionMountPreview, ExtensionMountRequest } from '../core/extension-mount';
 import './extensions.css';
+
+const ExtensionAuthor = lazyWorkspace('制作扩展', () => import('./ExtensionAuthor').then(module => module.ExtensionAuthor), 'overlay', props => props.onClose());
 
 interface ExtensionManagerProps {
   project: Project;

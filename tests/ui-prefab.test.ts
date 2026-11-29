@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createProject, projectSchema, type Project, type UiComponent, type UiPrefabInstance } from '../src/core/model';
 import { createUiPrefab, detachUiPrefabInstance, instantiateUiPrefab, removeUiPrefab } from '../src/core/ui-prefab';
-import { planUiPrefabUpdate, restoreUiPrefabField, setUiPrefabExposedField, setUiPrefabInstanceField, uiPrefabOverrides, updateUiPrefabFromInstance, updateUiPrefabInstance } from '../src/core/ui-prefab-update';
+import { planUiPrefabUpdate, restoreUiPrefabField, setUiPrefabExposedField, setUiPrefabInstanceField, uiPrefabFieldValue, uiPrefabOverrides, updateUiPrefabFromInstance, updateUiPrefabInstance } from '../src/core/ui-prefab-update';
 import { captureUiSelection, pasteUiSelection } from '../src/core/ui-component-clipboard';
 import { blueprintNodeDefaults, connectBlueprintPins, createBlueprintGraph } from '../src/core/blueprint';
 import { addUiAnimationTrack, createUiAnimationClip } from '../src/core/ui-animation-clips';
@@ -15,6 +15,7 @@ import { keepPageVariation, visiblePage } from '../src/core/extension-pages';
 import { parameterUsages } from '../src/core/parameter-usages';
 import { addUiObjectPageMedia, insertUiObject } from '../src/core/ui-objects';
 import { dialogueIndicatorSetting, pageAudioSetting } from '../src/core/ui-page-media';
+import { createUiPageParameter } from '../src/core/ui-page-interface';
 
 function fixture() {
   const project = createProject('预制体测试');
@@ -373,6 +374,97 @@ test('exposed fields validate edits atomically and keep the other instance uncha
   setUiPrefabInstanceField(project, instance.id, field.id, 40);
   assert.equal(project.ui.components.find(component => component.id === instance.ids[titleTemplate.id])!.style!.fontSize, 40);
   assert.equal(project.ui.components.find(component => component.id === other.ids[titleTemplate.id])!.style!.fontSize, 24);
+});
+
+test('确认输入的下划线标识可逐项比较、合并和恢复，变换内的零值不丢失', () => {
+  const { project, instance, prefab } = fixture(), pageId = 'ui:messageBox';
+  const caption = createUiPageParameter(project, pageId, 'inputs', '提醒标题', 'string');
+  const transform = createUiPageParameter(project, pageId, 'inputs', '窗口', 'uiTransform');
+  assert.match(transform.id, /^pageparam_/);
+  const template = prefab.components.find(item => item.kind === 'button')!, componentId = instance.ids[template.id];
+  const button = () => project.ui.components.find(item => item.id === componentId)!;
+  template.confirmBeforeClick = { pageId, inputs: { [caption.id]: '来源标题', [transform.id]: { x: .2, opacity: .6 } } }; prefab.revision++;
+  updateUiPrefabInstance(project, instance.id);
+  button().confirmBeforeClick!.inputs = { [caption.id]: '本地标题', [transform.id]: { x: 0, opacity: .6 } };
+  const captionPath = `confirmBeforeClick.inputs.${caption.id}`, xPath = `confirmBeforeClick.inputs.${transform.id}.x`;
+  const overrides = uiPrefabOverrides(project, instance.id).filter(item => item.componentId === componentId);
+  assert.deepEqual(overrides.map(({ path, baseline, current }) => [path, baseline, current]).sort(), [[captionPath, '来源标题', '本地标题'], [xPath, .2, 0]].sort());
+  const source = project.ui.prefabs!.find(item => item.id === prefab.id)!, incoming = source.components.find(item => item.id === template.id)!;
+  incoming.confirmBeforeClick!.inputs = { [caption.id]: '新版标题', [transform.id]: { x: .5, opacity: 0 } }; source.revision++;
+  const before = structuredClone(project);
+  const plan = planUiPrefabUpdate(project, instance.id);
+  assert.deepEqual(plan.problems, []); assert.ok(plan.candidate); assert.deepEqual(project, before);
+  updateUiPrefabInstance(project, instance.id);
+  assert.deepEqual(button().confirmBeforeClick?.inputs, { [caption.id]: '本地标题', [transform.id]: { x: 0, opacity: 0 } });
+  restoreUiPrefabField(project, instance.id, componentId, xPath);
+  assert.deepEqual(button().confirmBeforeClick?.inputs, { [caption.id]: '本地标题', [transform.id]: { x: .5, opacity: 0 } });
+  restoreUiPrefabField(project, instance.id, componentId, captionPath);
+  assert.equal(button().confirmBeforeClick?.inputs?.[caption.id], '新版标题');
+  assert.ok(!uiPrefabOverrides(project, instance.id).some(item => item.componentId === componentId));
+  setUiPrefabExposedField(project, prefab.id, template.id, captionPath, '公开提醒标题');
+  updateUiPrefabInstance(project, instance.id);
+  const reopened = projectSchema.parse(JSON.parse(JSON.stringify(project)));
+  const published = reopened.ui.prefabInstances!.find(item => item.id === instance.id)!.baseline.exposed.find(field => field.path === captionPath)!;
+  setUiPrefabInstanceField(reopened, instance.id, published.id, '重新打开后的标题');
+  assert.equal(reopened.ui.components.find(item => item.id === componentId)!.confirmBeforeClick?.inputs?.[caption.id], '重新打开后的标题');
+});
+
+test('恢复实例最后一个自定义确认输入时移除原来不存在的父记录，不留下空确认框', () => {
+  const { project, instance, prefab } = fixture(), parameter = createUiPageParameter(project, 'ui:messageBox', 'inputs', '标题', 'string');
+  const buttonId = instance.ids[prefab.components.find(item => item.kind === 'button')!.id];
+  const button = project.ui.components.find(item => item.id === buttonId)!;
+  button.confirmBeforeClick = { inputs: { [parameter.id]: '临时' } };
+  const [override] = uiPrefabOverrides(project, instance.id).filter(item => item.componentId === buttonId);
+  assert.equal(override.path, `confirmBeforeClick.inputs.${parameter.id}`);
+  restoreUiPrefabField(project, instance.id, buttonId, override.path);
+  assert.equal(Object.hasOwn(button, 'confirmBeforeClick'), false);
+  assert.ok(!uiPrefabOverrides(project, instance.id).some(item => item.componentId === buttonId));
+});
+
+test('预制体属性只读取自身字段，拒绝保留键及非法层级，失败时不改工程', () => {
+  const { project, instance, first } = fixture(), before = structuredClone(project);
+  for (const path of ['confirmBeforeClick.inputs.__proto__.x', 'confirmBeforeClick.inputs.prototype', 'layout.constructor', 'style.font_size', 'text.0']) {
+    assert.throws(() => uiPrefabFieldValue({}, path), /属性路径无效/);
+    assert.throws(() => restoreUiPrefabField(project, instance.id, first, path), /属性路径无效/);
+  }
+  assert.equal(uiPrefabFieldValue({}, 'toString'), undefined);
+  assert.deepEqual(project, before);
+});
+
+test('根快捷字段与单项恢复检查目标、所属对象和继承方案祖先的锁，解锁后只改本实例', () => {
+  const project = createProject('锁定真正接收端'), page = 'ui:main';
+  const wrapper = insertUiObject(project, page, undefined, { name: '继承的外层' });
+  const root = insertUiObject(project, page, undefined, { name: '模板根' });
+  const child = insertUiObject(project, page, 'text', { parentId: root.id, name: '子对象' });
+  const definition = createUiPrefab(project, page, [root.id], '字段锁');
+  const originalMember = definition.components.find(item => item.kind === 'text')!;
+  setUiPrefabExposedField(project, definition.id, originalMember.objectId!, 'width', '子对象宽度');
+  setUiPrefabExposedField(project, definition.id, originalMember.id, 'text', '子对象标题');
+  project.ui.instances = [{ id: 'test_scheme', name: '派生方案', components: [] }]; project.ui.activeInstanceId = 'test_scheme';
+  const rootId = instantiateUiPrefab(project, definition.id, page, {}), placed = project.ui.prefabInstances![0];
+  const peers = project.ui.instances[0].components, localChild = peers.find(item => item.id === placed.ids[originalMember.objectId!])!, member = peers.find(item => item.id === placed.ids[originalMember.id])!;
+  peers.find(item => item.id === rootId)!.parentId = wrapper.id;
+  const [width, text] = definition.exposed;
+  delete project.ui.activeInstanceId;
+  setUiPrefabInstanceField(project, placed.id, width.id, .42);
+  setUiPrefabInstanceField(project, placed.id, text.id, '本地标题');
+  for (const lock of [member, localChild, wrapper]) {
+    lock.editor = { locked: true };
+    if (lock === member) {
+      setUiPrefabInstanceField(project, placed.id, width.id, .55);
+      assert.equal(localChild.width, .55);
+    }
+    const before = structuredClone(project);
+    if (lock !== member) assert.throws(() => setUiPrefabInstanceField(project, placed.id, width.id, .8), /先解锁/);
+    assert.throws(() => setUiPrefabInstanceField(project, placed.id, text.id, '不应写入'), /先解锁/);
+    assert.throws(() => restoreUiPrefabField(project, placed.id, member.id, 'text'), /先解锁/);
+    assert.deepEqual(project, before);
+    delete lock.editor;
+  }
+  setUiPrefabInstanceField(project, placed.id, width.id, .65);
+  assert.equal(localChild.width, .65); assert.notEqual(child.width, .65);
+  restoreUiPrefabField(project, placed.id, member.id, 'text');
+  assert.equal(member.text, originalMember.text);
 });
 
 test('copying an outer container retains its nested prefab metadata', () => {

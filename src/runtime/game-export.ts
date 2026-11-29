@@ -8,9 +8,11 @@ import type { Project } from '../core/model';
 import type { ExportCheck, RunResult } from '../core/bridge';
 import { androidConfiguration, distributionCommand, exportDiagnostics, exportPlatformNames, exportSettings } from '../core/export-settings';
 import { atomicWrite } from '../desktop/project-store';
-import { buildProject, clearRuntimeExtensionBuild, preserveCompiledGame, runRenpy } from './service';
+import { buildProject, clearGeneratedGameFolders, clearRuntimeExtensionBuild, preserveCompiledGame, runRenpy } from './service';
 import { packageSingleExe, singleExeEntry } from './single-exe';
-import { prepareRuntimeExtensions } from '../desktop/runtime-extension-library';
+import { prepareRuntimeExtensions, trustedReleaseBaselineDirectory } from '../desktop/runtime-extension-library';
+import { stageReleaseBaseline } from './release-baseline';
+import { verifyCompiledGameAssets } from './game-asset-copy';
 import { runtimeExtensionCodeDirectory } from '../core/runtime-extension-schema';
 
 const execute = promisify(execFile);
@@ -167,10 +169,10 @@ export async function exportProject(options: GameExportOptions, dependencies: Ga
     const check = await dependencies.check(project, options);
     if (!check.ready) return { ok: false, diagnostics: check.diagnostics, log: check.diagnostics.map(d => d.message).join('\n') };
     await fs.mkdir(buildDir, { recursive: true });
-    try { await fs.cp(baselineDir, path.join(buildDir, 'old-game'), { recursive: true }); }
-    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+    const owner = options.projectDir ?? baselineDir;
+    await stageReleaseBaseline(project, owner, baselineDir, path.join(buildDir, 'old-game'));
     options.onData?.(`正在编译 ${exportPlatformNames[platform]} 游戏…\n`);
-    const result = await dependencies.build({ project, projectDir: options.projectDir, sdkRoot, spineRuntimeDir: options.spineRuntimeDir, outputDir: buildDir, development: false });
+    const result = await dependencies.build({ project, projectDir: options.projectDir, sdkRoot, spineRuntimeDir: options.spineRuntimeDir, outputDir: buildDir, development: false, freshGame: true });
     if (!result.ok) return result;
     log = result.log;
     if (platform === 'android') await dependencies.prepareAndroid(project, options);
@@ -179,8 +181,8 @@ export async function exportProject(options: GameExportOptions, dependencies: Ga
     const staging = path.join(buildDir, 'dist', randomUUID().slice(0, 8));
     await fs.mkdir(staging, { recursive: true });
     const started = Date.now();
-    try { await prepareRuntimeExtensions(project, options.projectDir); }
-    catch (error) { await clearRuntimeExtensionBuild(path.join(buildDir, 'game')); throw error; }
+    try { await prepareRuntimeExtensions(project, options.projectDir); await verifyCompiledGameAssets(path.join(buildDir, 'game'), result); }
+    catch (error) { await clearGeneratedGameFolders(path.join(buildDir, 'game')); await clearRuntimeExtensionBuild(path.join(buildDir, 'game')); throw error; }
     options.onData?.(`正在导出 ${exportPlatformNames[platform]} 游戏…\n`);
     const distribution = await dependencies.distribute(sdkRoot, path.join(sdkRoot, 'launcher'), distributionCommand(project, buildDir, staging), { timeoutMs: platform === 'android' ? 1_200_000 : 300_000, onData: options.onData, env: options.processEnv });
     log += distribution.log;
@@ -218,7 +220,7 @@ export async function exportProject(options: GameExportOptions, dependencies: Ga
         await fs.rename(temporary, path.join(outputDir, item.name));
       } finally { await fs.rm(temporary, { force: true }); }
     }
-    await dependencies.preserve(buildDir, baselineDir);
+    await dependencies.preserve(buildDir, baselineDir, trustedReleaseBaselineDirectory(project.id, owner));
     log += `\n已导出到 ${outputDir}\n${packages.map(item => item.name).join('\n')}\n`;
     return { ...result, log, outputPath: outputDir };
   } catch (error) {

@@ -20,7 +20,8 @@ import { projectGraphs } from './project-resources';
 import { parseActorMotionSelection, resolvePreviewActorMotions } from './actor-motion';
 import { evaluateBlueprintLogic } from './blueprint-logic';
 import { parseActorTransitions, resolveActorTransitions } from './actor-transitions';
-import { timelinePlaybackLayout } from './performance-timeline';
+import { createTimelinePlaybackLayout } from './performance-timeline';
+import { createTimelinePlaybackScope } from './timeline-playback-scope';
 import { applyAudioClipInputs, audioClipFields } from './audio-clip';
 import { interleaveProjectTimelines } from './timeline-interleave';
 import { canLaunchTimeline } from './timeline-launch';
@@ -79,19 +80,37 @@ type PreviewOrigins = (Omit<PreviewActionOrigin, 'direct'> | undefined)[];
 const timelineWaitActions = new WeakMap<StageAction, readonly StageAction[]>();
 export const previewTimelineWaitActions = (action: StageAction) => timelineWaitActions.get(action);
 
+function createPreviewPlayback(project: Project, reuseDisplayedLayout = false) {
+  const scopeFor = createTimelinePlaybackScope(project);
+  const layout = createTimelinePlaybackLayout(project, reuseDisplayedLayout);
+  const unchanged: PreviewPlayback = { project, unsupportedTimelines: new Set() };
+  const recent = new Map<string, PreviewPlayback>();
+  return (source: readonly StageAction[]): PreviewPlayback => {
+    const scope = scopeFor(source);
+    if (scope?.size === 0) return unchanged;
+    const key = JSON.stringify(scope ? [...scope].sort() : null);
+    let playback = recent.get(key);
+    if (playback) recent.delete(key);
+    else {
+      const unsupportedTimelines = new Set<string>();
+      playback = { project: interleaveProjectTimelines(layout(scope), graph => unsupportedTimelines.add(graph.id), scope), unsupportedTimelines };
+    }
+    recent.set(key, playback);
+    if (recent.size > 4) recent.delete(recent.keys().next().value!);
+    return playback;
+  };
+}
+
 /** A single route/stage traversal shares its private timeline preparation.
  * Keep this scoped to the traversal: authoring callers can mutate projects in place.
  * Variables, speakers, actors and call arguments are still evaluated for every line. */
-export function createPreviewActionExpander(project: Project) {
-  let playback: PreviewPlayback | undefined;
+export function createPreviewActionExpander(project: Project, reuseDisplayedLayout = false) {
+  let playbackFor: ReturnType<typeof createPreviewPlayback> | undefined;
   return (source: StageAction[], context: PreviewActionContext, origins?: PreviewOrigins): StageAction[] => {
     if (!source.length) return [];
     if (context.captureBlueprintCall || context.samplingTimelineNode) return expandPreviewActions(project, source, context, origins);
-    if (!playback) {
-      const unsupportedTimelines = new Set<string>();
-      playback = { project: interleaveProjectTimelines(timelinePlaybackLayout(project), graph => unsupportedTimelines.add(graph.id)), unsupportedTimelines };
-    }
-    return collectPreviewActions(previewActionRunner(project, source, context, origins, undefined, playback), context);
+    playbackFor ??= createPreviewPlayback(project, reuseDisplayedLayout);
+    return collectPreviewActions(previewActionRunner(project, source, context, origins, undefined, playbackFor(source)), context);
   };
 }
 
@@ -111,11 +130,11 @@ function collectPreviewActions(runner: ReturnType<typeof previewActionRunner>, c
 /** Shared interpreter; UI callers retain the iterator while waiting for a page result. */
 export function previewActionRunner(project: Project, source: StageAction[], context: PreviewActionContext, origins?: (Omit<PreviewActionOrigin, 'direct'> | undefined)[], eventData?:{graphId:string;nodeId:string}&Record<string,ComponentValue>, playback?: PreviewPlayback, traceOrigin?: BlueprintTraceLocation & { parentStack?: BlueprintTraceFrame[] }, taskOptions?: { cooperative: boolean }) {
   const authoredProject = project;
+  if (!playback && !context.captureBlueprintCall && !context.samplingTimelineNode) playback = createPreviewPlayback(project)(source);
   const unsupportedTimelines = playback?.unsupportedTimelines ?? new Set<string>();
   if (playback) project = playback.project;
-  else if (!context.captureBlueprintCall) {
-    if (!context.samplingTimelineNode) project = timelinePlaybackLayout(project);
-    project = interleaveProjectTimelines(project,graph=>unsupportedTimelines.add(graph.id),context.samplingTimelineNode ? context.samplingGraphIds : undefined);
+  else if (!context.captureBlueprintCall && context.samplingTimelineNode) {
+    project = interleaveProjectTimelines(project, graph => unsupportedTimelines.add(graph.id), context.samplingGraphIds);
   }
   const traceStack: BlueprintTraceFrame[] = [...traceOrigin?.parentStack ?? []];
   const traceSources = context.trace ? createBlueprintPlaybackOrigins(authoredProject, project) : undefined;

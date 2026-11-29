@@ -11,6 +11,7 @@ import { ExtensionLibrary } from '../src/desktop/extension-library';
 import { ExtensionLibraryLocation } from '../src/desktop/extension-library-location';
 import { ExtensionDevelopmentMounts } from '../src/desktop/extension-mount';
 import { prepareExtensionDraft } from '../src/desktop/extension-prepare';
+import { serveUnlistedProjectFile } from '../src/desktop/project-asset-response';
 import { loadProject, parseProject, saveProject } from '../src/desktop/project-store';
 import { resolveSharedExtensionMedia } from '../src/desktop/shared-extension-media';
 import { expectCandidate, packageSource, pageProject, sayControls, sayPage } from './helpers/extension-packages';
@@ -96,7 +97,7 @@ test('可为尚无工程目录的新作准备扩展素材，作品草稿仍未�
 });
 
 test('编辑中的作品和界面随草稿保留，添加、采用和移除不写磁盘，显式保存才持久化', async testContext => {
-  const { library, manifest, recipient, recipientFile, relative } = await setup(testContext);
+  const { library, manifest, recipient, recipientFile, relative, media } = await setup(testContext);
   const projectRoot = path.dirname(recipientFile);
   const onDisk = await storageTreeHashes(projectRoot);
   const draft = structuredClone(recipient);
@@ -109,6 +110,11 @@ test('编辑中的作品和界面随草稿保留，添加、采用和移除不�
   const before = structuredClone(draft);
 
   const added = (await prepareExtensionDraft(draft, install, library, manifest, projectRoot)).project;
+  assert.ok(!recipient.assets.some(asset => asset.path === relative) && added.assets.some(asset => asset.path === relative));
+  await assert.rejects(fs.lstat(path.join(projectRoot, relative)), { code: 'ENOENT' });
+  const response = await serveUnlistedProjectFile(projectRoot, relative, new Request('https://preview.invalid/asset'));
+  assert.equal(response.status, 200);
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()), media);
   assert.deepEqual(draft, before);
   assert.equal(added.name, before.name);
   assert.deepEqual(storageNarrative(added), storageNarrative(before));
@@ -192,6 +198,16 @@ test('旧格式工程的哈希素材全在本地，采用和恢复不依赖共�
   let libraryChecks = 0;
   const unavailable = async () => { libraryChecks++; throw new Error('隔离验收：共享库不可达。'); };
 
+  const request = new Request('https://preview.invalid/asset'), opened = testContext.mock.method(fs, 'open');
+  try {
+    const response = await serveUnlistedProjectFile(projectRoot, relative, request);
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()), media);
+    assert.deepEqual(opened.mock.calls.map(call => path.relative(local, String(call.arguments[0]))), ['']);
+  } finally { opened.mock.restore(); }
+  const denied = testContext.mock.method(fs, 'realpath', async () => { throw Object.assign(new Error('不可访问本地文件'), { code: 'EACCES' }); });
+  try { await assert.rejects(serveUnlistedProjectFile(projectRoot, relative, request), { code: 'EACCES' }); }
+  finally { denied.mock.restore(); }
+
   const adopted = (await prepareExtensionDraft(old, adopt, library, undefined, projectRoot, unavailable)).project;
   assert.equal(adopted.extensions?.adoptions[0]?.resourceId, adopt.resourceId);
   assert.equal(adopted.schemaVersion, old.schemaVersion);
@@ -201,6 +217,29 @@ test('旧格式工程的哈希素材全在本地，采用和恢复不依赖共�
   assert.equal(libraryChecks, 0);
   assert.deepEqual(await fs.readFile(local), media);
   assert.deepEqual(await storageTreeHashes(projectRoot), before);
+});
+
+test('扩展草稿在探测哈希素材前检查祖先，隐式网络链接不触达文件或包库', async testContext => {
+  const root = path.resolve('artifacts/code-review-fixes-2026-11-29', 'simulated-project');
+  const relative = extensionMediaPath('a'.repeat(64), 'picture.png'), local = path.join(root, relative), ancestor = path.dirname(local);
+  const recipient = createProject('模拟素材来源');
+  recipient.assets.push({ id: 'own_picture', kind: 'image', name: '原有图片', path: relative });
+  const source = packageSource(storageMetadata.id, storageMetadata.version, pageProject(sayControls()), [sayPage(adopt.resourceId)]);
+  const installed = expectCandidate(planExtension(recipient, install, source)), before = structuredClone(installed);
+  const library = new ExtensionLibrary(path.join(root, 'unused-cache'), path.join(root, 'unused-bundled'));
+  const probes: string[] = [];
+  testContext.mock.method(fs, 'lstat', async (file: string) => {
+    probes.push(file);
+    assert.notEqual(file, local);
+    return { isSymbolicLink: () => file === ancestor };
+  });
+  testContext.mock.method(fs, 'readlink', async (file: string) => {
+    assert.equal(file, ancestor);
+    return '//fixture.invalid/illustrations';
+  });
+  await assert.rejects(prepareExtensionDraft(installed, adopt, library, undefined, root, async () => assert.fail('不得先查询包库')), /未声明的网络共享/);
+  assert.ok(probes.includes(ancestor)); assert.ok(probes.every(file => !file.includes('fixture.invalid')));
+  assert.deepEqual(installed, before);
 });
 
 test('没有扩展媒体时共享库离线仍可恢复和移除，安装则确实需要库', async testContext => {

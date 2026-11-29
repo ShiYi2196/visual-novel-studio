@@ -134,16 +134,23 @@ function replaceOnce(source: string, marker: string, replacement: string) {
 }
 
 function instrument(source: string) {
-  const declaration = 'export async function prepareResourceLayout(root: string, project: Project) {';
+  const plan = 'export async function planResourceLayout(root: string, project: Project, sourceRoot = root, sourceFiles?: ReadonlyMap<string, string>) {';
+  const phased = source.includes(plan);
+  const declaration = phased ? plan : 'export async function prepareResourceLayout(root: string, project: Project) {';
   source = replaceOnce(source, declaration, declaration + `\n  const __resourceSaveProfile = (globalThis as any)[${JSON.stringify(profileKey)}];\n  __resourceSaveProfile?.mark('prepare-start');`);
   const preflight = '  const next = relocateProjectAssets(project, relocations);';
-  source = replaceOnce(source, preflight, preflight + "\n  __resourceSaveProfile?.mark('preflight-end', { plans: plans.length, relocations: relocations.length, skipped: skipped.length });");
+  source = replaceOnce(source, preflight, preflight + "\n  __resourceSaveProfile?.mark('preflight-end', { plans: plans.length, relocations: relocations.length, skipped: skipped.length });" + (phased ? '' : "\n  __resourceSaveProfile?.mark('copies-start');"));
+  if (phased) {
+    const prepare = '  return { project: next, relocations, skipped, prepare: async () => {';
+    source = replaceOnce(source, prepare, prepare + "\n  __resourceSaveProfile?.mark('copies-start');");
+  }
   const ledger = '  if (plans.length) {';
   source = replaceOnce(source, ledger, "  __resourceSaveProfile?.mark('copies-end');\n" + ledger);
   const finish = '  return { project: next, relocations, skipped, finish: async () => {';
   source = replaceOnce(source, finish, "  __resourceSaveProfile?.mark('prepare-end');\n" + finish + "\n    __resourceSaveProfile?.mark('finish-start');");
   const retained = '    return retained;';
-  return replaceOnce(source, retained, "    __resourceSaveProfile?.mark('finish-end', { retained: retained.length });\n" + retained);
+  source = replaceOnce(source, retained, "    __resourceSaveProfile?.mark('finish-end', { retained: retained.length });\n" + retained);
+  return phased ? source : source + '\nexport async function planResourceLayout(root: string, project: Project) { const prepared = await prepareResourceLayout(root, project); return { ...prepared, prepare: async () => prepared }; }\n';
 }
 
 async function makeStore(variant: Variant, source: string): Promise<ProfileStore> {
@@ -202,7 +209,7 @@ async function measure(store: ProfileStore, file: string, project: Project, name
       name, totalMs, marks, copies,
       stages: {
         beforePrepareMs: marks.find(mark => mark.name === 'prepare-start')?.ms ?? null,
-        preflightMs: timing('prepare-start', 'preflight-end'), copyAndDestinationHashMs: timing('preflight-end', 'copies-end'),
+        preflightMs: timing('prepare-start', 'preflight-end'), copyAndDestinationHashMs: timing('copies-start', 'copies-end'),
         ledgerMs: timing('copies-end', 'prepare-end'), totalPrepareMs: timing('prepare-start', 'prepare-end'),
         durableProjectWriteMs: timing('prepare-end', 'finish-start'), sourceVerificationAndCleanupMs: timing('finish-start', 'finish-end'),
       },

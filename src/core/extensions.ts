@@ -9,7 +9,7 @@ import { packageContents, placePackage, selfContainedGamePage, selfContainedPage
 import { bindingTargetName, extensionBindingMatches, pageUsesParameter } from './extension-bindings';
 import { sameProjectValue } from './project-history';
 import { validateProject } from './validate';
-import { blueprintUsages } from './blueprint-usages';
+import { blueprintUsages, type BlueprintUsage } from './blueprint-usages';
 import { availableBlueprintName, blueprintCallName, blueprintNameError } from './blueprint-names';
 import { applyTextScript } from './text-script';
 import { projectGraphs, setProjectGraphs } from './project-resources';
@@ -19,7 +19,7 @@ import { parameterUsages } from './parameter-usages';
 import { parameterKindNames } from './parameter-sets';
 import { collectReferences, gamePageShape, graphShape, projectReferences, type CollectedReference } from './project-references';
 import { clearExtensionCreditTarget, managedResourceOrigins, packageResourceOrigins, retainExtensionOrigins, type ExtensionCreditTargets } from './extension-provenance';
-import { removeUiPrefab } from './ui-prefab';
+import { uiPrefabUses } from './ui-prefab';
 import { uiPrefabShape } from './project-references';
 import { gamePresetCalls } from './game-presets';
 import { checkedExtensionAppearance } from './extension-bundle';
@@ -118,11 +118,19 @@ function dependencies(manifests: ExtensionManifest[]) {
   for (const item of manifests) walk(item, []);
 }
 
-function checkGraphUses(project: Project, id: string) {
-  const parsed = project.scriptText && applyTextScript(project, project.scriptText.content);
+function checkGraphChanges(project: Project, before: Project, priorGraphs: ReadonlySet<BlueprintGraph>, removed: ReadonlySet<string>, changed?: ReadonlySet<string>) {
+  const affected = projectGraphs(before).filter(({ id }) => removed.has(id) || changed?.has(id));
+  if (!affected.length) return;
+  const retained = new Set(projectGraphs(project).filter(graph => priorGraphs.has(graph)).map(graph => graph.id));
+  const parsed = before.scriptText && applyTextScript(before, before.scriptText.content);
   if (parsed?.issues.some(issue => issue.severity === 'error')) throw new Error('剧本中有尚未解决的文字指令，不能确定蓝图是否仍被调用。请修正指令或保留内容并解除关联。');
-  const usages = [...blueprintUsages(project, id), ...(parsed ? blueprintUsages(parsed.project, id) : [])].filter(usage => usage.location.kind !== 'blueprint' || usage.location.graphId !== id);
-  if (usages.length) throw new Error(`蓝图仍被“${usages[0].label}”使用。请先更换引用，或保留内容并解除关联。`);
+  for (const { id } of affected) {
+    const retainedCaller = ({ location }: BlueprintUsage) => location.kind === 'blueprint' && location.graphId !== id && retained.has(location.graphId);
+    const use = blueprintUsages(project, id).find(usage => usage.location.kind !== 'blueprint' || usage.location.graphId !== id && (removed.has(id) || retainedCaller(usage)))
+      ?? blueprintUsages(before, id).find(usage => retainedCaller(usage) || usage.location.kind === 'effect')
+      ?? (parsed ? blueprintUsages(parsed.project, id).find(usage => ['story', 'scene', 'effect'].includes(usage.location.kind)) : undefined);
+    if (use) throw new Error(`蓝图仍被“${use.label}”使用。请先更换引用，或保留内容并解除关联。`);
+  }
 }
 
 function componentDefinitionUse(project: Project, graphId: string): string | undefined {
@@ -226,7 +234,7 @@ function removeLive(project: Project, resource: ManagedExtensionResource) {
     }
     setProjectGraphs(project, graphs.filter(graph => graph.uiPageId !== pageId));
   }
-  if (resource.kind === 'prefab') removeUiPrefab(project, resource.projectId);
+  if (resource.kind === 'prefab') project.ui.prefabs = project.ui.prefabs?.filter(prefab => prefab.id !== resource.projectId);
   if (resource.kind === 'blueprint') setProjectGraphs(project, projectGraphs(project).filter(item => item.id !== resource.projectId));
   if (resource.kind === 'asset') project.assets = project.assets.filter(item => item.id !== resource.projectId);
   if (resource.kind === 'flowStyle') {
@@ -301,8 +309,18 @@ function releaseGameData(project: Project, state: ProjectExtensions, ids: readon
  * Removal is checked against any stored text, not only the fields known to hold
  * identities, so a reference this version cannot follow still blocks it.
  */
-function assertUnused(project: Project, removedIds: Set<string>) {
+function assertUnused(project: Project, before: Project, removedIds: Set<string>) {
   if (!removedIds.size) return;
+  const removedStyles = before.ui.flowStyles?.filter(style => removedIds.has(style.id)) ?? [];
+  if (removedStyles.length) {
+    const { components, instances, customPages } = project.ui;
+    const withOriginalNames = { ...before, ui: { ...before.ui, components, instances, customPages } };
+    for (const style of removedStyles) checkFlowStyleUses(withOriginalNames, style.id);
+  }
+  for (const prefab of before.ui.prefabs ?? []) if (removedIds.has(prefab.id)) {
+    const uses = uiPrefabUses(project, prefab.id);
+    if (uses.length) throw new Error(`预制体仍有 ${uses.length} 个实例：${uses.slice(0, 8).join('、')}。请先解除这些实例的关联。`);
+  }
   const check = (value: unknown): boolean => typeof value === 'string' ? removedIds.has(value) : !!value && typeof value === 'object' && Object.entries(value).some(([key, child]) => removedIds.has(key) || check(child));
   const { extensions, contentBrowser, ...authored } = project;
   if (check(authored) || check(extensions?.adoptions) || extensions?.installed.some(record => record.resources.some(resource => check(resource.baseline) || (resource.kind === 'page' || resource.kind === 'theme') && check(resource.local) || resource.kind === 'theme' && check(resource.previous)))) throw new Error('仍有界面、蓝图或还原记录引用将要移除的资源。请先更换引用，或选择保留内容并解除关联。');
@@ -408,12 +426,11 @@ function install(project: Project, state: ProjectExtensions, command: Extract<Ex
   const targets = new Map(project.variables.map(variable => [variable.id, variable]));
   const placed = placePackage({ manifest, project: source.project }, contents, { idFor: identifierFactory(project, manifest.id, record.idMap),
     variables: new Map(Object.entries({ ...bindings, ...supplied }).map(([id, target]) => [id, targets.get(target)!])) });
+  const priorGraphs = new Set(projectGraphs(project)), changedGraphs = new Set<string>();
   const removedIds = new Set<string>(), affectedSchemes = new Map<ExtensionAdoption['slot'], Set<string>>(), affectedContracts = new Set<ExtensionAdoption['slot']>(), retained: ManagedExtensionResource[] = [];
   for (const old of previous?.resources ?? []) if (!placed.some(item => item.id === old.id)) {
     if (old.kind === 'theme' && (old.previous !== undefined || themeModified(before, old))) throw new Error(`新版不再提供“${old.name}”，但它仍在采用或保有本地修改。请先恢复此项或保留当前主题并解除关联。`);
     if (extensionResourceModified(before, manifest.id, old.id) || adoptions(before, manifest.id, old.id).length) throw new Error(`新版不再提供“${old.name}”，但本地已修改或采用。请先恢复原页或保留内容并解除关联。`);
-    if (old.kind === 'blueprint') checkGraphUses(before, old.projectId);
-    if (old.kind === 'flowStyle') checkFlowStyleUses(before, old.projectId);
     removeLive(project, old); removedIds.add(old.projectId);
     if (old.kind === 'gamePage') for (const id of gamePageIds(old.baseline)) removedIds.add(id);
     if (old.kind === 'page') {
@@ -502,7 +519,7 @@ function install(project: Project, state: ProjectExtensions, command: Extract<Ex
       }
       if (live) {
         const contract = (graph: typeof live) => [graph.exposedInputs, graph.exposedOutputs].map(ports => ports.map(port => [port.id, port.dataType]));
-        if (!sameProjectValue(contract(live), contract(resource.baseline)) || live.name !== resource.baseline.name || blueprintCallName(live) !== blueprintCallName(resource.baseline)) checkGraphUses(before, live.id);
+        if (!sameProjectValue(contract(live), contract(resource.baseline)) || live.name !== resource.baseline.name || blueprintCallName(live) !== blueprintCallName(resource.baseline)) changedGraphs.add(live.id);
       }
       setProjectGraphs(project, live ? graphs.map(graph => graph.id === resource.projectId ? structuredClone(resource.baseline) : graph) : [...graphs, structuredClone(resource.baseline)]);
     } else {
@@ -537,7 +554,8 @@ function install(project: Project, state: ProjectExtensions, command: Extract<Ex
   const introduced = [...new Set([...(previous?.gameData?.added ?? []).filter(id => Object.values(supplied).includes(id)), ...created])];
   if (Object.keys(supplied).length) record.gameData = { parameters: supplied, added: introduced };
   state.installed = [...state.installed.filter(item => item.id !== manifest.id), record];
-  assertUnused(project, removedIds);
+  checkGraphChanges(project, before, priorGraphs, removedIds, changedGraphs);
+  assertUnused(project, before, removedIds);
   releaseGameData(project, state, (previous?.gameData?.added ?? []).filter(id => !introduced.includes(id)), impacts);
   impacts.unshift(`${sameVersion ? '采用先前保留资源的新版：' : previous ? `更新 v${previous.version} →` : '添加到本项目：'} v${manifest.version} · ${manifest.name}`);
   return true;
@@ -590,23 +608,23 @@ function applyPage(project: Project, before: Project, state: ProjectExtensions, 
   return true;
 }
 
-function uninstall(project: Project, state: ProjectExtensions, entry: InstalledExtension, detach: boolean, impacts: string[]) {
+function uninstall(project: Project, before: Project, state: ProjectExtensions, entry: InstalledExtension, detach: boolean, impacts: string[]) {
   const dependent = state.installed.find(item => item.manifest.dependencies.some(dependency => dependency.id === entry.id));
   if (dependent) throw new Error(`“${dependent.name}”依赖此扩展。请先处理该扩展。`);
   const active = state.adoptions.filter(item => item.packageId === entry.id);
   const activeTheme = entry.resources.find(item => item.kind === 'theme' && item.previous !== undefined);
   if (!detach && activeTheme?.kind === 'theme') throw new Error(`正在采用“${activeTheme.name}”。请先恢复${extensionThemeNames[activeTheme.slot]}，或保留当前主题并解除关联。`);
   if (!detach && active.length) throw new Error(`扩展正在提供${pageName(active[0].slot)}。请先恢复原页，或保留当前内容并解除关联。`);
-  const removed = new Set<string>();
+  const removed = new Set<string>(), priorGraphs = new Set(projectGraphs(project));
   const idFor = identifierFactory(project, entry.id, { ...entry.idMap });
   let assets = 0;
   const keptContracts = new Set<ExtensionAdoption['slot']>();
+  if (!detach) for (const resource of entry.resources) {
+    if (extensionResourceModified(before, entry.id, resource.id)) throw new Error(`“${resource.name}”已经在本项目修改。请保留内容并解除关联。`);
+  }
   for (const resource of entry.resources) {
     const { name } = resource;
     if (!detach) {
-      if (extensionResourceModified(project, entry.id, resource.id)) throw new Error(`“${name}”已经在本项目修改。请保留内容并解除关联。`);
-      if (resource.kind === 'blueprint') checkGraphUses(project, resource.projectId);
-      if (resource.kind === 'flowStyle') checkFlowStyleUses(project, resource.projectId);
       removeLive(project, resource); removed.add(resource.projectId);
       if (resource.kind === 'gamePage') for (const id of gamePageIds(resource.baseline)) removed.add(id);
       if (resource.kind === 'page') {
@@ -672,7 +690,8 @@ function uninstall(project: Project, state: ProjectExtensions, entry: InstalledE
   state.installed = state.installed.filter(item => item.id !== entry.id);
   state.adoptions = state.adoptions.filter(item => item.packageId !== entry.id);
   for (const slot of keptContracts) syncPageContract(project, slot);
-  assertUnused(project, removed);
+  checkGraphChanges(project, before, priorGraphs, removed);
+  assertUnused(project, before, removed);
   // Kept content goes on reading the game values, so their parameters stay with it.
   const released = detach ? 0 : releaseGameData(project, state, entry.gameData?.added ?? [], impacts);
   impacts.push(`${released ? '作品的其他参数' : '作品参数'}与玩家存档不变；不删除磁盘素材或旧备份。`);
@@ -708,7 +727,7 @@ export function planExtension(original: Project, raw: ExtensionCommand, source?:
       }
       impacts.push('整套更改一起生效或一起取消；保留剧情、角色、剧情配乐和玩家存档。应用后尚未保存，可在主窗口的“编辑 → 撤销”中一次撤销本次替换。');
     }
-    else uninstall(candidate, state, installed, command.kind === 'detach', impacts);
+    else uninstall(candidate, original, state, installed, command.kind === 'detach', impacts);
     if (!changed) return { canApply: true, changed: false, impacts, problems: [], candidate: original };
     requireProjectFormat(candidate, pageAndBindingFormat(candidate));
     if (!state.installed.length && !state.adoptions.length && !state.credits?.length) delete candidate.extensions;

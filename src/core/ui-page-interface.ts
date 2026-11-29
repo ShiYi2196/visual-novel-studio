@@ -99,7 +99,7 @@ export function uiPageNodePins(project: Project, graph: BlueprintGraph, node: Bl
   const value = pin('value', parameter?.name ?? previous?.name ?? '值', node.type === 'setPageOutput' ? 'input' : 'output', parameter?.dataType ?? previous?.dataType ?? 'string', parameter ? uiPageParameterDefault(parameter) : previous?.defaultValue);
   return node.type === 'setPageOutput' ? [input, page, value, output] : [page, value];
 }
-type ControllerPortUsage = { kind: 'controller'; key: string; label: string; links: 0; open: boolean };
+type ControllerPortUsage = { kind: 'controller'; key: string; label: string; links: 0; open: boolean; ownerPage: UiComponent['page']; schemeId?: string };
 type ConfirmationPortUsage = { kind: 'button' | 'transform' | 'system'; key: string; label: string; links: 0; supplied: boolean };
 export type UiPageInterfaceUsage = ControllerPortUsage | ConfirmationPortUsage | ({ key: string; label: string; links: number } & ({ kind: 'node'; graphId: string; nodeId: string } | { kind: 'flow'; phase: GameFlowPhase; stepId: string }));
 
@@ -134,7 +134,7 @@ function controllerPortUsages(project: Project, pageId: string, direction?: 'inp
   const { ui } = project, usages: ControllerPortUsage[] = [];
   const schemes = assetKind ? (ui.instances ?? []).map(scheme => new Map(effectiveUiComponents({ ...ui, activeInstanceId: scheme.id }).map(component => [component.id, component]))) : [];
   const base = assetKind ? new Map(ui.components.map(component => [component.id, component])) : undefined;
-  const scan = (components: readonly UiComponent[], scopeId: string, scopeName: string, local?: ReadonlyMap<string, UiComponent>, customName?: string) => {
+  const scan = (components: readonly UiComponent[], scopeId: string, scopeName: string, options: { local?: ReadonlyMap<string, UiComponent>; customName?: string; schemeId?: string } = {}) => {
     for (const owner of components) {
       if (!owner.controller) continue;
       const consider = (slot: UiControllerRoute | UiControllerSlotSource, index: number) => {
@@ -143,18 +143,18 @@ function controllerPortUsages(project: Project, pageId: string, direction?: 'inp
         if (assetKind) {
           if (!('targetId' in slot)) return;
           const mismatches = (target?: UiComponent) => target?.page === owner.page && target.kind !== assetKind;
-          if (!mismatches(local?.get(slot.targetId)) && (customName || !schemes.some(byId => byId.get(owner.id) === owner && mismatches(byId.get(slot.targetId))))) return;
+          if (!mismatches(options.local?.get(slot.targetId)) && (options.customName || !schemes.some(byId => byId.get(owner.id) === owner && mismatches(byId.get(slot.targetId))))) return;
         }
-        const label = `${scopeName} · ${customName ?? uiPageNames[owner.page]} · 控制器“${componentName(owner)}” · ${open ? '待接槽位' : '联动'} ${index + 1}`;
-        usages.push({ kind: 'controller', key: JSON.stringify([scopeId, owner.id, open, index]), label, links: 0, open });
+        const label = `${scopeName} · ${options.customName ?? uiPageNames[owner.page]} · 控制器“${componentName(owner)}” · ${open ? '待接槽位' : '联动'} ${index + 1}`;
+        usages.push({ kind: 'controller', key: JSON.stringify([scopeId, owner.id, open, index]), label, links: 0, open, ownerPage: owner.page, schemeId: options.schemeId });
       };
       owner.controller.routes.forEach(consider);
       owner.controller.openSlots?.forEach(consider);
     }
   };
-  scan(ui.components, 'base', '基础界面', base);
-  for (const page of ui.customPages) scan(page.components, 'page:' + page.id, '自定义页面', assetKind ? new Map(page.components.map(component => [component.id, component])) : undefined, page.name);
-  for (const scheme of ui.instances ?? []) scan(scheme.components, 'scheme:' + scheme.id, `界面方案“${scheme.name}”`);
+  scan(ui.components, 'base', '基础界面', { local: base, schemeId: 'base' });
+  for (const page of ui.customPages) scan(page.components, 'page:' + page.id, '自定义页面', { local: assetKind ? new Map(page.components.map(component => [component.id, component])) : undefined, customName: page.name });
+  for (const scheme of ui.instances ?? []) scan(scheme.components, 'scheme:' + scheme.id, `界面方案“${scheme.name}”`, { schemeId: scheme.id });
   return usages;
 }
 

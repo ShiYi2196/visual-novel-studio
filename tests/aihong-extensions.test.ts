@@ -234,11 +234,11 @@ const templateFile = new URL('../resources/templates/aihong/project.vns.json', i
 const resourcesRoot = fileURLToPath(new URL('../resources/', import.meta.url));
 const structureId = 'studio.aihong-interface-layout';
 
-test('哀鸿结构版不再由扩展库发现，研究工程也不是新建作品模板', async context => {
+test('哀鸿结构版不再由扩展库发现，本机哀鸿模板以唯一身份列出', async context => {
   const directory = await workspace(context);
   const library = new ExtensionLibrary(path.join(directory, 'cache'), path.join(resourcesRoot, 'extensions'));
   const templates = new TemplateLibrary(path.join(directory, 'local-templates'), path.join(resourcesRoot, 'templates'));
-  assert.ok(!(await templates.list()).some(item => /aihong/i.test(item.id)), '研究工程不能出现在新建模板目录');
+  assert.deepEqual((await templates.list()).filter(item => /aihong/i.test(item.id)).map(({ id, builtin, available }) => ({ id, builtin, available })), [{ id: 'aihong', builtin: true, available: true }]);
   assert.ok(!(await library.list()).some(item => item.id === structureId));
 });
 

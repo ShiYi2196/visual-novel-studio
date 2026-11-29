@@ -1,9 +1,10 @@
 import path from 'node:path';
 import { assetFiles, type Project } from '../core/model';
+import type { ProjectDiskRevision } from '../core/bridge';
 import { verifyProjectExtensionMedia } from './extension-library';
 import { saveProject } from './project-store';
 
-export async function saveNewProject(file: string, project: Project) {
+export async function saveNewProject(file: string, project: Project, expectedRevision?: ProjectDiskRevision | null) {
   const root = path.dirname(file);
   const media = new Set([
     ...project.assets.flatMap(asset => assetFiles(asset).filter(relative => !asset.externalFiles?.[relative] && !(relative === asset.path && asset.externalPath))),
@@ -11,5 +12,5 @@ export async function saveNewProject(file: string, project: Project) {
   ]);
   const verify = () => verifyProjectExtensionMedia(root, media);
   await verify();
-  return saveProject(file, project, undefined, verify);
+  return saveProject(file, project, undefined, verify, expectedRevision);
 }

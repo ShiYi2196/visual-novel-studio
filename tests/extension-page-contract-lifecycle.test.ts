@@ -5,7 +5,11 @@ import { adoptedPage, extensionResourceModified, planExtension } from '../src/co
 import { editGameFlowSteps } from '../src/core/game-flow-graph';
 import { gameFlowStepSchema } from '../src/core/game-flow-schema';
 import { createProject, type Project, type UiPageInterface, type UiPageParameter } from '../src/core/model';
+import { requireProjectFormat, uiControllerReuseProjectFormat } from '../src/core/project-format';
 import { projectGraphs } from '../src/core/project-resources';
+import { uiControllerPageInputs, uiControllerPageOutput } from '../src/core/ui-controller-page-ports';
+import { resolveUiControllerPage } from '../src/core/ui-controller-routes';
+import { uiPageInterfaceUsages } from '../src/core/ui-page-interface';
 import { adopt, control, expectCandidate, graphOf, install, packageSource, pageProject, restore, sayControls, sayPage } from './helpers/extension-packages';
 
 const slot = 'ui:say', page = 'say_page', packageId = 'book.ports';
@@ -96,6 +100,52 @@ test('independent schemes sharing the same definition transfer ownership, includ
   assert.deepEqual(stayed.extensions!.adoptions[0].interfaceChanges, { inputs: [data.id], outputs: [result.id], created: true });
   stayed.ui.activeInstanceId = 'day';
   assert.equal(definition(restore(stayed, other, page)), undefined);
+});
+
+for (const open of [false, true]) test(`restoring an adopted page preserves shared controller ${open ? 'open slots' : 'routes'} in a sibling scheme`, () => {
+  const unusedInput = { ...data, id: 'unused_input', name: '未接输入' }, unusedOutput = { ...result, id: 'unused_output', name: '未接结果' };
+  const work = createProject();
+  work.ui.instances = [{ id: 'night', name: '夜间方案', components: [] }, { id: 'day', name: '昼间方案', components: sayControls(), pages: { say: { layout: 'custom' } } }];
+  work.ui.activeInstanceId = 'night';
+  const taken = adopt(expectCandidate(install(work, offered(shape([data, unusedInput], [result, unusedOutput])))), packageId, page);
+  const sibling = taken.ui.instances!.find(scheme => scheme.id === 'day')!;
+  const input = { kind: 'pageInput' as const, pageId: slot, parameterId: data.id, property: 'text' as const };
+  const output = { kind: 'pageOutput' as const, pageId: slot, parameterId: result.id };
+  if (!open) sibling.components.push(control('answer_root', 'say', 'panel', { objectRoot: true }), control('answer', 'say', 'preferenceChoice', { objectId: 'answer_root', x: 0, y: 0, width: 1, height: 1 }));
+  sibling.components.push(control('ports', 'say', 'panel', { name: '共享端口控制器', objectRoot: true, controller: open
+    ? { version: 1, routes: [], openSlots: [input, output] }
+    : { version: 1, routes: [{ ...input, targetId: 'note' }, { ...output, targetId: 'answer' }] } }));
+  requireProjectFormat(taken, uiControllerReuseProjectFormat);
+  const before = structuredClone(taken), plan = planExtension(taken, { ...apply, kind: 'restore' }), restored = expectCandidate(plan);
+  assert.deepEqual(definition(restored), shape());
+  assert.deepEqual(restored.extensions!.adoptions, []);
+  assert.deepEqual(taken, before);
+  assert.match(plan.impacts.join(), /昼间方案.*共享端口控制器/);
+  const restoredSibling = restored.ui.instances!.find(scheme => scheme.id === 'day')!;
+  assert.deepEqual(restoredSibling, sibling);
+  for (const [direction, parameter] of [['inputs', data], ['outputs', result]] as const) {
+    const references = uiPageInterfaceUsages(restored, slot, direction, parameter.id).filter(use => use.kind === 'controller');
+    assert.deepEqual(references.map(use => [use.schemeId, use.open]), [['day', open]]);
+  }
+  if (!open) {
+    const resolved = resolveUiControllerPage(restored, restoredSibling.components, slot);
+    assert.deepEqual(resolved.problems, []);
+    assert.equal(uiControllerPageInputs(resolved.components.find(item => item.id === 'note'))?.text?.parameterId, data.id);
+    assert.equal(uiControllerPageOutput(resolved.components.find(item => item.id === 'answer'))?.parameterId, result.id);
+  }
+});
+
+test('upgrading or restoring a page does not retain ports used only by its outgoing controller', () => {
+  const owner = control('ports', 'say', 'panel', { objectRoot: true, controller: { version: 1, routes: [
+    { kind: 'pageInput', pageId: slot, parameterId: data.id, property: 'text', targetId: 'note' },
+  ], openSlots: [{ kind: 'pageOutput', pageId: slot, parameterId: result.id }] } });
+  const source = pageProject([...sayControls(), owner], project => {
+    project.ui.pageInterfaces = { [slot]: shape() };
+    requireProjectFormat(project, uiControllerReuseProjectFormat);
+  });
+  const work = createProject(), taken = adopt(expectCandidate(install(work, packageSource(packageId, '1.0.0', source, [sayPage()]))), packageId, page);
+  assert.equal(definition(restore(taken, packageId, page)), undefined);
+  assert.equal(definition(expectCandidate(install(taken, offered(undefined, packageId, '2.0.0')))), undefined);
 });
 
 test('restore keeps explicit empty arguments, result links and flow inputs, not unused pins on the same node', () => {

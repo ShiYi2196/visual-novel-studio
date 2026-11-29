@@ -1,7 +1,7 @@
 import { NumberInput } from './NumberInput';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { AssetPathContext } from './AssetPathContext';
-import { AnimationState, AnimationStateData, AtlasAttachmentLoader, GLTexture, Physics, SceneRenderer, Skeleton, SkeletonJson, TextureAtlas } from '@esotericsoftware/spine-webgl';
+import type { GLTexture, SceneRenderer } from '@esotericsoftware/spine-webgl';
 import type { Asset, SpinePlayback } from '../core/model';
 import { uiSpineSpeedProblem, uiSpineSpeedRange, type UiSpineRequest, type UiSpineReport } from '../core/ui-spine';
 import { spinePlacement } from '../core/spine';
@@ -44,6 +44,8 @@ export function SpinePreview({ asset, settings = {}, width = 640, height = 360, 
       element.dataset.spineState = 'failed'; setError(message); report('failed', 0, 0, false, message);
     };
     const load = async () => {
+      const { AnimationState, AnimationStateData, AtlasAttachmentLoader, GLTexture, Physics, SceneRenderer, Skeleton, SkeletonJson, TextureAtlas } = await import('@esotericsoftware/spine-webgl');
+      if (cancelled) return;
       const gl = element.getContext('webgl', { alpha: true, antialias: true, preserveDrawingBuffer: true });
       if (!gl) throw new Error('此设备未能创建动画预览，请检查显卡加速设置。');
       renderer = new SceneRenderer(element, gl, true);

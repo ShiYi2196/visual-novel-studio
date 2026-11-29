@@ -62,7 +62,7 @@ import { createBlueprintRuntime } from './blueprint-runtime';
 import { createBehaviorScriptRuntime } from './behavior-script-runtime';
 import { componentV2Defaults, createComponentV2Runtime } from './component-v2-runtime';
 import { createComponentTransactionBlueprintRuntime } from './component-transaction-blueprint-runtime';
-import { componentDefinitionV2 } from '../core/component-v2-contract';
+import { componentDefinitionV2, componentInputDefault } from '../core/component-v2-contract';
 import { nativeBlueprintEntry } from '../core/runtime-extensions';
 import { createRuntimeExtensionRuntime } from './runtime-extension-runtime';
 import { blueprintTaskRuntime } from './blueprint-task-runtime';
@@ -561,13 +561,21 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
   emit('                updated[key] = restored');
   emit('            context.music = updated');
   emit('');
-  emit('    def vn_run_blueprint(blueprint_id, event_id=None, event_values=None, page_id=None, lifecycle_context=None, show=False, button_id=None, component_instance=None, component_inputs=None):');
+  emit('    def vn_run_blueprint(blueprint_id, event_id=None, event_values=None, page_id=None, lifecycle_context=None, show=False, button_id=None, component_instance=None, component_inputs=None, page_task=None):');
   emit('        label = str(blueprint_id) + ("__" + str(event_id) if event_id else "")');
+  emit('        if page_task is None and lifecycle_context and lifecycle_context.get("phase") != "closed": page_task = lifecycle_context.get("snapshot", {}).get("task")');
   emit('        if component_instance is not None and (not vn_bp_task or vn_bp_task.get("page") != page_id): return');
   emit('        if component_instance is not None: task = dict(vn_bp_task, componentInstance=component_instance, componentGraph=blueprint_id)');
+  emit('        elif page_task is not None:');
+  emit('            task = vn_bp_page_event_task(page_id, page_task)');
+  emit('            if task is None: return');
   emit('        else: task = dict(page=None, pageToken=None, minigame=None, flow=None) if (lifecycle_context or {}).get("phase") == "closed" else vn_bp_task_create(page_id)');
   emit('        if not task.get("stageObject"): task = vn_ui_component_event_task(task, blueprint_id, event_id, button_id)');
-  emit('        key = (label, task.get("page"), task.get("pageToken"), task.get("minigame"), (task.get("flow") or {}).get("token"), (lifecycle_context or {}).get("phase") or ("show" if show else None), (lifecycle_context or {}).get("key"), button_id, component_instance)');
+  emit('        scoped_component = component_instance is not None and task.get("page") is not None');
+  emit('        owner_key = (lifecycle_context or {}).get("key") or (vn_ui_interface_key(task) if page_task is not None or scoped_component else None)');
+  emit('        key = (label, task.get("page"), task.get("pageToken"), task.get("minigame"), (task.get("flow") or {}).get("token"), (lifecycle_context or {}).get("phase") or ("show" if show else None), owner_key, button_id, component_instance)');
+  emit('        previous_owner = vn_running_blueprint_events.get(key[:6] + (None,) + key[7:]) if scoped_component else None');
+  emit('        if previous_owner and vn_ui_interface_key(previous_owner) == owner_key and vn_bp_task_alive(previous_owner): return');
   emit('        if key in vn_running_blueprint_events and vn_bp_task_alive(vn_running_blueprint_events[key]) or not vn_bp_task_alive(task):');
   emit('            return');
   emit('        if component_instance is None and not lifecycle_context and not show and vn_running_blueprint_events:');
@@ -575,6 +583,7 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
   emit('            for other, owner in vn_running_blueprint_events.items():');
   emit('                if other[0] != label or other[5] is not None or owner.get("componentInstance") is not None or not vn_bp_task_alive(owner):');
   emit('                    continue');
+  emit('                if page_task is not None and (not owner.get("page") or vn_ui_interface_key(owner) != owner_key): continue');
   emit('                if not button_id or not owner.get("buttonId") or owner["buttonId"] == button_id or other in waiting:');
   emit('                    return');
   emit('        if button_id:');
@@ -1244,7 +1253,7 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
     if (uiBehaviorIsRouteOnly(graph)) continue;
     // Label parameters keep wait tokens local when another UI callback calls the same graph.
     const definition = componentDefinitionV2(graph);
-    const inputParameters = [...graph.exposedInputs.map(pin => `vn_bp_in_${graph.id}_${pin.id}=${pythonLiteral(definition?.fields?.[pin.id]?.defaultValue ?? pin.defaultValue)}`), ...(graph.timeline ? [`vn_bp_layer_base_${graph.id}=10`] : []), ...(graph.timeline?.tailNodeId ? [`vn_bp_timeline_end_${graph.id}=0.0`, `vn_bp_launch_${graph.id}=False`] : []), ...graph.nodes.filter(node => ['animateUiProperty','playUiAnimation'].includes(node.type)).map(node => `vn_bp_animation_${node.id}=None`), ...(graph.nodes.some(n=>['eventPage','eventValueChanged','eventTextCommitted','eventImage', 'eventVideo', 'eventSpine', 'eventComponentMessage'].includes(n.type))?['vn_bp_event_values=None']:[])].join(', ');
+    const inputParameters = [...graph.exposedInputs.map(pin => `vn_bp_in_${graph.id}_${pin.id}=${pythonLiteral(componentInputDefault(graph, pin))}`), ...(graph.timeline ? [`vn_bp_layer_base_${graph.id}=10`] : []), ...(graph.timeline?.tailNodeId ? [`vn_bp_timeline_end_${graph.id}=0.0`, `vn_bp_launch_${graph.id}=False`] : []), ...graph.nodes.filter(node => ['animateUiProperty','playUiAnimation'].includes(node.type)).map(node => `vn_bp_animation_${node.id}=None`), ...(graph.nodes.some(n=>['eventPage','eventValueChanged','eventTextCommitted','eventImage', 'eventVideo', 'eventSpine', 'eventComponentMessage'].includes(n.type))?['vn_bp_event_values=None']:[])].join(', ');
     const entries = new Set(definition?.events?.map(event => event.entryNodeId).filter(Boolean));
     const roots = [{ event: graph.nodes.find(node => node.type === 'event'), suffix: '' }, ...graph.nodes.filter(node => ['eventClick', 'eventButton', 'eventValueChanged', 'eventTextCommitted', 'eventImage', 'eventVideo', 'eventSpine', 'eventKey', 'eventTimer', 'eventPage', 'eventComponentMessage'].includes(node.type) || entries.has(node.id)).map(event => ({ event, suffix: `__${event.id}` }))];
     for (const { event, suffix } of roots) {

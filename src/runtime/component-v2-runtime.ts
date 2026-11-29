@@ -293,7 +293,9 @@ export const componentV2StateRuntime = `
             field = parameter.get("field")
             if not field: continue
             value = arguments.get(parameter["id"])
-            if not parameter.get("required", False) and (value is None or value == "" and field["type"] in ("asset", "component", "object", "variable")): continue
+            if value is None or value == "" and field["type"] in ("asset", "component", "object", "variable"):
+                if value == "" and not parameter.get("required", False): continue
+                raise Exception("组件字段“" + parameter["name"] + "”：" + ("缺少必填值。" if parameter.get("required", False) else "没有可用的字段值。"))
             if not vn_component_field_valid(field, value): raise Exception("组件字段“" + parameter["name"] + "”的类型、范围或格式无效。")
             if not vn_component_reference_valid(field, value, task): raise Exception("组件字段“" + parameter["name"] + "”的资源引用、目标类型或所属页面无效。")
         return arguments
@@ -422,7 +424,7 @@ export const componentV2StateRuntime = `
         declarations = vn_component_definitions[record["graph"]].get("capabilities", {}).get("objects", ())
         for declaration in declarations:
             value = arguments.get(declaration["fieldId"])
-            if (access == "read" or declaration["access"] == "write") and identity in (value if isinstance(value, list) else [value]):
+            if identity and (access == "read" or declaration["access"] == "write") and identity in (value if isinstance(value, list) else [value]):
                 return vn_script_component(identity)
         raise Exception("组件未声明对象的" + ("写入" if access == "write" else "读取") + "能力：" + str(identity))
 
@@ -767,18 +769,8 @@ export const componentV2StateRuntime = `
             return dict(completion, **vn_ui_interface_completion(task["page"], completion.get("result", ""), completion.get("reason", "completed"), outputs, current))
         return completion
 
-    def vn_component_dispatch_page_message(message):
-        global vn_bp_task
-        payload = vn_component_message_payload(message)
-        previous = vn_bp_task
-        vn_bp_task = dict(message["task"], componentEvent=payload)
-        try:
-            for binding in vn_component_page_messages:
-                if not vn_bp_task_alive(message["task"]): break
-                if binding["page"] == message["task"]["page"] and binding["message"] == message["name"]:
-                    vn_run_blueprint(binding["graph"], event_id=binding["entry"], event_values={binding["entry"]: payload}, page_id=binding["page"])
-        finally:
-            vn_bp_task = previous
+    def vn_component_dispatch_page_message(message, binding, payload):
+        vn_run_blueprint(binding["graph"], event_id=binding["entry"], event_values={binding["entry"]: payload}, page_id=binding["page"], page_task=message["task"])
 
     def vn_component_message_payload(message):
         payload = dict(sender=(message.get("sender") or ("", ""))[0], messageName=message["name"])
@@ -846,8 +838,21 @@ export const componentV2StateRuntime = `
             if pending: vn_component_timer_queue = list(vn_component_timer_queue) + pending
         finally:
             vn_component_poll.running = False
+        owners = tuple(owner for owner in getattr(vn_component_poll, "dispatch_contexts", ()) if any(owner is current for current in renpy.game.contexts))
+        if any(owner is context for owner in owners): return
+        vn_component_poll.dispatch_contexts = owners + (context,)
+        try:
+            vn_component_dispatch_batch()
+            if not owners and not vn_component_messages and vn_component_message_delivery is None: vn_component_message_budget = 0
+        finally:
+            vn_component_poll.dispatch_contexts = owners
+
+    def vn_component_dispatch_batch():
+        global vn_component_timer_queue
         delivered = 0
-        while vn_component_timer_queue:
+        while True:
+            if vn_component_messages or vn_component_message_delivery: vn_component_drain_messages()
+            if not vn_component_timer_queue: return
             if delivered >= 4096: raise Exception("组件定时回调超过本次执行预算。")
             item, vn_component_timer_queue = vn_component_timer_queue[0], list(vn_component_timer_queue[1:])
             task, binding, lease, delivery = item["task"], item["binding"], item["lease"], item["delivery"]
@@ -860,10 +865,16 @@ export const componentV2StateRuntime = `
                     vn_component_dispatch_binding(task, binding, dict(count=timer["count"], elapsed=timer["elapsed"]))
             finally:
                 if callback_key: vn_component_poll.callbacks.pop(callback_key, None)
-                vn_component_finish_timer(lease, delivery["eventId"])
-                current = vn_component_instances.get(lease[0]) if lease else None
-                sample = getattr(vn_component_poll, "samples", {}).get(lease[0]) if lease else None
-                if current and sample: vn_component_poll.samples[lease[0]] = (current["timers"], sample[1], sample[2])
+                vn_component_finish_delivery(lease, delivery["eventId"])
+
+    def vn_component_finish_delivery(lease, event_id):
+        vn_component_finish_timer(lease, event_id)
+        current = vn_component_instances.get(lease[0]) if lease else None
+        sample = getattr(vn_component_poll, "samples", {}).get(lease[0]) if lease else None
+        if current and sample: vn_component_poll.samples[lease[0]] = (current["timers"], sample[1], sample[2])
+
+    def vn_component_drain_messages():
+        global vn_component_messages, vn_component_message_delivery, vn_component_message_budget, vn_component_timer_queue
         if vn_component_delivery_busy(vn_component_message_delivery): return
         if getattr(vn_component_poll, "messages_running", False) and any(getattr(vn_component_poll, "messages_context", None) is current for current in renpy.game.contexts): return
         vn_component_poll.messages_running = True
@@ -873,6 +884,8 @@ export const componentV2StateRuntime = `
                 if vn_component_message_delivery is None:
                     if vn_component_message_budget >= 256:
                         vn_component_messages = []
+                        pending, vn_component_timer_queue = vn_component_timer_queue, []
+                        for item in pending: vn_component_finish_delivery(item["lease"], item["delivery"]["eventId"])
                         vn_component_message_budget = 0
                         renpy.retain_after_load()
                         raise Exception("组件消息连锁超过 256 条，已停止，避免无限循环。")
@@ -894,11 +907,10 @@ export const componentV2StateRuntime = `
                 binding = recipient["binding"]
                 try:
                     if recipient["kind"] == "component": vn_component_dispatch_binding(message["task"], binding, payload)
-                    else: vn_run_blueprint(binding["graph"], event_id=binding["entry"], event_values={binding["entry"]: payload}, page_id=binding["page"])
+                    else: vn_component_dispatch_page_message(message, binding, payload)
                 finally:
                     if vn_component_message_delivery and vn_component_message_delivery["message"]["sequence"] == message["sequence"]:
                         vn_component_message_delivery = {key: value for key, value in vn_component_message_delivery.items() if key != "active"}
-            vn_component_message_budget = 0
         finally:
             vn_component_poll.messages_running = False
             vn_component_poll.messages_context = None
@@ -908,6 +920,7 @@ export const componentV2StateRuntime = `
         vn_component_poll.samples = {}
         vn_component_poll.running = False
         vn_component_poll.callbacks = {}
+        vn_component_poll.dispatch_contexts = ()
         vn_component_poll.messages_running = False
         vn_component_poll.messages_context = None
         vn_component_end_page.closing = set()

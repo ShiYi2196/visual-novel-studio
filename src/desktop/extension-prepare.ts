@@ -6,6 +6,7 @@ import { planExtension, type ExtensionCommand, type ExtensionManifest } from '..
 import { sameProjectValue } from '../core/project-history';
 import { requireProjectFormat } from '../core/project-format';
 import { ExtensionLibrary, verifyProjectExtensionMedia } from './extension-library';
+import { checkResourceLinksAsync } from './asset-local-path';
 import { containedPath, parseProject } from './project-store';
 import { isResolvedSharedMedia, resolveIndependentSharedExtensionMedia, resolveSharedExtensionMedia } from './shared-extension-media';
 
@@ -23,7 +24,9 @@ export async function prepareExtensionDraft(project: Project, command: Extension
   if (!manifest && media.size) {
     const available = await Promise.all([...media].map(async relative => {
       if (projectRoot) {
-        try { await fs.lstat(containedPath(projectRoot, relative)); return true; }
+        const file = containedPath(projectRoot, relative);
+        await checkResourceLinksAsync(file);
+        try { await fs.lstat(file); return true; }
         catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
       }
       return !!resolveIndependentSharedExtensionMedia(relative);

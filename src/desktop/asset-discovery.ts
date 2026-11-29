@@ -7,6 +7,7 @@ import { projectSchema } from '../core/model';
 import { assetCategoryNames, ensureAssetFolder, inferAssetCategory, type AssetDiscoveryInput } from '../core/asset-library';
 import { containedPath, importAsset } from './project-store';
 import { resolveAssetDiscoveryPaths } from './resource-paths';
+import { checkResourceLinksAsync } from './asset-local-path';
 
 const media = /\.(png|jpe?g|webp|avif|ogg|opus|wav|mp3|flac|webm|mp4|ogv|ttf|otf)$/i;
 const key = (file: string) => process.platform === 'win32' ? path.resolve(file).toLowerCase() : path.resolve(file);
@@ -31,6 +32,7 @@ export class AssetDiscovery {
       const files = new Map<string, { file: string; signature: string }>();
       const walk = async (folder: string, recursive: boolean, depth = 0): Promise<void> => {
         if (depth > 24) return;
+        await checkResourceLinksAsync(folder);
         let entries;
         try { entries = await fs.readdir(folder, { withFileTypes: true }); }
         catch (error) { if (['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '')) return; throw error; }

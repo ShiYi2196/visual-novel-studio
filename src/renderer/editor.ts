@@ -22,6 +22,8 @@ import { pruneStoryGroups } from '../core/story-groups';
 import { requireProjectFormat, withAuthorWorkflowFormat } from '../core/project-format';
 import type { ExtensionEditGuard, ExtensionEditOptions } from '../core/extension-edit-guard';
 import { useExtensionEditGuard } from './useExtensionEditGuard';
+import type { ProjectDiskRevision, ProjectSession } from '../core/bridge';
+import { relocatedSavePoint, type ProjectSavePoint } from './project-save-point';
 
 type HistoryScope = 'export';
 export type CommitOptions = { separate?: boolean; scope?: HistoryScope } & ExtensionEditOptions;
@@ -80,7 +82,7 @@ export function useProjectHistory(initial?: Project, permissionGuard?: Extension
     () => initial ?? createAuthoringProject(),
   );
   const [revision, setRevision] = useState(0);
-  const [savedProject, setSavedProject] = useState<Project | null>(project);
+  const [savePoint, setSavePoint] = useState<ProjectSavePoint>({ project });
   const past = useRef<HistoryEntry[]>([]);
   const future = useRef<HistoryEntry[]>([]);
   const current = useRef(project);
@@ -144,7 +146,7 @@ export function useProjectHistory(initial?: Project, permissionGuard?: Extension
   }, []);
   const undo = useCallback((scope?: HistoryScope) => step(past.current, future.current, scope), [step]);
   const redo = useCallback((scope?: HistoryScope) => step(future.current, past.current, scope), [step]);
-  const reset = useCallback((next: Project, saved = true) => {
+  const reset = useCallback((next: Project, saved = true, disk?: ProjectDiskRevision | null) => {
     extensionEditGuard.reset();
     current.current = next;
     past.current = [];
@@ -152,7 +154,7 @@ export function useProjectHistory(initial?: Project, permissionGuard?: Extension
     lastEdit.current = { label: "", time: 0 };
     setProject(next);
     setRevision(0);
-    setSavedProject(saved ? next : null);
+    setSavePoint({ project: saved ? next : null, sha256: disk?.sha256 });
   }, [extensionEditGuard]);
   return {
     project,
@@ -165,9 +167,11 @@ export function useProjectHistory(initial?: Project, permissionGuard?: Extension
     redo,
     reset,
     revision,
-    dirty: project !== savedProject,
+    dirty: project !== savePoint.project,
+    isDirty: () => current.current !== savePoint.project,
     checkpoint: () => { lastEdit.current = { label: "", time: 0 }; },
-    markSaved: (snapshot: Project) => setSavedProject(snapshot),
+    markSaved: (snapshot: Project, disk?: ProjectDiskRevision | null) => setSavePoint({ project: snapshot, sha256: disk?.sha256 }),
+    acceptRelocation: (submitted: Project, session: ProjectSession) => setSavePoint(previous => relocatedSavePoint(previous, submitted, session)),
     acceptAssetRelocations: (snapshot: Project, relocations: AssetRelocation[] = [], minimumFormat?: Project['schemaVersion']) => {
       const cache = new Map<Project, Project>();
       const remap = (value: Project) => {

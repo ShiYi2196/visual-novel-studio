@@ -21,6 +21,30 @@ export function componentFieldForPin(graph: BlueprintGraph, pin: BlueprintPin): 
   if (['string', 'number', 'boolean', 'asset', 'component', 'uiTransform'].includes(pin.dataType)) return { type: pin.dataType as ComponentField['type'], defaultValue: pin.defaultValue, ...(graph.componentDefinition?.targets?.[pin.id] ? { targetKind: graph.componentDefinition.targets[pin.id] } : {}) };
 }
 
+export function componentReferenceField(field: ComponentField): boolean {
+  return ['asset', 'component', 'object', 'variable'].includes(field.type);
+}
+
+export function componentFieldTypeDefault(field: ComponentField): ComponentValue | undefined {
+  switch (field.type) {
+    case 'number': return Math.max(field.min ?? -Infinity, Math.min(field.max ?? Infinity, 0));
+    case 'boolean': return false;
+    case 'uiTransform': return {};
+    case 'color': return '#ffffff';
+    case 'list': return [];
+    case 'string': return '';
+    case 'enum': return field.options?.[0]?.value;
+    default: return undefined;
+  }
+}
+
+export function componentInputDefault(graph: BlueprintGraph, pin: BlueprintPin, field = componentFieldForPin(graph, pin)): ComponentValue | undefined {
+  if (!componentDefinitionV2(graph) || !field) return pin.defaultValue;
+  const authored = field.defaultValue ?? pin.defaultValue;
+  if (authored !== undefined || pin.required) return authored;
+  return componentReferenceField(field) ? '' : componentFieldTypeDefault(field);
+}
+
 export function componentFieldValueProblem(field: ComponentField, value: unknown): string | undefined {
   if (!componentValueSchema.safeParse(value).success) return '字段值必须是受支持的有限值，不能包含任意对象。';
   if (field.type === 'uiTransform') return isUiTransform(value) ? undefined : '需要界面变换。';
@@ -87,7 +111,7 @@ export function uiComponentArguments(graph: BlueprintGraph, behavior: UiScriptBe
     return compatible ? value : fallback;
   };
   for (const pin of graph.exposedInputs) {
-    const field = componentFieldForPin(graph, pin), value = inputValue(behavior.inputs[pin.id], field?.defaultValue ?? pin.defaultValue, field, pin.required);
+    const field = componentFieldForPin(graph, pin), value = inputValue(behavior.inputs[pin.id], componentInputDefault(graph, pin, field), field, pin.required);
     if (value !== undefined && componentValueSchema.safeParse(value).success) result[pin.id] = cloneData(value);
   }
   return result;

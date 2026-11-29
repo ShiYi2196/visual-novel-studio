@@ -12,7 +12,7 @@ import { blueprintInvocationDefaults } from './blueprint-invocation-runtime';
 import { variableReference } from './expressions';
 import { pythonLiteral as py, pythonBlockLiteral } from './literals';
 import { blueprintMusicChannel } from '../core/music-tracks';
-import { componentDefinitionV2 } from '../core/component-v2-contract';
+import { componentDefinitionV2, componentInputDefault } from '../core/component-v2-contract';
 
 type Expression = (graph: BlueprintGraph, node: BlueprintNode, pin: string) => string | undefined;
 /** The normal compiler supplies its data resolver, so lazy logic and typed
@@ -24,7 +24,7 @@ export function createBlueprintAsyncProgram(project: Project, expression: Expres
   const selected = new Set<string>(), metadata = new Set<string>();
   const include = (id: string) => { if (selected.has(id)) return; selected.add(id); metadata.add(id); for (const node of byId.get(id)?.nodes ?? []) if (isBlueprintModuleCall(node.type)) include(String(node.properties.graphId ?? '')); };
   for (const graph of graphs) for (const node of graph.nodes) { if (['throttle','startTask','debounce'].includes(node.type)) metadata.add(graph.id); if (isBlueprintTaskLaunch(node.type)) include(String(node.properties.graphId ?? '')); if (node.type === 'waitTask' && node.properties.graphId) metadata.add(String(node.properties.graphId)); }
-  const pins = (items: BlueprintPin[], graph?: BlueprintGraph) => Object.fromEntries(items.map(pin => [pin.id, { type: pin.dataType, default: graph && componentDefinitionV2(graph)?.fields?.[pin.id]?.defaultValue !== undefined ? componentDefinitionV2(graph)!.fields![pin.id].defaultValue : pin.defaultValue, name: pin.name, required: pin.required }]));
+  const pins = (items: BlueprintPin[], graph?: BlueprintGraph) => Object.fromEntries(items.map(pin => [pin.id, { type: pin.dataType, default: graph ? componentInputDefault(graph, pin) : pin.defaultValue, name: pin.name, required: pin.required }]));
   const definitions = Object.fromEntries(graphs.filter(graph => metadata.has(graph.id)).map(graph => {
     const links: Record<string, Record<string, string[]>> = {};
     for (const link of graph.links) if (graph.nodes.find(node => node.id === link.fromNodeId)?.pins.some(pin => pin.id === link.fromPinId && pin.dataType === 'exec')) (links[link.fromNodeId] ??= {})[link.fromPinId] = [link.toNodeId, link.toPinId];
@@ -43,7 +43,7 @@ export function createBlueprintAsyncProgram(project: Project, expression: Expres
   for (const graph of graphs.filter(graph => selected.has(graph.id))) for (const node of graph.nodes.filter(node => node.pins.some(pin => pin.dataType === 'exec'))) {
     const name = 'vn_bp_async_node_' + graph.id + '_' + node.id;
     lines.push('    def ' + name + '(entry):');
-    for (const pin of graph.exposedInputs) emit('vn_bp_in_' + graph.id + '_' + pin.id + ' = vn_bp_frame.get("arguments", {}).get(' + py(pin.id) + ', ' + py(componentDefinitionV2(graph)?.fields?.[pin.id]?.defaultValue ?? pin.defaultValue) + ')');
+    for (const pin of graph.exposedInputs) emit('vn_bp_in_' + graph.id + '_' + pin.id + ' = vn_bp_frame.get("arguments", {}).get(' + py(pin.id) + ', ' + py(componentInputDefault(graph, pin)) + ')');
     emit('vn_bp_event_values = {}');
     const value = (pin: string, fallback?: BlueprintValue) => expression(graph, node, pin) ?? py(fallback);
     const capture = (slot: string, expression: string, prefix = '') => emit(prefix + 'vn_bp_capture_local(' + py(slot) + ', ' + expression + ')');
@@ -51,7 +51,7 @@ export function createBlueprintAsyncProgram(project: Project, expression: Expres
     const next = (pins = [node.type === 'editUiControlOptions' ? uiControlOptionExecutionPin(node) : 'exec_out']) => emit('return ("next", ' + py(pins) + ')');
     const args = () => {
       const target = byId.get(String(node.properties.graphId));
-      return '{' + (target?.exposedInputs ?? []).map(pin => py(pin.id) + ': ' + (expression(graph, node, 'arg_' + pin.id) ?? py(componentDefinitionV2(target)?.fields?.[pin.id]?.defaultValue ?? pin.defaultValue))).join(', ') + '}';
+      return '{' + (target?.exposedInputs.map(pin => py(pin.id) + ': ' + (expression(graph, node, 'arg_' + pin.id) ?? py(componentInputDefault(target, pin)))) ?? []).join(', ') + '}';
     };
     if (!blueprintTaskOperationSupported(node)) emit('raise Exception(' + py('后台任务不支持：' + node.name) + ')');
     else if (node.type === 'event') next(['exec']);

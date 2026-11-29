@@ -90,14 +90,19 @@ def vn_ui_restore_focus(value): focus.append(value)
 def vn_ui_cancel_pointer(): pass
 def vn_ui_page_audio_end(page, token): pass
 def vn_bp_prune_task_resources(): pass
-def vn_ui_interface_end(record, completion): ended.append(completion)
+def vn_ui_interface_end(record, completion):
+    assert record['key'] == completion['instanceKey'] and vn_ui_interface_records.pop(record['key']) is record
+    ended.append(completion)
 def vn_ui_interface_definition(page, confirmation=False): return {'outputs': {'confirmed': {'type':'boolean'}}}
 def vn_ui_interface_inputs(page, values, **kwargs):
     assert kwargs == dict(system=True, confirmation=True)
     if page == 'ticket': raise ValueError('缺少页面输入：价格；系统打开需要接口默认值。')
-def vn_ui_interface_request_close(page, result, reason, outputs, force):
+def vn_ui_interface_request_close(page, result, reason, outputs, force, *, record):
+    key = ('native', page, current[0]['token'])
+    assert record['key'] == key and vn_ui_interface_records[key] is record
+    assert record['task'] is vn_bp_task and vn_bp_task['native'] is current[0]
     staged.append((page, result, reason, dict(outputs), force))
-    return dict(page=page, instanceKey=('native', page, 1), result=result, reason=reason, outputs=dict(outputs, confirmed=False))
+    return dict(page=page, instanceKey=key, result=result, reason=reason, outputs=dict(outputs, confirmed=False))
 def vn_ui_interface_blur_for_close(record): pass
 def vn_ui_native_page_alive(session): return not session.get('closed')
 def run(action): return action() if action else None
@@ -116,9 +121,11 @@ def vn_ui_confirmation_current(page=None):
     session = current[0]
     return session if session and not session.get('closed') and (page is None or page == session['page']) else None
 def session(yes, no, page='ticket', parent=None):
-    item = dict(page=page, token=1, owner=owner, layer='screens', yes=yes, no=no, started=clock[0], motion=vn_ui_confirmation_pages[page], parentTask=parent)
-    current[0] = vn_ui_native_page_sessions[1] = item
-    vn_ui_interface_records[('native', page, 1)] = {'task': {'native':item}}
+    token = max(vn_ui_native_page_sessions, default=0) + 1
+    key = ('native', page, token)
+    item = dict(page=page, token=token, owner=owner, layer='screens', yes=yes, no=no, started=clock[0], motion=vn_ui_confirmation_pages[page], parentTask=parent)
+    current[0] = vn_ui_native_page_sessions[token] = item
+    vn_ui_interface_records[key] = dict(key=key, task=dict(page=page, pageToken=token, native=item))
     return item
 ${cases}
 `;
@@ -129,6 +136,9 @@ ${cases}
 
 test('关闭给出一致的 confirmed 与输出，仅在拥有者上下文且退场完成后执行一次原生回调', () => runPython(`
 item = session(lambda: hits.append('yes'), lambda: hits.append('no'))
+lower_key = ('page', 'ticket', item['token'])
+lower = dict(key=lower_key, task=dict(page='ticket', pageToken=item['token']), outputs=dict(remember=False))
+vn_ui_interface_records[lower_key] = lower
 clock[0] += .4
 context[0] = other
 vn_ui_confirmation_request_close(item, '确定', 'completed', {'confirmed':False, 'remember':True})
@@ -148,6 +158,8 @@ vn_ui_confirmation_poll(item)
 vn_ui_confirmation_poll(item)
 assert hits == ['yes'] and len(ended) == 1
 assert ended[0]['confirmed'] is True and ended[0]['outputs'] == {'confirmed':True, 'remember':True}
+assert ended[0]['instanceKey'] == ('native', 'ticket', item['token'])
+assert list(vn_ui_interface_records) == [lower_key] and vn_ui_interface_records[lower_key] is lower and lower['outputs'] == {'remember':False}
 item = session(VnUiConfirmationReturn(), VnUiConfirmationReturn(), parent=vn_ui_component_bind_task({}, 'source'))
 vn_ui_confirmation_request_close(item, '确定', 'completed')
 epochs['source'] = 1

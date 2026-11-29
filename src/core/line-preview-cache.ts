@@ -107,7 +107,7 @@ export function createLinePreviewReader() {
     const key = JSON.stringify([selected?.nodeId, selected?.lineId, Object.entries(selected?.routeChoices ?? {}).sort(([a], [b]) => a.localeCompare(b)), actionCount]);
     let cached = snapshots.get(key);
     if (!cached) {
-      cached = { project, value: linePreviewSnapshot(project, selected, actionCount) };
+      cached = { project, value: linePreviewSnapshot(project, selected, actionCount, true) };
       snapshots.set(key, cached);
       // Keep the current full and partial previews, without retaining an entire novel's stages.
       if (snapshots.size > 4) snapshots.delete(snapshots.keys().next().value!);

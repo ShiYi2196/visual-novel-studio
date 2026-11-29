@@ -76,6 +76,10 @@ export const uiPageRuntime = `
     def vn_ui_page_token(page_id):
         return vn_ui_page_sessions.get(page_id, {}).get("token")
 
+    def vn_ui_overlay_task(page_id, token):
+        record = vn_ui_interface_records.get(("page", page_id, token))
+        return record["task"] if record else dict(page=page_id, pageToken=token, native=None, minigame=None, flow=vn_flow_active_step)
+
     def vn_ui_page_session_update(session, **changes):
         # Playback belongs to the page instance, not one immutable timer/show
         # record. Old saves used the session itself; keep that exact owner when
@@ -126,7 +130,7 @@ export const uiPageRuntime = `
         vn_ui_page_sessions[page_id] = dict(token=token, owner=renpy.context(), mediaOwner=dict(page=page_id, token=token), modal=modal, opening=settings, scene=vn_current_scene, parent=parent, inputs=dict(inputs or {}), values={}, auto=float(auto) if auto else settings["autoClose"], autoElapsed=0.0, confirm=bool(confirm), allowSkip=bool(allow_skip), depth=len(renpy.game.contexts), menuOwner=(vn_ui_native_current_menu() or {}).get("token"), parentTask=owner_task if owner_task.get("page") and settings["lifetime"] == "owner" else None, flowToken=(vn_flow_active_step or {}).get("token"), didShow=False)
         vn_ui_open_pages[page_id] = "waiting" if wait else "shown"
         vn_ui_page_order.append(page_id)
-        vn_ui_interface_prepare(page_id, inputs)
+        vn_ui_interface_prepare(page_id, inputs, task=dict(page=page_id, pageToken=token, native=None, minigame=None, flow=vn_flow_active_step))
         renpy.restart_interaction()
         return token
 
@@ -152,7 +156,7 @@ export const uiPageRuntime = `
             if session.get("scene") is None:
                 vn_ui_page_sessions[page_id] = vn_ui_page_session_update(session, scene=scene_id)
             elif session["scene"] != scene_id:
-                vn_ui_close_page(page_id, "", "navigated", force=True)
+                vn_ui_close_page(page_id, "", "navigated", force=True, page_task=vn_ui_overlay_task(page_id, session["token"]))
 
     def vn_ui_pages_auto_tick():
         now = renpy.display.core.get_time()
@@ -174,7 +178,7 @@ export const uiPageRuntime = `
                 # Disable before dispatch, so a blocked close does not reopen a
                 # confirmation on every frame. Only the first request is automatic.
                 session["auto"] = 0
-                vn_ui_close_page(page_id, "完成", "completed", session.get("token"))
+                vn_ui_close_page(page_id, "完成", "completed", page_task=vn_ui_overlay_task(page_id, session["token"]))
         vn_ui_pages_auto_tick.samples = samples
 
     def vn_ui_page_shown(page_id, token, blueprint_ids):
@@ -186,13 +190,14 @@ export const uiPageRuntime = `
         vn_ui_page_sessions[page_id] = vn_ui_page_session_update(session, didShow=True)
         renpy.retain_after_load()
         vn_ui_page_audio_show(page_id, ("custom", token))
-        vn_ui_interface_created(page_id)
+        task = vn_ui_overlay_task(page_id, token)
+        vn_ui_interface_created(page_id, task)
         if page_id in vn_ui_open_pages and vn_ui_page_token(page_id) == token:
-            vn_script_page_show(page_id)
+            vn_script_page_show(page_id, task)
         for blueprint_id in blueprint_ids:
             if page_id not in vn_ui_open_pages or vn_ui_page_token(page_id) != token:
                 break
-            vn_run_blueprint(blueprint_id, page_id=page_id, show=True)
+            vn_run_blueprint(blueprint_id, page_id=page_id, show=True, page_task=task)
 
     def vn_ui_page_input(page_id, name, fallback=""):
         return vn_ui_page_sessions.get(page_id, {}).get("inputs", {}).get(name, fallback)
@@ -229,22 +234,28 @@ export const uiPageRuntime = `
         if page_id in vn_ui_page_order:
             vn_ui_page_order.remove(page_id)
 
-    def vn_ui_close_page(page_id, result="完成", reason="completed", token=None, outputs=None, force=False):
+    def vn_ui_close_page(page_id, result="完成", reason="completed", token=None, outputs=None, force=False, page_task=None):
         if reason not in ("completed", "cancelled", "parentClosed", "navigated"):
             raise Exception("页面关闭原因无效，请选择完成或取消。")
-        confirmation = vn_ui_confirmation_current(page_id)
-        if confirmation and (vn_bp_task or {}).get("page") == page_id and (vn_bp_task or {}).get("native") is not confirmation:
-            confirmation = None
-        if confirmation and (token is None or token == confirmation["token"]):
-            return vn_ui_confirmation_request_close(confirmation, result, reason, outputs, force)
+        if page_task is None and (vn_bp_task or {}).get("page") == page_id: page_task = vn_bp_task
+        if page_task is not None:
+            if page_task.get("page") != page_id or token is not None and page_task.get("pageToken") != token: return
+            if not force and reason in ("completed", "cancelled") and not vn_bp_task_alive(page_task): return
+            token = page_task.get("pageToken")
+            native = page_task.get("native")
+        else:
+            native = vn_ui_confirmation_current(page_id)
+        if native and native.get("confirmation"):
+            if token is None or token == native["token"]: return vn_ui_confirmation_request_close(native, result, reason, outputs, force)
+            if page_task is not None: return
         if page_id in vn_ui_native_page_screens:
-            return vn_ui_close_native_page(page_id, result, reason, outputs, force)
+            return vn_ui_close_native_page(page_id, result, reason, outputs, force, session=native)
         if page_id not in vn_ui_open_pages or token is not None and token != vn_ui_page_token(page_id):
             return
-        completion = vn_ui_interface_request_close(page_id, result, reason, outputs, force or reason in ("parentClosed", "navigated"))
+        record = vn_ui_interface_for_close(page_id, vn_ui_overlay_task(page_id, vn_ui_page_token(page_id)))
+        completion = vn_ui_interface_request_close(page_id, result, reason, outputs, force or reason in ("parentClosed", "navigated"), record=record)
         if completion is None:
             return
-        record = vn_ui_interface_for_close(page_id)
         if not force and reason in ("completed", "cancelled") and record["key"] not in vn_ui_interface_recovery:
             vn_ui_interface_blur_for_close(record)
         if page_id not in vn_ui_open_pages or vn_ui_page_token(page_id) != record["task"].get("pageToken"):
@@ -253,8 +264,10 @@ export const uiPageRuntime = `
         # Close descendants from the top down so their owners cannot regain focus
         # or continue timers after their parent has disappeared.
         for child in list(reversed(vn_ui_page_order)):
-            if vn_ui_page_sessions.get(child, {}).get("parent") == page_id:
-                vn_ui_close_page(child, "", "parentClosed")
+            child_session = vn_ui_page_sessions.get(child, {})
+            parent_task = child_session.get("parentTask")
+            if child_session.get("parent") == page_id and (not parent_task or vn_ui_interface_key(parent_task) == record["key"]):
+                vn_ui_close_page(child, "", "parentClosed", page_task=vn_ui_overlay_task(child, child_session["token"]))
         session = vn_ui_page_sessions[page_id]
         if "vn_component_end_page" in globals():
             completion = vn_component_end_page(record, completion)
@@ -313,7 +326,7 @@ export const uiPageRuntime = `
             for page_id, session in list(vn_ui_page_sessions.items()):
                 parent_task = session.get("parentTask")
                 if parent_task and not vn_bp_task_alive(parent_task) and page_id in vn_ui_open_pages:
-                    vn_ui_close_page(page_id, "", "parentClosed")
+                    vn_ui_close_page(page_id, "", "parentClosed", page_task=vn_ui_overlay_task(page_id, session["token"]))
         finally:
             vn_ui_page_tasks_prune.running = False
 
@@ -322,7 +335,7 @@ export const uiPageRuntime = `
         vn_ui_pages_auto_tick.samples = {}
         vn_ui_native_pages_clear()
         for page_id in list(reversed(vn_ui_page_order)):
-            vn_ui_close_page(page_id, "", "navigated", force=True)
+            vn_ui_close_page(page_id, "", "navigated", force=True, page_task=vn_ui_overlay_task(page_id, vn_ui_page_token(page_id)))
             vn_ui_page_cleanup(page_id)
         for record in list(vn_ui_interface_records.values()):
             vn_ui_interface_end(record, vn_ui_interface_completion(record["page"], "", "navigated", record=record))

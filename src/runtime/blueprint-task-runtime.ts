@@ -5,6 +5,10 @@ default vn_ui_component_epochs = {}
 default vn_ui_component_observed = {}
 
 init python:
+    def vn_bp_page_event_task(page_id, source):
+        if source.get("page") != page_id or not vn_bp_task_alive(source): return None
+        return {key: source.get(key) for key in ("page", "pageToken", "native", "minigame", "flow")}
+
     def vn_bp_task_create(page_id=None, create_native=True):
         # A legacy minigame's initializer is a story call, not a page event.
         # Give its work the same run token as subsequent authored controls.
@@ -54,7 +58,7 @@ init python:
         callbacks, seen = set(), set()
         while task and task.get("page"):
             page = task["page"]
-            identity = (page, task.get("pageToken"))
+            identity = vn_ui_interface_key(task)
             if identity in seen:
                 break
             seen.add(identity)

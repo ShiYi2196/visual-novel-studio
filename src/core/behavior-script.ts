@@ -440,7 +440,7 @@ export function validScriptValue(value: unknown, type: ScriptType): value is Scr
   if (type === 'number') return typeof value === 'number' && Number.isFinite(value);
   if (type === 'boolean') return typeof value === 'boolean';
   if (type === 'string') return typeof value === 'string' && value.length <= 32768;
-  if (type === 'component' || type === 'asset') return typeof value === 'string' && (type === 'asset' && value === '' || /^[a-z][a-z0-9_]{0,63}$/.test(value));
+  if (type === 'component' || type === 'asset') return typeof value === 'string' && (value === '' || /^[a-z][a-z0-9_]{0,63}$/.test(value));
   if (type === 'uiTransform') return isUiTransform(value) && Object.values(value).every(field => typeof field === 'number' && Number.isFinite(field));
   return type === 'list' && Array.isArray(value) && value.length <= 1024 && Array.from(value).every(item => ['string', 'number', 'boolean', 'uiTransform'].some(kind => validScriptValue(item, kind as ScriptType)));
 }
@@ -461,7 +461,7 @@ export function evaluateBehaviorScriptTransaction(program: ScriptProgram, inputs
   const checked = (value: unknown, type: ScriptType): ScriptValue | undefined => { if (!validScriptValue(value, type)) fail('操作产生了无效值、非有限数值或超长文字。'); valueUnits += units(value as ScriptValue | undefined); if (valueUnits > 1048576) fail('达到同步组件数据预算，全部写入已取消。'); return copy(value as ScriptValue | undefined); };
   const own = <Value>(table: Record<string, Value> | undefined, id: string): Value | undefined => table && Object.hasOwn(table, id) ? table[id] : undefined;
   const requireComponent = (componentId: string, property: ScriptWrite['property'], access: 'read' | 'write') => {
-    if (!validScriptValue(componentId, 'component') || !own(capabilities.components, componentId)?.[access]?.includes(property)) fail('未声明目标组件“' + componentId + '”的' + (access === 'read' ? '读取' : '写入') + '能力。');
+    if (!componentId || !validScriptValue(componentId, 'component') || !own(capabilities.components, componentId)?.[access]?.includes(property)) fail('未声明目标组件“' + componentId + '”的' + (access === 'read' ? '读取' : '写入') + '能力。');
   };
   const variable = (fieldId: string, write = false) => {
     const declaration = own(capabilities.variables, fieldId);
@@ -579,7 +579,11 @@ export function evaluateBehaviorScriptTransaction(program: ScriptProgram, inputs
   };
   try {
     const environment = new Map<string, Cell>();
-    for (const input of program.inputs) environment.set(input.id, { value: checked(inputs[input.id], input.type)!, mutable: false });
+    for (const input of program.inputs) {
+      const value = inputs[input.id];
+      if (!validScriptValue(value, input.type)) fail(`输入“${input.id}”需要有效的 ${input.type}。`);
+      environment.set(input.id, { value: checked(value, input.type)!, mutable: false });
+    }
     const result = run(program.body, [environment]);
     const value = checked(result?.value, program.output);
     if (failed) fail('事务已失败，全部写入已取消。');

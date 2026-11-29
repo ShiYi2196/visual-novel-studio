@@ -1,4 +1,5 @@
 import { uiLayoutProblem } from './ui-layout';
+import { gameAssetPolicy } from './game-asset-policy';
 import { gamePresetCall, gamePresetProblem } from './game-presets';
 import { uiSpineSpeedProblem } from './ui-spine';
 import { uiControlDefinition, uiControlRangeProblem } from './ui-control-properties';
@@ -222,7 +223,7 @@ export function validatePlaybackProject(project: Project): Diagnostic[] {
 
   for (const a of project.assets) {
     unique(a.id, a.name);
-    if (a.kind === 'script' && !/^scripts\/.+\.rpy$/i.test(a.path.replaceAll('\\', '/'))) out.push({ severity: 'error', message: `脚本素材必须是 scripts 目录中的 .rpy 文件：${a.name}`, assetId: a.id });
+    if (a.kind === 'script' && (!/\.rpy$/i.test(a.path) || gameAssetPolicy(a.path, [], project.resourceSettings?.directory).problem)) out.push({ severity: 'error', message: `脚本素材必须是资源目录或 scripts 中的 .rpy 文件：${a.name}`, assetId: a.id });
     if (/^[a-zA-Z]:|^[\\/]|\0/.test(a.path) || a.path.replaceAll('\\', '/').split('/').some(p => p === '..' || p.includes(':'))) {
       out.push({ severity: 'error', message: `素材路径必须位于项目内：${a.name}`, assetId: a.id });
     }

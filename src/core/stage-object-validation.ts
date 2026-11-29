@@ -1,7 +1,7 @@
 import type { BlueprintGraph, CustomUiPage, Diagnostic, MinigameDefinition, Project } from './model';
 import { variableAssetKind } from './model';
 import { uiBehaviorDefinitionV2Schema, type UiScriptBehavior } from './behavior-script-schema';
-import { componentDefinitionV2, componentFieldForPin, componentFieldPinType, componentFieldValueProblem, componentReferenceValueProblem, uiComponentArguments, uiComponentEvents } from './component-v2-contract';
+import { componentDefinitionV2, componentFieldForPin, componentFieldPinType, componentFieldValueProblem, componentInputDefault, componentReferenceValueProblem, uiComponentArguments, uiComponentEvents } from './component-v2-contract';
 import type { ComponentEvent, ComponentField, ComponentValue } from './component-v2-schema';
 import { componentScriptCapabilities } from './component-v2-execution';
 import { parameterSuits } from './game-data';
@@ -52,8 +52,8 @@ function inputProblems(project: Project, page: CustomUiPage | undefined, graph: 
     const field = componentFieldForPin(graph, pin), input = behavior.inputs[pin.id];
     const add = (problem: string) => problems.push(`字段“${pin.name}”：${problem}`);
     if (!field) { add('没有字段类型声明。'); continue; }
-    const expected = componentFieldPinType(field), fallback = field.defaultValue ?? pin.defaultValue;
-    if (!input && !pin.required && (fallback === undefined || fallback === '' && references.has(field.type))) continue;
+    const expected = componentFieldPinType(field), fallback = componentInputDefault(graph, pin, field);
+    if (!input && !pin.required && fallback === '' && references.has(field.type)) continue;
     if (input?.source === 'self' || input?.source === 'source') { add(`“${input.source === 'source' ? '触发对象' : '自身'}”是舞台对象，不能作为界面对象或组件字段；请在蓝图中使用“获取当前舞台对象”。`); continue; }
     if (input?.source === 'messageName' && field.type === 'variable') { add('消息名称是文字，不能作为作品变量引用。'); continue; }
     if (input?.source === 'parameter') {
@@ -76,7 +76,7 @@ function inputProblems(project: Project, page: CustomUiPage | undefined, graph: 
         continue;
       }
       if (pin.required) { add(`事件“${event.id}”（${uiScriptEventNames[event.event]}）${input.source === 'messageName' ? '不提供消息名称文字；只有收到消息事件提供。' : '不提供此类型的值。'}`); continue; }
-      if (fallback === undefined || fallback === '' && references.has(field.type)) continue;
+      if (fallback === '' && references.has(field.type)) continue;
     }
     if (input?.source === 'constant' && (references.has(field.type) || field.type === 'list' && references.has(field.itemType ?? ''))) {
       add('资源引用需要显式选择目标，不能写成普通常量。'); continue;
@@ -90,7 +90,7 @@ function inputProblems(project: Project, page: CustomUiPage | undefined, graph: 
       add('列表项类型或读写权限与字段不匹配。'); continue;
     }
     const value = values[pin.id];
-    if (value === undefined) { add('缺少必填值。'); continue; }
+    if (value === undefined || value === '' && references.has(field.type)) { add(pin.required ? '缺少必填值。' : '没有可用的字段值。'); continue; }
     const problem = componentFieldValueProblem(field, value) ?? fieldReferenceProblem(project, page, field, value);
     if (problem) add(problem);
   }

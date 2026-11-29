@@ -1,6 +1,6 @@
 import type { BlueprintGraph, Project, VariableValue } from './model';
 import { componentValueSchema, type ComponentValue, type ComponentMessage } from './component-v2-schema';
-import { componentDefinitionV2, componentFieldForPin, componentFieldValueProblem, componentReferenceValueProblem } from './component-v2-contract';
+import { componentDefinitionV2, componentFieldForPin, componentFieldValueProblem, componentReferenceField, componentReferenceValueProblem } from './component-v2-contract';
 import { uiRepeatRow } from './ui-repeat';
 import type { UiComponent } from './model';
 import type { ScriptCapabilities, ScriptJournal, ScriptType } from './behavior-script';
@@ -61,7 +61,7 @@ export function componentMessageValueProblem(declaration: ComponentMessage, valu
 export function componentObjectCapability(graph: BlueprintGraph, inputs: Readonly<Record<string, ComponentValue>>, identity: unknown, access: 'read' | 'write'): boolean {
   const definition = componentDefinitionV2(graph);
   if (!definition) return true;
-  return typeof identity === 'string' && (definition.capabilities?.objects ?? []).some(declaration => {
+  return typeof identity === 'string' && identity !== '' && (definition.capabilities?.objects ?? []).some(declaration => {
     const value = inputs[declaration.fieldId];
     return (access === 'read' || declaration.access === 'write') && (Array.isArray(value) ? value.includes(identity) : value === identity);
   });
@@ -72,7 +72,7 @@ export function componentInputsProblem(graph: BlueprintGraph, inputs: Readonly<R
     const field = componentFieldForPin(graph, pin);
     if (!field) continue;
     const value = inputs[pin.id];
-    if (value === undefined && !pin.required) continue;
+    if (value === undefined || value === '' && componentReferenceField(field) && pin.required) return `组件字段“${pin.name}”：${pin.required ? '缺少必填值。' : '没有可用的字段值。'}`;
     const problem = componentFieldValueProblem(field, value);
     if (problem) return '组件字段“' + pin.name + '”：' + problem;
   }

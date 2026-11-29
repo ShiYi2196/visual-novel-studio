@@ -2,7 +2,7 @@ import { cloneData } from "../core/project-mutation";
 import './compact-parameters.css';
 import { GraphResourceOptions } from './GraphResourceOptions';
 import { blueprintResources, projectGraphs } from '../core/project-resources';
-import { ThemeInspector } from './UiInspector';
+import { lazyWorkspace } from './lazy-workspace';
 import type { UiInspectorPageContext } from './UiPageSettings';
 import { VisualTransitionField } from './VisualTransitionsEditor';
 import { AssetReferenceInput } from './AssetReferenceInput';
@@ -75,6 +75,8 @@ export type ResourceSelection = {
   kind: "asset" | "character" | "variable";
   id: string;
 };
+const ThemeInspector = lazyWorkspace('界面属性', () => import('./UiInspector').then(module => module.ThemeInspector));
+
 export function Inspector({
   project,
   nodeId,

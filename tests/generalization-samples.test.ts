@@ -64,15 +64,10 @@ test('generating shipped samples retains gameplay without regenerating retired t
     await fs.rm(actual, { recursive: true });
   });
   const generated = await createGeneralizationSamples(output);
-  assert.deepEqual(generated.map(item => [item.template, item.packageId]), [['studio-martial-growth', 'studio.martial-growth']]);
+  assert.deepEqual(generated.map(item => [item.template, item.packageId]), [[undefined, 'studio.martial-growth']]);
   const templates = path.join(output, 'templates'), extensions = path.join(output, 'extensions');
-  assert.deepEqual(await fs.readdir(templates), ['studio-martial-growth']);
+  await assert.rejects(fs.readdir(templates), { code: 'ENOENT' });
   assert.deepEqual(await fs.readdir(extensions), ['studio.martial-growth']);
-  for (const item of generated) {
-    const project = projectSchema.parse(JSON.parse(await fs.readFile(path.join(templates, item.template, PROJECT_FILENAME), 'utf8')));
-    assert.ok(project.nodes.some(node => node.kind === 'passage' && node.lines.some(line => line.text)));
-    assert.deepEqual(project.extensions?.installed ?? [], []);
-  }
   const gameplay = path.join(extensions, 'studio.martial-growth');
   assert.deepEqual((await fs.readdir(gameplay)).sort(), [extensionManifestFile, PROJECT_FILENAME, 'README.txt'].sort());
   assert.equal((await readExtensionFolder(gameplay)).manifest.id, 'studio.martial-growth');
