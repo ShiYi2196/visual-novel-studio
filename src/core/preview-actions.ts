@@ -2,12 +2,12 @@ import type { UiVideoOperation } from './ui-video';
 import { blueprintTransformFields } from './blueprint-ui-transform';
 import { confirmationInputPinId, confirmationPageInterface, confirmationPageProblem, defaultConfirmationPageId } from './ui-confirmation';
 import { isUiTransform, type BlueprintValue } from './ui-transform-value';
-import { behaviorScriptProblem, behaviorScriptWriteBatch, compileBehaviorScript, evaluateBehaviorScript } from './behavior-script';
+import { behaviorScriptProblem, behaviorScriptWriteBatch, compileBehaviorScript, evaluateBehaviorScript, evaluateBehaviorScriptTransaction, type ScriptValue } from './behavior-script';
 import { uiControlOptionExecutionPin, uiControlOptionEditInputs, uiControlOptionsKnown, type UiControlOptionEdit, type UiControlOptionResult } from './ui-control-options';
 import type { UiControlRange } from './ui-control-properties';
 import { uiAnimationPlayModes } from './ui-animation-clips';
 import { uiPageClosedOperationProblem, uiPageContractProblem, uiPageInputValues, uiPageInterface, uiPageNodeContractId, uiPageNodePageId, validUiPageParameterValue } from './ui-page-interface';
-import type { BlueprintTaskPreviewHost } from './blueprint-task-preview';
+import type { BlueprintTaskPreviewHost, PreviewTaskSubmission } from './blueprint-task-preview';
 import { blueprintTaskVersion, blueprintTaskScope, blueprintTaskPageId, blueprintTaskFinished, blueprintTaskProblems, transitionBlueprintThrottle, validBlueprintTaskValue } from './blueprint-tasks';
 import { evaluateBlueprintChoice, selectBlueprintChoice } from './blueprint-choice';
 import { evaluateBlueprintNumeric } from './blueprint-numeric';
@@ -41,12 +41,22 @@ import { openingInputFromModal, resolveUiPageOpening, uiPageOpeningProblem, type
 import { blueprintUiPropertyDefinition, type BlueprintUiPropertyAssignment } from './blueprint-ui-property-batch';
 import { uiPageComponents } from './ui-logic';
 import { uiRepeatRow, uiRepeatSiblings } from './ui-repeat';
+import type { ComponentValue } from './component-v2-schema';
+import type { ScriptHost } from './behavior-script';
+import { componentDefinitionV2 } from './component-v2-contract';
+import { previewStageObjectData, previewStageObjectOperation, type StagePreviewHost } from './stage-object-preview';
+import { stageObjectNodeTypes } from './stage-object-schema';
 
 export interface PreviewActionOrigin { nodeId: string; lineId: string; actionIndex: number; direct: boolean; sceneId?: string; blueprintId?: string; blueprintNodeId?: string; visualTimeScales?: Record<string, number> }
 export interface PreviewActionContext {
+  componentEntryAllowed?: (graphId: string) => boolean;
+  componentOperationAllowed?: (nodeType: string) => boolean;
+  stageObjects?: StagePreviewHost;
+  minigame?: { get: (key: string, fallback: VariableValue | undefined) => VariableValue | undefined; set: (key: string, value: unknown) => boolean };
+  componentRuntime?: { getState: (name: string) => ComponentValue | undefined; setState: (name: string, value: ComponentValue) => boolean; sendMessage: (name: string, value?: ComponentValue) => boolean; eventValue: (name: string) => ComponentValue | undefined; input: (graphId: string, name: string) => ComponentValue | undefined; callBlueprint?: ScriptHost['callBlueprint']; scriptHost?: (graphId: string, inputs: Record<string, ComponentValue>) => ScriptHost; applyJournal?: (graphId: string, inputs: Record<string, ComponentValue>, journal: import('./behavior-script').ScriptJournal) => boolean; variableAllowed?: (id: string, access: 'read' | 'write') => boolean; functionAllowed?: (id: string) => boolean; getVariable?: (fieldId: string) => VariableValue | undefined; setVariable?: (fieldId: string, value: VariableValue) => boolean; startTask?: (submission: PreviewTaskSubmission, inputs: Record<string, ComponentValue>) => ReturnType<BlueprintTaskPreviewHost['start']>; taskOutputs?: (handle: string) => Record<string, ComponentValue> | undefined };
   executionAlive?: () => boolean;
   setPreference?: (key: PlayerPreference, value: VariableValue, character?: string) => boolean;
-  componentTargetAllowed?: (id: unknown) => boolean;
+  componentTargetAllowed?: (id: unknown, access?: 'read' | 'write') => boolean;
   /** Duration sampling may prepare only fixed call dependencies; resources remain available. */
   samplingGraphIds?: ReadonlySet<string>;
   /** Explicit global writes let an interactive host transfer parameter animation ownership. */
@@ -99,7 +109,7 @@ function collectPreviewActions(runner: ReturnType<typeof previewActionRunner>, c
 }
 
 /** Shared interpreter; UI callers retain the iterator while waiting for a page result. */
-export function previewActionRunner(project: Project, source: StageAction[], context: PreviewActionContext, origins?: (Omit<PreviewActionOrigin, 'direct'> | undefined)[], eventData?:{graphId:string;nodeId:string}&Record<string,BlueprintValue>, playback?: PreviewPlayback, traceOrigin?: BlueprintTraceLocation & { parentStack?: BlueprintTraceFrame[] }, taskOptions?: { cooperative: boolean }) {
+export function previewActionRunner(project: Project, source: StageAction[], context: PreviewActionContext, origins?: (Omit<PreviewActionOrigin, 'direct'> | undefined)[], eventData?:{graphId:string;nodeId:string}&Record<string,ComponentValue>, playback?: PreviewPlayback, traceOrigin?: BlueprintTraceLocation & { parentStack?: BlueprintTraceFrame[] }, taskOptions?: { cooperative: boolean }) {
   const authoredProject = project;
   const unsupportedTimelines = playback?.unsupportedTimelines ?? new Set<string>();
   if (playback) project = playback.project;
@@ -121,7 +131,8 @@ export function previewActionRunner(project: Project, source: StageAction[], con
   // its native exception. Existing single-property failures keep their behavior.
   const rejectPropertyBatch = (reason: string, nodeId: string) => { propertyBatchFailed = true; fail(reason, nodeId); };
   const actions: StageAction[] = [];
-  const rootOutputs: Record<string, Record<string, BlueprintValue>> = {};
+  const rootOutputs: Record<string, Record<string, ComponentValue>> = {};
+  const pageValues = (values: Record<string, ComponentValue>): Record<string, BlueprintValue> => Object.fromEntries(Object.entries(values).filter((entry): entry is [string, BlueprintValue] => !Array.isArray(entry[1])));
   const actorOverrides: NonNullable<Extract<StageAction, { kind: 'show' }>['actorTransitions']>[] = [];
   const activeGraphs = new Set<string>();
   let budget = taskOptions?.cooperative ? 100000 : 1024;
@@ -175,11 +186,19 @@ export function previewActionRunner(project: Project, source: StageAction[], con
       }
     }
   };
-  const run = function* (id: string, args: Record<string, BlueprintValue> = {}, launch = false, layerBase = 10, callNodeId?: string): Generator<PreviewUiRequest, Record<string, BlueprintValue>, PreviewUiResult> {
-    const output: Record<string, BlueprintValue> = {};
+  const run = function* (id: string, args: Record<string, ComponentValue> = {}, launch = false, layerBase = 10, callNodeId?: string): Generator<PreviewUiRequest, Record<string, ComponentValue>, PreviewUiResult> {
+    const output: Record<string, ComponentValue> = {};
     const graph = projectGraphs(project)?.find(g => g.id === id);
     if (!graph || unsupportedTimelines.has(id) || activeGraphs.has(id) || activeGraphs.size >= 16 || budget <= 0) {
       fail(!graph ? '调用的蓝图已不存在。' : unsupportedTimelines.has(id) ? '该时间轴尚不能在当前预览中执行，请使用实际试玩。' : activeGraphs.has(id) ? '递归调用已停止，避免无限执行。' : budget <= 0 ? '任务或静态预演达到执行步数上限，未进入后续模块。' : '已达到预演调用深度上限。', callNodeId, budget <= 0 ? 'stepLimit' : 'executionFailed');
+      return output;
+    }
+    if (componentDefinitionV2(graph) && (callNodeId || context.componentEntryAllowed?.(id) !== true)) {
+      rejectPropertyBatch('第二版组件只能由挂载实例触发；可复用函数请使用独立函数定义。', callNodeId ?? graph.nodes[0]?.id ?? id);
+      return output;
+    }
+    if (!componentDefinitionV2(graph) && context.componentRuntime?.functionAllowed?.(id) === false) {
+      rejectPropertyBatch('组件未声明此函数调用能力，已停止展开的效果或回调。', callNodeId ?? graph.nodes[0]?.id ?? id);
       return output;
     }
     activeGraphs.add(id);
@@ -200,37 +219,56 @@ export function previewActionRunner(project: Project, source: StageAction[], con
       try {
         const problem = behaviorScriptProblem(graph);
         if (problem) throw new Error(problem);
-        const permitted = (componentId: string) => { const peers = traceOrigin?.pageId ? uiPageComponents(project, traceOrigin.pageId) : uiRepeatSiblings(project, componentId); return context.pageInterface?.phase() !== 'closed' && peers.some(component => component.id === componentId && !uiRepeatRow(peers, component)); };
-        const argumentsById = { ...Object.fromEntries(graph.exposedInputs.filter(pin => pin.defaultValue !== undefined).map(pin => [pin.id, pin.defaultValue!])), ...args };
-        if (Object.values(argumentsById).some(value => typeof value === 'object')) throw new Error('文本行为不接受界面变换类型的输入。');
+        const permitted = (componentId: string, access: 'read' | 'write') => { const peers = traceOrigin?.pageId ? uiPageComponents(project, traceOrigin.pageId) : uiRepeatSiblings(project, componentId); return context.pageInterface?.phase() !== 'closed' && context.componentTargetAllowed?.(componentId, access) !== false && peers.some(component => component.id === componentId && !uiRepeatRow(peers, component)); };
+        const argumentsById: Record<string, ComponentValue> = {};
+        for (const pin of graph.exposedInputs) {
+          const value = args[pin.id] ?? context.componentRuntime?.input(graph.id, pin.id) ?? componentDefinitionV2(graph)?.fields?.[pin.id]?.defaultValue ?? pin.defaultValue;
+          if (value !== undefined) argumentsById[pin.id] = value;
+        }
+        const program = compileBehaviorScript(graph.script.source, { version: graph.script.version });
+        if (program.version === 2) {
+          const result = evaluateBehaviorScriptTransaction(program, argumentsById as Record<string, ScriptValue>, { ...context.componentRuntime?.scriptHost?.(graph.id, argumentsById), callBlueprint: context.componentRuntime?.callBlueprint, step: () => --budget >= 0 });
+          const changed = Object.values(result.journal).some(writes => writes.length);
+          if (changed && !context.componentRuntime?.applyJournal?.(graph.id, argumentsById, result.journal)) throw new Error('组件脚本事务缺少能力宿主或目标不可写，全部写入已取消。');
+          if (result.value !== undefined) output.result = result.value;
+          completed = true;
+          return output;
+        }
+        if (Object.values(argumentsById).some(value => typeof value === 'object')) throw new Error('第一版脚本函数不接受界面变换或列表类型的输入。');
         const inputs = argumentsById as Record<string, VariableValue>;
-        const result = evaluateBehaviorScript(compileBehaviorScript(graph.script.source), inputs, { get: (componentId, property) => permitted(componentId) ? context.ui?.get(componentId, property) : undefined, step: () => --budget >= 0, instance: traceOrigin?.pageInstance === undefined ? undefined : String(traceOrigin.pageInstance) });
+        const result = evaluateBehaviorScript(program, inputs, { get: (componentId, property) => permitted(componentId, 'read') ? context.ui?.get(componentId, property) : undefined, step: () => --budget >= 0, instance: traceOrigin?.pageInstance === undefined ? undefined : String(traceOrigin.pageInstance) });
         const batch = behaviorScriptWriteBatch(result.writes);
-        if (batch && (!permitted(batch.componentId) || !context.ui?.setMany?.(batch.componentId, batch.assignments))) throw new Error('文本行为的目标组件或属性不可写，所有写入已取消。');
+        if (batch && (!permitted(batch.componentId, 'write') || !context.ui?.setMany?.(batch.componentId, batch.assignments))) throw new Error('脚本函数的目标组件或属性不可写，所有写入已取消。');
         if (result.value !== undefined) output.result = result.value;
         completed = true;
-      } catch (error) { propertyBatchFailed = true; fail('文本行为“' + graph.name + '”：' + (error instanceof Error ? error.message : String(error)), callNodeId); }
+      } catch (error) { propertyBatchFailed = true; fail('脚本函数“' + graph.name + '”：' + (error instanceof Error ? error.message : String(error)), callNodeId); }
       return output;
     }
     const actionStart = actions.length;
     const nodes = new Map(graph.nodes.map(n => [n.id, n]));
-    const results = new Map<string, Record<string, BlueprintValue>>();
+    const results = new Map<string, Record<string, ComponentValue>>();
     const locals: Record<string, VariableValue> = Object.fromEntries((graph.localVariables ?? []).map(variable => [variable.id, variable.initial]));
     const controls = new Map<string, boolean>();
     const cooldowns = new Map<string, number>();
     const loopIndices = new Map<string, number>();
     const reading = new Set<string>();
-    const permittedInput = (node: BlueprintNode, pin: string, result: BlueprintValue | undefined) => {
-      if (pin !== 'componentId' || !context.componentTargetAllowed || context.componentTargetAllowed(result)) return result;
-      rejectPropertyBatch('自定义组件不能访问其他页面或重复记录行的控件。', node.id);
+    const permittedInput = (node: BlueprintNode, pin: string, result: ComponentValue | undefined) => {
+      const access = ['getUiProperty', 'getUiDefault', 'getUiControlOption'].includes(node.type) ? 'read' : 'write';
+      if (pin !== 'componentId' || !context.componentTargetAllowed || context.componentTargetAllowed(result, access)) return result;
+      rejectPropertyBatch('组件未声明目标读写能力，或目标属于其他页面／重复记录行。', node.id);
       return undefined;
     };
     const value = (node: BlueprintNode, pin: string): VariableValue | undefined => {
       const input = dataValue(node, pin);
       if (typeof input !== 'object') return input;
-      fail('界面变换只能连接到界面变换引脚。', node.id);
+      fail('结构化值只能连接到对应类型的引脚。', node.id);
     };
-    const dataValue = (node: BlueprintNode, pin: string): BlueprintValue | undefined => {
+    const pageValue = (node: BlueprintNode, pin: string): BlueprintValue | undefined => {
+      const result = dataValue(node, pin);
+      if (!Array.isArray(result)) return result;
+      fail('列表不能传入页面参数或普通存档值。', node.id);
+    };
+    const dataValue = (node: BlueprintNode, pin: string): ComponentValue | undefined => {
       const link = graph.links.find(l => l.toNodeId === node.id && l.toPinId === pin);
       if (!link) {
         const result = permittedInput(node, pin, blueprintInputValue(node, pin));
@@ -242,11 +280,11 @@ export function previewActionRunner(project: Project, source: StageAction[], con
       if (!from || reading.has(key)) { fail('该节点的输入、目标或预览能力不可用。'); return undefined; }
       if (context.pageInterface?.phase() === 'closed') { const problem = uiPageClosedOperationProblem(from); if (problem) { fail(problem, from.id); return undefined; } }
       reading.add(key);
-      let resolved: BlueprintValue | undefined;
+      let resolved: ComponentValue | undefined;
       let state: Partial<BlueprintTraceData> = {};
       const a = () => value(from, 'a'), b = () => value(from, 'b');
       switch (from.type) {
-        case 'event': case 'eventPage': case 'eventValueChanged': case 'eventTextCommitted': case 'eventImage': case 'eventVideo': case 'eventSpine': resolved=eventData?.graphId===graph.id&&eventData.nodeId===from.id?eventData[link.fromPinId]:from.pins.find(p=>p.id===link.fromPinId)?.defaultValue; break;
+        case 'event': case 'eventPage': case 'eventValueChanged': case 'eventTextCommitted': case 'eventImage': case 'eventVideo': case 'eventSpine': resolved=context.componentRuntime?.eventValue(link.fromPinId) ?? (eventData?.graphId===graph.id&&eventData.nodeId===from.id?eventData[link.fromPinId]:from.pins.find(p=>p.id===link.fromPinId)?.defaultValue); break;
         case 'literal': resolved = from.properties.value; break;
         case 'getPageInput': case 'getPageOutput': {
           const pageId = pageTarget(from, uiPageNodePageId(graph, from)), direction = from.type === 'getPageInput' ? 'inputs' : 'outputs';
@@ -259,6 +297,7 @@ export function previewActionRunner(project: Project, source: StageAction[], con
         case 'getVariable': {
           const variable = blueprintStateVariable(project, graph, from), scope = blueprintStateScope(project, from);
           if (!variable) { fail('该节点的输入、目标或预览能力不可用。'); break; }
+          if ((scope === 'project' || scope === 'player') && context.componentRuntime?.variableAllowed?.(variable.id, 'read') === false) { rejectPropertyBatch('组件未声明作品变量读取能力。', from.id); break; }
           const targetPageId = scope === 'page' ? pageTarget(from, blueprintStatePageId(graph, from)) : undefined;
           if (scope === 'page' && targetPageId === undefined) { fail('页面输入没有可用的页面标识，不会回退到声明页面。', from.id); break; }
           state = { scope, variableId: variable.id, targetPageId, targetPageInstance: targetPageId ? context.pageState?.instance?.(targetPageId) : undefined };
@@ -266,7 +305,7 @@ export function previewActionRunner(project: Project, source: StageAction[], con
           if (!validBlueprintStateValue(variable.type, resolved)) { fail('该节点的输入、目标或预览能力不可用。'); resolved = undefined; }
           break;
         }
-        case 'getInput': resolved = args[String(from.properties.inputId)] ?? graph.exposedInputs.find(p => p.id === from.properties.inputId)?.defaultValue; break;
+        case 'getInput': resolved = args[String(from.properties.inputId)] ?? context.componentRuntime?.input(graph.id, String(from.properties.inputId)) ?? graph.exposedInputs.find(p => p.id === from.properties.inputId)?.defaultValue; break;
         case 'forLoop': resolved = loopIndices.get(from.id); break;
         case 'showUiPage': case 'confirmMessage': resolved = results.get(from.id)?.[link.fromPinId] ?? from.pins.find(pin => pin.id === link.fromPinId)?.defaultValue ?? (from.type === 'showUiPage' && link.fromPinId === 'result' ? '' : undefined); break;
         case 'makeUiTransform': {
@@ -286,7 +325,7 @@ export function previewActionRunner(project: Project, source: StageAction[], con
           if (result.ok) resolved = result.value; else fail(result.message, from.id);
           break;
         }
-        case 'select': { const condition = value(from, 'condition'); resolved = typeof condition === 'boolean' ? value(from, condition ? 'true_value' : 'false_value') : undefined; break; }
+        case 'select': { const condition = value(from, 'condition'); resolved = typeof condition === 'boolean' ? dataValue(from, condition ? 'true_value' : 'false_value') : undefined; break; }
         case 'random': {
           const min = value(from, 'min'), max = value(from, 'max');
           if (typeof min === 'number' && typeof max === 'number' && Number.isFinite(min) && Number.isFinite(max)) resolved = min === max ? min : min + (max - min) * Math.random();
@@ -327,8 +366,14 @@ export function previewActionRunner(project: Project, source: StageAction[], con
         }
         case 'getUiDefault': resolved = context.ui?.getDefault?.(String(value(from,'componentId')??''),String(from.properties.property??'visible')); if(resolved===undefined)fail('该节点的输入、目标或预览能力不可用。'); break;
         case 'getUiProperty': resolved = context.ui?.get(String(value(from,'componentId')??''),String(from.properties.property??'visible')); if(resolved===undefined)fail('该节点的输入、目标或预览能力不可用。'); break;
+        case 'getStageObject': case 'getCurrentStageObject': case 'getStageObjectProperty': resolved = previewStageObjectData(context.stageObjects, from, pin => dataValue(from, pin)); break;
+        case 'getMinigameValue': resolved = context.minigame?.get(String(from.properties.key ?? 'value'), typeof from.properties.defaultValue === 'object' ? undefined : from.properties.defaultValue); if (!context.minigame) fail('小游戏状态需要在已选择舞台玩法的预演中读取。', from.id); break;
         case 'getPlayerPreference': { const preference = String(from.properties.preference) as PlayerPreference; const character=String(value(from,'characterId')??''); if(preference==='characterVolume'&&character&&!project.characters.some(c=>c.id===character)){fail('该节点的输入、目标或预览能力不可用。');break;} resolved = (preference==='characterVolume'?context.characterVolumes?.[character]:context.preferences?.[preference]) ?? project.playerDefaults?.[preference] ?? playerPreferences[preference]?.initial; break; }
       }
+      if (String(from.type) === 'getComponentState') resolved = context.componentRuntime?.getState(String(from.properties.stateId ?? ''));
+      if (String(from.type) === 'getComponentEventValue') resolved = context.componentRuntime?.eventValue(String(from.properties.key ?? ''));
+      if (String(from.type) === 'getComponentVariable') resolved = context.componentRuntime?.getVariable?.(String(from.properties.fieldId ?? ''));
+      if (String(from.type) === 'eventComponentMessage') resolved = context.componentRuntime?.eventValue(link.fromPinId) ?? (eventData?.graphId === graph.id && eventData.nodeId === from.id ? eventData[link.fromPinId] : undefined);
       reading.delete(key);
       resolved = permittedInput(node, pin, resolved);
       const traced = typeof resolved === 'object' ? JSON.stringify(resolved) : resolved;
@@ -349,6 +394,7 @@ export function previewActionRunner(project: Project, source: StageAction[], con
       if (!id) return false;
       if (!(yield* checkpoint(id))) return true;
       const node = nodes.get(id); if (!node) { fail('执行连线的目标节点已不存在。'); return false; }
+      if (context.componentOperationAllowed?.(node.type) === false) { fail('组件的页面关闭事件只允许同步工作；等待、导航和新异步任务已停止。', node.id); return true; }
       if (context.pageInterface?.phase() === 'closed') { const problem = uiPageClosedOperationProblem(node); if (problem) { fail(problem, node.id); return true; } }
       if (frame) traceNodes.set(frame.id, node.id);
       observe({ kind: 'node', nodeId: node.id });
@@ -359,9 +405,42 @@ export function previewActionRunner(project: Project, source: StageAction[], con
       const timelineOverrides = (node.type === 'showCharacter' || node.type === 'savedAction') ? parseActorTransitions(node.properties.__timelineActorTransitions) : undefined;
       if (timelineOverrides) actorOverrides.push(timelineOverrides);
       try {
+      if (String(node.type) === 'setComponentState') {
+        const result = dataValue(node, 'value');
+        if (result === undefined || !context.componentRuntime?.setState(String(node.properties.stateId ?? ''), result)) { rejectPropertyBatch('组件私有状态不存在或类型不匹配。', node.id); return true; }
+        return yield* walk(next());
+      }
+      if (String(node.type) === 'setComponentVariable') {
+        const result = value(node, 'value');
+        if (result === undefined || !context.componentRuntime?.setVariable?.(String(node.properties.fieldId ?? ''), result)) { rejectPropertyBatch('组件变量字段不可写或类型不匹配。', node.id); return true; }
+        return yield* walk(next());
+      }
+      if (String(node.type) === 'sendComponentMessage') {
+        const supplied = graph.links.some(link => link.toNodeId === node.id && link.toPinId === 'value') || Object.hasOwn(node.properties, 'value');
+        if (!context.componentRuntime?.sendMessage(String(node.properties.message ?? ''), supplied ? dataValue(node, 'value') : undefined)) { rejectPropertyBatch('组件消息能力或载荷无效。', node.id); return true; }
+        return yield* walk(next());
+      }
+      if (node.type === 'setStageObjectProperty' || node.type === 'animateStageObject' || node.type === 'hideStageObject') {
+        if (!context.stageObjects) { fail('舞台对象节点需要在已选择舞台玩法的预演中运行。', node.id); return true; }
+        try { previewStageObjectOperation(context.stageObjects, node, pin => dataValue(node, pin)); }
+        catch (error) { fail(error instanceof Error ? error.message : String(error), node.id); return true; }
+        return yield* walk(next());
+      }
       switch (node.type) {
         case 'event': return yield* walk(next('exec'));
-        case 'return': case 'finishMinigame': observe({ kind: 'return', nodeId: node.id, reason: '显式返回' }); return true;
+        case 'return': observe({ kind: 'return', nodeId: node.id, reason: '显式返回' }); return true;
+        case 'setMinigameValue': {
+          if (!context.minigame?.set(String(node.properties.key ?? 'value'), dataValue(node, 'value'))) { fail('小游戏状态需要有效的数值、文字或开关，以及活动的玩法预演。', node.id); return true; }
+          return yield* walk(next());
+        }
+        case 'finishMinigame': {
+          observe({ kind: 'return', nodeId: node.id, reason: '小游戏结束' });
+          if (context.stageObjects) {
+            try { previewStageObjectOperation(context.stageObjects, node, pin => dataValue(node, pin)); }
+            catch (error) { fail(error instanceof Error ? error.message : String(error), node.id); }
+          }
+          return true;
+        }
         case 'throttle': {
           if (node.properties.taskVersion !== blueprintTaskVersion || !['call','page'].includes(String(node.properties.scope)) || !context.time) { fail('节流定义无效或当前预览没有时间轴。', node.id); return true; }
           const scope = blueprintTaskScope(node), pageId = scope === 'page' ? pageTarget(node, blueprintTaskPageId(graph, node)) : undefined;
@@ -373,12 +452,14 @@ export function previewActionRunner(project: Project, source: StageAction[], con
         }
         case 'startTask': case 'debounce': {
           const seconds = value(node, 'seconds'), target = projectGraphs(project).find(item => item.id === node.properties.graphId);
+          if (target && context.componentRuntime?.functionAllowed?.(target.id) === false) { rejectPropertyBatch('组件未声明后台函数调用能力。', node.id); return true; }
           const conflict = node.type === 'debounce' ? 'replace' : node.properties.conflict;
           if (node.properties.taskVersion !== blueprintTaskVersion || !['call','page'].includes(String(node.properties.scope)) || !['parallel','replace','ignore'].includes(String(conflict)) || typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds < 0 || !target || blueprintTaskProblems(project, target.id).length || !context.tasks || !callLease) { fail('任务模块、输入或生命周期无效；后台任务需要按时间预演。', node.id); return true; }
-          const inputs: Record<string, BlueprintValue> = {};
+          const inputs: Record<string, ComponentValue> = {};
           for (const pin of target.exposedInputs) { const input = dataValue(node, 'arg_' + pin.id) ?? pin.defaultValue; if (input !== undefined) inputs[pin.id] = input; }
           const scope = blueprintTaskScope(node), pageId = scope === 'page' ? pageTarget(node, blueprintTaskPageId(graph, node)) : undefined;
-          const submitted = context.tasks.start({ scope, pageId, sourceGraphId: graph.id, nodeId: node.id, graphId: target.id, inputs, seconds, conflict: conflict as 'parallel' | 'replace' | 'ignore', call: callLease });
+          const submission: PreviewTaskSubmission = { scope, pageId, sourceGraphId: graph.id, nodeId: node.id, graphId: target.id, inputs: pageValues(inputs), seconds, conflict: conflict as 'parallel' | 'replace' | 'ignore', call: callLease };
+          const submitted = context.componentRuntime?.startTask ? context.componentRuntime.startTask(submission, inputs) : context.tasks.start(submission);
           if (!submitted) { fail('任务所属页面实例已失效，未启动任务。', node.id); return true; }
           results.set(node.id, { handle: submitted.handle }); observe({ kind: 'output', nodeId: node.id, pinId: 'handle', value: submitted.handle, available: true, reason: node.type === 'debounce' ? '替换旧任务，等待安静期。' : '安排独立任务。' });
           return yield* walk(next(submitted.output));
@@ -392,8 +473,8 @@ export function previewActionRunner(project: Project, source: StageAction[], con
           if (typeof handle !== 'string' || !context.tasks) { fail('等待任务需要文字标识和按时间预演。', node.id); return true; }
           let result = context.tasks.result(handle, graphId);
           while (!blueprintTaskFinished(result.status)) { yield { kind: 'awaitTask', handle, graphId }; result = context.tasks.result(handle, graphId); }
-          const output: Record<string, BlueprintValue> = { reason: result.reason };
-          for (const pin of projectGraphs(project).find(item => item.id === graphId)?.exposedOutputs ?? []) { const value = result.status === 'completed' ? result.outputs[pin.id] ?? pin.defaultValue : pin.defaultValue; if (value !== undefined) output[pin.id] = value; }
+          const output: Record<string, ComponentValue> = { reason: result.reason }, taskOutputs = context.componentRuntime?.taskOutputs?.(handle) ?? result.outputs;
+          for (const pin of projectGraphs(project).find(item => item.id === graphId)?.exposedOutputs ?? []) { const value = result.status === 'completed' ? taskOutputs[pin.id] ?? pin.defaultValue : pin.defaultValue; if (value !== undefined) output[pin.id] = value; }
           results.set(node.id, output); observe({ kind: 'branch', nodeId: node.id, pinId: result.status, reason: result.reason });
           return yield* walk(next(result.status));
         }
@@ -456,10 +537,14 @@ export function previewActionRunner(project: Project, source: StageAction[], con
         case 'playUiAnimation': {
           const playMode = node.properties.playMode ?? 'forward';
           if (typeof playMode !== 'string' || !Object.hasOwn(uiAnimationPlayModes, playMode)) { fail('界面动画播放方向无效。', node.id); return true; }
+          if (project.ui.animations?.find(animation => animation.id === node.properties.animationId)?.tracks.some(track => context.componentTargetAllowed?.(track.componentId, 'write') === false)) { rejectPropertyBatch('组件未声明动画全部目标的写入能力，整段动画未启动。', node.id); return true; }
           yield {kind:'playUiClip',animationId:String(node.properties.animationId??''),playMode,loops:v('loops',1),speed:v('speed',1),fromCurrent:v('fromCurrent',false),wait:v('wait',true)};
           break;
         }
-        case 'stopUiAnimationPlayback': {const finish=v('finish',false);if(typeof finish!=='boolean'||!context.ui?.stopPlayback?.(String(node.properties.animationId??''),finish))fail('该节点的输入、目标或预览能力不可用。');break;}
+        case 'stopUiAnimationPlayback': {
+          if (project.ui.animations?.find(animation => animation.id === node.properties.animationId)?.tracks.some(track => context.componentTargetAllowed?.(track.componentId, 'write') === false)) { rejectPropertyBatch('组件未声明动画全部目标的写入能力，整段动画保持原状态。', node.id); return true; }
+          const finish=v('finish',false);if(typeof finish!=='boolean'||!context.ui?.stopPlayback?.(String(node.properties.animationId??''),finish))fail('该节点的输入、目标或预览能力不可用。');break;
+        }
         case 'animateUiProperty': yield {kind:'animateUi',componentId:String(v('componentId','')),property:String(node.properties.property??'opacity'),value:value(node,'value'),duration:v('duration',.3),easing:String(node.properties.easing??'ease'),wait:v('wait',true)}; break;
         case 'stopUiAnimation': { const finish=v('finish',false);if(typeof finish!=='boolean'||!context.ui?.stopAnimation?.(String(v('componentId','')),String(node.properties.property??'all'),finish))fail('该节点的输入、目标或预览能力不可用。');break; }
         case 'editUiControlOptions': {
@@ -500,6 +585,7 @@ export function previewActionRunner(project: Project, source: StageAction[], con
         case 'setVariable': {
           const result = value(node, 'value'), variable = blueprintStateVariable(project, graph, node), scope = blueprintStateScope(project, node);
           if (!variable || !validBlueprintStateValue(variable.type, result)) { fail('该节点的输入、目标或预览能力不可用。'); return true; }
+          if ((scope === 'project' || scope === 'player') && context.componentRuntime?.variableAllowed?.(variable.id, 'write') === false) { rejectPropertyBatch('组件未声明作品变量写入能力。', node.id); return true; }
           const targetPageId = scope === 'page' ? pageTarget(node, blueprintStatePageId(graph, node)) : undefined;
           if (scope === 'page' && targetPageId === undefined) { fail('页面输入没有可用的页面标识，不会回退到声明页面。', node.id); return true; }
           if (scope === 'call') locals[variable.id] = result;
@@ -513,10 +599,11 @@ export function previewActionRunner(project: Project, source: StageAction[], con
         case 'callFunction': case 'callMacro': {
           const target = projectGraphs(project)?.find(g => g.id === node.properties.graphId);
           if (!target) { fail('该节点的输入、目标或预览能力不可用。'); break; }
-          const input: Record<string, BlueprintValue> = {};
+          if (context.componentRuntime?.functionAllowed?.(target.id) === false) { rejectPropertyBatch('组件未声明函数调用能力。', node.id); return true; }
+          const input: Record<string, ComponentValue> = {};
           for (const pin of target.exposedInputs) { const argument = dataValue(node, `arg_${pin.id}`) ?? pin.defaultValue; if (argument !== undefined) input[pin.id] = argument; }
           if (context.captureBlueprintCall?.graphId === graph.id && context.captureBlueprintCall.nodeId === node.id) {
-            context.captureBlueprintCall.inputs = input;
+            context.captureBlueprintCall.inputs = pageValues(input);
             return true;
           }
           const overrides = parseActorTransitions(node.properties.actorTransitions);
@@ -594,7 +681,7 @@ export function previewActionRunner(project: Project, source: StageAction[], con
           const contractProblem = uiPageContractProblem(project, pageId, uiPageNodeContractId(graph, node));
           if (contractProblem) { fail(contractProblem, node.id); return true; }
           const supplied: Record<string, BlueprintValue> = {};
-          for (const pin of node.pins.filter(pin => pin.direction === 'input' && pin.id.startsWith('arg_'))) { const input = dataValue(node, pin.id); if (input !== undefined) supplied[pin.id.slice(4)] = input; }
+          for (const pin of node.pins.filter(pin => pin.direction === 'input' && pin.id.startsWith('arg_'))) { const input = pageValue(node, pin.id); if (input !== undefined) supplied[pin.id.slice(4)] = input; }
           let inputs: Record<string, BlueprintValue>;
           try { inputs = uiPageInputValues(project, pageId, supplied); } catch (error) { fail(error instanceof Error ? error.message : String(error), node.id); return true; }
           const input = openingInputFromModal(modal);
@@ -610,13 +697,13 @@ export function previewActionRunner(project: Project, source: StageAction[], con
           const problem = uiPageContractProblem(project, pageId, uiPageNodeContractId(graph, node));
           if (problem) { fail(problem, node.id); return true; }
           const outputs: Record<string, BlueprintValue> = {};
-          for (const pin of node.pins.filter(pin => pin.direction === 'input' && pin.id.startsWith('out_'))) if (Object.hasOwn(node.properties, pin.id) || graph.links.some(link => link.toNodeId === node.id && link.toPinId === pin.id)) { const output = dataValue(node, pin.id); if (output !== undefined) outputs[pin.id.slice(4)] = output; }
+          for (const pin of node.pins.filter(pin => pin.direction === 'input' && pin.id.startsWith('out_'))) if (Object.hasOwn(node.properties, pin.id) || graph.links.some(link => link.toNodeId === node.id && link.toPinId === pin.id)) { const output = pageValue(node, pin.id); if (output !== undefined) outputs[pin.id.slice(4)] = output; }
           yield { kind: 'closePage', pageId, result: String(v('result', '完成')), reason: uiPageReason(v('reason', 'completed')), outputs }; break;
         }
         case 'setPageOutput': {
           const pageId = pageTarget(node, uiPageNodePageId(graph, node)), parameterId = String(node.properties.parameterId ?? '');
           const expected = uiPageInterface(project, uiPageNodeContractId(graph, node))?.outputs.find(parameter => parameter.id === parameterId);
-          const actual = pageId ? uiPageInterface(project, pageId)?.outputs.find(parameter => parameter.id === parameterId) : undefined, result = dataValue(node, 'value');
+          const actual = pageId ? uiPageInterface(project, pageId)?.outputs.find(parameter => parameter.id === parameterId) : undefined, result = pageValue(node, 'value');
           if (!pageId || !expected || actual?.dataType !== expected.dataType || !validUiPageParameterValue(expected.dataType, result) || !context.pageInterface?.setOutput(pageId, parameterId, result)) { fail('页面结果参数、实例或类型不兼容。', node.id); return true; }
           break;
         }
@@ -628,7 +715,7 @@ export function previewActionRunner(project: Project, source: StageAction[], con
           for (const parameter of confirmationPageInterface(project, pageId).inputs) {
             const pin = confirmationInputPinId(parameter.id);
             if (parameter.id !== 'message' && !Object.hasOwn(node.properties, pin) && !graph.links.some(link => link.toNodeId === node.id && link.toPinId === pin)) continue;
-            const argument = dataValue(node, pin);
+            const argument = pageValue(node, pin);
             if (argument !== undefined) supplied[parameter.id] = argument;
           }
           if (failures !== startFailures) return true;
@@ -674,5 +761,5 @@ export function previewActionRunner(project: Project, source: StageAction[], con
   if(context.actionOrigins)for(const action of actions){const origin=context.actionOrigins.get(action);if(!origin?.blueprintNodeId)continue;const node=projectGraphs(project).find(g=>g.id===origin.blueprintId)?.nodes.find(n=>n.id===origin.blueprintNodeId);if(node?.properties.__timelineGraph&&node.properties.__timelineNode)context.actionOrigins.set(action,{...origin,blueprintId:String(node.properties.__timelineGraph),blueprintNodeId:String(node.properties.__timelineNode)});}
   }
   })();
-  return { actions, iterator, observe, outputs: (id: string) => ({ ...rootOutputs[id] }), failed: () => failures > 0, failureReason: () => failureReason, fail: (reason: string) => fail(reason), traceStack: () => traceSources?.stack(traceStack) ?? traceStack.map(frame => ({ ...frame })), cancel: (reason: string) => { cancelReason = reason; } };
+  return { actions, iterator, observe, outputs: (id: string) => pageValues(rootOutputs[id] ?? {}), componentOutputs: (id: string) => ({ ...rootOutputs[id] }), failed: () => failures > 0, failureReason: () => failureReason, fail: (reason: string) => fail(reason), traceStack: () => traceSources?.stack(traceStack) ?? traceStack.map(frame => ({ ...frame })), cancel: (reason: string) => { cancelReason = reason; } };
 }

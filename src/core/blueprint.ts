@@ -27,17 +27,21 @@ import { blueprintTransformFields, blueprintTransformPins } from './blueprint-ui
 import { defaultConfirmationPageId } from './ui-confirmation-schema';
 import { isUiTransform, type BlueprintValue } from './ui-transform-value';
 import { playerPreferences, preferenceInfo, type PlayerPreference } from './preferences';
+import { componentBlueprintCatalog, componentBlueprintPins, initializeComponentBlueprintNode, isComponentBlueprintNode } from './component-v2-blueprint';
+import { initializeStageObjectBlueprintNode, isStageObjectBlueprintNode, stageObjectBlueprintCatalog, stageObjectBlueprintPins } from './stage-object-blueprint';
 
 export type BlueprintNodeType = BlueprintNode['type'];
 export type BlueprintDataType = BlueprintPin['dataType'];
 export const blueprintTypeNames: Record<BlueprintDataType, string> = {
-  exec: '执行', boolean: '开关', number: '数值', string: '文字', asset: '素材', scene: '场景', character: '角色', ui: '界面', component: '界面组件', uiTransform: '界面变换', any: '任意值',
+  exec: '执行', boolean: '开关', number: '数值', string: '文字', asset: '素材', scene: '场景', character: '角色', ui: '界面', component: '界面组件', uiTransform: '界面变换', list: '列表', stageObject: '舞台对象', any: '任意值',
 };
 export const blueprintKindNames: Record<BlueprintGraph['kind'], string> = {
   function: '可复用流程', macro: '用户节点', effect: '演出效果', scene: '场景事件', character: '角色事件', ui: '界面事件', minigame: '小游戏逻辑',
 };
 export const blueprintCategories = ['常用演出', '界面与动画', '流程控制', '状态与计算', '复用与参数', '高级'] as const;
 export const blueprintCatalog: Record<BlueprintNodeType, { name: string; category: typeof blueprintCategories[number]; hint: string; keywords?: readonly string[] }> = {
+  ...stageObjectBlueprintCatalog,
+  ...componentBlueprintCatalog,
   ...blueprintLogicCatalog,
   ...blueprintNumericCatalog,
   ...blueprintChoiceCatalog,
@@ -163,6 +167,7 @@ export function defaultBlueprintValue(type: BlueprintDataType): BlueprintValue {
 
 export function blueprintNodeDefaults(type: BlueprintNodeType, index = 0): BlueprintNode {
   const node: BlueprintNode = { id: makeId('bpnode'), type, name: blueprintCatalog[type].name, x: 80 + (index % 3) * 420, y: 80 + Math.floor(index / 3) * 620, properties: {}, pins: [], collapsed: false };
+  if (isStageObjectBlueprintNode(type)) { initializeStageObjectBlueprintNode(node); return node; }
   const input = (id: string, name: string, dataType: BlueprintDataType, value?: VariableValue) => blueprintPin(id, name, 'input', dataType, value);
   const output = (id: string, name: string, dataType: BlueprintDataType) => blueprintPin(id, name, 'output', dataType);
   const execIn = blueprintPin('exec_in', '执行', 'input');
@@ -260,6 +265,7 @@ export function blueprintNodeDefaults(type: BlueprintNodeType, index = 0): Bluep
     case 'comment': node.properties = { text: '' }; break;
     default: node.pins = executable();
   }
+  if (isComponentBlueprintNode(type)) initializeComponentBlueprintNode(node, type, undefined);
   return node;
 }
 
@@ -288,6 +294,35 @@ function changedUiPropertyInputTypes(node: BlueprintNode, previous?: BlueprintNo
 /** Synchronize every caller in the same history edit as the interface change.
  * Old positional arguments are migrated along with their values and links. */
 export function synchronizeBlueprintNodeValuePins(project:Project,graph:BlueprintGraph,node:BlueprintNode,previousUiPropertyNode?:BlueprintNode):void {
+  const stagePins = stageObjectBlueprintPins(node);
+  if (stagePins) {
+    const before = node.pins;
+    if (!sameProjectValue(before, stagePins)) {
+      node.pins = stagePins;
+      const changed = new Set(stagePins.filter(pin => before.some(old => old.id === pin.id && old.dataType !== pin.dataType)).map(pin => pin.id));
+      if (changed.size) {
+        const nodes = new Map(graph.nodes.map(item => [item.id, item]));
+        const links = graph.links.filter(link => {
+          if (!(link.fromNodeId === node.id && changed.has(link.fromPinId)) && !(link.toNodeId === node.id && changed.has(link.toPinId))) return true;
+          const from = nodes.get(link.fromNodeId)?.pins.find(pin => pin.id === link.fromPinId), to = nodes.get(link.toNodeId)?.pins.find(pin => pin.id === link.toPinId);
+          return !!from && !!to && blueprintPinsCompatible(from, to);
+        });
+        if (links.length !== graph.links.length) graph.links = links;
+      }
+    }
+    return;
+  }
+  const componentPins = componentBlueprintPins(project, graph, node);
+  if (componentPins) {
+    if (!sameProjectValue(node.pins, componentPins)) node.pins = componentPins;
+    const nodeById = new Map(graph.nodes.map(item => [item.id, item]));
+    graph.links = graph.links.filter(link => {
+      const source = nodeById.get(link.fromNodeId), target = nodeById.get(link.toNodeId);
+      const from = source?.pins.find(pin => pin.id === link.fromPinId), to = target?.pins.find(pin => pin.id === link.toPinId);
+      return !!from && !!to && blueprintPinsCompatible(from, to);
+    });
+    return;
+  }
   if (node.type === 'makeUiTransform') {
     const pins = blueprintTransformPins(node);
     if (!sameProjectValue(node.pins, pins)) node.pins = pins;

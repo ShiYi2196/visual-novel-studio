@@ -43,7 +43,7 @@ try {
   const color=await button.evaluate(el=>{const s=getComputedStyle(el);return {color:s.color,background:s.backgroundColor};});
   assert.notEqual(color.color,color.background);colors.push({theme,...color});
   await page.screenshot({path:path.join(output,theme+'.png')});
- } checks.push('亮白与黑白主题一键配置文字颜色');
+ } checks.push('浅色与深色主题一键配置文字颜色');
  await page.getByRole('button',{name:'关闭作品设置',exact:true}).click();
  await page.locator('[data-workspace-tab="assets"]').click();
  await expect.poll(()=>page.locator('.content-thumbnail img').evaluateAll(els=>els.every(el=>(el as HTMLImageElement).naturalWidth>0))).toBe(true);

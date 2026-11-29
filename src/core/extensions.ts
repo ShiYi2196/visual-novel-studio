@@ -126,6 +126,10 @@ function checkGraphUses(project: Project, id: string) {
 }
 
 function componentDefinitionUse(project: Project, graphId: string): string | undefined {
+  for (const minigame of project.minigames) {
+    const mount = minigame.stageObjects?.flatMap(object => object.components).find(component => component.graphId === graphId);
+    if (mount) return mount.name ? `${minigame.name}的舞台组件「${mount.name}」` : `${minigame.name}的舞台组件`;
+  }
   for (const reference of projectReferences(project)) {
     if (reference.kind !== 'graph' || reference.role !== 'use' || reference.id !== graphId || reference.path.at(-3) !== 'scriptBehaviors' || reference.path.at(-1) !== 'graphId') continue;
     let current: unknown = project;
@@ -136,12 +140,47 @@ function componentDefinitionUse(project: Project, graphId: string): string | und
 }
 
 function componentDefinitionContract(graph: BlueprintGraph) {
-  return graph.componentDefinition && {
-    version: graph.componentDefinition.version,
-    targets: graph.componentDefinition.targets ?? {},
-    routes: graph.componentDefinition.routes ?? {},
+  const definition = graph.componentDefinition;
+  if (!definition) return;
+  const legacy = {
+    version: definition.version,
+    targets: definition.targets ?? {},
+    routes: definition.routes ?? {},
     inputs: Object.fromEntries(graph.exposedInputs.map(pin => [pin.id, { type: pin.dataType, required: !!pin.required }])),
   };
+  if (definition.version !== 2) return legacy;
+  const fields = Object.fromEntries(Object.entries(definition.fields ?? {}).sort(([first], [second]) => first.localeCompare(second)).map(([id, field]) => [id, {
+    type: field.type,
+    defaultValue: field.defaultValue ?? graph.exposedInputs.find(pin => pin.id === id)?.defaultValue,
+    ...(field.min !== undefined ? { min: field.min } : {}), ...(field.max !== undefined ? { max: field.max } : {}),
+    ...(field.options ? { options: [...field.options].map(option => option.value).sort() } : {}),
+    ...(field.assetKind ? { assetKind: field.assetKind } : {}), ...(field.variableType ? { variableType: field.variableType } : {}),
+    ...(field.access ? { access: field.access } : {}), ...(field.targetKind ? { targetKind: field.targetKind } : {}),
+    ...(field.itemType ? { itemType: field.itemType } : {}), ...(field.maxItems !== undefined ? { maxItems: field.maxItems } : {}),
+  }]));
+  const events = (definition.events ?? []).map(event => ({ id: event.id, event: event.event, entryNodeId: event.entryNodeId, scriptFunction: event.scriptFunction,
+    intervalSeconds: event.intervalSeconds, message: event.message }));
+  const state = [...definition.state ?? []].map(item => ({ id: item.id, type: item.type, itemType: item.itemType })).sort((first, second) => first.id.localeCompare(second.id));
+  const messages = [...definition.messages ?? []].map(item => ({ name: item.name, payloadType: item.payloadType })).sort((first, second) => first.name.localeCompare(second.name));
+  const capabilities = {
+    variables: [...definition.capabilities?.variables ?? []].map(item => ({ fieldId: item.fieldId, access: item.access })).sort((first, second) => first.fieldId.localeCompare(second.fieldId)),
+    objects: [...definition.capabilities?.objects ?? []].map(item => ({ fieldId: item.fieldId, access: item.access })).sort((first, second) => first.fieldId.localeCompare(second.fieldId)),
+    emits: [...definition.capabilities?.emits ?? []].sort(), receives: [...definition.capabilities?.receives ?? []].sort(), functions: [...definition.capabilities?.functions ?? []].sort(),
+  };
+  return { ...legacy, outputs: Object.fromEntries(graph.exposedOutputs.map(pin => [pin.id, { type: pin.dataType, required: !!pin.required }])), fields, events, state, messages, capabilities };
+}
+
+export function componentCapabilityLabels(graph: BlueprintGraph, graphs: readonly BlueprintGraph[] = []): string[] {
+  const definition = graph.componentDefinition;
+  if (definition?.version !== 2 || !definition.capabilities) return [];
+  const capabilities = definition.capabilities, inputName = (id: string) => graph.exposedInputs.find(pin => pin.id === id)?.name ?? id;
+  return [
+    ...(capabilities.variables ?? []).map(item => `${item.access === 'readWrite' ? '读写' : '读取'}变量字段“${inputName(item.fieldId)}”`),
+    ...(capabilities.objects ?? []).map(item => `${item.access === 'write' ? '修改' : '读取'}对象字段“${inputName(item.fieldId)}”`),
+    ...(capabilities.emits ?? []).map(name => `发出消息“${name}”`),
+    ...(capabilities.receives ?? []).map(name => `接收消息“${name}”`),
+    ...(capabilities.functions ?? []).map(id => `调用蓝图“${graphs.find(candidate => candidate.id === id)?.name ?? id}”`),
+  ];
 }
 
 type ManagedBlueprint = Extract<ManagedExtensionResource, { kind: 'blueprint' }>;
@@ -476,6 +515,10 @@ function install(project: Project, state: ProjectExtensions, command: Extract<Ex
     if (resource.kind !== 'asset' || old) impacts.push(`${old ? incoming.has(resource.id) ? '采用新版，替换本地内容' : '更新' : '添加'}：${resource.name}${resource.kind === 'page' && !used.length ? '（未采用，不改变当前页面）' : ''}。`);
     if (resource.kind === 'page' && resource.baseline.logic) impacts.push(`“${resource.name}”带有 ${logicSummary(resource.baseline.logic)}，${used.length ? '已随页面一起更新' : '采用时随页面一起生效'}。`);
     if (resource.kind === 'page' && !used.length && resource.baseline.pageInterface) impacts.push(`“${resource.name}”声明 ${resource.baseline.pageInterface.inputs.length} 项页面输入、${resource.baseline.pageInterface.outputs.length} 项返回结果。仅安装不会更改作品的页面接口，采用时会核对并合并。`);
+    if (resource.kind === 'blueprint') {
+      const rights = componentCapabilityLabels(resource.baseline, placed.flatMap(item => item.kind === 'blueprint' ? [item.baseline] : []));
+      if (rights.length) impacts.push(`组件“${resource.name}”声明的能力：${rights.join('、')}。安装或更新不会自动将组件挂载到当前页面。`);
+    }
     if (resource.kind === 'theme') impacts.push(resource.previous !== undefined ? `已采用的${extensionThemeNames[resource.slot]}随所选新版更新，仍可恢复采用前的设置。` : `“${resource.name}”尚未采用，不改变作品的基础主题。`);
     if (resource.kind === 'flowStyle' && !old) impacts.push(`“${resource.baseline.name}”已加入节点外观预设库，可以在界面或剧情图中选择哪些节点使用；不会更改已有剧情的外观分配。`);
   }

@@ -258,9 +258,7 @@ async function openDesign(pageId = 'main') {
 }
 async function selectControl(id: string) { await hierarchy(id).click(); await expect(hierarchy(id)).toHaveAttribute('aria-selected', 'true'); }
 async function revealEventDirectory() {
-  const rail = button('展开事件图左栏'); if (await rail.isVisible()) await rail.click();
-  const toggle = page!.locator('.ui-event-sidebar:visible .ui-event-directory-toggle');
-  if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
+  for (const name of ['展开事件图目录', '展开事件图属性栏']) { const rail = button(name); if (await rail.isVisible()) await rail.click(); }
   await expect(page!.locator('.ui-event-directory-scroll:visible')).toHaveCount(1);
 }
 async function inspectScheme(expected: string) {

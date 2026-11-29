@@ -3,7 +3,7 @@ import { packageContents, type ExtensionSource } from './extension-package';
 import { packageFilePath } from './extension-authoring';
 import { retainResourceOrigins } from './extension-provenance';
 import { requireProjectFormat } from './project-format';
-import { draftExtension, type ExtensionSelection } from './extension-authoring';
+import { draftExtension, normalizeExtensionSelection, type ExtensionSelection } from './extension-authoring';
 import { extensionDevelopmentSettingsSchema } from './extension-mount';
 
 export interface ExtensionDevelopmentResult {
@@ -16,19 +16,21 @@ export interface ExtensionDevelopmentResult {
 export function developmentSettingsFromSource(source: ExtensionSource) {
   const pages = source.manifest.provides.filter(item => item.kind === 'page');
   if (pages.some(item => item.scheme && item.scheme !== (source.project.ui.activeInstanceId ?? 'base')) || new Set(pages.map(item => item.slot)).size !== pages.length) return undefined;
+  const components = source.manifest.provides.flatMap(item => item.kind === 'component' ? [item.id] : []);
   const selection: ExtensionSelection = {
     pages: pages.map(item => item.slot),
     blueprints: source.manifest.provides.flatMap(item => item.kind === 'blueprint' ? [item.id] : []),
+    ...(components.length ? { components } : {}),
     themes: source.manifest.provides.flatMap(item => item.kind === 'theme' ? [item.slot] : []),
     flowStyles: source.manifest.provides.flatMap(item => item.kind === 'flowStyle' ? [item.id] : []),
     prefabs: source.manifest.provides.flatMap(item => item.kind === 'prefab' ? [item.id] : []),
     gamePresets: source.manifest.provides.flatMap(item => item.kind === 'gamePreset' ? [item.id] : []),
   };
   const { id, name, version, author, license, description } = source.manifest;
-  const parsed = extensionDevelopmentSettingsSchema.safeParse({ format: 'vns-extension-development', formatVersion: 1, metadata: { id, name, version, author, license, description }, selection });
+  const parsed = extensionDevelopmentSettingsSchema.safeParse({ format: 'vns-extension-development', formatVersion: 1, metadata: { id, name, version, author, license, description }, selection: normalizeExtensionSelection(source.project, selection) });
   if (!parsed.success) return undefined;
   const draft = draftExtension(source.project, selection, parsed.data.metadata);
-  if (draft.problems.length || draft.manifest?.provides.some(item => !source.manifest.provides.some(offered => offered.id === item.id && offered.kind === item.kind))) return undefined;
+  if (draft.problems.length || draft.manifest?.provides.some(item => !source.manifest.provides.some(offered => offered.id === item.id && (offered.kind === item.kind || item.kind === 'component' && offered.kind === 'blueprint')))) return undefined;
   return parsed.data;
 }
 

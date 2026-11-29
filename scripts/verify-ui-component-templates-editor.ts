@@ -73,7 +73,7 @@ fixture.ui.components.push(legacySilent, legacyCard, legacyRange);
 fixture.ui.instances = [{ id: 'caption_scheme', name: '字幕方案', components: [{ ...independentText, parentId: protectedPanel.id }] }, { id: 'sibling_scheme', name: '平行方案', components: [] }];
 const graph = createUiEventGraph(fixture, 'ui:preferences', '声音设置');
 const showGraph = createUiEventGraph(fixture, 'ui:main', '组件显示事件甲');
-const nextShowGraph = createUiEventGraph(fixture, 'ui:main', '组件显示事件乙');
+fixture.ui.components.find(component => component.id === legacyImage)!.events = { onShow: showGraph.id };
 // Match the normal project-open initialization before capturing any saved baseline.
 ensureAssetAssignments(fixture);
 const checks: string[] = [], errors: string[] = [], processIds: number[] = [];
@@ -765,7 +765,7 @@ try {
     await closePreview();
     await setUiNativeContent(page, true); await save();
   });
-  await check('旧版图文按钮保留系统入口，图标可返回；卸下点击后仍可编辑显示蓝图，装回入口唯一', async () => {
+  await check('旧版图文按钮保留系统入口，图标可返回；卸下点击后仍保留旧显示事件，装回入口唯一', async () => {
     await openPage('main'); imageButton = await selectLegacy(legacyImage, 'button', 'imageButton'); await enterTemplateTitle('按钮文字', '打开设置', 'button-title-keyboard-focus');
     await disclosure('interaction'); await field('点击动作').selectOption('preferences'); await expect(button('编辑设置')).toHaveCount(1);
     const p = await save(); assert.equal(p.ui.components.find(c => c.id === imageButton)?.text, '打开设置'); imageIcon = part(p, imageButton, 'icon').id;
@@ -778,24 +778,22 @@ try {
     await importTestIcon(); await expect(canvasItem(imageIcon).locator('img')).toBeVisible(); await save();
     await field('按钮文字').scrollIntoViewIfNeeded();
     await capture('image-button-inspector', page.locator('[data-dock-panel="inspector"]'));
-    await disclosure('interaction'); await disclosure('interaction-existing-graphs');
-    await field('显示事件蓝图').selectOption(showGraph.id); const beforeClickRemoval = await save();
+    await expect(field('显示事件蓝图')).toHaveCount(0); const beforeClickRemoval = await save();
     await removeComponent('button', '交互'); await expect(shell()).toHaveAttribute('data-ui-inspector-kind', 'text');
     await expect(field('点击动作')).toHaveCount(0); await expect(installed('button')).toHaveCount(0); await expect(installed('title')).toHaveCount(1);
-    await disclosure('interaction'); await expect(group('interaction').getByLabel('显示事件蓝图', { exact: true })).toHaveValue(showGraph.id);
-    await expect(group('interaction-existing-graphs')).toHaveCount(0); const withoutClick = await save();
+    const legacyEvent = group(`legacy-component-ui:main-${imageButton}`);
+    await expect(legacyEvent).toContainText(showGraph.name);
+    await expect(legacyEvent.getByRole('button', { name: '打开原事件图', exact: true })).toHaveCount(1);
+    await expect(field('显示事件蓝图')).toHaveCount(0); const withoutClick = await save();
     assertOnlyComponentsChanged(beforeClickRemoval, withoutClick, [imageButton]);
     assert.equal(component(withoutClick, imageButton).events?.onShow, showGraph.id); assert.equal(component(withoutClick, imageButton).text, '打开设置');
-    await search().fill('显示事件蓝图'); await expect(field('显示事件蓝图')).toBeVisible(); await clearSearch();
-    await field('显示事件蓝图').selectOption(nextShowGraph.id); const changedShow = await save();
-    assertOnlyComponentsChanged(withoutClick, changedShow, [imageButton]); assert.equal(component(changedShow, imageButton).events?.onShow, nextShowGraph.id);
     await installComponent('交互'); await expect(installed('button')).toHaveCount(1); await expect(field('点击动作')).toHaveCount(1);
-    await field('点击动作').selectOption('preferences'); await disclosure('interaction-existing-graphs');
-    await expect(field('显示事件蓝图')).toHaveValue(nextShowGraph.id); await expect(field('显示事件蓝图')).toHaveCount(1);
-    const reinstalled = await save(); assertOnlyComponentsChanged(changedShow, reinstalled, [imageButton]);
+    await field('点击动作').selectOption('preferences');
+    await expect(legacyEvent).toContainText(showGraph.name); await expect(field('显示事件蓝图')).toHaveCount(0);
+    const reinstalled = await save(); assertOnlyComponentsChanged(withoutClick, reinstalled, [imageButton]);
     assert.deepEqual(component(reinstalled, imageIcon), component(beforeClickRemoval, imageIcon));
-    assert.equal(component(reinstalled, imageButton).action, 'preferences'); assert.equal(component(reinstalled, imageButton).events?.onShow, nextShowGraph.id);
-    evidence.clickRemovalKeepsShowEvent = { firstGraph: showGraph.id, editedGraph: nextShowGraph.id, directWithoutClick: true, oneClickAfterReinstall: true };
+    assert.equal(component(reinstalled, imageButton).action, 'preferences'); assert.equal(component(reinstalled, imageButton).events?.onShow, showGraph.id);
+    evidence.clickRemovalKeepsShowEvent = { graph: showGraph.id, readOnlyCompatibility: true, oneClickAfterReinstall: true };
   });
   await check('图文按钮文字、字体与各状态颜色同处编辑，外观复位保留文字及图标', async () => {
     await select(imageButton); const area = await disclosure('template-title'); await assertTextSection(area, '按钮文字', '标题字号');

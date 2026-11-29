@@ -893,20 +893,14 @@ try {
     evidence.inlineFields = { layouts, nameEditAndUndo: true, numericLabelDragAndUndo: true, helpAndReset: true };
   });
 
-  await check('开关在四种主题和自定义明暗配色中清晰可辨，点击与空格保存正确状态', async () => {
+  await check('开关在深色与浅色中清晰可辨，点击与空格保存正确状态', async () => {
     await select('qa_button_b'); await clearSearch(); await openGroup('interaction');
     const original = await save(), samples: unknown[] = [];
-    const scenarios: { id: string; name: string; colors?: Record<string, string> }[] = [
-      { id: 'codexDark', name: '黑白' }, { id: 'codexLight', name: '亮白' },
-      { id: 'ue5', name: '石墨' }, { id: 'studio', name: '蓝灰' },
-      { id: 'custom-light', name: '自定义', colors: { '重点色': '#fdfdfd', '按钮与悬浮层': '#fafafa', '文字': '#fefefe' } },
-      { id: 'custom-dark', name: '自定义', colors: { '重点色': '#121212', '按钮与悬浮层': '#191919', '文字': '#111111' } },
-    ];
+    const scenarios = [{ id: 'codexDark', name: '深色' }, { id: 'codexLight', name: '浅色' }] as const;
     for (const scenario of scenarios) {
       await page!.getByRole('button', { name: '作品设置', exact: true }).click();
       await page!.getByRole('button', { name: '编辑器外观', exact: true }).click();
       await page!.getByRole('group', { name: '编辑器配色', exact: true }).getByRole('button', { name: new RegExp('^' + scenario.name) }).click();
-      for (const [label, value] of Object.entries(scenario.colors ?? {})) await page!.getByLabel('自定义' + label, { exact: true }).fill(value);
       await page!.getByRole('button', { name: '关闭作品设置', exact: true }).click(); await settle();
       const input = field('允许玩家操作'); await expect(input).toBeChecked();
       // Click the visible label, then use the keyboard. No forced DOM events.
@@ -929,7 +923,7 @@ try {
 
   await check('六类控件及部件在明暗主题220、280、360像素栏均可操作', async () => {
     const layouts: unknown[] = [];
-    for (const theme of ['黑白', '亮白']) {
+    for (const theme of ['深色', '浅色']) {
       await page!.getByRole('button', { name: '作品设置', exact: true }).click();
       await page!.getByRole('button', { name: '编辑器外观', exact: true }).click();
       await page!.getByRole('group', { name: '编辑器配色', exact: true }).getByRole('button', { name: new RegExp('^' + theme) }).click();
@@ -951,13 +945,13 @@ try {
             await expect(view().locator('[data-ui-inspector-region="common"]')).toHaveCount(0);
             await openGroup('flow-base-caption-parts'); await openGroup('flow-base-text-effects');
             layouts.push({ theme, requestedWidth: width, id, scope: 'base', layout: await assertFits(), contrast: await textContrast() });
-            await screenshot(`06-${theme === '亮白' ? 'light' : 'dark'}-${width}-${id}-base`);
+            await screenshot(`06-${theme === '浅色' ? 'light' : 'dark'}-${width}-${id}-base`);
             await shell().getByRole('button', { name: '返回整张图设置', exact: true }).click(); await assertRoot();
           }
           if (id === 'qa_save' || id === 'qa_history') {
             await enterPart(id === 'qa_save' ? 'caption' : 'historyText'); await openGroup('part-layout'); await openGroup('part-appearance');
             layouts.push({ theme, requestedWidth: width, id, scope: await shell().getAttribute('data-ui-inspector-part'), order: await assertOrdered(), layout: await assertFits(), contrast: await textContrast() });
-            await screenshot(`06-${theme === '亮白' ? 'light' : 'dark'}-${width}-${id}`); await returnRoot();
+            await screenshot(`06-${theme === '浅色' ? 'light' : 'dark'}-${width}-${id}`); await returnRoot();
           }
         }
       }

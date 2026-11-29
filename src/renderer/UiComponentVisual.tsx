@@ -15,6 +15,7 @@ import type { AssetUrl } from './StageEditor';
 import './ui-common-appearance.css';
 import { uiControllerPageInputs } from '../core/ui-controller-page-ports';
 import { UiConfirmationText } from './UiConfirmationPreview';
+import { uiBuiltinRenderRoute, uiCornerBadgeForHost, uiCornerBadgeStyle } from '../core/ui-builtin-components';
 
 export function uiComponentPreviewStyle(project: Project, component: UiComponent, scale: number, state: UiButtonState = 'idle', point: { x: number; y: number } = component, geometry?: UiLayoutGeometry, resolvedTheme?: UiTheme): CSSProperties {
   if (isUiPageMedia(component)) return { display: 'none', pointerEvents: 'none' };
@@ -63,19 +64,47 @@ export function ContinueIndicator({ project, assetUrl, scale, targetId, effectiv
 export function UiComponentContent({ project, component, assetUrl, scale, state = 'idle', bindings = {}, imageFeedback, videoFeedback, spineFeedback, theme }: {
   project: Project; component: UiComponent; assetUrl: AssetUrl; scale: number; state?: UiButtonState; bindings?: UiPreviewBindings; imageFeedback?: UiImageFeedback; videoFeedback?: UiVideoFeedback; spineFeedback?: UiSpineFeedback; theme?: UiTheme;
 }) {
+  const content = UiComponentBaseContent({ project, component, assetUrl, scale, state, bindings, imageFeedback, videoFeedback, spineFeedback, theme });
+  const badge = uiBuiltinCornerBadge(project, component, assetUrl, scale);
+  return badge ? <>{content}{badge}</> : content;
+}
+
+function uiBuiltinCornerBadge(project: Project, component: UiComponent, assetUrl: AssetUrl, scale: number) {
+  const badge = uiCornerBadgeForHost(project, component, 'editor');
+  if (!badge) return null;
+  const { asset, label, ratio, top, right } = badge;
+  const size = `max(${scale}px, ${ratio * 100}cqmin)`;
+  const look = uiCornerBadgeStyle;
+  const style: CSSProperties = {
+    position: 'absolute', boxSizing: 'border-box', display: 'flex', alignItems: 'center', gap: look.gap * scale,
+    ...(top ? { top: 0 } : { bottom: 0 }), ...(right ? { right: 0 } : { left: 0 }), maxWidth: '100%',
+    padding: label ? `${look.paddingY * scale}px ${look.paddingX * scale}px` : 0,
+    color: look.color, background: label ? look.background : 'transparent',
+    fontSize: `max(${look.minimumFontSize * scale}px, ${ratio * look.labelRatio * 100}cqmin)`, lineHeight: 1, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden',
+  };
+  return <div className="ui-builtin-corner-badge" data-ui-builtin-overlay={badge.mountId} aria-hidden="true" style={{ position: 'absolute', inset: 0, zIndex: 1, overflow: 'hidden', pointerEvents: 'none', containerType: 'size' }}><span style={style}>
+    {asset && <img src={assetUrl(asset.id)} alt="" style={{ width: size, height: size, objectFit: 'contain', flex: 'none' }} />}
+    {label && <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</span>}
+  </span></div>;
+}
+
+function UiComponentBaseContent({ project, component, assetUrl, scale, state = 'idle', bindings = {}, imageFeedback, videoFeedback, spineFeedback, theme }: {
+  project: Project; component: UiComponent; assetUrl: AssetUrl; scale: number; state?: UiButtonState; bindings?: UiPreviewBindings; imageFeedback?: UiImageFeedback; videoFeedback?: UiVideoFeedback; spineFeedback?: UiSpineFeedback; theme?: UiTheme;
+}) {
   if (isUiPageMedia(component)) return null;
   project = { ...project, ui: theme ?? uiComponentTheme(project, component) };
+  const editorRoute = uiBuiltinRenderRoute(component.kind, 'editor');
   if (component.binding === 'tooltip') return bindings.tooltip ? <><span className="ui-component-own-surface"><UiSkinImage skin={component.skin} state="idle" assetUrl={assetUrl} scale={scale} /></span><span className="ui-text-content">{bindings.tooltip}</span></> : null;
-  if (component.kind === 'spine') return <span className="ui-component-own-surface ui-component-media-surface"><SpinePreview asset={project.assets.find(a => a.id === component.assetId)} settings={component.spine} feedback={spineFeedback} width={Math.round(component.width * project.width)} height={Math.round(component.height * project.height)} /></span>;
-  if (component.kind === 'video') return <span className="ui-component-own-surface ui-component-media-surface"><UiVideoView project={project} component={component} assetUrl={assetUrl} feedback={videoFeedback} /></span>;
-  if (component.kind === 'image') return <span className="ui-component-own-surface ui-component-media-surface"><UiImageView project={project} component={component} state={component.parentId && component.inheritState ? state : 'idle'} assetUrl={assetUrl} feedback={imageFeedback} /></span>;
-  if (component.kind === 'panel') return null;
+  if (editorRoute === 'spine') return <span className="ui-component-own-surface ui-component-media-surface"><SpinePreview asset={project.assets.find(a => a.id === component.assetId)} settings={component.spine} feedback={spineFeedback} width={Math.round(component.width * project.width)} height={Math.round(component.height * project.height)} /></span>;
+  if (editorRoute === 'video') return <span className="ui-component-own-surface ui-component-media-surface"><UiVideoView project={project} component={component} assetUrl={assetUrl} feedback={videoFeedback} /></span>;
+  if (editorRoute === 'image') return <span className="ui-component-own-surface ui-component-media-surface"><UiImageView project={project} component={component} state={component.parentId && component.inheritState ? state : 'idle'} assetUrl={assetUrl} feedback={imageFeedback} /></span>;
+  if (editorRoute === 'container') return null;
   if (component.kind === 'text' && (component.binding === 'confirmation' || uiControllerPageInputs(component)?.text?.parameterId === 'message')) return <UiConfirmationText message={component.binding === 'confirmation' ? bindings.confirmation ?? (component.text || '确定要继续吗？') : component.text} scale={scale} typographyKey={`${uiComponentFontSize(component, project.ui, project.width, project.height)}:${component.style?.fontAssetId ?? project.ui.fontAssetId ?? ''}`} />;
   if (component.kind === 'staffRoll') return <div style={{ whiteSpace: 'pre-wrap', textAlign: 'center', overflowY: 'auto', width: '100%', height: '100%' }}>{component.text || '制作人员'}</div>;
   if (component.kind === 'keyboard') return <div className="ui-keyboard-sample" style={{ width: '100%', height: '100%', overflowY: 'auto' }}>{component.text && <div>{component.text}</div>}{['1234567890', 'qwertyuiop', 'asdfghjkl', 'zxcvbnm'].map(keys => <div key={keys} style={{ display: 'flex', gap: 3 * scale }}>{Array.from(keys, key => <span key={key} style={{ flex: 1, textAlign: 'center' }}>{key}</span>)}</div>)}<div>退格</div></div>;
   if (component.kind === 'gameOver') return <div className="ui-special-preview"><div>{component.text || '游戏结束'}</div><div>重新开始</div><div>返回标题</div></div>;
   if (component.kind === 'messageBox') return <div className="ui-special-preview">{component.text}</div>;
-  if (component.kind === 'progress') return <div className="ui-component-own-surface ui-progress-preview"><span style={{ width: `${(component.value ?? 0) * 100}%`, background: component.style?.selectedBackground ?? project.ui.accent }} /></div>;
+  if (editorRoute === 'progress') return <div className="ui-component-own-surface ui-progress-preview"><span style={{ width: `${(component.value ?? 0) * 100}%`, background: component.style?.selectedBackground ?? project.ui.accent }} /></div>;
   if (component.kind === 'chapterTitle') {
     const bounds = uiComponentBounds(component, project.width, project.height);
     const fontSize = uiComponentFontSize(component, project.ui, project.width, project.height);
@@ -87,7 +116,7 @@ export function UiComponentContent({ project, component, assetUrl, scale, state 
   </div>;
   }
   const text = component.binding === 'title' ? project.name : component.binding === 'speaker' ? bindings.speaker : component.binding === 'dialogue' ? bindings.dialogue : component.binding === 'confirmation' ? '确定要继续吗？' : component.binding === 'minigameTitle' ? '小游戏标题' : component.binding === 'minigamePrompt' ? '请完成当前互动' : component.binding === 'minigameStatus' ? '等待玩家操作' : component.text;
-  return <>{component.kind === 'button' && <span className="ui-component-own-surface"><UiSkinImage skin={component.skin} state={state} assetUrl={assetUrl} scale={scale} /></span>}
+  return <>{editorRoute === 'button' && <span className="ui-component-own-surface"><UiSkinImage skin={component.skin} state={state} assetUrl={assetUrl} scale={scale} /></span>}
     {!(component.kind === 'button' && component.skin?.hideText) && <span className="ui-text-content" style={component.binding === 'dialogue' && bindings.dialogueAlign ? { textAlign: bindings.dialogueAlign } : undefined}>{component.binding === 'dialogue' && bindings.dialogueContent !== undefined ? bindings.dialogueContent : text}{component.binding === 'dialogue' && text && <ContinueIndicator project={project} assetUrl={assetUrl} scale={scale} targetId={component.id} effectiveStates={bindings.effectiveStates} />}</span>}
   </>;
 }

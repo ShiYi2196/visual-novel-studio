@@ -176,12 +176,12 @@ async function setPanelWidth(width: number) {
   await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + bounds.width - width, y, { steps: 6 }); await page.mouse.up(); await frame();
   const actual = await panel.boundingBox(); assert.ok(actual && Math.abs(actual.width - width) <= 8, `实际宽度 ${actual?.width}，预期 ${width}`); return actual!.width;
 }
-async function theme(name: '黑白' | '亮白') {
+async function theme(name: '深色' | '浅色') {
   await button('作品设置').click(); const dialog = page.getByRole('dialog', { name: '作品设置', exact: true });
   await dialog.getByRole('button', { name: '编辑器外观', exact: true }).click();
   await dialog.getByRole('group', { name: '编辑器配色', exact: true }).getByRole('button').filter({ has: page.locator('strong', { hasText: name }) }).click();
   await dialog.getByRole('button', { name: '完成', exact: true }).click(); await expect(dialog).toHaveCount(0);
-  await expect(page.locator('html')).toHaveAttribute('data-editor-light', String(name === '亮白'));
+  await expect(page.locator('html')).toHaveAttribute('data-editor-light', String(name === '浅色'));
 }
 
 await fs.mkdir(path.dirname(projectFile), { recursive: true });
@@ -371,7 +371,7 @@ try {
   });
   await check('13 260与360像素明暗属性栏及动作搜索均无横向溢出，关键入口可见可操作', async () => {
     await selectActionButton(ids.preview); const before = await save(), layouts: unknown[] = [];
-    for (const name of ['黑白', '亮白'] as const) {
+    for (const name of ['深色', '浅色'] as const) {
       await theme(name);
       for (const width of [260, 360]) {
         const actual = await setPanelWidth(width); await disclosure('interaction'); await disclosure('interaction-button-events');
@@ -382,14 +382,14 @@ try {
         });
         assert.ok(metrics.scrollWidth <= metrics.clientWidth + 1, `交互栏横向溢出：${JSON.stringify(metrics)}`); assert.deepEqual(metrics.outside, []);
         for (const target of [action(), clickOperations().getByRole('button', { name: '编辑点击时事件', exact: true }), group('interaction-button-events').getByRole('button', { name: '编辑按下时事件', exact: true }), group('interaction-button-events').getByRole('button', { name: '编辑松开时事件', exact: true })]) { await target.scrollIntoViewIfNeeded(); await expect(target).toBeVisible(); }
-        await action().scrollIntoViewIfNeeded(); await capture(`13-interaction-${name === '亮白' ? 'light' : 'dark'}-${width}`, page.locator('[data-dock-panel="inspector"]'));
+        await action().scrollIntoViewIfNeeded(); await capture(`13-interaction-${name === '浅色' ? 'light' : 'dark'}-${width}`, page.locator('[data-dock-panel="inspector"]'));
         await (await openAction()).fill('不会直接覆盖'); await expect(popup().locator('.editor-select-description span')).toHaveText(uiActionInfo.save.description);
         const searchMetrics = await popup().evaluate(element => { const box = element.getBoundingClientRect(); const detail = element.querySelector('.editor-select-description')!.getBoundingClientRect(); return { left: box.left, right: box.right, width: element.clientWidth, scrollWidth: element.scrollWidth, viewport: innerWidth, detailBottom: detail.bottom, bottom: box.bottom }; });
         assert.ok(searchMetrics.left >= 0 && searchMetrics.right <= searchMetrics.viewport && searchMetrics.scrollWidth <= searchMetrics.width + 1 && searchMetrics.detailBottom <= searchMetrics.bottom + 1, `搜索层溢出：${JSON.stringify(searchMetrics)}`);
-        await capture(`13-action-search-${name === '亮白' ? 'light' : 'dark'}-${width}`); await page.keyboard.press('Escape'); layouts.push({ theme: name, width: actual, metrics, searchMetrics });
+        await capture(`13-action-search-${name === '浅色' ? 'light' : 'dark'}-${width}`); await page.keyboard.press('Escape'); layouts.push({ theme: name, width: actual, metrics, searchMetrics });
       }
     }
-    await setPanelWidth(360); await theme('黑白'); assert.deepEqual(await draft(), before); evidence.narrowLayouts = layouts;
+    await setPanelWidth(360); await theme('深色'); assert.deepEqual(await draft(), before); evidence.narrowLayouts = layouts;
   });
   await check('14 保存、完整退出重开后动作、部件、事件计数默认及条件字段原样保留', async () => {
     const saved = await save(), bytes = await fs.readFile(projectFile, 'utf8'); await fs.writeFile(path.join(output, 'fixture-saved.json'), bytes);

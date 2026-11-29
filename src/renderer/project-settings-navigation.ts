@@ -17,7 +17,7 @@ export const settingsTopics = [
   { section: 'export', label: '游戏图标', keywords: 'PNG 图标大小 启动图标', selector: '.settings-export-icon' },
   { section: 'export', label: '导出环境', keywords: '运行时 SDK JDK RenPy 构建工具 签名', selector: '.export-check-heading' },
   { section: 'ai', label: 'AI 服务', keywords: 'API 地址 密钥 模型 本地服务 连接设置', selector: '.ai-settings-heading h3' },
-  { section: 'editor', label: '编辑器配色', keywords: '编辑器外观 风格 黑白 亮色 夜间 颜色', selector: '.editor-theme-picker button[aria-pressed=true]' },
+  { section: 'editor', label: '编辑器配色', keywords: '编辑器外观 风格 深色 浅色 夜间 颜色', selector: '.editor-theme-picker button[aria-pressed=true]' },
 ] as const satisfies readonly { section: SettingsSection; label: string; keywords: string; selector: string }[];
 
 export type SettingsTopic = typeof settingsTopics[number];

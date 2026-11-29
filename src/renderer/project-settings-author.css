@@ -33,7 +33,6 @@
   .project-settings-dialog .project-settings-body > nav { display: flex; flex-wrap: wrap; width: auto; padding: 5px 8px; border-right: 0; border-bottom: 1px solid var(--editor-border); max-height: 25%; }
   .project-settings-dialog .project-settings-body > nav > button { width: auto; padding: 7px 8px; gap: 4px; }
   .project-settings-dialog .project-settings-content { padding: 14px; }
-  .project-settings-content .custom-palette-fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); }
   .project-settings-dialog > footer { padding: 7px 12px; }
 }
 

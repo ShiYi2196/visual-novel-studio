@@ -24,6 +24,7 @@ import { uiPageMediaProblems } from './ui-page-media';
 import { uiPageMediaPlacementProblems } from './ui-page-media-transfer';
 import { isConfirmationPage } from './ui-confirmation';
 import { uiActionHostProblem } from './ui-availability';
+import { uiBuiltinFieldProblem, uiBuiltinPrefabPublicField } from './ui-builtin-components';
 
 export function uiPrefabPage(project: Project, pageId: string) {
   if (!pageId.startsWith('ui:')) {
@@ -76,7 +77,14 @@ export function uiPrefabProblems(project: Project, prefab: UiPrefab): string[] {
   const bindings = new Map(prefab.bindings.map(binding => [binding.id, binding]));
   const definitions = new Map([...projectGraphs(project), ...prefab.graphs].map(graph => [graph.id, graph]));
   for (const component of prefab.components) for (const behavior of component.scriptBehaviors ?? []) {
+    if (behavior.builtin) {
+      const problem = uiBuiltinFieldProblem(project, component, behavior.builtin, prefab.components);
+      if (problem) problems.add(`内置组件“${behavior.builtin.type}”：${problem}`);
+    }
     if (behavior.definition && !definitions.get(behavior.graphId)?.componentDefinition) problems.add(`自定义组件“${behavior.name || behavior.graphId}”缺少定义。请恢复对应扩展或先解除挂载。`);
+  }
+  for (const field of prefab.exposed) if (field.path.startsWith('scriptBehaviors.') && !uiBuiltinPrefabPublicField(controls.get(field.componentId), field.path)) {
+    problems.add(`公开字段“${field.name}”不属于可公开的内置组件字段。`);
   }
   if (prefab.controllerOnly) {
     const root = controls.get(prefab.rootId);

@@ -1,0 +1,13 @@
+.ui-component-add-menu :is(.ui-add-category, .ui-object-input-source, select) { min-width: 0; max-width: 100%; }
+.ui-component-add-menu .ui-add-category-title { margin: 0; font-size: 12px; color: var(--editor-text); }
+.ui-component-add-menu .ui-add-category > button { align-items: flex-start; }
+.ui-component-add-menu .ui-add-category > button > svg { margin-block-start: 2px; }
+.ui-component-add-menu .ui-add-category > button > span { min-width: 0; overflow-wrap: anywhere; }
+.ui-component-add-menu .ui-add-category > button .ui-menu-origin { color: var(--editor-accent); }
+.ui-component-add-menu .ui-add-category > button .ui-menu-problem { font-style: italic; }
+.ui-component-add-menu .ui-menu-empty { margin: 3px 6px 6px; font-size: 11px; color: var(--editor-muted); }
+.ui-component-add-menu .ui-object-component-search { position: sticky; top: -5px; z-index: 1; background: var(--editor-panel); }
+.ui-script-behavior .ui-component-instance-meta-actions { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.ui-script-behavior .ui-component-instance-meta-actions > small { min-width: 0; margin-inline-end: auto; overflow-wrap: anywhere; }
+.ui-custom-component-instances .ui-script-behavior { min-width: 0; grid-template-columns: minmax(0, 1fr); padding: 0; border: 0; margin: 0; }
+.ui-script-behavior .ui-script-input:first-child { border-block-start: 0; padding-block-start: 0; }

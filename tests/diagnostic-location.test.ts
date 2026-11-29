@@ -107,7 +107,7 @@ test('UI warnings identify exact pages, components and inherited overrides witho
     { page: 'custom', componentId: 'button_two', customPageId: 'inventory' },
   ]);
   assert.deepEqual(issues.map(issue => diagnosticLocation(project, issue).label), ['界面 / 主题默认 / 对话 / 打开背包', '界面 / 夜间界面 / 对话 / 打开背包', '界面 / 背包 / 自定义页面 / 关闭背包']);
-  for (const issue of issues) { assert.equal(diagnosticLocation(project, issue).destination?.kind, 'ui'); assert.match(issue.help!, /点击行为.*点击事件蓝图/); }
+  for (const issue of issues) { assert.equal(diagnosticLocation(project, issue).destination?.kind, 'ui'); assert.match(issue.help!, /点击动作.*点击事件蓝图/); }
   assert.deepEqual(project, original);
 });
 

@@ -1,5 +1,5 @@
 .ui-component-shelf { margin-bottom: 9px; min-width: 0; }
-.ui-shelf-heading, .ui-shelf-installed, .ui-installed-chip, .ui-chip-configure, .ui-shelf-add, .ui-shelf-search, .ui-installed-fields > .text-button { display: flex; align-items: center; }
+.ui-shelf-heading, .ui-shelf-installed, .ui-installed-chip, .ui-chip-configure, .ui-shelf-add, .ui-installed-fields > .text-button { display: flex; align-items: center; }
 .ui-shelf-heading { justify-content: space-between; flex-wrap: wrap; gap: 5px 8px; }
 .ui-shelf-heading > .ui-inspector-region-title { margin: 0; }
 .ui-shelf-heading > .ui-shelf-add { flex: none; min-height: 26px; gap: 4px; padding: 2px 7px; font-size: 11px; }
@@ -12,15 +12,4 @@
 .ui-installed-chip > .ui-chip-remove:hover { color: var(--editor-danger, #d47f74); }
 .ui-installed-fields { margin-top: 7px; padding: 9px; min-width: 0; border-left: 2px solid var(--editor-accent); background: var(--editor-panel); }
 .ui-installed-fields > .text-button { gap: 5px; font-size: 11px; }
-.ui-shelf-menu { position: fixed; inset: auto; margin: 0; max-width: calc(100vw - 16px); max-height: min(335px, calc(100vh - 16px)); padding: 5px; overflow-y: auto; box-sizing: border-box; background: var(--editor-panel); color: var(--editor-text); border: 1px solid var(--editor-border); border-radius: 6px; box-shadow: 0 5px 20px #0004; }
-.ui-shelf-search { gap: 6px; padding: 2px 6px 5px; color: var(--editor-muted); border-bottom: 1px solid var(--editor-border); }
-.ui-shelf-search input { min-width: 0; flex: 1; background: transparent; border: 0; font: inherit; font-size: 12px; color: inherit; }
-.ui-shelf-menu > button { width: 100%; display: flex; align-items: center; gap: 8px; padding: 6px; text-align: left; border: 0; border-radius: 3px; background: transparent; color: inherit; font-size: 12px; }
-.ui-shelf-menu > button:not(:disabled):is(:hover, :focus-visible) { background: var(--editor-raised); }
-.ui-shelf-menu > button > svg { flex: none; color: var(--editor-muted); }
-.ui-shelf-menu > button small, .ui-shelf-menu > p { display: block; margin: 2px 0 0; font-size: 11px; color: var(--editor-muted); }
-.ui-shelf-menu > p { margin: 9px 6px; }
-.ui-shelf-parameter-picker { display: grid; gap: 7px; margin-top: 5px; padding: 8px 6px; border-top: 1px solid var(--editor-border); }
-.ui-shelf-parameter-picker label { display: grid; gap: 5px; font-size: 12px; }
-.ui-shelf-parameter-picker select { width: 100%; min-width: 0; }
 .ui-add-menu [aria-label="变量输入控件"] select { min-width: 0; width: 100%; margin: 4px 0; }

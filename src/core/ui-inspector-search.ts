@@ -30,7 +30,7 @@ const groupLabels: Record<UiInspectorSearchGroup, readonly string[]> = {
     '跟随参数的属性', '来源参数', '更换来源参数', '跟随此参数', '打开已有联动蓝图', '改用所选参数', '此属性的已有联动', '其他已联动属性',
     '新建参数并联动', '新建联动参数', '新参数名称', '新参数初始值', '新参数所属参数集', '创建参数并联动', '蓝图控制'],
   appearance: ['外观', '恢复本组外观'],
-  interaction: ['交互', '点击交互', '控件事件', '已有蓝图绑定', '显示事件蓝图', '当前绑定不适用的事件', '在页面流程图中显示此出口'],
+  interaction: ['交互', '点击交互', '控件事件', '当前绑定不适用的事件', '在页面流程图中显示此出口'],
 };
 
 const containerProperties: ReadonlySet<UiProperty> = new Set(uiInspectorContainerProperties);
@@ -289,7 +289,7 @@ export function uiInspectorSearchLabels(project: Project, component: UiComponent
     for (const event of uiInspectorControlEvents(project, component)) { labels.add(event.label); labels.add(`添加${event.label}事件`); labels.add(`编辑${event.label}事件`); }
     if (component.kind === 'button' || control) for (const label of ['允许玩家操作', 'enabledWhen', '可操作条件', '添加可操作条件', '应用可操作条件', '清除可操作条件', '禁用', '启用']) labels.add(label);
     if (component.kind === 'button') {
-      for (const label of ['点击后', '点击行为', '点击动作', '点击操作', '点击执行顺序', '调用蓝图', '更多按钮事件', '其他触发时机', 'selectedWhen', '选中状态条件', '添加选中状态条件', '应用选中状态条件', '清除选中状态条件', '页面接入入口', '原点击事件模式', '点击事件蓝图', '已有蓝图与流程出口', '流程图出口', '出口名称']) labels.add(label);
+      for (const label of ['点击后', '点击行为', '点击动作', '点击操作', '点击执行顺序', '调用蓝图', '更多按钮事件', '其他触发时机', 'selectedWhen', '选中状态条件', '添加选中状态条件', '应用选中状态条件', '清除选中状态条件', '流程出口与事件诊断', '流程图出口', '出口名称']) labels.add(label);
       if (component.action === 'setPlayerPreference') for (const label of ['绑定设置或参数', '玩家设置', '设置值', '配音角色']) labels.add(label);
     }
     for (const label of uiInspectorSoundSearchLabels(project, component)) labels.add(label);

@@ -198,20 +198,26 @@ test('按清单还原内容寻址素材的原目录，搜索可进入匹配子�
   assert.equal(project.assets[0].path, extensionMediaPath(digest, filename));
 });
 
-test('用途分类区分文本行为、普通蓝图和演出，旧包路径不依赖项目归档', () => {
+test('用途分类区分组件、文本行为、普通蓝图和演出，保留组件图身份', () => {
   const project = fixture(), record = project.extensions!.installed[1];
   const script = createBlueprintGraph('function', '文本行为'); script.id = 'behavior';
   script.script = { language: 'vns-ts', version: 1, source: '' };
-  project.blueprints.push(script);
+  const component = createBlueprintGraph('function', '角标组件'); component.id = 'component';
+  component.componentDefinition = { version: 1, targets: {} };
+  project.blueprints.push(script, component);
   record.resources.push({ kind: 'blueprint', id: script.id, projectId: script.id, name: script.name, baseline: structuredClone(script), baselineVersion: '1.0.0' });
-  const entry = contentPackageCatalog(project).packages[1];
+  record.resources.push({ kind: 'blueprint', id: component.id, projectId: component.id, name: component.name, baseline: structuredClone(component), baselineVersion: '1.0.0' });
+  const items = projectContent(project), entry = contentPackageCatalog(project, items).packages[1];
   const location = (key: string) => packageFolderTrail(entry, entry.locations.get(key)).map(folder => folder.name);
+  assert.equal(items.find(item => item.key === 'blueprint:component')?.kind, 'component');
+  assert.equal(entry.components, 1);
+  assert.deepEqual(location('blueprint:component'), ['组件']);
   assert.deepEqual(location('blueprint:behavior'), ['脚本']);
   assert.deepEqual(location('blueprint:shared'), ['蓝图']);
   assert.deepEqual(location('timeline:preset'), ['演出']);
 });
 
-test('独立具名行为按挂载页面分类，共用定义仍只有一个资源身份', () => {
+test('旧包内共用组件仍只有一个资源身份，按挂载页面分类', () => {
   const sourceText = 'function update(target: component): void { setText(target, "更新"); }';
   const graph = { ...createBlueprintGraph('function', '更新界面文字'), id: 'update_text', nodes: [],
     script: { language: 'vns-ts' as const, version: 1 as const, source: sourceText },
@@ -238,13 +244,14 @@ test('独立具名行为按挂载页面分类，共用定义仍只有一个资�
   const key = 'blueprint:' + definition.projectId;
   const keyFolders = packageItemFolders(entry, key);
   assert.deepEqual(keyFolders.map(id => packageFolderTrail(entry, id).map(folder => folder.name)).sort(),
-    [['脚本', '页面逻辑', '对话页'], ['脚本', '页面逻辑', '启动页']].sort());
+    [['组件', '页面逻辑', '对话页'], ['组件', '页面逻辑', '启动页']].sort());
   assert.equal(entry.items.filter(item => item.key === key).length, 1);
   assert.equal(catalog.projectItems.some(item => item.key === key), false);
   assert.equal(catalog.graphPreviews.has(key), false);
-  assert.equal(queryContentPackages(project, items, { scope: 'all', source: 'packages', query: '启动页', kinds: ['blueprint'], catalog }).visible.filter(item => item.key === key).length, 1);
+  assert.equal(queryContentPackages(project, items, { scope: 'all', source: 'packages', query: '启动页', kinds: ['component'], catalog }).visible.filter(item => item.key === key).length, 1);
+  assert.equal(queryContentPackages(project, items, { scope: 'all', source: 'packages', query: '启动页', kinds: ['blueprint'], catalog }).visible.some(item => item.key === key), false);
   for (const packageFolderId of keyFolders) assert.deepEqual(keys(queryContentPackages(project, items, {
-    scope: 'folder', source: 'packages', packageId: record.id, packageFolderId, kinds: ['blueprint'], query: '', catalog,
+    scope: 'folder', source: 'packages', packageId: record.id, packageFolderId, kinds: ['component'], query: '', catalog,
   }).visible), [key]);
 });
 

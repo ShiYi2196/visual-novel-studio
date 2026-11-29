@@ -9,9 +9,7 @@ import { createProject, type Project } from '../../src/core/model';
 import { saveProject } from '../../src/desktop/project-store';
 
 const require = createRequire(import.meta.url);
-const customPalette = { background: '#e7edf6', panel: '#f7faff', raised: '#e0e9f5', toolbar: '#dbe6f6', input: '#ffffff', text: '#1b2741', muted: '#455574', border: '#9caec8', accent: '#4a3979', selection: '#cfdbef', node: '#f7faff', nodeTitle: '#dde5f3' };
-
-export type AuthorUiTheme = 'codexDark' | 'codexLight' | 'custom';
+export type AuthorUiTheme = 'codexDark' | 'codexLight';
 export type AuthorUiWindow = { theme: AuthorUiTheme; width: number; height: number; scale: number };
 export type AuthorUiFixture = {
   project: Project;
@@ -129,18 +127,12 @@ export async function readyAuthorUiWindow(app: ElectronApplication, page: Page, 
   };
   await verifyProject();
   if (display.theme !== 'codexDark') {
-    await page.evaluate(({ theme, colors }) => {
-      localStorage.setItem('vns:editor-theme', theme);
-      if (theme === 'custom') localStorage.setItem('vns:editor-custom-palette', JSON.stringify(colors));
-    }, { theme: display.theme, colors: customPalette });
+    await page.evaluate(theme => localStorage.setItem('vns:editor-theme', theme), display.theme);
   }
   await page.reload({ waitUntil: 'domcontentloaded' });
   await verifyProject();
   await expect(page.locator('html')).toHaveAttribute('data-editor-theme', display.theme);
   await expect(page.locator('html')).toHaveAttribute('data-editor-light', String(display.theme !== 'codexDark'));
-  if (display.theme === 'custom') {
-    assert.equal(await page.locator('html').evaluate(element => getComputedStyle(element).getPropertyValue('--editor-accent').trim()), customPalette.accent);
-  }
   await expect.poll(async () => {
     const content = await app.evaluate(({ BrowserWindow }, nativeId) => BrowserWindow.fromId(nativeId)?.getContentBounds(), mainWindowId);
     return Boolean(content && Math.abs(content.width - display.width) <= 1 && Math.abs(content.height - display.height) <= 1);

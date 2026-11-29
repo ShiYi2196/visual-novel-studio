@@ -45,7 +45,9 @@ import { UiComponentTemplateInspector } from './UiComponentTemplateInspector';
 import { UiComponentShelf } from './UiComponentShelf';
 import { UiObjectButtonBehaviors, UiObjectConversion, UiObjectInteractionImages, uiInspectorMemberLabels } from './UiObjectComponents';
 import { UiCapabilitiesDialog, UiDropdownMenu, UiInlineObjectCards, type UiMenuItem } from './UiInlineObjectCards';
-import { addUiScriptBehavior, UiAddScriptBehavior, UiScriptBehaviors, uiScriptBehaviorOptions } from './UiScriptBehaviors';
+import { addUiScriptBehavior, UiScriptBehaviors, uiScriptBehaviorOptions } from './UiScriptBehaviors';
+import { UiLegacyComponentCard } from './UiLegacyComponentCard';
+import { UiComponentMenu } from './UiComponentMenu';
 import { createUiBehaviorResource, uiBehaviorCanAttach } from './ui-behavior-authoring';
 import { UiPageControllerLinkNotice, uiPageControllerLinks, uiPageControllerProperties, uiPageControllerTextLink, uiPageControllerTitle } from './UiPageControllerInspector';
 import { resolveUiControllerPage } from '../core/ui-controller-routes';
@@ -442,7 +444,7 @@ export function ThemeInspector({ project, id, selectionRequest, pageContext, com
   </>;
   const interaction = component && <>
     {viewComponent && isCollection && <UiCollectionInspector project={project} component={viewComponent} edit={editComponent} assetUrl={assetUrl} section="interaction" />}
-    <UiInspectorInteraction project={project} component={component} pageId={pageId} edit={editComponent} commit={scopedCommit} assetUrl={assetUrl} onOpenGraph={pageContext?.onOpenGraph} onParameter={onParameter} includeVisibility={false} controllerLinks={controllerLinks} controlledInput={controlledInput} />
+    <UiInspectorInteraction project={project} component={component} pageId={pageId} edit={editComponent} commit={scopedCommit} assetUrl={assetUrl} onOpenGraph={pageContext?.onOpenGraph} onOpenDefinition={pageContext?.onOpenDefinition} onSelectComponent={selectUi} onParameter={onParameter} includeVisibility={false} controllerLinks={controllerLinks} controlledInput={controlledInput} />
   </>;
   const hasTextSection = component && uiInspectorUsesTextSection(component);
   const previewScene = component && !logicOnly && !inputOnly && hasInspectorSample(component) ? pageContext?.previewScene : undefined;
@@ -682,7 +684,7 @@ export function ThemeInspector({ project, id, selectionRequest, pageContext, com
             {!pageMedia && objectLayoutAndDisplay}
             <section className="ui-inspector-region" data-ui-inspector-region="function" aria-label={`${actualKind}功能`}>
               {prefab}
-              {!attached && !viewDriven && <UiComponentShelf project={project} component={component} peers={peers} pageId={pageId} commit={scopedCommit} actualKind={actualKind} disabled={status.saving || !canEdit} assetUrl={assetUrl} state={state} onStateChange={fieldStatePicker} onSelect={selectUi} onParameter={onParameter} onOpenGraph={pageContext?.onOpenGraph} onReveal={focusComponentGroup} interactionIconLink={iconLink} scriptOptions={scriptOptions} onAddScript={attachScript} />}
+              {!attached && !viewDriven && <UiComponentShelf project={project} component={component} peers={peers} pageId={pageId} commit={scopedCommit} actualKind={actualKind} disabled={status.saving || !canEdit} assetUrl={assetUrl} state={state} onStateChange={fieldStatePicker} onSelect={selectUi} onParameter={onParameter} onOpenGraph={pageContext?.onOpenGraph} onReveal={focusComponentGroup} interactionIconLink={iconLink} scriptOptions={scriptOptions} onAddScript={attachScript} onCreateScript={implementation => attachDefinition(undefined, implementation)} />}
               {stageDisplay && <UiPropertyGroup id="stage-display" title={uiStageDisplayName} icon={<Scan size={15} />} summary={stageDisplay.fit === 'contain' ? '完整显示' : '填充裁切'} searchKeywords="演出 舞台 背景 立绘 显示方式 完整显示 适配 填充 裁切" defaultOpen>
                 <p className="ui-object-help">{stageDisplayConnected ? '已关联演出画面，位置和大小跟随所属对象。' : '尚未连接页面逻辑的“演出显示”目标。'}</p>
                 <Field label="显示方式"><select aria-label="演出显示方式" value={stageDisplay.fit} onChange={event => {
@@ -692,8 +694,9 @@ export function ThemeInspector({ project, id, selectionRequest, pageContext, com
                 }}><option value="contain">完整显示</option><option value="cover">填充裁切</option></select></Field>
               </UiPropertyGroup>}
               {pageMedia && <UiPageMediaFields project={project} component={component} peers={peers} pageId={pageId} edit={editComponent} assetUrl={assetUrl} />}
-              {!stageDisplay && !pageMedia && (attached || viewDriven) && !rootQuery.trim() && <UiAddScriptBehavior options={scriptOptions} disabled={status.saving || !canEdit} onAdd={attachScript} />}
+              {!stageDisplay && !pageMedia && (attached || viewDriven) && !rootQuery.trim() && <UiComponentMenu project={project} options={scriptOptions} disabled={status.saving || !canEdit} onAdd={attachScript} onCreate={implementation => attachDefinition(undefined, implementation)} />}
               {!!component.scriptBehaviors?.length && <UiScriptBehaviors project={project} component={component} peers={peers} pageId={pageId} commit={scopedCommit} disabled={status.saving || !canEdit} onOpenGraph={pageContext?.onOpenDefinition} />}
+              <UiLegacyComponentCard project={project} component={component} peers={peers} pageId={pageId} commit={scopedCommit} disabled={status.saving || !canEdit} onOpenGraph={pageContext?.onOpenDefinition} onOpenEventGraph={pageContext?.onOpenGraph} />
               {attached && !stageDisplay && !pageMedia && <UiPropertyGroup id="visibility" title="组件显示" icon={<Eye size={15} />} summary={visibleSummary} searchKeywords={withStyleKeywords('visibility', keywords.visibility)} searchChildren={styleSection?.owner === 'visibility' ? 'title' : undefined}>
                 <UiInspectorOpacity project={project} component={component} edit={editComponent} />
                 {!visibilityDriven && <UiInspectorVisibilityRule project={project} component={component} edit={editComponent} />}

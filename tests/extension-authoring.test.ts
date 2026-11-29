@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { existsSync, promises as fs } from 'node:fs';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
-import { buildExtension, draftExtension, shareableBlueprints, shareablePages, type ExtensionMetadata, type ExtensionSelection } from '../src/core/extension-authoring';
+import { buildExtension, draftExtension, shareableBlueprints, shareableComponents, shareablePages, type ExtensionMetadata, type ExtensionSelection } from '../src/core/extension-authoring';
+import { developmentSettingsFromSource } from '../src/core/extension-development';
 import { packageContents } from '../src/core/extension-package';
 import { visiblePage } from '../src/core/extension-pages';
 import { planExtension } from '../src/core/extensions';
@@ -58,6 +59,30 @@ test('an author is offered the pages they laid out and the blueprints that are t
   assert.deepEqual(shareablePages(project).map(page => page.slot), ['say']);
   const withCheck = expectCandidate(install(project, bundledSource('studio.attribute-check')));
   assert.deepEqual(shareableBlueprints(withCheck).map(graph => graph.name), ['给出提示', '剧情专用', '属性检定']);
+});
+
+test('component definitions have an independent authoring and manifest category while old manifests remain readable', () => {
+  const project = work();
+  const component = graphOf(project, 'corner_badge', '角标组件', [{ id: 'corner_start', type: 'event' }]);
+  component.componentDefinition = { version: 1, targets: {} };
+  assert.deepEqual(shareableComponents(project), [{ id: 'corner_badge', name: '角标组件', implementation: 'blueprint' }]);
+  assert.deepEqual(shareableBlueprints(project).map(graph => graph.id), ['hint', 'private']);
+
+  const componentSelection: ExtensionSelection = { pages: [], blueprints: [], components: ['corner_badge'] };
+  const built = buildExtension(project, componentSelection, metadata, hashes);
+  assert.deepEqual(built.problems, []);
+  assert.deepEqual(built.manifest?.provides, [{ kind: 'component', id: 'corner_badge', name: '角标组件' }]);
+  const generated = { manifest: { ...built.manifest!, project: sha256('package') }, project: built.project! };
+  assert.deepEqual(packageContents(generated).problems, []);
+
+  const legacy = { ...generated, manifest: { ...generated.manifest, provides: [{ kind: 'blueprint' as const, id: 'corner_badge', name: '角标组件' }] } };
+  const legacyContents = packageContents(legacy);
+  assert.deepEqual(legacyContents.problems, []);
+  const legacyComponent = legacyContents.resources.find(resource => resource.id === 'corner_badge');
+  assert.ok(legacyComponent?.kind === 'blueprint' && legacyComponent.graph.componentDefinition);
+  assert.deepEqual(developmentSettingsFromSource(legacy)?.selection.components, ['corner_badge']);
+  assert.deepEqual(developmentSettingsFromSource(legacy)?.selection.blueprints, []);
+  assert.equal(legacy.manifest.provides[0].kind, 'blueprint');
 });
 
 test('a package made from a work holds the chosen page, what it uses, and nothing else of the work', () => {
@@ -166,11 +191,16 @@ test('a whole interface made in the editor becomes one package, is adopted page 
   const built = buildExtension(template, { pages: pages.map(page => page.slot), blueprints: graphs.map(graph => graph.id) }, about, files);
   assert.deepEqual(built.problems, []);
   const offered = built.manifest!.provides.filter(item => item.kind === 'page');
+  const providedBlueprints = built.manifest!.provides.filter(item => item.kind === 'blueprint');
+  const packageGraphs = projectGraphs(built.project!);
+  assert.deepEqual(providedBlueprints.map(item => item.id).sort(), graphs.map(graph => graph.id).sort(), 'the manifest lists every selected standalone blueprint');
+  assert.ok(providedBlueprints.every(item => packageGraphs.some(graph => graph.id === item.id)), 'every provided blueprint exists in the built package');
   assert.equal(offered.length, pages.length);
   assert.ok(built.project!.assets.length > 100 && built.project!.assets.length < template.assets.length, 'only what the pages and blueprints use comes along');
   assert.deepEqual([built.project!.nodes.length, built.project!.characters.length], [3, 0], 'the story stays behind');
 
   const empty = createProject('别人的作品');
+  const originalGraphs = structuredClone(projectGraphs(empty));
   empty.variables = [{ id: 'mine', name: '我的参数', type: 'number', initial: 0, persistent: false }];
   const source = { manifest: { ...built.manifest!, project: sha256('x') }, project: built.project! };
   let work = expectCandidate(install(empty, source, { bindings: Object.fromEntries(built.manifest!.bindings.map(binding => [binding.id, 'mine'])) }));
@@ -183,7 +213,36 @@ test('a whole interface made in the editor becomes one package, is adopted page 
     assert.deepEqual(plain(visiblePage(work, 'base', page.slot).components, given), plain(visiblePage(template, template.ui.activeInstanceId ?? 'base', page.slot).components), page.name);
   }
   assert.ok(work.assets.every(asset => assetFiles(asset).every(file => file.startsWith('vns-extension-media/'))));
-  assert.equal(projectGraphs(work).length, graphs.length);
+  const installed = work.extensions!.installed.find(item => item.id === about.id)!;
+  const importedGraphIds = packageGraphs.map(sourceGraph => {
+    const pageId = offered.find(item => item.kind === 'page' && `ui:${item.slot}` === sourceGraph.uiPageId)?.id;
+    const mapKey = pageId ? `${pageId}/graph/${sourceGraph.id}` : sourceGraph.id;
+    const targetId = installed.idMap[mapKey];
+    assert.ok(targetId, `package graph ${sourceGraph.id} has an installed identity mapping at ${mapKey}`);
+    const live = projectGraphs(work).find(graph => graph.id === targetId);
+    assert.ok(live, `package graph ${sourceGraph.id} is present in the adopting work`);
+    const resourceRecord = installed.resources.find(resource => pageId
+      ? resource.kind === 'page' && resource.id === pageId
+      : resource.kind === 'blueprint' && resource.id === sourceGraph.id && resource.projectId === targetId);
+    const recorded = resourceRecord?.kind === 'page'
+      ? resourceRecord.baseline.logic?.graphs.find(graph => graph.id === targetId)
+      : resourceRecord?.kind === 'blueprint' ? resourceRecord.baseline : undefined;
+    assert.ok(recorded, `package graph ${sourceGraph.id} is preserved in its installed resource record`);
+    assert.deepEqual(live.nodes.map(node => [node.type, node.name]), sourceGraph.nodes.map(node => [node.type, node.name]), sourceGraph.name);
+    const withoutScheme = (graph: NonNullable<typeof live>) => {
+      const copy = structuredClone(graph);
+      copy.name = '';
+      delete copy.uiInstanceId;
+      for (const node of copy.nodes) delete node.properties.uiInstanceId;
+      return copy;
+    };
+    assert.deepEqual(withoutScheme(live), withoutScheme(recorded), `${sourceGraph.name} matches its installed graph record, including pins, node properties, and links`);
+    return targetId;
+  });
+  const originalGraphIds = originalGraphs.map(graph => graph.id);
+  for (const original of originalGraphs) assert.deepEqual(projectGraphs(work).find(graph => graph.id === original.id), original, `the adopting work keeps its original graph ${original.name}`);
+  assert.equal(new Set(importedGraphIds).size, packageGraphs.length, 'every packaged graph has a distinct installed identity');
+  assert.deepEqual(projectGraphs(work).map(graph => graph.id).sort(), [...originalGraphIds, ...importedGraphIds].sort(), 'the installed graph set matches the original work plus every graph in the built package');
 
   for (const page of offered) work = restore(work, about.id, page.id);
   const removed = expectCandidate(planExtension(work, { kind: 'remove', packageId: about.id }));

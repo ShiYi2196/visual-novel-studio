@@ -5,6 +5,7 @@ import { gameFlowPhaseNames } from './game-flow-schema';
 import { gameFlowTransitionSupport } from './game-flow-transitions';
 import { declaredUiComponents, type BlueprintPin, type BlueprintValue, type Diagnostic, type Project, type TextPresentation } from './model';
 import { projectGraphs } from './project-resources';
+import { projectStageObjects } from './stage-object-projection';
 import { builtinTextPresets } from './text-presentation';
 import { uiPage } from './ui-pages';
 import { uiPageInterface, uiPageInterfaceKnown, uiPageParameterDefault } from './ui-page-interface';
@@ -65,6 +66,7 @@ function gameFlowReferenceDiagnostics(project: Project): AiProjectDiagnostic[] {
   const resources = {
     asset: new Set(project.assets.map(item => item.id)), scene: new Set(project.scenes.map(item => item.id)),
     character: new Set(project.characters.map(item => item.id)), component: new Set(declaredUiComponents(project).map(item => item.id)),
+    stageObject: new Set(projectStageObjects(project).map(item => item.id)),
   };
   const valueValid = (pin: BlueprintPin, value: unknown) => {
     if (value === undefined) return !pin.required;
@@ -72,7 +74,7 @@ function gameFlowReferenceDiagnostics(project: Project): AiProjectDiagnostic[] {
     if (pin.dataType === 'uiTransform') return isUiTransform(value);
     if (pin.dataType === 'number') return typeof value === 'number' && Number.isFinite(value);
     if (pin.dataType === 'string' || pin.dataType === 'boolean') return typeof value === pin.dataType;
-    if (pin.dataType === 'exec' || typeof value !== 'string') return false;
+    if (pin.dataType === 'exec' || pin.dataType === 'list' || typeof value !== 'string') return false;
     if (value === '') return !pin.required;
     if (pin.dataType === 'ui') return Object.hasOwn(blueprintScreens, value) || !!uiPage(project, value);
     return resources[pin.dataType].has(value);

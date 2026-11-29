@@ -18,6 +18,7 @@ import { isUiPageMedia } from './ui-page-media';
 import { uiPageMediaChangeProblems, uiPageMediaPlacementProblems } from './ui-page-media-transfer';
 import { componentShape, projectIdentities, referenceContext, rewriteReferences } from './project-references';
 import { uiTransformInputProblem } from './ui-confirmation-validation';
+import { uiBehaviorReferencesComponents, visitUiBehaviorComponentReferences } from './component-v2-references';
 
 export interface UiSelectionClipboard {
   projectId: string; pageId: string; instanceId?: string; cut: boolean; roots: string[];
@@ -26,12 +27,11 @@ export interface UiSelectionClipboard {
 }
 
 function referencingBehavior(component: UiComponent, ids: ReadonlySet<string>) {
-  return component.scriptBehaviors?.find(behavior => !!behavior.sourceId && ids.has(behavior.sourceId)
-    || Object.values(behavior.inputs).some(input => input.source === 'component' && ids.has(input.componentId)));
+  return component.scriptBehaviors?.find(behavior => uiBehaviorReferencesComponents(behavior, ids));
 }
 
 function behaviorLocation(component: UiComponent, behavior: UiScriptBehavior): string {
-  return `“${componentName(component)}”的${behavior.definition ? '行为组件' : '文本行为'}`;
+  return `“${componentName(component)}”的${behavior.definition || behavior.builtin ? '组件' : '旧版脚本挂载'}`;
 }
 
 function indicatorUses(component: UiComponent, ids: ReadonlySet<string>): boolean {
@@ -107,6 +107,10 @@ export function requireMovableUiSelection(project: Project, clipboard: UiSelecti
     if (indicatorUses(component, ids)) throw new Error(`对白继续提示“${componentName(component)}”还在使用所选文字组件。请一并选择提示所属对象再剪切，或先解除提示目标。`);
     const behavior = referencingBehavior(component, ids);
     if (behavior) throw new Error(`${behaviorLocation(component, behavior)}还在使用所选控件。请一并选择后再剪切，或先调整该处引用。`);
+  }
+  for (const minigame of project.minigames) for (const object of minigame.stageObjects ?? []) {
+    const behavior = object.components.find(behavior => uiBehaviorReferencesComponents(behavior, ids));
+    if (behavior) throw new Error(`小游戏“${minigame.name}”的舞台组件${behavior.name ? `“${behavior.name}”` : ''}还在使用所选控件。请先调整该处引用，或使用复制。`);
   }
   if (source.instanceId && project.ui.instances?.some(instance => instance.id !== source.instanceId && (instance.components.some(c => ids.has(c.id) || !!c.parentId && ids.has(c.parentId) || !!c.objectId && ids.has(c.objectId) || c.controller?.routes.some(route => ids.has(route.targetId)) || indicatorUses(c, ids) || referencingBehavior(c, ids)) || instance.hiddenComponentIds?.some(id => ids.has(id))))) throw new Error('其他界面方案修改或引用了这个控件或其子对象。请使用复制，或先整理相关方案。');
   const fragments = new Map(clipboard.events.map(graph => [graph.id, new Set(graph.nodes.map(node => node.id))]));
@@ -187,19 +191,16 @@ export function pasteUiSelection(project: Project, source: UiSelectionClipboard,
     for (const graph of Object.values(c.events ?? {})) if (graph) callbacks.add(graph);
     for (const behavior of c.scriptBehaviors ?? []) {
       const definition = behavior.definition ? definitions.get(behavior.graphId) : undefined;
-      if (!behavior.definition || definition) callbacks.add(behavior.graphId);
+      if (behavior.graphId && (!behavior.definition || definition)) callbacks.add(behavior.graphId);
       if (otherPage && Object.values(definition?.routes ?? {}).some(route => (route.kind === 'pageInput' || route.kind === 'pageOutput') && route.pageId !== pageId)) {
         throw new Error(`${behaviorLocation(c, behavior)}依赖原页面的输入或返回值，不能跨页面粘贴。请先调整定义中的联动。`);
       }
       if (!cut) behavior.id = makeId('behavior');
-      if (behavior.sourceId) {
-        if (!componentIds.has(behavior.sourceId) && (!samePlace || !targets.has(behavior.sourceId))) throw new Error(`${behaviorLocation(c, behavior)}还引用原页面的触发来源。请把来源一并选择后再粘贴。`);
-        behavior.sourceId = componentIds.get(behavior.sourceId) ?? behavior.sourceId;
-      }
-      for (const input of Object.values(behavior.inputs)) if (input.source === 'component') {
-        if (!componentIds.has(input.componentId) && (!targets.has(input.componentId) || behavior.definition && !samePlace)) throw new Error(`${behaviorLocation(c, behavior)}还引用原页面的其他控件。请把目标控件一并选择后再粘贴。`);
-        input.componentId = componentIds.get(input.componentId) ?? input.componentId;
-      }
+      visitUiBehaviorComponentReferences(behavior, (id, source, replace) => {
+        if (!componentIds.has(id) && (!targets.has(id) || (source || behavior.definition) && !samePlace)) throw new Error(`${behaviorLocation(c, behavior)}还引用原页面的${source ? '触发来源' : '其他控件'}。请把目标一并选择后再粘贴。`);
+        replace(componentIds.get(id) ?? id);
+      });
+      for (const input of Object.values(behavior.inputs)) if (input.source === 'pageInput' && input.pageId !== pageId) throw new Error(`${behaviorLocation(c, behavior)}依赖原页面的输入，不能跨页面粘贴。请先调整字段来源。`);
     }
     const rootIndex = rootOrder.get(c.id);
     if (!cut) {

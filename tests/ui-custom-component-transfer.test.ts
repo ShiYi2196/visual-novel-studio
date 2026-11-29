@@ -55,7 +55,7 @@ test('deleting, hiding and cross-page cutting a remaining custom component trigg
   project.ui.instances = [{ id: 'other', name: '继承方案', components: [] }];
   const before = structuredClone(project);
   assert.throws(() => removeUiObject(project, trigger.id), /自定义组件/);
-  assert.throws(() => pasteUiSelection(project, captureUiSelection(project, 'ui:main', [trigger.id], { cut: true }), 'ui:pause'), /行为组件/);
+  assert.throws(() => pasteUiSelection(project, captureUiSelection(project, 'ui:main', [trigger.id], { cut: true }), 'ui:pause'), /装载对象.*的组件还在使用所选控件/);
   assert.deepEqual(project, before);
   project.ui.activeInstanceId = 'other';
   assert.throws(() => hideInheritedUiObject(project, trigger.id), /自定义组件.*触发来源/);

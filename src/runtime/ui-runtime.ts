@@ -38,6 +38,7 @@ export function uiSkinData(project: Project, source?: UiSkin) {
 /** A native Ren'Py button with an actual held mouse state and release cancellation. */
 export function createUiRuntime(project: Project, detachedMaster = false): string {
   project = { ...project, ui: effectiveUiTheme(project.ui) };
+  const stageObjects = project.minigames.some(game => game.stageObjects?.length);
   const pages = Object.fromEntries([...new Set([...Object.keys(project.ui.pages ?? {}), 'history'])].map(page => [page, {
     ...project.ui.pages?.[page as UiComponent['page']],
     backgroundOpacity: uiPageBackgroundOpacity(project.ui, page as UiComponent['page']),
@@ -920,7 +921,10 @@ ${createUiPageMediaRuntime(project)}
             return vn_minigame_finished
         page_id = vn_minigames.get((vn_minigame_context or {}).get("minigameId"), {}).get("uiPageId")
         record = vn_ui_interface_for_close(page_id) if page_id else None
-        context = dict(vn_minigame_context or {})
+        completion = vn_ui_interface_completion(page_id, result, "cancelled" if result == "cancel" else "completed", record=record) if record else None
+        if record and "vn_component_end_page" in globals():
+            completion = vn_component_end_page(record, completion)
+${stageObjects ? '        vn_stage_object_restore()\n' : ''}        context = dict(vn_minigame_context or {})
         context["result"] = result
         vn_minigame_context = context
         vn_minigame_finished = result
@@ -928,7 +932,7 @@ ${createUiPageMediaRuntime(project)}
         if page_id:
             vn_ui_page_release(page_id)
         if record:
-            vn_ui_interface_end(record, vn_ui_interface_completion(page_id, result, "cancelled" if result == "cancel" else "completed", record=record))
+            vn_ui_interface_end(record, completion)
         vn_bp_prune_task_resources()
         renpy.retain_after_load()
         renpy.restart_interaction()
@@ -943,8 +947,12 @@ ${createUiPageMediaRuntime(project)}
 
     def vn_minigame_close():
         global vn_minigame_context, vn_minigame_finished
-        page_id = vn_minigames.get((vn_minigame_context or {}).get("minigameId"), {}).get("uiPageId")
-        vn_minigame_context = {}
+        context = vn_minigame_context or {}
+        page_id = vn_minigames.get(context.get("minigameId"), {}).get("uiPageId")
+        record = vn_ui_interface_records.get(("legacy", page_id, context.get("minigameId"), context.get("runKey"), context.get("token")))
+        if record:
+            vn_ui_interface_end(record, vn_ui_interface_completion(page_id, "", "navigated", record=record))
+${stageObjects ? '        vn_stage_object_restore()\n' : ''}        vn_minigame_context = {}
         vn_minigame_finished = None
         if page_id:
             vn_ui_page_release(page_id)

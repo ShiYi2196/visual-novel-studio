@@ -1904,7 +1904,7 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
       setUiPrefabFocus(previous => ({ id: item.id, request: (previous?.request ?? 0) + 1 })); return;
     }
     if (item.kind === 'timeline') { openPerformance({ nodeId: '', graphId: item.id, editorMode: 'timeline' }); return; }
-    if (item.kind === 'blueprint') { const graph = projectGraphs(project).find(graph => graph.id === item.id); if (graph?.kind === 'effect') openPerformance({ nodeId: '', graphId: item.id }); else openBlueprint(item.id); return; }
+    if (item.kind === 'blueprint' || item.kind === 'component') { const graph = projectGraphs(project).find(graph => graph.id === item.id); if (graph?.kind === 'effect') openPerformance({ nodeId: '', graphId: item.id }); else openBlueprint(item.id); return; }
     if (!leaveUi(() => openContent(item))) return;
     if (item.kind === 'scene') { if (!synchronizeText()) return; selectScene(item.id); setStoryFlowFocus(previous => ({ sceneId: item.id, request: (previous?.request ?? 0) + 1 })); setView('storyFlow'); return; }
     setInspectorVisible(true); setSettings(false);

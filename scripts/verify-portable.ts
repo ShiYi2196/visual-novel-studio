@@ -69,7 +69,7 @@ try {
   await expect(page.locator('.dirty-dot')).toHaveCount(0);
   await page.getByRole('button', { name: '作品设置', exact: true }).click();
   await page.getByRole('button', { name: '编辑器外观', exact: true }).click();
-  await page.getByRole('button', { name: /^亮白/ }).click();
+  await page.getByRole('button', { name: /^浅色/ }).click();
   await page.getByRole('button', { name: '关闭作品设置', exact: true }).click();
   await page.screenshot({ path: path.join(output, 'portable-editor.png') });
   checks.push('便携 ZIP 在源码目录外全部解压；仅系统 PATH、没有 user-data-dir 参数即可启动，新建模板并保存章节修改。');
@@ -83,7 +83,7 @@ try {
   await expect(page.locator('.project-title strong')).toHaveText(original.name);
   await expect(page.locator('html')).toHaveAttribute('data-editor-theme', 'codexLight');
   await expect(page.getByLabel('中文文本剧本', { exact: true })).toHaveValue(new RegExp(marker));
-  checks.push('关闭后移动整个便携文件夹，再次启动恢复最近工程、章节、文本模式和亮白配色；数据始终在程序旁的 data。');
+  checks.push('关闭后移动整个便携文件夹，再次启动恢复最近工程、章节、文本模式和浅色配色；数据始终在程序旁的 data。');
 
   phase = 'one-click export';
   await page.locator('.export-button').click();

@@ -212,12 +212,16 @@ export const uiPageRuntime = `
             vn_ui_video_release(component_id)
             vn_ui_spine_release(component_id)
 
-    def vn_ui_page_cleanup(page_id, token=None):
+    def vn_ui_page_cleanup(page_id, token=None, notify=True):
         # An older caller may return after a new instance of the same page opens.
         if token is not None:
             vn_ui_page_completions.pop(token, None)
         if token is not None and token != vn_ui_page_token(page_id):
             return
+        key = ("page", page_id, vn_ui_page_token(page_id))
+        record = vn_ui_interface_records.get(key)
+        if record is not None:
+            vn_ui_interface_end(record, vn_ui_interface_completion(page_id, "", "navigated", record=record), notify)
         vn_ui_page_release(page_id)
         vn_ui_open_pages.pop(page_id, None)
         vn_ui_page_sessions.pop(page_id, None)
@@ -252,6 +256,8 @@ export const uiPageRuntime = `
             if vn_ui_page_sessions.get(child, {}).get("parent") == page_id:
                 vn_ui_close_page(child, "", "parentClosed")
         session = vn_ui_page_sessions[page_id]
+        if "vn_component_end_page" in globals():
+            completion = vn_component_end_page(record, completion)
         mode = vn_ui_open_pages.pop(page_id)
         vn_ui_page_results[page_id] = str(result)
         if mode == "waiting":
@@ -334,7 +340,7 @@ export const uiPageRuntime = `
         for page_id in list(vn_ui_page_sessions):
             session = vn_ui_page_sessions[page_id]
             if page_id not in vn_custom_pages or vn_ui_open_pages.get(page_id) == "waiting" and session.get("depth", 1) > len(renpy.game.contexts):
-                vn_ui_page_cleanup(page_id)
+                vn_ui_page_cleanup(page_id, notify=False)
         vn_ui_cancel_pointer()
         vn_bp_prune_task_resources()
 

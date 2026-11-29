@@ -5,9 +5,12 @@ import { pythonLiteral } from './screens';
 import { defaultPortraitFraming, portraitGeometry } from '../core/portrait';
 import { characterDisplayPresets } from '../core/character-presets';
 import { pythonBlockLiteral } from './literals';
+import { projectGraphs } from '../core/project-resources';
+import { componentDefinitionV2 } from '../core/component-v2-contract';
 
 /** Runtime lookups let typed resource pins use values supplied by a user node. */
 export function createBlueprintRuntime(project: Project): string {
+  const hasV2Components = projectGraphs(project).some(graph => componentDefinitionV2(graph));
   const assets = Object.fromEntries(project.assets.map(asset => [asset.id, { kind: asset.kind, path: asset.path.replaceAll('\\', '/'), ...portraitGeometry(asset, project.width, project.height) }]));
   const characters = Object.fromEntries(project.characters.map(character => {
     const effective = effectiveCharacter(project, character.id)!;
@@ -274,7 +277,7 @@ init python:
 
     def vn_bp_character_label(character_id):
         blueprint = vn_bp_characters.get(character_id, {}).get("blueprint")
-        return "vn_blueprint_" + blueprint if blueprint else None
+        return "vn_blueprint_" + ${hasV2Components ? 'vn_component_guard_function(blueprint)' : 'blueprint'} if blueprint else None
 
     def vn_bp_scene_label(scene_id):
         if scene_id not in vn_bp_scenes:

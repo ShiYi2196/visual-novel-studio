@@ -17,9 +17,9 @@ import { fitBlueprintCanvas, setBlueprintOption } from './lib/blueprint-canvas';
 
 // Pending desktop acceptance. Run only after all product changes and the unified
 // build are complete. This script never opens an author project or old artifacts.
-if (process.env.VNS_INSTALLED_EXE) throw new Error('事件图左栏验收只允许隔离的源码构建版。');
+if (process.env.VNS_INSTALLED_EXE) throw new Error('事件图布局验收只允许隔离的源码构建版。');
 const root = path.resolve('.');
-const artifactRoot = path.resolve(process.env.VNS_ARTIFACT_ROOT ?? 'artifacts/event-graph-left-sidebar-2026-11-12');
+const artifactRoot = path.resolve(process.env.VNS_ARTIFACT_ROOT ?? 'artifacts/component-editor-2026-11-29/event-graph');
 const relativeOutput = path.relative(root, artifactRoot);
 assert.ok(relativeOutput && relativeOutput !== '..' && !relativeOutput.startsWith('..' + path.sep) && !path.isAbsolute(relativeOutput), '验收输出必须在当前 editor 工作区内。');
 const output = path.join(artifactRoot, 'sidebar-' + new Date().toISOString().replaceAll(':', '-') + '-' + randomUUID().slice(0, 8));
@@ -86,8 +86,8 @@ const report: Record<string, unknown> = {
 };
 const button = (name: string) => page!.getByRole('button', { name, exact: true });
 const workspace = () => page!.locator('.ui-event-workspace:visible');
-const sidebar = () => workspace().locator('.ui-event-sidebar:visible');
-const directory = () => sidebar().locator('.ui-event-directory-scroll');
+const sidebar = () => workspace().locator('.ui-event-details:visible');
+const directory = () => workspace().locator('.ui-event-directory-scroll');
 const detailScroll = () => sidebar().locator('.ui-event-detail-scroll');
 // React Activity retains previously visited form drafts; only visible details
 // represent current authoring entry points and should participate in UI queries.
@@ -98,8 +98,8 @@ const pageParameters = () => library().getByRole('region', { name: '页面输入
 const pageDirection = (direction: 'inputs' | 'outputs') => pageParameters().locator(`[data-page-parameter-direction="${direction}"]`);
 const search = () => library().getByRole('textbox', { name: '搜索我的界面', exact: true });
 const card = (id: string) => page!.locator(`.react-flow__node[data-id="${id}"]`);
-const widthSeparator = () => workspace().getByRole('separator', { name: '调整事件图左栏宽度', exact: true });
-const heightSeparator = () => workspace().getByRole('separator', { name: '调整目录与详情高度', exact: true });
+const widthSeparator = () => workspace().getByRole('separator', { name: '调整事件图属性栏宽度', exact: true });
+const directorySeparator = () => workspace().getByRole('separator', { name: '调整事件图目录宽度', exact: true });
 const read = async () => projectSchema.parse(JSON.parse(await fs.readFile(projectFile, 'utf8')));
 const graph = (project: Project, graphId = ids.graph) => { const found = project.blueprints.find(item => item.id === graphId); assert.ok(found, '缺少蓝图：' + graphId); return found; };
 const hash = (value: Buffer) => createHash('sha256').update(value).digest('hex');
@@ -153,8 +153,7 @@ async function openPage(pageId = ids.page, expand = true) {
   await page!.getByLabel('界面编辑模式', { exact: true }).getByRole('button', { name: '事件图', exact: true }).click();
   await page!.getByRole('combobox', { name: '事件图页面', exact: true }).selectOption(pageId);
   await expect(workspace()).toHaveCount(1);
-  if (expand && await button('展开事件图左栏').isVisible()) await button('展开事件图左栏').click();
-  if (expand && await sidebar().locator('.ui-event-directory-toggle').getAttribute('aria-expanded') === 'false') await sidebar().locator('.ui-event-directory-toggle').click();
+  for (const name of ['展开事件图目录', '展开事件图属性栏']) if (expand && await button(name).isVisible()) await button(name).click();
   await settle();
 }
 async function chooseGraph(graphId = ids.graph) {
@@ -209,16 +208,15 @@ async function assertCanvasSame(before: Awaited<ReturnType<typeof canvasState>>)
   catch (error) { report.canvasMismatch = { before, current }; throw error; }
 }
 async function assertLayout(description: string) {
-  await expect(sidebar()).toHaveCount(1); await expect(workspace().locator('[data-dock-slot="right"], [data-dock-slot="bottom"]')).toHaveCount(0);
+  await expect(sidebar()).toHaveCount(1);
   await expect(workspace().locator('.blueprint-property-tabs:visible')).toHaveCount(0);
   await expect(workspace().locator('.ui-event-canvas .ui-parameter-bindings:visible')).toHaveCount(0);
   const layout = await workspace().evaluate(element => {
-    const side = element.querySelector('.ui-event-sidebar')!, canvas = element.querySelector('.ui-event-canvas')!;
-    const a = side.getBoundingClientRect(), b = canvas.getBoundingClientRect();
-    return { sidebar: a.toJSON(), canvas: b.toJSON(), width: element.clientWidth, scrollWidth: element.scrollWidth, sideWidth: side.clientWidth, sideScrollWidth: side.scrollWidth, overlay: element.getAttribute('data-sidebar-overlay') };
+    const side = element.querySelector('.ui-event-details')!, canvas = element.querySelector('.ui-event-canvas')!, directory = element.querySelector('.ui-event-directory')!;
+    return { sidebar: side.getBoundingClientRect().toJSON(), canvas: canvas.getBoundingClientRect().toJSON(), directory: directory.getBoundingClientRect().toJSON(), width: element.clientWidth, scrollWidth: element.scrollWidth, sideWidth: side.clientWidth, sideScrollWidth: side.scrollWidth, overlay: element.getAttribute('data-overlay-panel') };
   });
   assert.ok(layout.scrollWidth <= layout.width + 1, description + ': 工作区横向溢出'); assert.ok(layout.sideScrollWidth <= layout.sideWidth + 1, description + ': 左栏横向溢出');
-  if (layout.overlay !== 'true') { assert.ok(layout.sidebar.right <= layout.canvas.left + 2, description + ': 左栏必须在画布左边'); assert.ok(Math.abs(layout.sidebar.top - layout.canvas.top) <= 2 && Math.abs(layout.sidebar.bottom - layout.canvas.bottom) <= 2, description + ': 画布应使用左栏以外的完整高度'); }
+  if (!layout.overlay) { assert.ok(layout.directory.right <= layout.canvas.left + 2 && layout.canvas.right <= layout.sidebar.left + 2, description + ': 目录在左、属性在右'); assert.ok(Math.abs(layout.sidebar.top - layout.canvas.top) <= 2 && Math.abs(layout.sidebar.bottom - layout.canvas.bottom) <= 2, description + ': 属性与画布等高'); }
   const content = await detailScroll().evaluate(element => ({ width: element.clientWidth, scrollWidth: element.scrollWidth }));
   assert.ok(content.scrollWidth <= content.width + 1, description + ': 详情横向溢出');
   (evidence.layouts as unknown[]).push({ description, ...layout, detail: content });
@@ -272,8 +270,8 @@ try {
   report.fingerprintsBefore = await fingerprints();
   await fs.mkdir(fixtureDirectory); temporaryNames.push('fixture'); await fs.mkdir(profile); temporaryNames.push('profile');
   await saveProject(projectFile, initial); await launch(); await openPage(); await chooseGraph();
-  await check('单一左栏使用唯一详情，右栏与底部绑定不再占用画布', async () => {
-    await graphSettings(); await assertLayout('1600px 初始布局'); await expect(widthSeparator()).toHaveAttribute('aria-valuenow', '340'); await expect(heightSeparator()).toHaveAttribute('aria-valuenow', '32');
+  await check('目录、画布与唯一属性面板各占一栏，底部不再重复显示绑定', async () => {
+    await graphSettings(); await assertLayout('1600px 初始布局'); await expect(widthSeparator()).toHaveAttribute('aria-valuenow', '340'); await expect(directorySeparator()).toHaveAttribute('aria-valuenow', '224');
     await expect(detail().getByRole('region', { name: '调用输入', exact: true })).toBeVisible(); await expect(detail().getByRole('region', { name: '调用输出', exact: true })).toBeVisible();
     await expect(pageParameters()).toHaveCount(1); await expect(variables()).toHaveCount(1); await screenshot('01-single-sidebar');
     await saveUi();
@@ -311,8 +309,8 @@ try {
     const form = detail().getByRole('form', { name: '创建状态变量', exact: true }); const name = form.getByRole('textbox', { name: '变量名称', exact: true });
     await expect(name).toBeFocused(); await expect(form.getByRole('button', { name: '创建变量', exact: true })).toBeDisabled(); await name.fill('尚未创建的变量草稿');
     await search().fill('不存在'); await expect(name).toHaveValue('尚未创建的变量草稿'); await search().fill('');
-    await button('收起事件图左栏').click(); await expect(sidebar()).toHaveCount(0); await expect(button('展开事件图左栏')).toBeFocused();
-    await button('展开事件图左栏').click(); await expect(name).toHaveValue('尚未创建的变量草稿'); await expectDetail('variable', `variable:page:${ids.page}:new`);
+    await button('收起事件图属性栏').click(); await expect(sidebar()).toHaveCount(0); await expect(button('展开事件图属性栏')).toBeFocused();
+    await button('展开事件图属性栏').click(); await expect(name).toHaveValue('尚未创建的变量草稿'); await expectDetail('variable', `variable:page:${ids.page}:new`);
     await form.getByRole('button', { name: '取消', exact: true }).click(); await expectDetail('variable', previous!);
     await expect(sidebar().getByRole('form', { name: '创建状态变量', exact: true })).toHaveCount(0); await assertBrowsingOnly(bytes);
   });
@@ -391,7 +389,7 @@ try {
   await check('目录与长详情独立滚动，画布不变且详情滚动按对象恢复', async () => {
     const bytes = await fs.readFile(projectFile, 'utf8'); await graphSettings();
     const graphOptions = detail().locator('.blueprint-graph-settings'); await graphOptions.locator(':scope > summary').click();
-    await heightSeparator().focus(); await heightSeparator().press('End'); await expect(heightSeparator()).toHaveAttribute('aria-valuenow', '70');
+    await widthSeparator().press('Home'); await expect(widthSeparator()).toHaveAttribute('aria-valuenow', '199');
     await expect.poll(() => directory().evaluate(element => element.scrollHeight - element.clientHeight)).toBeGreaterThan(100);
     await expect.poll(() => detailScroll().evaluate(element => element.scrollHeight - element.clientHeight)).toBeGreaterThan(100);
     const beforeCanvas = await canvasState(), initialDetail = await detailScroll().evaluate(element => element.scrollTop);
@@ -402,26 +400,30 @@ try {
     const graphScroll = await detailScroll().evaluate(element => element.scrollTop); await selectComponent(); await graphSettings();
     await expect.poll(() => detailScroll().evaluate(element => Math.round(element.scrollTop))).toBe(Math.round(graphScroll));
     (evidence.scrolls as unknown[]).push({ directoryTop, graphScroll, canvas: beforeCanvas }); await screenshot('05-independent-scroll');
-    await button('恢复默认事件图布局').click(); await expect(heightSeparator()).toHaveAttribute('aria-valuenow', '32'); await assertBrowsingOnly(bytes);
+    await button('恢复默认事件图布局').click(); await expect(directorySeparator()).toHaveAttribute('aria-valuenow', '224'); await assertBrowsingOnly(bytes);
   });
   await check('两个分隔条可真实拖动，键盘与折叠恢复只改变布局', async () => {
-    const bytes = await fs.readFile(projectFile, 'utf8'); await graphSettings(); await dragDivider(widthSeparator(), 76, 0);
+    const bytes = await fs.readFile(projectFile, 'utf8'); await graphSettings(); await dragDivider(widthSeparator(), -76, 0);
     await expect.poll(async () => Number(await widthSeparator().getAttribute('aria-valuenow'))).toBeGreaterThan(390);
-    const width = Number(await widthSeparator().getAttribute('aria-valuenow')); await widthSeparator().focus(); await widthSeparator().press('ArrowLeft'); await expect(widthSeparator()).toHaveAttribute('aria-valuenow', String(width - 8));
-    await dragDivider(heightSeparator(), 0, 90); await expect.poll(async () => Number(await heightSeparator().getAttribute('aria-valuenow'))).toBeGreaterThan(38);
-    const directoryToggle = sidebar().locator('.ui-event-directory-toggle'), key = await detail().getAttribute('data-detail-id');
-    await directoryToggle.click(); await expect(directoryToggle).toHaveAttribute('aria-expanded', 'false'); await expect(directory()).toBeHidden(); await expectDetail('graph', key!); await expect(heightSeparator()).toBeHidden();
-    await directoryToggle.click(); await expect(directoryToggle).toHaveAttribute('aria-expanded', 'true'); await expect(directory()).toBeVisible();
+    const width = Number(await widthSeparator().getAttribute('aria-valuenow')); await widthSeparator().focus(); await widthSeparator().press('ArrowRight'); await expect(widthSeparator()).toHaveAttribute('aria-valuenow', String(width - 8));
+    await dragDivider(directorySeparator(), 50, 0); await expect(directorySeparator()).toHaveAttribute('aria-valuenow', '274');
+    const divider = (await directorySeparator().boundingBox())!;
+    await page!.mouse.move(divider.x + 2, divider.y + 70); await page!.mouse.down(); await page!.mouse.move(divider.x + 42, divider.y + 70);
+    await expect(directorySeparator()).toHaveAttribute('aria-valuenow', '314'); await page!.keyboard.press('Escape'); await page!.mouse.up();
+    await expect(directorySeparator()).toHaveAttribute('aria-valuenow', '274');
+    const key = await detail().getAttribute('data-detail-id');
+    await button('收起事件图目录').click(); await expect(directory()).toBeHidden(); await expectDetail('graph', key!); await expect(directorySeparator()).toBeHidden();
+    await button('展开事件图目录').click(); await expect(directory()).toBeVisible();
     const before = (await workspace().locator('.ui-event-canvas').boundingBox())!;
-    await button('收起事件图左栏').click(); await expect(sidebar()).toHaveCount(0); await expect.poll(async () => (await workspace().locator('.ui-event-canvas').boundingBox())!.width).toBeGreaterThan(before.width + 200);
-    await button('展开事件图左栏').click(); await expectDetail('graph', key!); await expect(widthSeparator()).toHaveAttribute('aria-valuenow', String(width - 8)); await assertLayout('拖动折叠恢复');
-    await button('恢复默认事件图布局').click(); await expect(widthSeparator()).toHaveAttribute('aria-valuenow', '340'); await expect(heightSeparator()).toHaveAttribute('aria-valuenow', '32'); await assertBrowsingOnly(bytes);
+    await button('收起事件图属性栏').click(); await expect(sidebar()).toHaveCount(0); await expect.poll(async () => (await workspace().locator('.ui-event-canvas').boundingBox())!.width).toBeGreaterThan(before.width + 200);
+    await button('展开事件图属性栏').click(); await expectDetail('graph', key!); await expect(widthSeparator()).toHaveAttribute('aria-valuenow', String(width - 8)); await assertLayout('拖动折叠恢复');
+    await button('恢复默认事件图布局').click(); await expect(widthSeparator()).toHaveAttribute('aria-valuenow', '340'); await expect(directorySeparator()).toHaveAttribute('aria-valuenow', '224'); await assertBrowsingOnly(bytes);
   });
-  await check('1024窄窗的暗亮主题与280px详情均可操作且无横向溢出', async () => {
-    await size(1024, 800); await widthSeparator().focus(); await widthSeparator().press('Home'); await expect(widthSeparator()).toHaveAttribute('aria-valuenow', '280');
-    for (const [name, id] of [['黑白', 'codexDark'], ['亮白', 'codexLight']] as const) {
+  await check('1024 窄窗双主题的 199px 属性栏可操作且无横向溢出', async () => {
+    await size(1024, 800); await widthSeparator().focus(); await widthSeparator().press('Home'); await expect(widthSeparator()).toHaveAttribute('aria-valuenow', '199');
+    for (const [name, id] of [['深色', 'codexDark'], ['浅色', 'codexLight']] as const) {
       await theme(name, id); await selectVariable('page'); await variables().getByRole('button', { name: '新建变量', exact: true }).click();
-      await expectDetail('variable', `variable:page:${ids.page}:new`); await assertLayout('1024px-280px-' + id);
+      await expectDetail('variable', `variable:page:${ids.page}:new`); await assertLayout('1024px-199px-' + id);
       const form = detail().getByRole('form', { name: '创建状态变量', exact: true }); await expect(form.getByRole('button', { name: '取消', exact: true })).toBeVisible(); await expect(form.getByRole('button', { name: '创建变量', exact: true })).toBeVisible();
       await screenshot('06-narrow-variable-' + id); await form.getByRole('button', { name: '取消', exact: true }).click();
       await selectPageParameter('inputs'); await assertLayout('1024px-page-input-' + id); await screenshot('07-narrow-page-input-' + id);
@@ -433,12 +435,12 @@ try {
     const name = detail().getByRole('textbox', { name: '变量名称', exact: true }); await name.fill('抽屉内的未创建变量');
     const window = await app!.browserWindow(page!); await window.evaluate(window => window.setMinimumSize(480, 540));
     try {
-      await size(600, 700); await expect(sidebar()).toHaveCount(0); await button('展开事件图左栏').click(); await expect(workspace()).toHaveAttribute('data-sidebar-overlay', 'true');
+      await size(600, 700); await expect(sidebar()).toHaveCount(0); await button('展开事件图属性栏').click(); await expect(workspace()).toHaveAttribute('data-overlay-panel', 'properties');
       await expect(name).toHaveValue('抽屉内的未创建变量'); await assertLayout('600px临时抽屉'); await screenshot('08-sidebar-drawer');
       // The form consumes its own Escape to cancel. Escape from the panel's
       // close control checks the outer drawer without changing that form.
-      await button('收起事件图左栏').focus(); await button('收起事件图左栏').press('Escape'); await expect(sidebar()).toHaveCount(0); await expect(button('展开事件图左栏')).toBeFocused();
-      await button('展开事件图左栏').click(); await expect(name).toHaveValue('抽屉内的未创建变量');
+      await sidebar().getByRole('button', { name: '收起事件图属性栏', exact: true }).press('Escape'); await expect(sidebar()).toHaveCount(0); await expect(button('展开事件图属性栏')).toBeFocused();
+      await button('展开事件图属性栏').click(); await expect(name).toHaveValue('抽屉内的未创建变量');
     } finally { await size(1600, 1000); await window.evaluate(window => window.setMinimumSize(1024, 680)); }
     await detail().getByRole('form', { name: '创建状态变量', exact: true }).getByRole('button', { name: '取消', exact: true }).click(); await button('恢复默认事件图布局').click();
   });
@@ -502,17 +504,16 @@ try {
   });
   await check('保存重开保留工程与折叠尺寸，布局浏览不改工程', async () => {
     await graphSettings(); await widthSeparator().focus(); await widthSeparator().press('Home');
-    for (let index = 0; index < 14; index++) await widthSeparator().press('ArrowRight');
-    await expect(widthSeparator()).toHaveAttribute('aria-valuenow', '392'); await heightSeparator().focus(); await heightSeparator().press('Home');
-    for (let index = 0; index < 15; index++) await heightSeparator().press('ArrowDown');
-    await expect(heightSeparator()).toHaveAttribute('aria-valuenow', '46'); await sidebar().locator('.ui-event-directory-toggle').click(); await button('收起事件图左栏').click();
-    await expect.poll(() => page!.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '{}'), eventLayoutKey)).toEqual({ sidebarWidth: 392, directoryRatio: 46, sidebarCollapsed: true, directoryCollapsed: true, eventSidebarVersion: 1 });
+    for (let index = 0; index < 14; index++) await widthSeparator().press('ArrowLeft');
+    await expect(widthSeparator()).toHaveAttribute('aria-valuenow', '311'); await directorySeparator().press('Home'); await directorySeparator().press('ArrowRight');
+    await expect(directorySeparator()).toHaveAttribute('aria-valuenow', '180'); await button('收起事件图目录').click(); await button('收起事件图属性栏').click();
+    await expect.poll(() => page!.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '{}'), eventLayoutKey)).toEqual({ directoryWidth: 180, propertiesWidth: 311, propertiesCollapsed: true, directoryCollapsed: true, eventSidebarVersion: 2 });
     const saved = await read(); await fs.copyFile(projectFile, path.join(output, 'saved-project.json')); await close(); await launch(); await openPage(ids.page, false);
-    await expect(sidebar()).toHaveCount(0); await button('展开事件图左栏').click(); await expect(sidebar().locator('.ui-event-directory-toggle')).toHaveAttribute('aria-expanded', 'false'); await expect(widthSeparator()).toHaveAttribute('aria-valuenow', '392');
-    await sidebar().locator('.ui-event-directory-toggle').click(); await expect(heightSeparator()).toHaveAttribute('aria-valuenow', '46'); await selectVariable('page'); await expect(detail().getByRole('spinbutton', { name: '状态初始值 同名状态', exact: true })).toHaveValue('17');
+    await expect(sidebar()).toHaveCount(0); await button('展开事件图属性栏').click(); await expect(directory()).toBeHidden(); await expect(widthSeparator()).toHaveAttribute('aria-valuenow', '311');
+    await button('展开事件图目录').click(); await expect(directorySeparator()).toHaveAttribute('aria-valuenow', '180'); await selectVariable('page'); await expect(detail().getByRole('spinbutton', { name: '状态初始值 同名状态', exact: true })).toHaveValue('17');
     await selectVariable('call'); await expect(detail().getByRole('textbox', { name: '状态初始值 同名状态', exact: true })).toHaveValue('本次调用初始文字'); assert.deepEqual(await read(), saved); await screenshot('12-saved-and-reopened');
   });
-  await check('旧四槽偏好迁移为403px单栏，设计与时间轴偏好保持原样', async () => {
+  await check('旧四槽偏好分别迁移为目录与属性宽度，设计与时间轴偏好保持原样', async () => {
     const bytes = await fs.readFile(projectFile, 'utf8');
     const old = { left: 20, right: 28, top: 51, panels: { left: 'hierarchy', top: 'settings', bottom: 'canvas', right: 'inspector' } };
     const untouched = {
@@ -521,8 +522,8 @@ try {
     };
     await page!.evaluate(({ key, old, untouched }) => { for (const [name, value] of Object.entries(untouched)) localStorage.setItem(name, value); localStorage.setItem(key, JSON.stringify(old)); }, { key: eventLayoutKey, old, untouched });
     await page!.reload(); await expect(page!.locator('.project-title strong')).toHaveText(initial.name, { timeout: 45000 }); await page!.evaluate('globalThis.__name = value => value'); await openPage(); await chooseGraph();
-    await expect(widthSeparator()).toHaveAttribute('aria-valuenow', '403'); await expect(heightSeparator()).toHaveAttribute('aria-valuenow', '32'); await expect(sidebar().locator('.ui-event-directory-toggle')).toHaveAttribute('aria-expanded', 'true');
-    const expected = { sidebarWidth: 403, directoryRatio: 32, sidebarCollapsed: false, directoryCollapsed: false, eventSidebarVersion: 1 };
+    await expect(widthSeparator()).toHaveAttribute('aria-valuenow', '403'); await expect(directorySeparator()).toHaveAttribute('aria-valuenow', '288');
+    const expected = { directoryWidth: 288, propertiesWidth: 403, propertiesCollapsed: false, directoryCollapsed: false, eventSidebarVersion: 2 };
     await expect.poll(() => page!.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '{}'), eventLayoutKey)).toEqual(expected);
     const preserved = await page!.evaluate(keys => Object.fromEntries(keys.map(key => [key, localStorage.getItem(key)])), Object.keys(untouched)); assert.deepEqual(preserved, untouched);
     (evidence.migrations as unknown[]).push({ old, migrated: expected, untouched: preserved }); await graphSettings(); await assertLayout('四槽偏好迁移'); await assertBrowsingOnly(bytes); await screenshot('13-legacy-layout-migrated');

@@ -12,20 +12,23 @@ import { blueprintInvocationDefaults } from './blueprint-invocation-runtime';
 import { variableReference } from './expressions';
 import { pythonLiteral as py, pythonBlockLiteral } from './literals';
 import { blueprintMusicChannel } from '../core/music-tracks';
+import { componentDefinitionV2 } from '../core/component-v2-contract';
 
 type Expression = (graph: BlueprintGraph, node: BlueprintNode, pin: string) => string | undefined;
 /** The normal compiler supplies its data resolver, so lazy logic and typed
  * numeric/reference reads cannot diverge in tasks. Only exec suspension differs. */
 export function createBlueprintAsyncProgram(project: Project, expression: Expression, registerMusicChannel = (channel: string) => channel): string {
   const graphs = projectGraphs(project), byId = new Map(graphs.map(graph => [graph.id, graph]));
+  const hasV2Components = graphs.some(graph => componentDefinitionV2(graph));
+  const componentFunction = (identity: unknown) => hasV2Components ? 'vn_component_guard_function(' + py(identity) + ')' : py(identity);
   const selected = new Set<string>(), metadata = new Set<string>();
   const include = (id: string) => { if (selected.has(id)) return; selected.add(id); metadata.add(id); for (const node of byId.get(id)?.nodes ?? []) if (isBlueprintModuleCall(node.type)) include(String(node.properties.graphId ?? '')); };
   for (const graph of graphs) for (const node of graph.nodes) { if (['throttle','startTask','debounce'].includes(node.type)) metadata.add(graph.id); if (isBlueprintTaskLaunch(node.type)) include(String(node.properties.graphId ?? '')); if (node.type === 'waitTask' && node.properties.graphId) metadata.add(String(node.properties.graphId)); }
-  const pins = (items: BlueprintPin[]) => Object.fromEntries(items.map(pin => [pin.id, { type: pin.dataType, default: pin.defaultValue, name: pin.name, required: pin.required }]));
+  const pins = (items: BlueprintPin[], graph?: BlueprintGraph) => Object.fromEntries(items.map(pin => [pin.id, { type: pin.dataType, default: graph && componentDefinitionV2(graph)?.fields?.[pin.id]?.defaultValue !== undefined ? componentDefinitionV2(graph)!.fields![pin.id].defaultValue : pin.defaultValue, name: pin.name, required: pin.required }]));
   const definitions = Object.fromEntries(graphs.filter(graph => metadata.has(graph.id)).map(graph => {
     const links: Record<string, Record<string, string[]>> = {};
     for (const link of graph.links) if (graph.nodes.find(node => node.id === link.fromNodeId)?.pins.some(pin => pin.id === link.fromPinId && pin.dataType === 'exec')) (links[link.fromNodeId] ??= {})[link.fromPinId] = [link.toNodeId, link.toPinId];
-    return [graph.id, { inputs: pins(graph.exposedInputs), outputs: pins(graph.exposedOutputs), defaults: blueprintInvocationDefaults(graph, byId), entry: graph.script ? '__script' : graph.nodes.find(node => node.type === 'event')?.id, links, problem: selected.has(graph.id) ? blueprintTaskProblems(project, graph.id).map(problem => problem.message).join(' / ') : '此模块未用作任务入口。' }];
+    return [graph.id, { inputs: pins(graph.exposedInputs, graph), outputs: pins(graph.exposedOutputs), defaults: blueprintInvocationDefaults(graph, byId), entry: graph.script ? '__script' : graph.nodes.find(node => node.type === 'event')?.id, links, problem: selected.has(graph.id) ? blueprintTaskProblems(project, graph.id).map(problem => problem.message).join(' / ') : '此模块未用作任务入口。' }];
   }));
   const lines = ['init python:', '    vn_bp_async_graphs = ' + pythonBlockLiteral(definitions, 1), '    vn_bp_async_steps = {}'];
   const emit = (line: string) => lines.push('        ' + line);
@@ -40,20 +43,23 @@ export function createBlueprintAsyncProgram(project: Project, expression: Expres
   for (const graph of graphs.filter(graph => selected.has(graph.id))) for (const node of graph.nodes.filter(node => node.pins.some(pin => pin.dataType === 'exec'))) {
     const name = 'vn_bp_async_node_' + graph.id + '_' + node.id;
     lines.push('    def ' + name + '(entry):');
-    for (const pin of graph.exposedInputs) emit('vn_bp_in_' + graph.id + '_' + pin.id + ' = vn_bp_frame.get("arguments", {}).get(' + py(pin.id) + ', ' + py(pin.defaultValue) + ')');
+    for (const pin of graph.exposedInputs) emit('vn_bp_in_' + graph.id + '_' + pin.id + ' = vn_bp_frame.get("arguments", {}).get(' + py(pin.id) + ', ' + py(componentDefinitionV2(graph)?.fields?.[pin.id]?.defaultValue ?? pin.defaultValue) + ')');
     emit('vn_bp_event_values = {}');
     const value = (pin: string, fallback?: BlueprintValue) => expression(graph, node, pin) ?? py(fallback);
     const capture = (slot: string, expression: string, prefix = '') => emit(prefix + 'vn_bp_capture_local(' + py(slot) + ', ' + expression + ')');
     const local = (slot: string) => 'vn_bp_local(' + py(slot) + ')';
     const next = (pins = [node.type === 'editUiControlOptions' ? uiControlOptionExecutionPin(node) : 'exec_out']) => emit('return ("next", ' + py(pins) + ')');
-    const args = () => '{' + (byId.get(String(node.properties.graphId))?.exposedInputs ?? []).map(pin => py(pin.id) + ': ' + value('arg_' + pin.id, pin.defaultValue)).join(', ') + '}';
+    const args = () => {
+      const target = byId.get(String(node.properties.graphId));
+      return '{' + (target?.exposedInputs ?? []).map(pin => py(pin.id) + ': ' + (expression(graph, node, 'arg_' + pin.id) ?? py(componentDefinitionV2(target)?.fields?.[pin.id]?.defaultValue ?? pin.defaultValue))).join(', ') + '}';
+    };
     if (!blueprintTaskOperationSupported(node)) emit('raise Exception(' + py('后台任务不支持：' + node.name) + ')');
     else if (node.type === 'event') next(['exec']);
     else if (node.type === 'return') emit('return ("return",)');
     else if (node.type === 'sequence') next(node.pins.filter(pin => pin.dataType === 'exec' && pin.direction === 'output').map(pin => pin.id));
     else if (node.type === 'branch') {
       const variable = project.variables.find(item => item.id === node.properties.variableId);
-      const condition = expression(graph, node, 'condition') ?? (variable ? variableReference(project, variable.id) + ' == ' + py(node.properties.value ?? variable.initial) : py(node.properties.condition ?? true));
+      const condition = expression(graph, node, 'condition') ?? (variable ? (hasV2Components ? 'vn_parameter_get(vn_component_guard_variable(' + py(variable.id) + '))' : variableReference(project, variable.id)) + ' == ' + py(node.properties.value ?? variable.initial) : py(node.properties.condition ?? true));
       emit('return ("next", ["true" if vn_bp_boolean(' + condition + ', "分支条件") else "false"])');
     } else if (node.type === 'confirmMessage') {
       const outputDefaults = Object.fromEntries(node.pins.filter(pin => pin.direction === 'output' && pin.id.startsWith('out_')).map(pin => [pin.id.slice(4), pin.defaultValue]));
@@ -67,7 +73,7 @@ export function createBlueprintAsyncProgram(project: Project, expression: Expres
     } else if (node.type === 'throttle') {
       emit('return ("next", [vn_bp_throttle(' + [py(node.properties.scope), blueprintTaskScope(node) === 'page' ? value('pageId', blueprintTaskPageId(graph, node)) : 'None', py(graph.id), py(node.id), 'entry', value('seconds', .3)].join(', ') + ')])');
     } else if (isBlueprintTaskLaunch(node.type)) {
-      emit('result = vn_bp_async_start(' + [py(node.properties.scope), blueprintTaskScope(node) === 'page' ? value('pageId', blueprintTaskPageId(graph, node)) : 'None', py(graph.id), py(node.id), py(node.properties.graphId), args(), value('seconds', node.type === 'debounce' ? .3 : 0), py(node.type === 'debounce' ? 'replace' : node.properties.conflict)].join(', ') + ')');
+      emit('result = vn_bp_async_start(' + [py(node.properties.scope), blueprintTaskScope(node) === 'page' ? value('pageId', blueprintTaskPageId(graph, node)) : 'None', py(graph.id), py(node.id), componentFunction(node.properties.graphId), args(), value('seconds', node.type === 'debounce' ? .3 : 0), py(node.type === 'debounce' ? 'replace' : node.properties.conflict)].join(', ') + ')');
       capture('vn_bp_task_handle_' + node.id, 'result["handle"]'); emit('return ("next", [result["output"]])');
     } else if (node.type === 'cancelTask') { capture('vn_bp_task_cancelled_' + node.id, 'vn_bp_async_cancel(' + value('handle', '') + ')'); next(); }
     else if (node.type === 'focusUiComponent') { capture('vn_bp_focus_accepted_' + node.id, 'vn_input_request_focus(' + value('componentId') + ', ' + value('focused', true) + ')'); next(); }
@@ -82,7 +88,7 @@ export function createBlueprintAsyncProgram(project: Project, expression: Expres
       emit('if ' + local(last) + ' - ' + local(index) + ' >= 100000:'); emit('    raise Exception("单次循环最多执行 100000 次。")');
       emit('if ' + local(index) + ' <= ' + local(last) + ':');
       emit('    return ("walk", vn_bp_async_successors(' + py(graph.id) + ', ' + py(node.id) + ', ["loop_body"]) + [(' + py(node.id) + ', "__next")])'); next(['completed']);
-    } else if (node.type === 'callFunction' || node.type === 'callMacro') emit('return ("call", ["exec_out"], ' + py(node.properties.graphId) + ', ' + args() + ')');
+    } else if (node.type === 'callFunction' || node.type === 'callMacro') emit('return ("call", ["exec_out"], ' + componentFunction(node.properties.graphId) + ', ' + args() + ')');
     else if (node.type === 'setOutput') {
       const definition = graph.exposedOutputs.find(pin => pin.id === node.properties.outputId);
       emit('value = ' + value('value'));
@@ -96,7 +102,7 @@ export function createBlueprintAsyncProgram(project: Project, expression: Expres
         emit('value = ' + value('value', variable.initial)); emit('if not vn_state_valid(' + py({ type: variable.type }) + ', value):'); emit('    raise Exception("状态值类型不匹配。")');
         if (scope === 'call') emit('vn_bp_state_set(' + py(graph.id) + ', ' + py(variable.id) + ', value)');
         else if (scope === 'page') emit('vn_ui_state_set(' + value('pageId', blueprintStatePageId(graph, node)) + ', ' + py(variable.id) + ', value, ' + py(variable.type) + ')');
-        else emit('vn_parameter_set(' + py(variable.id) + ', value, False)');
+        else emit('vn_parameter_set(' + (hasV2Components ? 'vn_component_guard_variable(' + py(variable.id) + ', "write")' : py(variable.id)) + ', value, False)');
         next();
       }
     } else if (node.type === 'animateUiProperty' || node.type === 'playUiAnimation') {
@@ -106,6 +112,12 @@ export function createBlueprintAsyncProgram(project: Project, expression: Expres
       emit(uiPropertyWriteExpression(node, value)); next();
     } else {
       const action: Partial<Record<BlueprintNode['type'], string>> = {
+        setComponentState: 'vn_component_state_set(' + py(node.properties.stateId) + ', ' + value('value') + ')',
+        setComponentVariable: 'vn_component_variable_set(' + py(node.properties.fieldId) + ', ' + value('value') + ')',
+        sendComponentMessage: 'vn_component_send_message(' + py(node.properties.message) + ', ' + value('value') + ')',
+        setStageObjectProperty: 'vn_stage_object_write(' + value('object') + ', ' + py(node.properties.property ?? 'x') + ', ' + value('value') + ', vn_bp_task)',
+        animateStageObject: 'vn_stage_object_animate(' + value('object') + ', ' + py(node.properties.property ?? 'x') + ', ' + value('value') + ', ' + value('duration', .3) + ', ' + value('easing', 'linear') + ', vn_bp_task)',
+        hideStageObject: 'vn_stage_object_hide(' + value('object') + ', ' + value('hidden', true) + ', vn_bp_task)',
         setPageOutput: 'vn_ui_interface_set_output(' + [value('pageId'), py(node.properties.parameterId), value('value'), py(node.pins.find(pin => pin.id === 'value')?.dataType)].join(', ') + ')',
         editUiControlOptions: uiControlOptionEditExpression(node, value),
         setUiControlRange: 'vn_ui_control_set_range(' + [value('componentId'), value('minimum', 0), value('maximum', 1), value('step', .01)].join(', ') + ')',

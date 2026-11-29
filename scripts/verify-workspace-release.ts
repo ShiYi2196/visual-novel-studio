@@ -50,7 +50,7 @@ for (const name of ['chapter-workspace', `fidelity-editor-${version}`, 'export-s
   evidence[name] = { report: result.file, checks: result.data.checks, metrics: result.data.metrics };
   if (result.data.zip) assert.equal(await digest(result.data.zip), result.data.sha256);
 }
-checks.push('最终安装版通过长章节编辑与重开、四种外观和极端自定义配色、角色预设、章节 WebGL、菜单设置、一键配置及真实独立游戏导出。');
+checks.push('最终安装版通过长章节编辑与重开、编辑器配色、角色预设、章节 WebGL、菜单设置、一键配置及真实独立游戏导出。');
 
 const portable = await latest('portable-verification', data => data.version === version && data.zipSha256 === hashes.portable && data.portable?.asar === hashes.asar);
 assert.ok(portable.data.game.assertions >= 10); assert.equal(await digest(portable.data.game.zip), portable.data.game.sha256);

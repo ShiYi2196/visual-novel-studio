@@ -14,6 +14,7 @@ import { retiredExtensionFixtureDirectory } from './lib/retired-extension-fixtur
 import { isRetiredTemplateFixture } from './lib/retired-template-fixtures';
 import { openUiPreviewWindow } from './lib/ui-preview-window';
 import { cleanVerificationDirectories } from './lib/verification-cleanup';
+import { checkEngineComponentScriptEditor } from './lib/engine-component-script-editor';
 
 const run = await newRun('editor'), isolation = await isolate(run.scratch), work = inside(run.scratch, 'projects'), profiles = inside(run.scratch, 'profiles');
 const stagedTemplate = (id: Template) => stagedComponentTemplate(isolation.env.VNS_CONTENT_ROOT, profiles, id);
@@ -182,9 +183,10 @@ async function verifyPresenter(project: Project, key: Template | 'adopted-neutra
 
 async function graphDefinitions() {
   await editor().locator('[data-workspace-tab="blueprint"]').click(); const picker = editor().getByRole('combobox', { name: '新建组件或脚本', exact: true }); await picker.selectOption('script');
-  const script = editor().getByRole('region', { name: '脚本编辑器', exact: true }); await expect(script).toBeVisible();
+  const script = editor().getByRole('region', { name: '脚本实现', exact: true }); await expect(script).toBeVisible();
   const name = script.getByRole('textbox', { name: '组件定义名称', exact: true }); await name.fill(scriptName); await name.press('Enter');
-  const source = script.getByRole('textbox', { name: '脚本源码', exact: true }); await source.fill('function show_badge(target: component, caption: string): void { setText(target, caption); }'); await button('检查并应用接口', script).click();
+  await checkEngineComponentScriptEditor(editor(), name => shot(name));
+  const source = script.getByRole('textbox', { name: '脚本源码', exact: true }); await source.fill('function on_event(target: component, caption: string): void { setText(target, caption); }'); await button('检查并应用接口', script).click();
   const def = script.locator('[data-ui-behavior-definition]'); await expect(def.getByLabel('作为界面组件', { exact: true })).toBeChecked(); await def.getByLabel('target的目标类型', { exact: true }).selectOption('text');
   await picker.selectOption('blueprint'); const blue = editor().locator('[data-ui-behavior-definition]:visible'); const toggle = blue.getByLabel('作为界面组件', { exact: true }); await expect(toggle).toBeChecked(); await toggle.uncheck(); await expect(toggle).not.toBeChecked(); await toggle.check();
   const settings = editor().locator('details.blueprint-graph-settings:visible'); if (await settings.getAttribute('open') === null) await settings.locator(':scope > summary').click();

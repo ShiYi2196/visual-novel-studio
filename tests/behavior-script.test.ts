@@ -38,7 +38,7 @@ test('text functions return typed values with checked numeric semantics', () => 
   assert.equal(evaluateBehaviorScript(compileBehaviorScript('function branches(value: number): string { const title = "外"; if (value > 0) { const title = "内"; } return title; }'), { value: 1 }).value, '外');
   assert.throws(() => evaluateBehaviorScript(program, { value: '0' }), /输入.*number/);
   assert.throws(() => evaluateBehaviorScript(program, { value: Infinity }), /输入.*number/);
-  assert.throws(() => evaluateBehaviorScript(compileBehaviorScript('function fail(value: number): number { return value / 0; }'), { value: 1 }, { instance: 'page:4' }), /函数“fail”.*第 1 行.*实例 page:4.*除数/);
+  assert.throws(() => evaluateBehaviorScript(compileBehaviorScript('function fail(value: number): number { return value / 0; }'), { value: 1 }, { instance: 'page:4' }), /脚本函数“fail”.*第 1 行.*实例 page:4.*除数/);
   assert.throws(() => evaluateBehaviorScript(compileBehaviorScript('function fail(value: number): number { return value * value; }'), { value: 1e308 }), /非有限/);
 });
 
@@ -60,7 +60,7 @@ test('unsupported host calls, recursive calls, loops and invalid signatures are 
     'function bad(target: string): void { setText(target, "no"); }',
   ]) assert.throws(() => compileBehaviorScript(source));
   const graph = scriptGraph(); graph.exposedInputs[0].dataType = 'string'; assert.match(behaviorScriptProblem(graph)!, /接口/);
-  const mixed = scriptGraph(); mixed.nodes = [blueprintNodeDefaults('event')]; assert.match(behaviorScriptProblem(mixed)!, /单独/);
+  const mixed = scriptGraph(); mixed.nodes = [blueprintNodeDefaults('event')]; assert.match(behaviorScriptProblem(mixed)!, /独立保存.*不能同时保存节点/);
 });
 
 test('standalone text behavior packages reject invalid source and signatures during authoring and intake', () => {

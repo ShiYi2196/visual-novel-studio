@@ -214,10 +214,12 @@ export function createUiPropertyControlRuntime(project: Project): string {
                 if (component_id, "spineSkin") not in local_values and vn_ui_property_control(component_id, "spineSkin") is None:
                     local_values[component_id, "spineSkin"] = ""
 
-    def vn_ui_property_prepare(assignments):
+    def vn_ui_property_prepare(assignments, animation=False):
         assignments = tuple(assignments)
         parameter_values, local_values = {}, {}
         for component_id, property, value in assignments:
+            if not animation and "vn_component_require_property_write" in globals():
+                vn_component_require_property_write(component_id, property)
             vn_ui_property_validate_value(component_id, property, value)
             control = vn_ui_property_control(component_id, property)
             if control is not None:
@@ -258,7 +260,7 @@ export function createUiPropertyControlRuntime(project: Project): string {
         return changes
 
     def vn_ui_property_apply(assignments, animation=False, notify=True):
-        return vn_ui_property_commit(vn_ui_property_prepare(assignments), animation, notify)
+        return vn_ui_property_commit(vn_ui_property_prepare(assignments, animation), animation, notify)
 
     def vn_ui_parameter_stop_animations(parameter_id):
         for key, state in list(vn_ui_animations.items()):

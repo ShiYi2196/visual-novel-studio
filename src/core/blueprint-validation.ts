@@ -53,6 +53,9 @@ import { uiPropertyControlKey } from './ui-property-control';
 import { isUiTransform, uiTransformFieldNames } from './ui-transform-value';
 import { blueprintTransformFields, blueprintTransformPins } from './blueprint-ui-transform';
 import { confirmationPageProblem, defaultConfirmationPageId } from './ui-confirmation';
+import { componentBlueprintNodeProblems, componentBlueprintPins, isComponentBlueprintNode } from './component-v2-blueprint';
+import { componentDefinitionV2 } from './component-v2-contract';
+import { blueprintUsages } from './blueprint-usages';
 
 export function validateBlueprints(project: Project): Diagnostic[] {
   const diagnostics: Diagnostic[] = [];
@@ -119,9 +122,9 @@ export function validateBlueprints(project: Project): Diagnostic[] {
   for (const owner of graphs) for (const event of owner.nodes.filter(node => node.type === 'eventPage' && node.properties.phase === 'closed')) {
     const reported = new Set<string>();
     const closure = visitBlueprintOperationClosure(project, owner, event, (_, node) => {
-      const reason = uiPageClosedOperationProblem(node);
+      const reason = uiPageClosedOperationProblem(node) ?? (isComponentBlueprintNode(node.type) ? '页面关闭完成事件不能读取或修改组件实例状态、组件字段或消息；请在页面关闭前完成这些操作。' : undefined);
       if (reason && !reported.has(node.id)) { reported.add(node.id); add('关闭通知「' + event.name + '」：' + reason, node.id); }
-    }, { onGraph: graph => { if (graph.native) add('关闭通知不能调用高级代码入口“' + graph.name + '”；请在页面关闭前执行。', event.id); if (graph.script) { try { if (behaviorScriptUsesPage(compileBehaviorScript(graph.script.source))) add('关闭通知不能调用读写页面组件的文本行为“' + graph.name + '”。', event.id); } catch {} } } });
+    }, { onGraph: graph => { if (graph.native) add('关闭通知不能调用高级代码入口“' + graph.name + '”；请在页面关闭前执行。', event.id); if (graph.script) { try { if (behaviorScriptUsesPage(compileBehaviorScript(graph.script.source, { version: graph.script.version }))) add('关闭通知不能调用读写页面组件的文本行为“' + graph.name + '”。', event.id); } catch {} } } });
     for (const issue of closure) if (issue.kind === 'recursion' || issue.kind === 'limit') add('关闭通知的同步模块检查遇到' + (issue.kind === 'recursion' ? '递归调用' : '上下文上限') + '；请拆分并结束通知路线。', issue.nodeId ?? event.id);
   }
   for (const graph of graphs) {
@@ -131,6 +134,14 @@ export function validateBlueprints(project: Project): Diagnostic[] {
     if (scriptProblem) add('文本行为“' + graph.name + '”：' + scriptProblem);
     const definitionProblem = uiBehaviorDefinitionProblem(graph);
     if (definitionProblem && definitionProblem !== scriptProblem) add('组件定义“' + graph.name + '”：' + definitionProblem);
+    if (componentDefinitionV2(graph)) for (const usage of blueprintUsages(project, graph.id, { includeMounts: false })) {
+      if (usage.outputOnly) continue;
+      const location = usage.location;
+      diagnostics.push({ severity: 'error', code: 'component.instanceRequired', message: `${usage.label}：第二版组件“${graph.name}”只能由挂载实例触发，不能作为普通函数或事件蓝图调用。请将组件挂到对象，或把复用逻辑提取为独立函数。`,
+        ...(location.kind === 'ui' ? { ui: location.target } : location.kind === 'story' ? { nodeId: location.nodeId, lineId: location.lineId }
+          : location.kind === 'blueprint' ? { nodeId: location.nodeId || undefined } : location.kind === 'gameFlow' ? { gameFlow: { phase: location.phase, stepId: location.stepId } } : {}),
+      });
+    }
     const localIds = new Set<string>(), localNames = new Set<string>();
     for (const variable of graph.localVariables ?? []) {
       if (localIds.has(variable.id) || localNames.has(variable.name)) add('蓝图“' + graph.name + '”的局部状态标识或名称重复：' + variable.name + '。', graph.nodes[0]?.id);
@@ -166,8 +177,27 @@ export function validateBlueprints(project: Project): Diagnostic[] {
         else if (!valueValid(pin.dataType, pin.defaultValue)) add(`蓝图“${graph.name}”的“${pin.name}”默认值需要有效的${blueprintTypeNames[pin.dataType]}。`, graph.nodes[0]?.id);
       }
     }
-    if (graph.nodes.filter(node => node.type === 'event').length > 1) add(`蓝图“${graph.name}”只能有一个事件开始节点。`, graph.nodes.find(node => node.type === 'event')?.id);
+    const componentDefinition = componentDefinitionV2(graph), componentEventNodes = graph.nodes.filter(node => node.type === 'event');
+    if (!componentDefinition && componentEventNodes.length > 1) add(`蓝图“${graph.name}”只能有一个事件开始节点。`, componentEventNodes[1]?.id);
+    if (componentDefinition) {
+      const declaredEntries = (componentDefinition.events ?? []).map(event => event.entryNodeId).filter((id): id is string => !!id);
+      if (new Set(declaredEntries).size !== declaredEntries.length) add(`组件“${graph.name}”的多个事件不能共用同一个蓝图入口。`, componentEventNodes[0]?.id);
+      for (const node of componentEventNodes) {
+        const expected = componentBlueprintPins(project, graph, node);
+        if (!expected) add(`“${graph.name} / ${node.name}”：第二版组件的事件开始节点必须在多事件定义中关联入口。`, node.id);
+        else if (expected.length !== node.pins.length || expected.some(pin => !node.pins.some(existing => pin.id === existing.id && pin.direction === existing.direction && pin.dataType === existing.dataType))) add(`“${graph.name} / ${node.name}”：组件事件入口的输出连接点与事件定义不一致，请同步事件定义。`, node.id);
+      }
+    }
     for (const node of graph.nodes) {
+      if (isComponentBlueprintNode(node.type)) for (const issue of componentBlueprintNodeProblems(project, graph, node)) problem(node, issue);
+      if (componentDefinition && node.type === 'callMacro') problem(node, '第二版组件不能调用用户节点；请改用已声明能力中的同步蓝图函数。');
+      if (componentDefinition && node.type === 'callFunction') {
+        const callee = graphs.find(item => item.id === node.properties.graphId);
+        if (callee?.native) problem(node, '第二版组件不能调用高级代码扩展；请使用可验证的蓝图或受限脚本组件。');
+        if (!componentDefinition.capabilities?.functions?.includes(String(node.properties.graphId ?? ''))) problem(node, '调用的蓝图函数必须先在第二版组件能力中声明。');
+      }
+      if (componentDefinition && (node.type === 'getVariable' || node.type === 'setVariable') && blueprintStateScope(project, node) === 'page') problem(node, '第二版组件不能直接读写共享页面变量；请使用实例私有状态节点，或通过组件消息请求页面逻辑修改变量。');
+      if (componentDefinition && node.type === 'eventComponentMessage' && graph.uiPageId !== node.properties.pageId) problem(node, '组件消息入口只能订阅所属页面的消息。');
       const controlWarning = blueprintUiPropertyWriteWarning(propertyControls, graph, node);
       if (controlWarning) diagnostics.push({ severity: 'warning', code: 'ui-property-follow-write', nodeId: node.id, message: `“${graph.name} / ${node.name}”：${controlWarning}` });
       if (graph.uiPageId) {

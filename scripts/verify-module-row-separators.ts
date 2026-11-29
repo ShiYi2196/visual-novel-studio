@@ -185,14 +185,14 @@ try {
   phase = 'light theme';
   await page.getByRole('button', { name: '作品设置', exact: true }).click();
   await page.getByRole('button', { name: '编辑器外观', exact: true }).click();
-  await page.getByRole('button', { name: /^亮白/ }).click();
+  await page.getByRole('button', { name: /^浅色/ }).click();
   await page.getByRole('button', { name: '关闭作品设置', exact: true }).click();
   await position(); await inspect('light-theme', true, true);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1180, 860));
   await position(); await inspect('narrow-light-theme', true, true);
   spacing.narrow = await compactLayout();
   assert.ok((spacing.narrow as { bottomSpace: number }).bottomSpace <= 12, 'narrow pane must keep compact dialogue spacing');
-  checks.push('亮色主题和1180px窄窗口的分隔线仍完整，延后屏外排版策略保留。');
+  checks.push('浅色主题和1180px窄窗口的分隔线仍完整，延后屏外排版策略保留。');
   assert.deepEqual(errors, []);
   await fs.writeFile(path.join(output, 'report.json'), JSON.stringify({ status: 'passed', checks, spacing, samples, errors }, null, 2));
 } catch (error) {

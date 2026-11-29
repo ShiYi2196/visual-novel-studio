@@ -17,8 +17,8 @@ const output = path.join(root, 'artifacts', evidenceRoot, `run-${new Date().toIS
 const projectRoot = path.join(output, 'project'), profile = path.join(output, 'profile');
 const prefabFile = path.join(projectRoot, 'prefab/project.vns.json'), scriptFile = path.join(projectRoot, 'script/project.vns.json');
 const dialogLog = path.join(output, 'dialogs.jsonl');
-const componentId = 'qa_draft_close_label', prefabName = '关窗验收预制体', scriptName = '关窗验收文本行为';
-const prefabProject = createProject('界面草稿关窗验收'), scriptProject = createProject('文本行为关窗验收');
+const componentId = 'qa_draft_close_label', prefabName = '关窗验收预制体', scriptName = '关窗验收脚本函数';
+const prefabProject = createProject('界面草稿关窗验收'), scriptProject = createProject('脚本函数关窗验收');
 prefabProject.ui.pages = { main: { layout: 'custom' } };
 prefabProject.ui.components.push({ id: componentId, name: '验收文字', kind: 'text', page: 'main', text: '关闭时保留', x: .1, y: .1, width: .3, height: .12 });
 const startingGraph = createBlueprintGraph('function', '已有的普通蓝图');
@@ -101,13 +101,14 @@ try {
   await windowClose(false);
   checks.push('窗口关闭确认选择保存后退出码为 0；重新打开已保存预制体且没有恢复草稿。');
 
-  phase = 'create text behavior from format 1';
+  phase = 'create script function from format 1';
   const blueprint = await launch(scriptFile, scriptProject.name);
   await blueprint.locator('[data-workspace-tab="blueprint"]').click();
   await blueprint.getByLabel('蓝图资源', { exact: true }).selectOption('graph:' + startingGraph.id);
-  await blueprint.getByRole('button', { name: '新建文本行为', exact: true }).click();
-  const behavior = blueprint.getByRole('region', { name: '文本行为编辑器', exact: true });
-  await behavior.getByLabel('行为名称', { exact: true }).fill(scriptName);
+  await blueprint.getByRole('combobox', { name: '新建组件或脚本', exact: true }).selectOption('function');
+  const script = blueprint.getByRole('region', { name: '脚本实现', exact: true });
+  const name = script.getByRole('textbox', { name: '脚本名称', exact: true });
+  await name.fill(scriptName); await name.press('Enter');
   await expect.poll(async () => (await readJson(scriptFile + '.autosave').catch(() => undefined))?.project?.blueprints?.find((graph: { name: string }) => graph.name === scriptName)?.name, { timeout: 15000 }).toBe(scriptName);
   assert.equal(projectSchema.parse((await readJson(scriptFile + '.autosave')).project).schemaVersion, 11);
   await windowClose(true);
@@ -119,7 +120,7 @@ try {
   await expect(reopenedScript.locator('.dirty-dot')).toHaveCount(0);
   assert.ok((await reopenedScript.evaluate(() => window.studio!.getInitial())).project.blueprints.find(graph => graph.name === scriptName)?.script);
   await windowClose(false);
-  checks.push('格式 1 工程新建文本行为后自动恢复、正常关窗保存和重开均保留格式 11 与源码。');
+  checks.push('格式 1 工程新建普通脚本函数后自动恢复、正常关窗保存和重开均保留格式 11 与源码。');
   assert.deepEqual(errors, []);
   report.status = 'passed';
   await fs.writeFile(path.join(output, 'saved-evidence.json'), JSON.stringify({ savedPrefab, savedScript, recovery }, null, 2));

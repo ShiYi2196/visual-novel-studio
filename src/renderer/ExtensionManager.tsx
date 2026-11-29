@@ -10,7 +10,7 @@ import { packageContents, selfContainedPage, type ExtensionSource } from '../cor
 import { extensionThemeNames, readThemeSetting } from '../core/extension-theme';
 import { bindingAccessNames, bindingTargetName, extensionBindingMatches } from '../core/extension-bindings';
 import { parameterKindNames } from '../core/parameter-sets';
-import type { Project, UiPrefab } from '../core/model';
+import type { BlueprintGraph, Project, UiPrefab } from '../core/model';
 import { ExtensionAuthor } from './ExtensionAuthor';
 import { ExtensionPageContract } from './ExtensionPageContract';
 import { ExtensionThemeDetails, themeScope, themeValueSummary } from './ExtensionThemeDetails';
@@ -49,9 +49,9 @@ type Installed = NonNullable<Project['extensions']>['installed'][number];
 type Review = { command: ExtensionCommand; manifest?: ExtensionManifest; source?: ExtensionSource; mount?: ExtensionMountPreview; project: Project; title: string; confirm: string; impacts: string[]; problems: string[]; allowed: boolean };
 type ReviewAction = (command: ExtensionCommand, title: string, confirm: string, manifest?: ExtensionManifest) => void;
 
-const resourceName = { page: '界面', blueprint: '蓝图', asset: '素材', theme: '基础主题', flowStyle: '节点外观预设', prefab: '预制体', gamePreset: '玩法预设', gamePage: '玩法页面' } as const;
-const resourceIcon = { page: LayoutTemplate, blueprint: Workflow, asset: Files, theme: Palette, flowStyle: Workflow, prefab: Package, gamePreset: Puzzle, gamePage: LayoutTemplate } as const;
-const resourceFilters: { kind: ResourceFilter; name: string }[] = [{ kind: 'all', name: '全部' }, { kind: 'page', name: '界面' }, { kind: 'gamePreset', name: '玩法预设' }, { kind: 'blueprint', name: '蓝图' }, { kind: 'theme', name: '基础主题' }, { kind: 'flowStyle', name: '节点外观预设' }, { kind: 'prefab', name: '预制体' }, { kind: 'asset', name: '素材' }];
+const resourceName = { page: '界面', blueprint: '蓝图', component: '组件', asset: '素材', theme: '基础主题', flowStyle: '节点外观预设', prefab: '预制体', gamePreset: '玩法预设', gamePage: '玩法页面' } as const;
+const resourceIcon = { page: LayoutTemplate, blueprint: Workflow, component: Puzzle, asset: Files, theme: Palette, flowStyle: Workflow, prefab: Package, gamePreset: Puzzle, gamePage: LayoutTemplate } as const;
+const resourceFilters: { kind: ResourceFilter; name: string }[] = [{ kind: 'all', name: '全部' }, { kind: 'page', name: '界面' }, { kind: 'gamePreset', name: '玩法预设' }, { kind: 'component', name: '组件' }, { kind: 'blueprint', name: '蓝图' }, { kind: 'theme', name: '基础主题' }, { kind: 'flowStyle', name: '节点外观预设' }, { kind: 'prefab', name: '预制体' }, { kind: 'asset', name: '素材' }];
 const prefabScope = '预制体加入作品的预制体库，可在界面编辑器中反复放置并分别绑定变量。添加扩展不会自动把它放进当前页面；已有实例的更新需在预制体中检查并确认。';
 
 function collectVersions(manifests: ExtensionManifest[]) {
@@ -127,15 +127,43 @@ export function ExtensionManager({ project, studio, onApply, onClose, initialPac
   const versions = useMemo(() => collectVersions(catalog), [catalog]);
   const installedById = useMemo(() => new Map(project.extensions?.installed.map(item => [item.id, item])), [project.extensions]);
   const { query, kind: resourceFilter } = filters[section];
+  const [legacyComponentPackages, setLegacyComponentPackages] = useState<Record<string, string[]>>({});
+  useEffect(() => {
+    if (section !== 'catalog' || !studio.extensionSource) return;
+    let active = true;
+    const selectedManifest = selection.id ? versions.get(selection.id)?.find(item => item.version === selection.version) ?? versions.get(selection.id)?.[0] : undefined;
+    const candidates = [...new Map([...versions.values()].map(items => items[0]).concat(selectedManifest ? [selectedManifest] : []).map(item => [`${item.id}@${item.version}`, item])).values()]
+      .filter(item => item.provides.some(resource => resource.kind === 'blueprint') && !Object.hasOwn(legacyComponentPackages, `${item.id}@${item.version}`));
+    if (!candidates.length) return;
+    void Promise.all(candidates.map(async item => {
+      const key = `${item.id}@${item.version}`;
+      try {
+        const source = await studio.extensionSource!(item.id, item.version);
+        const definitions = packageContents(source).resources.flatMap(resource => resource.kind === 'blueprint' && resource.graph.componentDefinition ? [resource.id] : []);
+        return [key, definitions] as const;
+      } catch { return [key, []] as const; }
+    })).then(entries => { if (active) setLegacyComponentPackages(previous => ({ ...previous, ...Object.fromEntries(entries) })); });
+    return () => { active = false; };
+  }, [section, versions, studio.extensionSource, legacyComponentPackages, selection.id, selection.version]);
   const indexed = useMemo(() => {
     const all = section === 'catalog' ? [...versions.values()].map(items => items[0]) : [...installedById.values()].map(item => item.manifest);
-    return all.map(manifest => ({ manifest, text: [manifest.name, manifest.id, manifest.description, manifest.author, ...manifest.provides.map(resource => resource.name)].join(' ').toLocaleLowerCase() }));
-  }, [section, versions, installedById]);
+    return all.map(manifest => {
+      const installed = installedById.get(manifest.id);
+      const components = new Set([
+        ...manifest.provides.flatMap(resource => resource.kind === 'component' ? [resource.id] : []),
+        ...(installed?.version === manifest.version ? installed.resources.flatMap(resource => resource.kind === 'blueprint' && resource.baseline.componentDefinition ? [resource.id] : []) : []),
+        ...(legacyComponentPackages[`${manifest.id}@${manifest.version}`] ?? []),
+      ]);
+      const blueprints = manifest.provides.filter(resource => resource.kind === 'blueprint' && !components.has(resource.id));
+      return { manifest, components: [...components], blueprints, text: [manifest.name, manifest.id, manifest.description, manifest.author, ...manifest.provides.map(resource => resource.name)].join(' ').toLocaleLowerCase() };
+    });
+  }, [section, versions, installedById, legacyComponentPackages]);
   const list = useMemo(() => {
     const search = query.trim().toLocaleLowerCase();
-    return indexed.filter(({ manifest, text }) => (resourceFilter === 'all' || manifest.provides.some(resource => resource.kind === resourceFilter) || resourceFilter === 'asset' && manifest.files.some(file => file.path !== extensionCoverPath))
-      && (!search || text.includes(search))).map(item => item.manifest)
-      .sort((first, second) => first.name.localeCompare(second.name, 'zh-CN') || first.id.localeCompare(second.id));
+    return indexed.filter(({ manifest, components, blueprints, text }) => (resourceFilter === 'all' || (resourceFilter === 'component' ? components.length > 0 : resourceFilter === 'blueprint' ? blueprints.length > 0
+      : resourceFilter === 'asset' ? manifest.files.some(file => file.path !== extensionCoverPath) : manifest.provides.some(resource => resource.kind === resourceFilter)))
+      && (!search || text.includes(search)))
+      .sort((first, second) => first.manifest.name.localeCompare(second.manifest.name, 'zh-CN') || first.manifest.id.localeCompare(second.manifest.id));
   }, [indexed, query, resourceFilter]);
   const available = versions.get(selection.id), installed = installedById.get(selection.id);
   const manifest = section === 'catalog' ? available?.find(item => item.version === selection.version) ?? available?.[0] : installed?.manifest;
@@ -292,7 +320,7 @@ export function ExtensionManager({ project, studio, onApply, onClose, initialPac
         </div>
         <div className="extension-catalog-heading"><span role="status">{catalogUnavailable ? '' : query.trim() || resourceFilter !== 'all' ? `${list.length} / ${indexed.length} 个扩展` : `${list.length} 个扩展`}</span></div>
         <div ref={listViewport} className="extension-list" aria-busy={section === 'catalog' && loading} onScroll={event => { if (browsing) listScroll.current[section] = event.currentTarget.scrollTop; }}>
-          {catalogUnavailable ? <section className="extension-empty"><Package size={28} aria-hidden="true" />{loading ? <h3>正在读取本机扩展…</h3> : <><h3>无法读取本机扩展库</h3><p role="alert">{catalogError}</p>{retryCatalog}{studio.extensionLibraryLocation && <button type="button" className="text-button" onClick={() => setLibraryLocationOpen(true)}>检查包库位置</button>}</>}</section> : list.length ? <div className="extension-card-grid">{list.map(item => <ExtensionCard key={item.id} manifest={item} installed={installedById.get(item.id)} latest={versions.get(item.id)?.[0]} coverRevision={coverRevision} highlighted={highlighted === item.id} onOpen={() => { setHighlighted(''); navigate(section, item.id); }} />)}</div> : <section className="extension-empty"><Package size={32} aria-hidden="true" /><h3>{query.trim() || resourceFilter !== 'all' ? '没有匹配的扩展' : section === 'installed' ? '本项目尚未添加扩展' : '本机暂无可用扩展'}</h3>
+          {catalogUnavailable ? <section className="extension-empty"><Package size={28} aria-hidden="true" />{loading ? <h3>正在读取本机扩展…</h3> : <><h3>无法读取本机扩展库</h3><p role="alert">{catalogError}</p>{retryCatalog}{studio.extensionLibraryLocation && <button type="button" className="text-button" onClick={() => setLibraryLocationOpen(true)}>检查包库位置</button>}</>}</section> : list.length ? <div className="extension-card-grid">{list.map(({ manifest: item, components, blueprints }) => <ExtensionCard key={item.id} manifest={item} componentIds={components} blueprintIds={blueprints.map(resource => resource.id)} installed={installedById.get(item.id)} latest={versions.get(item.id)?.[0]} coverRevision={coverRevision} highlighted={highlighted === item.id} onOpen={() => { setHighlighted(''); navigate(section, item.id); }} />)}</div> : <section className="extension-empty"><Package size={32} aria-hidden="true" /><h3>{query.trim() || resourceFilter !== 'all' ? '没有匹配的扩展' : section === 'installed' ? '本项目尚未添加扩展' : '本机暂无可用扩展'}</h3>
             {query.trim() || resourceFilter !== 'all' ? <button type="button" className="small-button" onClick={resetFilters}>清除筛选</button>
               : section === 'installed' ? <button type="button" className="small-button" onClick={() => navigate('catalog')}>浏览本机扩展</button> : studio.addExtensionSource && <button type="button" className="small-button" onClick={importSource}>从本地清单添加</button>}
           </section>}
@@ -313,7 +341,7 @@ export function ExtensionManager({ project, studio, onApply, onClose, initialPac
           <div className="extension-actions"><button type="button" disabled={!!busy} className="small-button" onClick={cancelReview}>取消</button><button type="button" className="primary" disabled={!!busy || !review.allowed || project !== review.project || !!blockedReason} onClick={apply}><Check size={15} />{review.confirm}</button></div>
         </section>}
         {/* The details stay in place under a preview, so the parameters and versions chosen there are still chosen after cancelling it. */}
-        {manifest ? <ExtensionDetails key={`${section}/${manifest.id}/${manifest.version}`} hidden={!!review} project={project} manifest={manifest} installed={installed}
+        {manifest ? <ExtensionDetails key={`${section}/${manifest.id}/${manifest.version}`} hidden={!!review} project={project} manifest={manifest} installed={installed} legacyComponentIds={legacyComponentPackages[`${manifest.id}@${manifest.version}`] ?? []}
           versions={available ?? []} catalog={versions} section={section} busy={!!busy} selectVersion={version => navigate('catalog', manifest.id, version)}
           showInstalled={() => navigate('installed', manifest.id)} showDependency={(id, version) => navigate('catalog', id, version)} review={showReview} repairMedia={repairMedia} studio={studio} storageRevision={libraryRevision} coverRevision={coverRevision} createDevelopment={trigger => setDevelopment({ manifest: section === 'installed' ? installed?.development?.release ?? manifest : manifest, trigger })} mountReview={mountReview} />
           : !browsing && !review && <section className="extension-empty"><Package size={28} /><h3>{catalogUnavailable ? loading ? '正在读取本机扩展…' : '无法读取本机扩展库' : '此扩展当前不可用'}</h3>{section === 'catalog' && catalogError && <><p role="alert">{catalogError}</p>{retryCatalog}</>}<button type="button" className="small-button" onClick={backToList}>返回扩展列表</button></section>}
@@ -328,13 +356,13 @@ export function ExtensionManager({ project, studio, onApply, onClose, initialPac
   </dialog>, document.body);
 }
 
-function ExtensionCard({ manifest, installed, latest, coverRevision, highlighted, onOpen }: { manifest: ExtensionManifest; installed?: Installed; latest?: ExtensionManifest; coverRevision: number; highlighted: boolean; onOpen: () => void }) {
+function ExtensionCard({ manifest, componentIds = [], blueprintIds = [], installed, latest, coverRevision, highlighted, onOpen }: { manifest: ExtensionManifest; componentIds?: string[]; blueprintIds?: string[]; installed?: Installed; latest?: ExtensionManifest; coverRevision: number; highlighted: boolean; onOpen: () => void }) {
   const mediaCount = manifest.files.filter(file => file.path !== extensionCoverPath).length;
   const kinds = resourceFilters.filter(filter => filter.kind !== 'all' && filter.kind !== 'asset').flatMap(filter => {
-    const count = manifest.provides.filter(resource => resource.kind === filter.kind).length;
+    const count = filter.kind === 'component' ? componentIds.length : filter.kind === 'blueprint' ? blueprintIds.length : manifest.provides.filter(resource => resource.kind === filter.kind).length;
     return count ? [{ ...filter, count }] : [];
   });
-  const firstKind = manifest.provides[0]?.kind, onlyKind = manifest.provides.every(resource => resource.kind === firstKind) ? firstKind : undefined;
+  const onlyKind = kinds.length === 1 ? kinds[0].kind as keyof typeof resourceIcon : undefined;
   const Icon = onlyKind ? resourceIcon[onlyKind] : Package;
   const update = installed && !installed.development && latest && compareExtensionVersions(latest.version, installed.version) > 0;
   return <button type="button" className={`extension-card${highlighted ? ' extension-card-highlighted' : ''}`} data-extension-id={manifest.id} aria-label={manifest.name} onClick={onOpen}>
@@ -349,9 +377,12 @@ function ExtensionCard({ manifest, installed, latest, coverRevision, highlighted
 function SourceContents({ source }: { source: ExtensionSource }) {
   const contents = useMemo(() => packageContents(source), [source]);
   const themes = source.manifest.provides.flatMap(item => item.kind === 'theme' ? [item.slot] : []);
+  const componentResources = contents.resources.flatMap(resource => resource.kind === 'blueprint' && resource.graph.componentDefinition ? [resource] : []);
+  const componentIds = new Set(componentResources.map(resource => resource.id));
   return <>{source.manifest.provides.map(item => {
     if (item.kind === 'theme') return <ExtensionThemeDetails key={item.id} project={source.project} slot={item.slot} setting={readThemeSetting(source.project.ui, item.slot)} />;
     if (item.kind === 'page') return <ExtensionPageContract key={item.id} project={source.project} {...item} content={() => selfContainedPage(source.project, item.scheme, item.slot)} />;
+    if (item.kind === 'component' || item.kind === 'blueprint' && componentIds.has(item.id)) return null;
     if (item.kind === 'flowStyle') {
       const preset = source.project.ui.flowStyles?.find(style => style.id === item.id);
       return preset && <ExtensionFlowStyleDetails key={item.id} project={source.project} preset={preset} />;
@@ -366,10 +397,29 @@ function SourceContents({ source }: { source: ExtensionSource }) {
     }
     return null;
   })}
+    {componentResources.map(resource => <ComponentResourceDetails key={resource.id} graph={resource.graph} legacy={source.manifest.provides.some(item => item.kind === 'blueprint' && item.id === resource.id)} />)}
     {!!themes.length && <p className="extension-carried">{themeScope(themes)}</p>}
     {source.manifest.provides.some(item => item.kind === 'flowStyle') && <p className="extension-carried">{flowStyleScope}</p>}
     {source.manifest.provides.some(item => item.kind === 'prefab') && <p className="extension-carried">{prefabScope}</p>}
-    <ExtensionSources resources={contents.resources} /></>;
+    <ExtensionSources resources={contents.resources.map(resource => ({ ...resource, component: resource.kind === 'blueprint' && !!resource.graph.componentDefinition }))} /></>;
+}
+
+function ComponentResourceDetails({ graph, legacy = false }: { graph: BlueprintGraph; legacy?: boolean }) {
+  const definition = graph.componentDefinition;
+  if (!definition) return null;
+  const names = new Map(graph.exposedInputs.map(pin => [pin.id, pin.name]));
+  const capabilities = definition.version === 2 ? definition.capabilities : undefined;
+  const rights = [
+    ...(capabilities?.variables ?? []).map(item => `${item.access === 'readWrite' ? '读写' : '读取'}变量“${names.get(item.fieldId) ?? item.fieldId}”`),
+    ...(capabilities?.objects ?? []).map(item => `${item.access === 'write' ? '修改' : '读取'}对象“${names.get(item.fieldId) ?? item.fieldId}”`),
+    ...(capabilities?.emits ?? []).map(name => `发出消息“${name}”`), ...(capabilities?.receives ?? []).map(name => `接收消息“${name}”`),
+    ...(capabilities?.functions ?? []).map(id => `调用蓝图“${id}”`),
+  ];
+  return <div className="extension-contract-body" aria-label={`组件：${graph.name}`} data-extension-component-preview={graph.id}>
+    <p><strong>{graph.name}</strong> · {graph.script ? '脚本实现' : '蓝图实现'} · {definition.version === 2 ? Object.keys(definition.fields ?? {}).length : graph.exposedInputs.length} 个字段 · {definition.version === 2 ? `${definition.events?.length ?? 0} 个事件、${definition.state?.length ?? 0} 项私有状态` : '旧版组件'}</p>
+    {legacy && <p>此旧包将蓝图条目按其中的组件定义识别；保留原清单，不会重生成包文件。</p>}
+    <p>{rights.length ? `声明能力：${rights.join('、')}。安装或更新前请检查相关字段绑定。` : '未声明额外变量、对象、消息或蓝图调用能力。'}</p>
+  </div>;
 }
 
 function ExtensionPrefabDetails({ prefab }: { prefab: UiPrefab }) {
@@ -392,8 +442,8 @@ function ReviewThemeChange({ project, command }: { project: Project; command: Ex
   </section>;
 }
 
-function ExtensionDetails({ hidden, project, manifest, installed, versions, catalog, section, busy, selectVersion, showInstalled, showDependency, review, repairMedia, studio, storageRevision, coverRevision, createDevelopment, mountReview }: {
-  hidden: boolean; project: Project; manifest: ExtensionManifest; installed?: Installed; versions: ExtensionManifest[]; catalog: Map<string, ExtensionManifest[]>; section: Section; busy: boolean;
+function ExtensionDetails({ hidden, project, manifest, installed, legacyComponentIds = [], versions, catalog, section, busy, selectVersion, showInstalled, showDependency, review, repairMedia, studio, storageRevision, coverRevision, createDevelopment, mountReview }: {
+  hidden: boolean; project: Project; manifest: ExtensionManifest; installed?: Installed; legacyComponentIds?: string[]; versions: ExtensionManifest[]; catalog: Map<string, ExtensionManifest[]>; section: Section; busy: boolean;
   selectVersion: (version: string) => void; showInstalled: () => void; showDependency: (id: string, version: string) => void; review: ReviewAction; repairMedia: (packageId: string) => void; studio: StudioBridge; storageRevision: number; coverRevision: number; createDevelopment: (trigger: HTMLButtonElement) => void;
   mountReview: (mode: 'choose' | 'refresh' | 'release') => void;
 }) {
@@ -401,6 +451,8 @@ function ExtensionDetails({ hidden, project, manifest, installed, versions, cata
   const [storageProblems, setStorageProblems] = useState(false), [developmentOpen, setDevelopmentOpen] = useState(false);
   const isInstalled = section === 'installed', latest = versions[0], isUpdate = !!installed && compareExtensionVersions(manifest.version, installed.version) > 0;
   const sameVersion = installed?.version === manifest.version;
+  const componentIds = new Set([...legacyComponentIds, ...manifest.provides.flatMap(resource => resource.kind === 'component' ? [resource.id] : []),
+    ...(sameVersion ? installed!.resources.flatMap(resource => resource.kind === 'blueprint' && resource.baseline.componentDefinition ? [resource.id] : []) : [])]);
   const schemeId = project.ui.activeInstanceId ?? 'base';
   const schemeName = project.ui.instances?.find(scheme => scheme.id === schemeId)?.name ?? '基础界面';
   const modified = useMemo(() => new Set(installed?.resources.filter(resource => extensionResourceModified(project, manifest.id, resource.id)).map(resource => resource.id)), [project, manifest.id, installed]);
@@ -438,17 +490,21 @@ function ExtensionDetails({ hidden, project, manifest, installed, versions, cata
     <section className="extension-section">
       {isInstalled && listed.some(resource => resource.kind === 'page' || resource.kind === 'theme') && <p className="extension-carried">单项“恢复原”会还原该位置初次采用扩展前的项目内容。切换过多个扩展时，它不会退回上一套扩展；撤销刚才的整套替换请使用主窗口的“编辑 → 撤销”。</p>}
       <ul className="extension-resources">{listed.map(resource => {
-        const Icon = resourceIcon[resource.kind];
+        const managed = installed?.resources.find(item => item.id === resource.id), componentGraph = sameVersion && managed?.kind === 'blueprint' && managed.baseline.componentDefinition ? managed.baseline : undefined;
+        const displayKind = resource.kind === 'component' || resource.kind === 'blueprint' && (componentIds.has(resource.id) || !!componentGraph) ? 'component' : resource.kind;
+        const Icon = resourceIcon[displayKind];
         const adoption = resource.kind === 'page' && project.extensions?.adoptions.find(item => item.packageId === manifest.id && item.resourceId === resource.id && item.schemeId === schemeId);
-        const managed = installed?.resources.find(item => item.id === resource.id), baseline = managed?.baselineVersion;
+        const baseline = managed?.baselineVersion;
         const theme = isInstalled && managed?.kind === 'theme' ? managed : undefined;
         const preset = isInstalled && managed?.kind === 'flowStyle' ? project.ui.flowStyles?.find(style => style.id === managed.projectId) : undefined;
         const prefab = isInstalled && managed?.kind === 'prefab' ? project.ui.prefabs?.find(item => item.id === managed.projectId) : undefined;
         const themeActive = theme?.previous !== undefined;
         const slotName = resource.kind === 'page' ? pageName(resource.slot) : resource.kind === 'theme' ? extensionThemeNames[resource.slot] : '';
-        return <li key={resource.id} data-extension-resource={resource.id}><Icon size={16} aria-hidden="true" /><div className="extension-resource-info"><strong>{resource.name}</strong><span>{slotName && slotName !== resource.name ? slotName : resourceName[resource.kind]}{adoption && isInstalled && ` · ${schemeName}正在使用`}{theme && (themeActive ? ' · 正在使用' : ' · 未采用')}{modified.has(resource.id) && ` · 本地已改${baseline ? `（基准 v${baseline}）` : ''}`}</span>
+        return <li key={resource.id} data-extension-resource={resource.id}><Icon size={16} aria-hidden="true" /><div className="extension-resource-info"><strong>{resource.name}</strong><span>{slotName && slotName !== resource.name ? slotName : resourceName[displayKind]}{adoption && isInstalled && ` · ${schemeName}正在使用`}{theme && (themeActive ? ' · 正在使用' : ' · 未采用')}{modified.has(resource.id) && ` · 本地已改${baseline ? `（基准 v${baseline}）` : ''}`}</span>
           {isInstalled && resource.kind === 'gamePreset' && <span>可在剧本中插入此玩法。</span>}
           {theme && <span data-extension-theme-preview={theme.slot}>{themeValueSummary(project, theme.slot, themeActive ? readThemeSetting(project.ui, theme.slot) : theme.local ?? theme.baseline)}</span>}</div>
+          {componentGraph && <ComponentResourceDetails graph={componentGraph} />}
+          {displayKind === 'component' && !componentGraph && !isInstalled && resource.kind === 'blueprint' && <span>此旧包按内部组件定义分类，仍保留原包清单与蓝图编号。</span>}
           {isInstalled && resource.kind === 'page' && <button type="button" className="small-button" disabled={busy} onClick={() => review({ kind: adoption ? 'restore' : 'adopt', packageId: manifest.id, resourceId: resource.id }, `${adoption ? '恢复原' : '用作'}${slotName} · ${schemeName}`, adoption ? '确认恢复' : '确认采用')}>{adoption ? <RotateCcw size={13} /> : <LayoutTemplate size={13} />}{adoption ? '恢复原' : '用作'}{slotName}</button>}
           {theme && <button type="button" className="small-button" disabled={busy} data-extension-theme-action={theme.slot} onClick={() => review({ kind: themeActive ? 'restore' : 'adopt', packageId: manifest.id, resourceId: theme.id }, `${themeActive ? '恢复原' : '采用'}${slotName} · 基础主题`, themeActive ? '确认恢复' : '确认采用')}>{themeActive ? <RotateCcw size={13} /> : <Palette size={13} />}{themeActive ? '恢复原' : '采用'}{slotName}</button>}
           {!isInstalled && (isUpdate && modified.has(resource.id) || sameVersion && baseline && baseline !== manifest.version) && <label className="extension-overwrite"><input type="checkbox" checked={incoming.includes(resource.id)} onChange={event => setIncoming(previous => event.target.checked ? [...previous, resource.id] : previous.filter(id => id !== resource.id))} />用新版替换本地修改</label>}
@@ -474,7 +530,7 @@ function ExtensionDetails({ hidden, project, manifest, installed, versions, cata
       return <li key={dependency.id}><span>{source?.name ?? dependencyRecord?.name ?? dependency.id} · v{dependency.version}</span>{dependencyRecord?.version === dependency.version ? <small>已满足</small> : source ? <button type="button" onClick={() => showDependency(dependency.id, dependency.version)}>查看依赖</button> : <small>缺少此版本</small>}</li>;
     })}</ul></section>}
     {reviewSettings && installAction}
-    {isInstalled && installed && <ExtensionSources resources={installed.resources} installed={installed} />}
+    {isInstalled && installed && <ExtensionSources resources={installed.resources.map(resource => ({ ...resource, component: resource.kind === 'blueprint' && !!resource.baseline.componentDefinition }))} installed={installed} />}
     {isInstalled && installed && <details className="extension-detail-disclosure"><summary>管理已添加的内容{storageProblems && <small className="extension-error">扩展文件需要处理</small>}</summary>
       <ExtensionStoragePanel key={storageRevision} project={project} packageId={installed.id} version={installed.version} studio={studio} onProblems={setStorageProblems} />
       {!!assetResources.length && <div className="extension-media-repair"><p>仅补齐缺失的素材文件，不修改页面或工程数据；已损坏的文件不会覆盖。</p><p>所需扩展版本：{assetVersions.map(version => `v${version}`).join('、')}</p><button type="button" className="small-button" aria-label="补齐缺失素材" title="按每项素材的基准版本补齐缺失文件" disabled={busy} onClick={() => repairMedia(manifest.id)}><Files size={14} />补齐缺失素材</button></div>}

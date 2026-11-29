@@ -20,12 +20,12 @@ const modules = {
   skin: [() => import('./lib/author-ui-skin'), 'verifySkinUi', '编辑器与作者皮肤'],
 } as const;
 type SuiteName = keyof typeof modules | 'public';
-const themes: readonly string[] = ['codexDark', 'codexLight', 'custom'];
+const themes: readonly string[] = ['codexDark', 'codexLight'];
 const publicTabs = { script: '.story-author-editor, .story-flow-editor', flowchart: '.unified-flow-workspace', blueprint: '.performance-workspace', ui: '.ui-workspace', assets: '.content-workspace', characters: '.character-library', variables: '.parameter-sets-workspace' };
 const profiles = {
   standard: { theme: 'codexDark', width: 1440, height: 900, scale: 1 },
   compact: { theme: 'codexLight', width: 1280, height: 800, scale: 1 },
-  scaled: { theme: 'custom', width: 1100, height: 720, scale: 1.25 },
+  scaled: { theme: 'codexLight', width: 1100, height: 720, scale: 1.25 },
 } satisfies Record<string, AuthorUiWindow>;
 type ProfileName = keyof typeof profiles;
 type Case = { suite: SuiteName; profile: ProfileName; display: AuthorUiWindow };
@@ -119,6 +119,7 @@ async function verifyPublic(page: Page, shot: AuthorUiShot) {
   await expect(settings).toBeVisible();
   await settings.getByRole('button', { name: '编辑器外观', exact: true }).click();
   const picker = settings.getByRole('group', { name: '编辑器配色', exact: true });
+  await expect(picker.locator('.editor-theme-card strong')).toHaveText(['深色', '浅色']);
   await expect(picker.getByRole('button', { pressed: true })).toHaveCount(1);
   await expect(settings.getByRole('button', { name: '关闭作品设置', exact: true })).toBeVisible();
   await shot('作品设置-编辑器外观');
@@ -204,7 +205,7 @@ async function runCase(root: string, output: string, result: CaseReport) {
 
 async function main() {
   if (process.argv.includes('--help')) {
-    console.log('用法：corepack pnpm exec tsx scripts/verify-author-ui-editor.ts [--suite story,graph,timeline,resources,tools,libraries,dock,shell,skin,public] [--profile standard,compact,scaled] [--theme codexDark|codexLight|custom] [--width N] [--height N] [--scale N]；本机已取得的素材包可设置 VNS_HUNGRY_LAMB_EXTENSION 后另选 --suite package。');
+    console.log('用法：corepack pnpm exec tsx scripts/verify-author-ui-editor.ts [--suite story,graph,timeline,resources,tools,libraries,dock,shell,skin,public] [--profile standard,compact,scaled] [--theme codexDark|codexLight] [--width N] [--height N] [--scale N]；本机已取得的素材包可设置 VNS_HUNGRY_LAMB_EXTENSION 后另选 --suite package。');
     return;
   }
   const cases = selection(process.argv.slice(2));

@@ -215,7 +215,7 @@ try {
   expect((await save()).ui).toEqual(originalUi);
   expect(await page!.locator('.text-source-input').evaluate(element => getComputedStyle(element).webkitTextFillColor)).toBe('rgba(0, 0, 0, 0)');
   await assistant.screenshot({ path: path.join(output, 'assistant-theme-light.png') }); await assistant.getByRole('button', { name: '关闭 AI 助手', exact: true }).click();
-  record('四套配色立即生效并同步 AI 独立窗口，主题不会改动游戏 UI；文本高亮层保持可见，开发窗口截图已生成。');
+  record('深色与浅色立即生效并同步 AI 独立窗口，主题不会改动游戏 UI；文本高亮层保持可见，开发窗口截图已生成。');
 
   phase = 'ordinary blueprint game and parallel examples';
   await openGraph(wire.id); const beforeExample = await save();

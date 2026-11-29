@@ -248,7 +248,7 @@ test('整体透明度与显示条件属于通用显示组，描边阴影透明�
   assert.equal(uiInspectorSearchMatches('描边不透明度', uiInspectorSearchLabels(project, text, 'content')), true);
   assert.equal(uiInspectorSearchMatches('阴影不透明度', uiInspectorSearchLabels(project, text, 'content')), true);
   assert.equal(uiInspectorSearchMatches('阴影不透明度', uiInspectorSearchLabels(project, text, 'visibility')), false);
-  assert.equal(uiInspectorSearchMatches('显示事件蓝图', uiInspectorSearchLabels(project, text, 'interaction')), true);
+  assert.equal(uiInspectorSearchMatches('显示事件蓝图', uiInspectorSearchLabels(project, text, 'interaction')), false);
   assert.equal(uiInspectorSearchMatches('显示事件蓝图', uiInspectorSearchLabels(project, text, 'visibility')), false);
   const button = component('button');
   for (const name of ['enabledWhen', 'selectedWhen', '应用可操作条件', '清除选中状态条件']) {

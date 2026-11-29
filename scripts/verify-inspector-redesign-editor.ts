@@ -394,9 +394,9 @@ try {
     const add = button(inspector(), '为当前对象添加组件');
     const menu = inspector().locator('.ui-categorized-add-menu:popover-open');
     await add.click();
-    await expect(menu.locator('.ui-add-category-title')).toHaveText(['显示内容', '交互与输入', '布局与列表', '页面与自定义逻辑']);
+    await expect(menu.locator('.ui-add-category-title')).toHaveText(['内置组件', '我的组件', '扩展里的组件']);
     await capture('06-categorized-add-menu.png');
-    const layoutCategory = menu.locator('.ui-add-category').filter({ hasText: '布局与列表' });
+    const layoutCategory = menu.locator('[data-ui-add-group="builtin"]');
     await button(layoutCategory, '开启排列子对象').click();
     await expect(menu).toHaveCount(0);
     await expect(group('arrange')).toHaveJSProperty('open', true);

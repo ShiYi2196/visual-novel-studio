@@ -78,11 +78,11 @@ try {
   phase = 'light appearance';
   await page.getByRole('button', { name: '作品设置', exact: true }).click();
   await page.getByRole('button', { name: '编辑器外观', exact: true }).click();
-  await page.getByRole('button', { name: /^亮白/ }).click();
+  await page.getByRole('button', { name: /^浅色/ }).click();
   await page.getByRole('button', { name: '关闭作品设置', exact: true }).click();
   await search.fill('热可可');
   await page.screenshot({ path: path.join(output, '03-light-search.png') });
-  checks.push('亮白主题下检查搜索结果与空状态。');
+  checks.push('浅色主题下检查搜索结果与空状态。');
 
   phase = 'reopen';
   projectFile = branchFile;

@@ -1,5 +1,5 @@
 /**
- * Making a package from a work: the chosen pages and blueprints, with what they
+ * Making a package from a work: the chosen pages, components and blueprints, with what they
  * use, are copied into a small project of their own. The same rules that decide
  * whether a package can be added decide whether it can be made.
  */
@@ -13,7 +13,7 @@ import { extensionThemeIds, extensionThemeNames, extensionThemeSlots, writeTheme
 import { retainResourceOrigins } from './extension-provenance';
 import { pageAndBindingFormat, requireProjectFormat } from './project-format';
 
-export interface ExtensionSelection { pages: ExtensionPageSlot[]; blueprints: string[]; themes?: ExtensionThemeSlot[]; flowStyles?: string[]; prefabs?: string[]; gamePresets?: string[] }
+export interface ExtensionSelection { pages: ExtensionPageSlot[]; blueprints: string[]; components?: string[]; themes?: ExtensionThemeSlot[]; flowStyles?: string[]; prefabs?: string[]; gamePresets?: string[] }
 export interface ExtensionMetadata { id: string; name: string; version: string; author: string; license: string; description?: string }
 export const extensionMetadataSchema = z.strictObject({
   id: packageIdSchema, name: z.string().trim().min(1).max(120), version: extensionVersionSchema,
@@ -21,12 +21,17 @@ export const extensionMetadataSchema = z.strictObject({
 });
 export const extensionSelectionSchema = z.strictObject({
   pages: z.array(z.enum(extensionPageSlots as [ExtensionPageSlot, ...ExtensionPageSlot[]])).max(extensionPageSlots.length),
-  blueprints: z.array(z.string().regex(/^[a-z][a-z0-9_]{0,63}$/)).max(128),
+  blueprints: z.array(z.string().regex(/^[a-z][a-z0-9_]{0,63}$/)).max(128).refine(ids => ids.length === new Set(ids).size, '不能重复选择同一张蓝图。'),
+  components: z.array(z.string().regex(/^[a-z][a-z0-9_]{0,63}$/)).max(128).refine(ids => ids.length === new Set(ids).size, '不能重复选择同一个组件。').optional(),
   themes: z.array(z.enum(extensionThemeSlots)).max(extensionThemeSlots.length).refine(slots => slots.length === new Set(slots).size, '不能重复选择同一种主题项。').optional(),
   flowStyles: z.array(z.string().regex(/^[a-z][a-z0-9_]{0,63}$/)).max(128).refine(ids => ids.length === new Set(ids).size, '不能重复选择同一个节点外观预设。').optional(),
   prefabs: z.array(z.string().regex(/^[a-z][a-z0-9_]{0,63}$/)).max(128).refine(ids => ids.length === new Set(ids).size, '不能重复选择同一个预制体。').optional(),
   gamePresets: z.array(z.string().regex(/^[a-z][a-z0-9_]{0,63}$/)).max(128).refine(ids => ids.length === new Set(ids).size, '不能重复选择同一个玩法预设。').optional(),
-}).refine(selection => selection.pages.length + selection.blueprints.length + (selection.themes?.length ?? 0) + (selection.flowStyles?.length ?? 0) + (selection.prefabs?.length ?? 0) + (selection.gamePresets?.length ?? 0) > 0, '请至少选择一个页面、蓝图、主题项、节点外观预设、预制体或玩法预设。');
+}).refine(selection => {
+  const selectedGraphIds = [...selection.blueprints, ...selection.components ?? []];
+  return selectedGraphIds.length === new Set(selectedGraphIds).size;
+}, '同一个图资源不能同时按蓝图和组件重复分享。')
+  .refine(selection => selection.pages.length + selection.blueprints.length + (selection.components?.length ?? 0) + (selection.themes?.length ?? 0) + (selection.flowStyles?.length ?? 0) + (selection.prefabs?.length ?? 0) + (selection.gamePresets?.length ?? 0) > 0, '请至少选择一个页面、组件、蓝图、主题项、节点外观预设、预制体或玩法预设。');
 
 export function extensionIdFromProject(projectId: string) {
   return `author.${projectId.slice(0, 70).replaceAll('_', '-')}`;
@@ -46,9 +51,21 @@ export function shareablePages(project: Project): { slot: ExtensionPageSlot; nam
   });
 }
 
-/** Blueprints an author can offer by name. Page event graphs travel with their page instead. */
+/** Standalone blueprints an author can offer by name. Page event graphs travel with their page instead. */
 export function shareableBlueprints(project: Project): { id: string; name: string }[] {
-  return projectGraphs(project).filter(graph => graph.kind !== 'ui').map(graph => ({ id: graph.id, name: graph.name }));
+  return projectGraphs(project).filter(graph => graph.kind !== 'ui' && !graph.componentDefinition).map(graph => ({ id: graph.id, name: graph.name }));
+}
+
+export function shareableComponents(project: Project): { id: string; name: string; implementation: 'blueprint' | 'script' }[] {
+  return projectGraphs(project).filter(graph => graph.kind !== 'ui' && !!graph.componentDefinition)
+    .map(graph => ({ id: graph.id, name: graph.name, implementation: graph.script ? 'script' as const : 'blueprint' as const }));
+}
+
+export function normalizeExtensionSelection(project: Project, selection: ExtensionSelection): ExtensionSelection {
+  const definitions = new Set(projectGraphs(project).filter(graph => graph.componentDefinition).map(graph => graph.id));
+  const blueprints = selection.blueprints.filter(id => !definitions.has(id));
+  const components = [...selection.components ?? [], ...selection.blueprints.filter(id => definitions.has(id))];
+  return components.length ? { ...selection, blueprints, components } : selection;
 }
 
 export function shareableFlowStyles(project: Project): { id: string; name: string }[] {
@@ -68,7 +85,7 @@ export interface ExtensionDraft { problems: string[]; contents?: PackageContents
 /** What the package would contain, before any file has been read. */
 export function draftExtension(project: Project, selection: ExtensionSelection, metadata: ExtensionMetadata): ExtensionDraft {
   const problems: string[] = [];
-  const described = extensionMetadataSchema.safeParse(metadata), chosen = extensionSelectionSchema.safeParse(selection);
+  const described = extensionMetadataSchema.safeParse(metadata), chosen = extensionSelectionSchema.safeParse(normalizeExtensionSelection(project, selection));
   if (!described.success) problems.push(described.error.issues[0].path[0] === 'id' ? '扩展编号格式无效，请使用小写字母开头的英文、数字、点或连字符。'
     : described.error.issues[0].path[0] === 'version' ? '版本号需要三段数字，例如 1.0.0。' : '请填写名称、作者和许可。');
   if (!chosen.success) problems.push(chosen.error.issues[0].message);
@@ -77,6 +94,7 @@ export function draftExtension(project: Project, selection: ExtensionSelection, 
   const provides: ExtensionManifest['provides'] = [
     ...chosen.data.pages.map(slot => ({ kind: 'page' as const, id: `page_${slot.toLowerCase()}`, name: pageName(slot), slot, ...(project.ui.activeInstanceId ? { scheme: project.ui.activeInstanceId } : {}) })),
     ...chosen.data.blueprints.map(id => ({ kind: 'blueprint' as const, id, name: graphs.get(id)?.name ?? id })),
+    ...(chosen.data.components ?? []).map(id => ({ kind: 'component' as const, id, name: graphs.get(id)?.name ?? id })),
     ...(chosen.data.themes ?? []).map(slot => ({ kind: 'theme' as const, id: extensionThemeIds[slot], name: extensionThemeNames[slot], slot })),
     ...(chosen.data.flowStyles ?? []).map(id => ({ kind: 'flowStyle' as const, id, name: project.ui.flowStyles?.find(style => style.id === id)?.name ?? id })),
     ...(chosen.data.prefabs ?? []).map(id => ({ kind: 'prefab' as const, id, name: project.ui.prefabs?.find(prefab => prefab.id === id)?.name ?? id })),

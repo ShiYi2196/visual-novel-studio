@@ -86,6 +86,7 @@ init python:
     def vn_ui_animate(component_id, property, target, duration, easing):
         global vn_ui_animation_serial
         import math
+        if (vn_bp_task or {}).get("componentLease"): vn_component_require_property_write(component_id, property)
         source = vn_ui_get(component_id, property)
         if property not in ${pythonLiteral(uiAnimationProperties)} or isinstance(target, bool) or not isinstance(target, (int, float)) or not math.isfinite(target) or (property in ("opacity", "value") and not 0 <= target <= 1):
             raise Exception("控件动画需要数值属性；不透明度和进度使用 0 至 1。")
@@ -118,7 +119,9 @@ init python:
         if clip is None:
             raise Exception("界面动画已不存在。")
         if (vn_bp_task or {}).get("componentInstance"):
-            for track in clip["tracks"]: vn_script_bound_component(track["componentId"])
+            for track in clip["tracks"]:
+                if (vn_bp_task or {}).get("componentLease"): vn_component_require_property_write(track["componentId"], track["property"])
+                else: vn_script_bound_component(track["componentId"])
         if mode not in ("forward", "reverse", "pingpong") or isinstance(loops, bool) or not isinstance(loops, (int, float)) or not math.isfinite(loops) or loops < 0 or int(loops) != loops or isinstance(speed, bool) or not isinstance(speed, (int, float)) or not math.isfinite(speed) or speed < .01 or not isinstance(from_current, bool):
             raise Exception("界面动画需要有效方向、不小于 0 的整数循环次数、不小于 0.01 的速度和沿用进度开关。")
         # Read every target before mutating anything, including when a caller
@@ -183,7 +186,11 @@ init python:
 
     def vn_ui_stop_playback(animation_id, finish=False):
         if (vn_bp_task or {}).get("componentInstance"):
-            for track in vn_ui_animation_clips.get(animation_id, {}).get("tracks", ()): vn_script_bound_component(track["componentId"])
+            for track in vn_ui_animation_clips.get(animation_id, {}).get("tracks", ()):
+                if (vn_bp_task or {}).get("componentLease"):
+                    vn_component_guard_object(track["componentId"], "write")
+                    if finish: vn_component_require_property_write(track["componentId"], track["property"])
+                else: vn_script_bound_component(track["componentId"])
         if animation_id not in vn_ui_animation_clips or not isinstance(finish, bool):
             raise Exception("请选择有效界面动画和停止方式。")
         finishing = [(key[0], key[1], state["target"]) for key, state in vn_ui_animations.items() if state.get("clip") == animation_id]
@@ -207,6 +214,8 @@ init python:
         if component_id not in vn_ui_defaults or property not in ${pythonLiteral(['all', ...uiAnimationProperties])} or not isinstance(finish, bool):
             raise Exception("请选择控件和要停止的动画属性。")
         finishing = [(key[0], key[1], state["target"]) for key, state in vn_ui_animations.items() if key[0] == component_id and (property == "all" or key[1] == property)]
+        if finish and (vn_bp_task or {}).get("componentLease"):
+            for identity, key, value in finishing: vn_component_require_property_write(identity, key)
         if finish: vn_ui_property_prepare(finishing)
         vn_ui_animation_tick(False)
         finishing = []

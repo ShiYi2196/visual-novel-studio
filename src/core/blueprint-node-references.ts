@@ -10,7 +10,7 @@
  * `sceneAction.command` (names in command text), `event.uiParameterBinding`
  * (a checksum of the graph that owns it) and the `*Recovery` snapshots.
  */
-import { by, define, json, list, maybe, object, pageAddress, pageValue, use, visitShape, writes, type ReferenceShape } from './reference-shapes';
+import { by, define, json, list, maybe, none, object, pageAddress, pageValue, stageObjectAddress, use, visitShape, writes, type ReferenceShape } from './reference-shapes';
 import { defaultConfirmationPageId } from './ui-confirmation-schema';
 import { builtinUiPageId } from './ui-page-catalog';
 
@@ -18,7 +18,7 @@ const component = use('component'), graph = use('graph'), nodeIdentity = define(
 /** `''` means every scheme and `'base'` the base interface; neither is a scheme. */
 const scheme = maybe('uiScheme');
 /** What a pin of each data type holds. Other types hold plain values. */
-const typedValue: Readonly<Record<string, ReferenceShape>> = { asset: use('asset'), scene: use('scene'), character: use('character'), component, ui: pageValue };
+const typedValue: Readonly<Record<string, ReferenceShape>> = { asset: use('asset'), scene: use('scene'), character: use('character'), component, ui: pageValue, stageObject: stageObjectAddress };
 const confirmationPageValue: ReferenceShape = { t: 'custom', shape: pageAddress, manual: true, visit(value, path, walk, replace) {
   if (typeof value !== 'string' || !value || !value.startsWith('ui:') && builtinUiPageId(value) && !walk.context.defines?.('customPage', value)) return;
   visitShape(pageAddress, value, path, walk, replace);
@@ -34,6 +34,10 @@ const fixed: Readonly<Record<string, Readonly<Record<string, ReferenceShape>>>> 
   eventClick: controlEvent, eventButton: controlEvent, eventValueChanged: controlEvent, eventTextCommitted: controlEvent, eventImage: controlEvent, eventVideo: controlEvent, eventSpine: controlEvent,
   eventKey: pageSettings, eventTimer: pageSettings, eventPage: pageSettings, preventPageClose: pageSettings, showUiPage: pageSettings, closeUiPage: pageSettings,
   confirmMessage: { pageId: pageAddress },
+  getStageObject: { stageObjectId: stageObjectAddress },
+  getComponentState: { stateId: none('组件定义中的私有状态名称') }, setComponentState: { stateId: none('组件定义中的私有状态名称') },
+  getComponentVariable: { fieldId: use('graphInput') }, setComponentVariable: { fieldId: use('graphInput') },
+  eventComponentMessage: pageSettings,
   uiComponentRoute: pageSettings,
   getPageInput: { ...pageSettings, parameterId: use('pageInput') },
   getPageOutput: { ...pageSettings, parameterId: use('pageOutput') }, setPageOutput: { ...pageSettings, parameterId: use('pageOutput') },

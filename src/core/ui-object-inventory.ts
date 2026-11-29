@@ -1,6 +1,7 @@
 import type { BlueprintGraph, Project, UiComponent } from './model';
 import type { UiScriptBehavior } from './behavior-script-schema';
 import { isUiBehaviorDefinition } from './ui-behavior-definition';
+import { uiBuiltinDescription } from './ui-builtin-components';
 import { projectGraphs } from './project-resources';
 import { uiPartNames } from './ui-component-catalog';
 import { intrinsicUiPart, uiTemplateNames } from './ui-component-templates';
@@ -38,14 +39,14 @@ export function uiObjectControllerName(project: Project, pageId: string) {
   return `${uiPage(project, pageId)?.name ?? '页面'}控制器`;
 }
 
-export const uiBehaviorImplementation = (graph: BlueprintGraph) => graph.script ? '脚本组件' : '蓝图组件';
+export const uiBehaviorImplementation = (graph: BlueprintGraph) => graph.script ? '脚本实现' : '蓝图实现';
 
 export function uiBehaviorInstanceDisplay(instance: UiScriptBehavior, resource?: BlueprintGraph) {
   const legacy = !instance.definition;
   const graph = resource && (legacy ? resource.kind === 'function' && !resource.native && resource.script : isUiBehaviorDefinition(resource)) ? resource : undefined;
   const resourceName = graph?.name ?? (legacy ? '缺失的脚本' : '缺失的组件定义');
   const name = !legacy && instance.name?.trim() || resourceName;
-  return { legacy, graph, resourceName, name, label: name === resourceName ? name : `${name}（${resourceName}）`, type: legacy ? '行为脚本' : graph ? uiBehaviorImplementation(graph) : '缺失的组件定义' };
+  return { legacy, graph, resourceName, name, label: name === resourceName ? name : `${name}（${resourceName}）`, type: legacy ? '旧版脚本挂载' : graph ? uiBehaviorImplementation(graph) : '缺失的组件定义' };
 }
 
 function isInput(component: UiComponent) { return component.kind === 'preference' || component.kind === 'preferenceChoice'; }
@@ -105,9 +106,15 @@ export function buildUiObjectInventory(project: Project, pageId: string, compone
         entries.push({ kind: 'controller', id: component.id, hostId: component.id, name: controllerName, type: '页面控制器', label: controllerName });
       }
       for (const behavior of component.scriptBehaviors ?? []) {
+        if (behavior.builtin) {
+          const description = uiBuiltinDescription(behavior.builtin.type), name = description?.name ?? `未知内置组件：${behavior.builtin.type}`;
+          entries.push({ kind: 'component', id: behavior.id, hostId: component.id, name, type: '内置组件', label: name });
+          keywords.push(behavior.builtin.type, description?.description ?? '');
+          continue;
+        }
         const { legacy, resourceName, name, type, label } = uiBehaviorInstanceDisplay(behavior, graphs.get(behavior.graphId));
         entries.push({ kind: legacy ? 'script' : 'customComponent', id: behavior.id, hostId: component.id, name, type, label, definitionId: behavior.graphId });
-        keywords.push(behavior.graphId, resourceName, legacy ? '旧脚本挂载' : '自定义组件 实例');
+        keywords.push(behavior.graphId, resourceName, legacy ? '旧脚本挂载 行为脚本' : '自定义组件 实例');
       }
     };
     const addComponent = (component: UiComponent, kind: UiInventoryEntryKind) => {

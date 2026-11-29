@@ -3,6 +3,7 @@ import { projectGraphs } from './project-resources';
 import { textCommandAction } from './text-script';
 import { gameFlowPhaseNames, type GameFlowPhase } from './game-flow-schema';
 import { uiPageNames } from './ui-names';
+import { collectReferences, graphShape } from './project-references';
 
 export type BlueprintUsageLocation =
   | { kind: 'blueprint'; graphId: string; nodeId: string }
@@ -26,6 +27,11 @@ export function blueprintUsages(project: Project, graphId: string, options: { in
   const action = (value: StageAction | undefined, usage: BlueprintUsage) => {
     if (value?.kind === 'blueprint') add(value.blueprintId, { ...usage, inputs: value.inputs && { ...value.inputs } });
   };
+  for (const graph of graphs) if (graph.script?.version === 2 || graph.componentDefinition?.version === 2) {
+    const references = collectReferences(graph, graphShape).filter(reference => reference.role === 'use' && reference.kind === 'graph' && ['script', 'componentDefinition'].includes(String(reference.path[0])));
+    if (references.some(reference => reference.id === graphId)) usages.push({ key: 'component-function:' + graph.id + ':' + graphId,
+      label: graph.name + ' / 组件能力与脚本调用', location: { kind: 'blueprint', graphId: graph.id, nodeId: graph.nodes[0]?.id ?? '' }, linkedInputs: target?.exposedInputs.map(pin => pin.id) });
+  }
   for (const graph of graphs) for (const node of graph.nodes) {
     const usage: BlueprintUsage = { key: 'node:' + graph.id + ':' + node.id, label: graph.name + ' / ' + node.name, location: { kind: 'blueprint', graphId: graph.id, nodeId: node.id } };
     if (['callFunction', 'callMacro', 'startTask', 'debounce', 'waitTask'].includes(node.type)) {
@@ -67,6 +73,10 @@ export function blueprintUsages(project: Project, graphId: string, options: { in
   for (const definition of project.minigames) if (definition.mode === 'blueprint') add(definition.blueprintId, {
     key: 'minigame:' + definition.id, label: '小游戏 / ' + definition.name, location: { kind: 'minigame', minigameId: definition.id },
   });
+  if (options.includeMounts !== false) for (const definition of project.minigames) for (const object of definition.stageObjects ?? []) for (const behavior of object.components) add(behavior.graphId, {
+    key: `stage-component:${definition.id}:${behavior.id}`, label: `${definition.name} / 舞台组件：${behavior.name || target?.name || behavior.graphId}`,
+    location: { kind: 'minigame', minigameId: definition.id }, linkedInputs: Object.keys(behavior.inputs),
+  });
   const component = (c: UiComponent, prefix: string, label: string, uiTarget: NonNullable<Diagnostic['ui']>) => {
     const usage: BlueprintUsage = { key: prefix + ':' + c.id, label: label + ' / ' + (c.name || c.text || c.id), location: { kind: 'ui', target: { ...uiTarget, componentId: c.id } } };
     if (c.action === 'blueprint') add(c.blueprintId, { ...usage, key: usage.key + ':action', label: usage.label + ' / 点击动作' });
@@ -75,7 +85,11 @@ export function blueprintUsages(project: Project, graphId: string, options: { in
     }
     for (const [event, name] of [['beforeClick', '点击前'], ['onClick', '点击时'], ['onShow', '显示时']] as const) add(c.events?.[event], { ...usage, key: usage.key + ':' + event, label: usage.label + ' / ' + name });
     if (options.includeMounts === false) return;
-    for (const behavior of c.scriptBehaviors ?? []) add(behavior.graphId, { ...usage, key: usage.key + ':behavior:' + behavior.id, label: usage.label + ' / ' + (behavior.name || (behavior.definition ? target?.name || '缺失的组件定义' : '脚本挂载')), inputs: Object.fromEntries(Object.entries(behavior.inputs).map(([id, input]) => [id, input.source === 'constant' ? input.value : input.source === 'component' ? input.componentId : input.source === 'self' ? c.id : ''])), linkedInputs: Object.entries(behavior.inputs).filter(([, input]) => ['parameter', 'value', 'previous'].includes(input.source)).map(([id]) => id) });
+    for (const behavior of c.scriptBehaviors ?? []) add(behavior.graphId, { ...usage, key: usage.key + ':behavior:' + behavior.id, label: usage.label + ' / ' + (behavior.name || (behavior.definition ? target?.name || '缺失的组件定义' : '脚本挂载')), inputs: Object.fromEntries(Object.entries(behavior.inputs).flatMap(([id, input]) => {
+      if (input.source === 'constant') return Array.isArray(input.value) ? [] : [[id, input.value]];
+      const value = input.source === 'component' ? input.componentId : input.source === 'object' ? input.objectId : input.source === 'asset' ? input.assetId : input.source === 'variable' ? input.variableId : input.source === 'self' ? c.id : undefined;
+      return value === undefined ? [] : [[id, value]];
+    })), linkedInputs: Object.entries(behavior.inputs).filter(([, input]) => ['parameter', 'value', 'previous', 'pageInput', 'message', 'list'].includes(input.source) || input.source === 'constant' && Array.isArray(input.value)).map(([id]) => id) });
   };
   for (const scheme of [{ id: undefined, name: '基础界面' }, ...(project.ui.instances ?? [])]) {
     const prefix = 'ui:' + (scheme.id ?? 'base');

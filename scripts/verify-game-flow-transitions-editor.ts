@@ -620,7 +620,7 @@ try {
     const before = await save(); await close(); await launch(); assert.deepEqual((await read()).gameFlow, before.gameFlow);
     assert.deepEqual(protectedSnapshot(await read()), protectedBefore); await selectNext(openingId); await expectRoute(openingId, titlePageId); await modeIs('经过颜色');
     const layouts: unknown[] = [];
-    for (const theme of ['黑白', '亮白']) {
+    for (const theme of ['深色', '浅色']) {
       await button('作品设置').click(); await button('编辑器外观').click();
       await page!.getByRole('group', { name: '编辑器配色', exact: true }).getByRole('button', { name: new RegExp('^' + theme) }).click(); await button('关闭作品设置').click();
       for (const width of [1600, 1100]) {
@@ -639,7 +639,7 @@ try {
         const beforeHash = await fileHash(); await openAdd('toolbar'); await expect(addDialog().getByLabel('流程节点插入位置')).toHaveCount(0);
         const dialogRect = await bounds(addDialog()); assert.ok(dialogRect.x >= 0 && dialogRect.width <= width);
         await cancelModule(beforeHash, true); layouts.push({ theme, windowWidth: width, ...layout });
-        await screenshot(`10-${theme === '亮白' ? 'light' : 'dark'}-${width}`);
+        await screenshot(`10-${theme === '浅色' ? 'light' : 'dark'}-${width}`);
       }
     }
     evidence.layouts = layouts; const saved = await save(); assert.deepEqual(saved.gameFlow, before.gameFlow); assert.deepEqual(protectedSnapshot(saved), protectedBefore);

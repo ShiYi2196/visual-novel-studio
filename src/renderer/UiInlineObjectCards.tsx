@@ -1,14 +1,12 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowDown, ArrowUp, Boxes, Check, ClipboardPaste, Code2, Edit3, Film, Gauge, Image as ImageIcon, Layers, List, MoreHorizontal, MousePointer2, Music, Plus, Scan, Search, Settings2, SlidersHorizontal, Sparkles, Square, Trash2, Type, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, Edit3, Film, Gauge, Image as ImageIcon, Layers, List, MoreHorizontal, MousePointer2, Music, Scan, SlidersHorizontal, Sparkles, Square, Trash2, Type, X } from 'lucide-react';
 import type { BlueprintGraph, Project, UiButtonState, UiComponent } from '../core/model';
 import { uiPartParameterCandidates } from '../core/ui-component-parts';
 import { isUiPageMedia, uiPageMediaFields, uiPageMediaNames } from '../core/ui-page-media';
 import { uiControlKindName } from '../core/ui-control-authoring';
 import { resolveUiControllerPage } from '../core/ui-controller-routes';
 import { uiControllerPageOutput } from '../core/ui-controller-page-ports';
-import { mergeUiControllerLogic } from '../core/ui-controller-sharing';
-import { uiInspectorSearchMatches } from '../core/ui-inspector-session';
 import { uiInspectorSearchLabels, uiObjectMemberSearchLabels } from '../core/ui-inspector-search';
 import { uiInspectorStyleSection } from '../core/ui-inspector-appearance';
 import { uiInspectorUsesTextSection } from '../core/ui-inspector-content';
@@ -35,10 +33,11 @@ import { UiFlowInspector } from './UiFlowInspector';
 import { UiPageMediaFields } from './UiPageMediaFields';
 import { UiPropertyCapabilities } from './UiPropertyCapabilities';
 import { UiObjectButtonBehaviors, UiObjectInteractionImages, type uiInspectorMemberLabels } from './UiObjectComponents';
-import { UiPageControllerInspector, UiPageControllerLinkNotice, setUiControllerSlots, uiPageControllerInstallProblem, uiPageControllerLinks, uiPageControllerProperties, uiPageControllerTextLink, updateUiPageController, type UiPageControllerLink } from './UiPageControllerInspector';
-import { UiPageControllerShareActions } from './UiPageControllerShareActions';
+import { UiPageControllerLinkNotice, uiPageControllerLinks, uiPageControllerProperties, uiPageControllerTextLink, type UiPageControllerLink } from './UiPageControllerInspector';
 import { UiScriptBehaviors } from './UiScriptBehaviors';
-import { behaviorImplementation } from './ui-behavior-authoring';
+import { UiLegacyComponentCard } from './UiLegacyComponentCard';
+import { UiComponentMenu, type UiBuiltinMenuItem } from './UiComponentMenu';
+import { uiBuiltinMenuItemsForHost } from './ui-builtin-authoring';
 import { useUiInspectorGroupPreference } from './UiInspectorContext';
 import { Field } from './components';
 import { UiComponentActiveToggle, uiInspectorInactiveSource } from './UiActiveCheckbox';
@@ -221,9 +220,6 @@ const componentDescriptions: Partial<Record<UiComponent['kind'], string>> = {
   preferenceChoice: '提供选项菜单，可在页面控制器中连接。',
 };
 
-const displayComponentKinds = new Set<UiComponent['kind']>(['text', 'image', 'progress', 'video', 'spine']);
-const interactionComponentKinds = new Set<UiComponent['kind']>(['button', 'preference', 'preferenceChoice']);
-
 interface InlineCardsProps {
   project: Project;
   root: UiComponent;
@@ -247,6 +243,7 @@ interface InlineCardsProps {
   onParameter?: (id: string) => void;
   onCapabilities?: (target: UiComponent) => void;
   scriptOptions?: BlueprintGraph[];
+  describedBuiltins?: readonly UiBuiltinMenuItem[];
   onAddScript?: (graphId: string) => string | undefined;
   onCreateScript?: (kind: 'script' | 'blueprint') => string | undefined;
   arrangeEnabled: boolean;
@@ -267,7 +264,7 @@ interface InlineCardsProps {
 export function UiInlineObjectCards({
   project, root, peers, pageId, memberLabels, focusedMemberId, focusSequence = 0, query, commit,
   makeMemberCommit, makeMemberEdit, disabled, assetUrl, state, onStateChange, onSelect, onOpenGraph, onOpenDefinition,
-  onParameter, onCapabilities, scriptOptions, onAddScript, onCreateScript, arrangeEnabled, scrollEnabled, repeatEnabled,
+  onParameter, onCapabilities, scriptOptions, describedBuiltins, onAddScript, onCreateScript, arrangeEnabled, scrollEnabled, repeatEnabled,
   onEnableArrange, onEnableScroll, onEnableRepeat, controllerProjection, controllerTitle, previewComponent, previewSceneRows,
   navigateFlow, active = true, compact = false,
 }: InlineCardsProps) {
@@ -282,61 +279,19 @@ export function UiInlineObjectCards({
   }), [project, pageId, root.id]);
   const removalProblems = useMemo(() => new Map<string, string | undefined>(members.map(member => [member.id, uiObjectRemovalProblem(project, member.id)])), [project, members]);
 
-  const menuId = useId(), menuRef = useRef<HTMLDivElement>(null), triggerRef = useRef<HTMLButtonElement>(null);
-  const [, setControllerOpen] = useUiInspectorGroupPreference('page-controller', true);
-  const [menuOpen, setMenuOpen] = useState(false), [menuQuery, setMenuQuery] = useState(''), [problem, setProblem] = useState('');
-  const [inputKind, setInputKind] = useState<'preference' | 'preferenceChoice'>(), [source, setSource] = useState('');
-  const [pasteControllerOpen, setPasteControllerOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const [problem, setProblem] = useState('');
 
-  const parameters = uiPartParameterCandidates(project);
+  const parameters = useMemo(() => uiPartParameterCandidates(project), [project]);
   const settingsPage = root.page === 'preferences' || root.page === 'voiceSettings';
-  const controllerProblem = uiPageControllerInstallProblem(root, peers);
-  const showController = !root.controller && uiInspectorSearchMatches(menuQuery, [controllerTitle, '页面控制器 关联 系统 数据 来源 动作']);
-  const showPasteController = !root.controller && !controllerProblem && uiInspectorSearchMatches(menuQuery, ['从分享文本导入页面逻辑 粘贴控制器逻辑 分享']);
-  const stageDescription = '接收同页控制器分配的当前演出画面，使用本对象的位置和大小。';
   const stageProblem = useMemo(() => uiObjectStageDisplayProblem(project, pageId, root.id), [project, pageId, root.id]);
-  const showStage = uiInspectorSearchMatches(menuQuery, [uiStageDisplayName, stageDescription, '主舞台 背景 立绘 完整显示 填充裁切']);
-  const visibleScripts = (scriptOptions ?? []).filter(script => uiInspectorSearchMatches(menuQuery, [script.name, '自定义组件', behaviorImplementation(script)]));
-  const mediaOptions = ([['audio', '进入本页播放音乐，关闭时恢复、停止或继续播放。'], ['indicator', '为指定的台词文字设置句末继续图标。'], ['sound', '设置本页按钮或列表的悬停、点击音效。']] as const)
-    .flatMap(([type, description]) => {
-      const field = uiPageMediaFields[type], name = uiPageMediaNames[field];
-      if (type === 'indicator' && root.page !== 'say' || !uiInspectorSearchMatches(menuQuery, [name, description])) return [];
-      const itemProblem = peers.some(item => item[field]) ? `此页已有${name}组件，请编辑现有组件。` : undefined;
-      return [{ type, name, description, problem: itemProblem }];
-    });
-  const creators = onCreateScript ? (['blueprint', 'script'] as const).filter(kind => uiInspectorSearchMatches(menuQuery, ['新建 自定义组件', kind === 'script' ? '脚本组件' : '蓝图组件'])) : [];
-  const filteredOptions = options.filter(option => uiInspectorSearchMatches(menuQuery, [option.name, componentDescriptions[option.kind] ?? '', option.kind, option.kind === 'image' ? '图片 底图 底板 地板 色块 背景' : '']));
-  const displayOptions = filteredOptions.filter(option => displayComponentKinds.has(option.kind) || !interactionComponentKinds.has(option.kind));
-  const interactionOptions = filteredOptions.filter(option => interactionComponentKinds.has(option.kind));
-  const showArrangeOption = uiInspectorSearchMatches(menuQuery, ['排列子对象 横向 纵向 间距 内边距 容器布局']);
-  const showScrollOption = uiInspectorSearchMatches(menuQuery, ['裁剪与滚动 裁剪超出部分 滚动方向 滚动容器']);
-  const showRepeatOption = uiInspectorSearchMatches(menuQuery, ['每条记录显示一行 按数据重复 列表 数据来源 重复行']);
-
   const addMember = (create: (draft: Project) => UiComponent) => {
-    if (disabled) return;
-    try {
-      let createdId: string | undefined;
-      if (commit('添加对象组件', draft => {
-        createdId = create(draft).id;
-      }, { separate: true }) === false || !createdId) return;
-      setProblem('');
-      menuRef.current?.hidePopover();
-      onSelect?.(createdId);
-    } catch (error) { setProblem(error instanceof Error ? error.message : String(error)); }
+    let createdId: string | undefined;
+    if (disabled || commit('添加对象组件', draft => { createdId = create(draft).id; }, { separate: true }) === false || !createdId) return '当前对象不可编辑。';
+    setProblem(''); onSelect?.(createdId);
   };
   const addOption = (kind: UiComponent['kind'], patch?: Partial<UiComponent>, unconnected = false) => addMember(draft => unconnected && (kind === 'preference' || kind === 'preferenceChoice')
     ? addUiObjectInputReceiver(draft, pageId, root.id, kind) : addUiObjectComponent(draft, pageId, root.id, kind, patch));
-  const addController = () => {
-    if (disabled) return;
-    try {
-      let added = false;
-      if (commit(`添加${controllerTitle}`, draft => updateUiPageController(draft, pageId, root.id, target => {
-        if (target.controller) return;
-        target.controller = { version: 1, routes: [] }; added = true;
-      }), { separate: true }) === false || !added) return;
-      setProblem(''); menuRef.current?.hidePopover(); setControllerOpen(true);
-    } catch (error) { setProblem(error instanceof Error ? error.message : String(error)); }
-  };
   const removeMember = (member: UiComponent) => {
     if (disabled) return;
     try {
@@ -356,17 +311,53 @@ export function UiInlineObjectCards({
     } catch (error) { setProblem(error instanceof Error ? error.message : String(error)); }
   };
 
-  const hasDisplayCategory = displayOptions.length > 0 || showStage;
-  const hasInteractionCategory = interactionOptions.length > 0;
-  const hasLayoutCategory = showArrangeOption || showScrollOption || showRepeatOption;
-  const hasLogicCategory = showController || showPasteController || mediaOptions.length > 0 || visibleScripts.length > 0 || creators.length > 0;
-
-  const addButton = <button ref={triggerRef} type="button" className="small-button ui-object-add ui-object-add-full" aria-label="为当前对象添加组件" aria-expanded={menuOpen} disabled={disabled} popoverTarget={menuId} onClick={event => {
-    if (!menuRef.current || menuOpen) return;
-    const rect = event.currentTarget.getBoundingClientRect(), width = Math.min(312, window.innerWidth - 16), height = Math.min(430, window.innerHeight - 16);
-    Object.assign(menuRef.current.style, { width: `${width}px`, left: `${Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8))}px`, top: `${Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - height - 8))}px` });
-    setMenuQuery(''); setInputKind(undefined); setSource(''); setProblem('');
-  }}><Plus size={14} aria-hidden="true" />添加组件或功能</button>;
+  const builtins = options.flatMap<UiBuiltinMenuItem>(({ kind, name, problem: optionProblem }) => {
+    const description = componentDescriptions[kind] ?? `显示本页的${name}。`;
+    const base = { id: kind, name, description, keywords: [kind, kind === 'image' ? '图片 底图 底板 地板 色块 背景' : ''].join(' '), ariaLabel: `添加${name}组件`, problem: optionProblem };
+    if (kind !== 'preference' && kind !== 'preferenceChoice') return [{ ...base, select: () => addOption(kind) }];
+    const receiverProblem = uiObjectInputReceiverProblem(project, pageId, root.id, kind);
+    const receiver = { ...base, icon: SlidersHorizontal, ariaLabel: `添加未连接的${name}`, problem: receiverProblem, select: () => addOption(kind, undefined, true) };
+    if (optionProblem && optionProblem === receiverProblem) return [receiver];
+    return [receiver, { ...base, id: kind + ':source', name: `${name} · 指定来源`, icon: SlidersHorizontal, description: '添加时连接到玩家设置或作品变量。',
+      picker: { label: '选择组件输入来源', selectLabel: '对象组件输入来源', submitLabel: '添加输入组件', placeholder: '请选择输入来源…', initial: settingsPage ? 'player' : undefined,
+        choices: [...(settingsPage ? [{ id: 'player', name: '玩家设置（添加后选择具体设置）' }] : []), ...parameters.map(parameter => ({ id: `parameter:${parameter.id}`, name: `${parameter.name} · ${parameter.type === 'number' ? '数值' : parameter.type === 'boolean' ? '开关' : '文字'}` }))] },
+      select: value => {
+        if (value === 'player' && settingsPage) return addOption(kind);
+        const parameter = parameters.find(item => `parameter:${item.id}` === value);
+        return parameter ? addOption(kind, { name: parameter.name, text: '', preference: undefined, parameterId: parameter.id }) : '输入来源已变化，请重新选择。';
+      } }];
+  });
+  builtins.push(
+    { id: 'stageDisplay', name: uiStageDisplayName, ariaLabel: `添加${uiStageDisplayName}组件`, description: '在此对象内显示同页页面逻辑分配的当前演出画面。', keywords: '主舞台 背景 立绘 完整显示 填充裁切', icon: Scan, problem: stageProblem, select: () => addMember(draft => addUiObjectStageDisplay(draft, pageId, root.id)) },
+    { id: 'arrange', name: '排列子对象', ariaLabel: '开启排列子对象', description: '设置子对象横向或纵向排列、间距和内边距。', detail: arrangeEnabled ? '已开启' : undefined, icon: Layers, select: onEnableArrange },
+    { id: 'scroll', name: '裁剪与滚动', ariaLabel: '开启裁剪与滚动', description: '裁剪超出范围的子对象，设置横向或纵向滚动。', detail: scrollEnabled ? '已开启' : undefined, icon: Layers, select: onEnableScroll },
+    { id: 'repeat', name: '每条记录显示一行', ariaLabel: '开启每条记录显示一行', description: '将本对象作为列表行，按存档、历史或选项等数据重复显示。', detail: repeatEnabled ? '已开启' : undefined, icon: List, select: onEnableRepeat },
+  );
+  for (const [type, description] of [['audio', '进入本页播放音乐，关闭时恢复、停止或继续播放。'], ['indicator', '为指定的台词文字设置句末继续图标。'], ['sound', '设置本页按钮或列表的悬停、点击音效。']] as const) {
+    if (type === 'indicator' && root.page !== 'say') continue;
+    const field = uiPageMediaFields[type], name = uiPageMediaNames[field];
+    builtins.push({ id: field, name, description, ariaLabel: `添加${name}组件`, icon: Music, problem: peers.some(item => item[field]) ? `此页已有${name}组件，请编辑现有组件。` : undefined, select: () => addMember(draft => addUiObjectPageMedia(draft, pageId, root.id, type)) });
+  }
+  const rootDescribedBuiltins = new Map([...uiBuiltinMenuItemsForHost(project, root, pageId, commit), ...(describedBuiltins ?? [])].map(item => [item.id, item]));
+  const mountHosts = members.flatMap(member => uiBuiltinMenuItemsForHost(project, member, pageId, makeMemberCommit(member)).map(item => ({ member, item })));
+  const activeHosts = focusedMemberId && mountHosts.some(({ member }) => member.id === focusedMemberId) ? mountHosts.filter(({ member }) => member.id === focusedMemberId) : mountHosts;
+  const groups = new Map<string, typeof activeHosts>();
+  for (const host of activeHosts) {
+    const group = groups.get(host.item.id) ?? [];
+    group.push(host); groups.set(host.item.id, group);
+  }
+  for (const [id, hosts] of groups) {
+    const { item, member } = hosts[0];
+    const candidates = hosts.filter(host => !host.item.problem);
+    rootDescribedBuiltins.set(id, hosts.length === 1 ? { ...item, detail: componentName(member) } : {
+      ...item, problem: candidates.length ? undefined : '本对象的适用组件已挂载或已锁定。',
+      picker: { label: '选择挂载目标', selectLabel: '内置组件挂载目标', submitLabel: '添加内置组件', placeholder: '选择同一对象的组件…',
+        choices: candidates.map(candidate => ({ id: candidate.member.id, name: componentName(candidate.member) })) },
+      select: value => candidates.find(candidate => candidate.member.id === value)?.item.select(''),
+    });
+  }
+  const addButton = <UiComponentMenu key={root.id} context="object" project={project} builtins={[...rootDescribedBuiltins.values(), ...builtins]} options={scriptOptions} onAdd={onAddScript} onCreate={onCreateScript} disabled={disabled} triggerRef={triggerRef} />;
+  const modernRoot = uiComponentWithModernBehaviors(root);
 
   return <div className="ui-inline-cards" data-ui-object-components={root.id}>
     {compact && !query.trim() && <div className="ui-object-logic-actions">{addButton}</div>}
@@ -418,81 +409,13 @@ export function UiInlineObjectCards({
         onRemove={() => removeMember(member)}
       />;
     })}
-    {!members.length && !root.controller && !root.scriptBehaviors?.length && !query.trim() && (
+    {!members.length && !root.controller && !root.scriptBehaviors?.length && !Object.values(root.events ?? {}).some(Boolean) && !query.trim() && (
       <p className="ui-object-empty">空对象：点击下方添加文字、图像或点击交互。</p>
     )}
-    {root.controller && <UiPageControllerInspector project={project} component={root} peers={peers} pageId={pageId} commit={commit} disabled={disabled} onSelect={onSelect} onRemoved={() => triggerRef.current?.focus({ preventScroll: true })} compact />}
-    {!!root.scriptBehaviors?.length && <UiScriptBehaviors project={project} component={root} peers={peers} pageId={pageId} commit={commit} disabled={disabled} onOpenGraph={onOpenDefinition} fieldsFirst={compact} />}
+    {!!modernRoot.scriptBehaviors?.length && <UiScriptBehaviors project={project} component={modernRoot} peers={peers} pageId={pageId} commit={commit} disabled={disabled} onOpenGraph={onOpenDefinition} />}
+    <UiLegacyComponentCard project={project} component={root} peers={peers} pageId={pageId} commit={commit} disabled={disabled} onOpenGraph={onOpenDefinition} onOpenEventGraph={onOpenGraph} />
     {!compact && !query.trim() && <div className="ui-inline-add-bar">{addButton}</div>}
-    {pasteControllerOpen && <UiPageControllerShareActions key={`${pageId}/${root.id}/paste`} mode="paste" onCloseExternal={() => setPasteControllerOpen(false)} project={project} page={root.page} pageId={pageId} disabled={disabled} onApply={(logic, mapping) => {
-      try {
-        let applied = false;
-        const result = commit('从分享文本创建页面控制器', draft => updateUiPageController(draft, pageId, root.id, target => {
-          if (target.controller) throw new Error('对象上的控制器已变化，请重新打开粘贴窗口。');
-          setUiControllerSlots(target, mergeUiControllerLogic(draft, target.page, undefined, logic, mapping, pageId));
-          applied = true;
-        }), { separate: true });
-        if (result === false || !applied) return false;
-        setControllerOpen(true);
-        return true;
-      } catch (error) { return error instanceof Error ? error.message : String(error); }
-    }} />}
-    <div ref={menuRef} id={menuId} popover="auto" className="ui-object-component-menu ui-categorized-add-menu" role="group" aria-label="可添加的对象组件" onKeyDown={event => {
-      if (event.target instanceof HTMLSelectElement || !['ArrowUp', 'ArrowDown'].includes(event.key) || event.nativeEvent.isComposing) return;
-      const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('input, select:not(:disabled), button:not(:disabled)'));
-      const index = controls.indexOf(document.activeElement as HTMLElement);
-      if (index < 0 || !controls.length) return;
-      event.preventDefault(); controls[(index + (event.key === 'ArrowDown' ? 1 : controls.length - 1)) % controls.length]?.focus();
-    }} onToggle={event => {
-      const open = event.currentTarget.matches(':popover-open'); setMenuOpen(open);
-      if (open) event.currentTarget.querySelector('input')?.focus({ preventScroll: true });
-    }}>
-      {!inputKind && <label className="ui-object-component-search"><Search size={14} aria-hidden="true" /><input type="search" aria-label="搜索对象组件" placeholder="搜索组件或功能…" value={menuQuery} onChange={event => setMenuQuery(event.currentTarget.value)} /></label>}
-      {!inputKind && hasDisplayCategory && <div className="ui-add-category">
-        <div className="ui-add-category-title">显示内容</div>
-        {displayOptions.map(option => <button type="button" key={option.kind} aria-label={`添加${option.name}组件`} disabled={disabled || !!option.problem} title={option.problem} onClick={() => addOption(option.kind)}><Plus size={13} aria-hidden="true" /><span>{option.name}<small>{option.problem ?? componentDescriptions[option.kind] ?? '显示此页面的专用内容，并保留原有设置。'}</small></span></button>)}
-        {showStage && <button type="button" aria-label={`添加${uiStageDisplayName}组件`} disabled={disabled || !!stageProblem} title={stageProblem} onClick={() => addMember(draft => addUiObjectStageDisplay(draft, pageId, root.id))}><Scan size={13} aria-hidden="true" /><span>{uiStageDisplayName}<small>{stageProblem ?? stageDescription}</small></span></button>}
-      </div>}
-      {!inputKind && hasInteractionCategory && <div className="ui-add-category">
-        <div className="ui-add-category-title">交互与输入</div>
-        {interactionOptions.map(option => {
-          const kind = option.kind;
-          if (kind === 'preference' || kind === 'preferenceChoice') {
-            const receiverProblem = uiObjectInputReceiverProblem(project, pageId, root.id, kind);
-            return <div className="ui-input-component-options" key={kind}>
-              <button type="button" aria-label={`添加未连接的${option.name}`} disabled={disabled || !!receiverProblem} title={receiverProblem} onClick={() => addOption(kind, undefined, true)}><Plus size={13} aria-hidden="true" /><span>{option.name}<small>{receiverProblem ?? componentDescriptions[kind]}</small></span></button>
-              {(!option.problem || option.problem !== receiverProblem) && <button type="button" className="ui-direct-input-option" aria-label={`添加${option.name}组件`} disabled={disabled || !!option.problem} title={option.problem} onClick={() => { setInputKind(kind); setSource(settingsPage ? 'player' : ''); }}><span>直接指定来源…</span></button>}
-            </div>;
-          }
-          return <button type="button" key={kind} aria-label={`添加${option.name}组件`} disabled={disabled || !!option.problem} title={option.problem} onClick={() => addOption(kind)}><MousePointer2 size={13} aria-hidden="true" /><span>{option.name}<small>{option.problem ?? componentDescriptions[kind]}</small></span></button>;
-        })}
-      </div>}
-      {!inputKind && hasLayoutCategory && <div className="ui-add-category">
-        <div className="ui-add-category-title">布局与列表</div>
-        {showArrangeOption && <button type="button" aria-label="开启排列子对象" disabled={disabled} onClick={() => { menuRef.current?.hidePopover(); onEnableArrange(); }}><Layers size={13} aria-hidden="true" /><span>排列子对象{arrangeEnabled ? ' · 已开启' : ''}<small>设置子对象横向/纵向自动排列、间距和内边距。</small></span></button>}
-        {showScrollOption && <button type="button" aria-label="开启裁剪与滚动" disabled={disabled} onClick={() => { menuRef.current?.hidePopover(); onEnableScroll(); }}><Layers size={13} aria-hidden="true" /><span>裁剪与滚动{scrollEnabled ? ' · 已开启' : ''}<small>裁切超出范围的子对象或开启横向/纵向滚动。</small></span></button>}
-        {showRepeatOption && <button type="button" aria-label="开启每条记录显示一行" disabled={disabled} onClick={() => { menuRef.current?.hidePopover(); onEnableRepeat(); }}><List size={13} aria-hidden="true" /><span>每条记录显示一行{repeatEnabled ? ' · 已开启' : ''}<small>将本对象作为列表行，按存档/历史/选项等数据重复显示。</small></span></button>}
-      </div>}
-      {!inputKind && hasLogicCategory && <div className="ui-add-category">
-        <div className="ui-add-category-title">页面与自定义逻辑</div>
-        {showController && <button type="button" aria-label={`添加${controllerTitle}`} disabled={disabled || !!controllerProblem} title={controllerProblem} onClick={addController}><Settings2 size={13} aria-hidden="true" /><span>{controllerTitle}<small>{controllerProblem ?? '集中连接此页的数据来源、动作和其他对象。'}</small></span></button>}
-        {showPasteController && <button type="button" aria-label="从分享文本导入页面逻辑" disabled={disabled} onClick={() => { menuRef.current?.hidePopover(); setPasteControllerOpen(true); }}><ClipboardPaste size={13} aria-hidden="true" /><span>从分享文本导入页面逻辑…<small>粘贴他人分享的页面控制器槽位配置。</small></span></button>}
-        {mediaOptions.map(({ type, name, description, problem: mediaProblem }) => <button type="button" key={type} aria-label={`添加${name}组件`} disabled={disabled || !!mediaProblem} title={mediaProblem} onClick={() => addMember(draft => addUiObjectPageMedia(draft, pageId, root.id, type))}><Music size={13} aria-hidden="true" /><span>{name}<small>{mediaProblem ?? description}</small></span></button>)}
-        {visibleScripts.map(script => <button type="button" key={script.id} aria-label={`添加自定义组件：${script.name}`} disabled={disabled || !onAddScript} onClick={() => {
-          const issue = onAddScript?.(script.id); setProblem(issue ?? ''); if (!issue) menuRef.current?.hidePopover();
-        }}><Boxes size={13} aria-hidden="true" /><span>{script.name}<small>{behaviorImplementation(script)}</small></span></button>)}
-        {creators.map(kind => <button key={kind} type="button" disabled={disabled} title="创建工程资源并挂载到当前对象" onClick={() => {
-          const issue = onCreateScript?.(kind); setProblem(issue ?? ''); if (!issue) menuRef.current?.hidePopover();
-        }}>{kind === 'script' ? <Code2 size={13} aria-hidden="true" /> : <Boxes size={13} aria-hidden="true" />}<span>新建并挂载{kind === 'script' ? '脚本组件' : '蓝图组件'}<small>创建可复用的自定义组件资源并挂载到本对象。</small></span></button>)}
-      </div>}
-      {!inputKind && !hasDisplayCategory && !hasInteractionCategory && !hasLayoutCategory && !hasLogicCategory && <p className="ui-object-help">没有匹配的组件或功能。</p>}
-      {inputKind && <><button type="button" onClick={() => { setInputKind(undefined); setProblem(''); }}>返回组件列表</button><div className="ui-object-input-source" role="group" aria-label="选择组件输入来源"><label>控制哪项数据<select autoFocus aria-label="对象组件输入来源" value={source} onChange={event => setSource(event.currentTarget.value)}><option value="">请选择输入来源…</option>{settingsPage && <option value="player">玩家设置（添加后选择具体设置）</option>}{parameters.map(parameter => <option key={parameter.id} value={`parameter:${parameter.id}`}>{parameter.name} · {parameter.type === 'number' ? '数值' : parameter.type === 'boolean' ? '开关' : '文字'}</option>)}</select></label><button type="button" className="small-button" disabled={!source || disabled} onClick={() => {
-        if (source === 'player') addOption(inputKind);
-        else { const parameter = parameters.find(item => `parameter:${item.id}` === source); if (parameter) addOption(inputKind, { name: parameter.name, text: '', preference: undefined, parameterId: parameter.id }); }
-      }}>添加输入组件</button></div></>}
-      {problem && <p className="ui-inspector-notice" role="alert">{problem}</p>}
-    </div>
-    {problem && !menuOpen && <p className="ui-inspector-notice" role="alert">{problem}</p>}
+    {problem && <p className="ui-inspector-notice" role="alert">{problem}</p>}
   </div>;
 }
 
@@ -606,6 +529,7 @@ function UiInlineMemberCard({
     {!pageMedia && <UiInspectorOpacity project={project} component={member} edit={edit} />}
     {!visibilityDriven && <UiInspectorVisibilityRule project={project} component={member} edit={edit} />}
   </UiPropertyGroup>;
+  const modernMember = uiComponentWithModernBehaviors(member);
 
   return <UiPropertyControlProvider project={project} component={member} pageId={pageId} commit={commit} disabled={cardDisabled} onOpenGraph={onOpenGraph} onParameter={onParameter} externallyDriven={controllerProperties}>
     <div ref={shell} className={`ui-card-shell${focused ? ' focused' : ''}`} data-ui-object-component={member.id} data-ui-object-paint-order={paintOrder} data-ui-member-focused={focused || undefined}>
@@ -644,7 +568,7 @@ function UiInlineMemberCard({
               {!inputOnly && styleSection && <UiPropertyGroup id={`member-${member.id}-legacy-appearance`} title={styleSection.title} searchKeywords={uiInspectorSearchLabels(project, presentationMember, 'appearance')}>
                 <UiCommonAppearance project={project} component={presentationMember} edit={edit} assetUrl={assetUrl} state={state} onStateChange={onStateChange} includeVisibility={false} compact />
               </UiPropertyGroup>}
-              <UiInspectorInteraction project={project} component={member} pageId={pageId} edit={edit} commit={commit} assetUrl={assetUrl} onOpenGraph={onOpenGraph} onParameter={onParameter} includeVisibility={false} controllerLinks={controllerLinks} controlledInput={controlledInput} compact extraSecondary={<>
+              <UiInspectorInteraction project={project} component={member} pageId={pageId} edit={edit} commit={commit} assetUrl={assetUrl} onOpenGraph={onOpenGraph} onOpenDefinition={onOpenDefinition} onSelectComponent={onSelect} onParameter={onParameter} includeVisibility={false} controllerLinks={controllerLinks} controlledInput={controlledInput} compact extraSecondary={<>
                 <UiObjectButtonBehaviors project={project} component={member} pageId={pageId} edit={edit} />
                 {visibilityGroup}
               </>} />
@@ -664,12 +588,12 @@ function UiInlineMemberCard({
                 </UiPropertyGroup>
                 <UiPropertyGroup id={`member-${member.id}-collection-interaction`} title="列表交互" searchKeywords={uiInspectorSearchLabels(project, presentationMember, 'interaction')}>
                   <UiCollectionInspector project={project} component={viewMember} edit={edit} assetUrl={assetUrl} section="interaction" />
-                  <UiInspectorInteraction project={project} component={member} pageId={pageId} edit={edit} commit={commit} assetUrl={assetUrl} onOpenGraph={onOpenGraph} onParameter={onParameter} includeVisibility={false} controllerLinks={controllerLinks} controlledInput={controlledInput} compact />
+                  <UiInspectorInteraction project={project} component={member} pageId={pageId} edit={edit} commit={commit} assetUrl={assetUrl} onOpenGraph={onOpenGraph} onOpenDefinition={onOpenDefinition} onSelectComponent={onSelect} onParameter={onParameter} includeVisibility={false} controllerLinks={controllerLinks} controlledInput={controlledInput} compact />
                 </UiPropertyGroup>
               </>}
               {isControl && <>
                 <UiPreferenceFields project={project} component={controlledInput ?? member} edit={edit} assetUrl={assetUrl} section="appearance" onParameter={onParameter} />
-                <UiInspectorInteraction project={project} component={member} pageId={pageId} edit={edit} commit={commit} assetUrl={assetUrl} onOpenGraph={onOpenGraph} onParameter={onParameter} includeVisibility={false} controllerLinks={controllerLinks} controlledInput={controlledInput} compact />
+                <UiInspectorInteraction project={project} component={member} pageId={pageId} edit={edit} commit={commit} assetUrl={assetUrl} onOpenGraph={onOpenGraph} onOpenDefinition={onOpenDefinition} onSelectComponent={onSelect} onParameter={onParameter} includeVisibility={false} controllerLinks={controllerLinks} controlledInput={controlledInput} compact />
               </>}
               {!isCollection && !isControl && styleSection && (member.kind === 'progress' || member.kind === 'image' ? (
                 <UiCommonAppearance project={project} component={presentationMember} edit={edit} assetUrl={assetUrl} state={state} onStateChange={onStateChange} includeVisibility={false} compact />
@@ -680,7 +604,8 @@ function UiInlineMemberCard({
               ))}
               {visibilityGroup}
             </>}
-            {!!member.scriptBehaviors?.length && <UiScriptBehaviors project={project} component={member} peers={peers} pageId={pageId} commit={commit} disabled={cardDisabled} onOpenGraph={onOpenDefinition} />}
+            {!!modernMember.scriptBehaviors?.length && <UiScriptBehaviors project={project} component={modernMember} peers={peers} pageId={pageId} commit={commit} disabled={cardDisabled} onOpenGraph={onOpenDefinition} />}
+            <UiLegacyComponentCard project={project} component={member} peers={peers} pageId={pageId} commit={commit} disabled={cardDisabled} onOpenGraph={onOpenDefinition} onOpenEventGraph={onOpenGraph} />
             {memberNotice && <p className="ui-inspector-notice" role="alert">{memberNotice}</p>}
             {removalProblem && <p className="ui-object-help ui-object-removal-problem">{removalProblem}</p>}
         </fieldset>
@@ -690,4 +615,10 @@ function UiInlineMemberCard({
       <UiDropdownMenu label={`${displayName}组件操作`} items={menuItems} disabled={disabled} />
     </div>
   </div></UiPropertyControlProvider>;
+}
+
+function uiComponentWithModernBehaviors(component: UiComponent): UiComponent {
+  if (!component.scriptBehaviors?.some(behavior => !behavior.definition && !behavior.builtin)) return component;
+  const scriptBehaviors = component.scriptBehaviors.filter(behavior => behavior.definition || behavior.builtin);
+  return { ...component, scriptBehaviors: scriptBehaviors.length ? scriptBehaviors : undefined };
 }

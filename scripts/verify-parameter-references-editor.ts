@@ -163,7 +163,7 @@ try {
 
   phase = 'responsive appearance';
   await parameter(); await references();
-  for (const theme of ['亮白', '黑白']) {
+  for (const theme of ['浅色', '深色']) {
     await button('作品设置').click(); const settings = page!.getByRole('dialog', { name: '作品设置', exact: true });
     await settings.getByRole('button', { name: '编辑器外观', exact: true }).click(); await settings.locator('.editor-theme-card').filter({ hasText: theme }).click(); await settings.getByRole('button', { name: '完成', exact: true }).click();
     for (const width of [1440, 1024]) {

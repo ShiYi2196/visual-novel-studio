@@ -12,6 +12,8 @@ import { createBlueprintUiPropertyControlAnalysis, type BlueprintUiPropertyContr
 import { blueprintUiPropertyDefinition } from './blueprint-ui-property-batch';
 import { blueprintTransformFields } from './blueprint-ui-transform';
 import { blueprintAssetNodePresentation } from './blueprint-asset-node';
+import { componentBlueprintNodeProblems, componentEventValueKeys, componentPageMessages, isComponentBlueprintNode } from './component-v2-blueprint';
+import { componentDefinitionV2 } from './component-v2-contract';
 import { characterDisplayPreset } from './character-presets';
 import { actionSchema, declaredUiComponents, effectiveCharacter, type BlueprintGraph, type BlueprintNode, type BlueprintPin, type Project, type StageAction, type BlueprintValue } from './model';
 import { isUiTransform, uiTransformFieldNames } from './ui-transform-value';
@@ -29,6 +31,9 @@ import { uiPage } from './ui-pages';
 import { uiProperties, type UiProperty } from './ui-properties';
 import { uiSpineEvents } from './ui-spine';
 import { uiVideoEvents } from './ui-video';
+import { isStageObjectBlueprintNode } from './stage-object-blueprint';
+import { stageObjectOptions } from './stage-object-options';
+import { stageObjectProperties } from './stage-object-schema';
 
 const join = (...parts: (string | undefined)[]) => parts.filter(Boolean).join(' · ');
 const propertyNames = Object.fromEntries(Object.entries(uiProperties).map(([key, info]) => [key, info.name]));
@@ -79,6 +84,72 @@ export function blueprintCardSummary(project: Project, graph: BlueprintGraph, no
     return value ? '「' + text(value) + '」' : '空文字';
   };
   const pageLabel = (id: string) => valueLabel(id, 'ui');
+  const stageObjectLabel = (id: unknown) => {
+    if (typeof id !== 'string') return '舞台对象引用无效';
+    if (!id) return '未选择舞台对象';
+    return stageObjectOptions(project, graph).find(item => item.id === id)?.label ?? '舞台对象引用已失效';
+  };
+  const stageObjectPropertyLabel = (owner: BlueprintNode) => {
+    const property = owner.properties.property;
+    if (typeof property !== 'string' || !Object.hasOwn(stageObjectProperties, property)
+      || owner.type === 'animateStageObject' && property === 'visible') return '舞台对象属性无效';
+    return stageObjectProperties[property as keyof typeof stageObjectProperties].label;
+  };
+  const stageTarget = (owner: BlueprintNode) => sourceLabel(owner, 'object') ?? '未接入舞台对象';
+  const componentDefinition = componentDefinitionV2(graph);
+  const componentProblem = (owner: BlueprintNode) => componentBlueprintNodeProblems(project, graph, owner)[0];
+  const componentStateLabel = (owner: BlueprintNode) => {
+    const state = componentDefinition?.state?.find(item => item.id === owner.properties.stateId);
+    return state ? text(state.name) : owner.properties.stateId ? '实例状态引用已失效' : '未选择实例状态';
+  };
+  const componentVariableLabel = (owner: BlueprintNode) => {
+    const fieldId = owner.properties.fieldId;
+    const field = typeof fieldId === 'string' ? graph.exposedInputs.find(item => item.id === fieldId) : undefined;
+    return field?.name ?? (fieldId ? '作品变量字段引用已失效' : '未选择作品变量字段');
+  };
+  const componentMessageLabel = (owner: BlueprintNode) => {
+    const name = owner.properties.message;
+    const message = componentDefinition?.messages?.find(item => item.name === name);
+    return message ? text(message.name) : name ? '组件消息引用已失效' : '未选择组件消息';
+  };
+  const componentNodeSummary = (owner: BlueprintNode): string => {
+    const problem = componentProblem(owner);
+    if (problem) return problem;
+    switch (owner.type) {
+      case 'getComponentState': return '实例状态 · ' + componentStateLabel(owner);
+      case 'setComponentState': return join('实例状态 · ' + componentStateLabel(owner), '写入 ' + input('value'));
+      case 'getComponentVariable': return '读取作品变量 · ' + componentVariableLabel(owner);
+      case 'setComponentVariable': return join('写入作品变量 · ' + componentVariableLabel(owner), '新值 ' + input('value'));
+      case 'getComponentEventValue': {
+        const key = String(owner.properties.key ?? '');
+        return '组件事件数据 · ' + (Object.hasOwn(componentEventValueKeys, key) ? componentEventValueKeys[key as keyof typeof componentEventValueKeys] : '事件数据类型无效');
+      }
+      case 'sendComponentMessage': return join('发送消息 · ' + componentMessageLabel(owner), componentDefinition?.messages?.find(item => item.name === owner.properties.message)?.payloadType ? '消息内容 ' + input('value') : undefined);
+      case 'eventComponentMessage': {
+        const message = componentPageMessages(project).find(item => item.message.name === owner.properties.message);
+        return join(pageLabel(String(owner.properties.pageId || graph.uiPageId || '')), '订阅消息 · ' + (message?.compatible ? text(message.message.name) : message ? '同名消息荷载类型不兼容' : '组件消息引用已失效'),
+          owner.pins.some(pin => pin.id === 'value') ? '提供消息内容' : undefined);
+      }
+    }
+    return '组件节点配置无效';
+  };
+  const stageNodeSummary = (owner: BlueprintNode): string => {
+    if (owner.type === 'getStageObject') return stageObjectLabel(owner.properties.stageObjectId);
+    if (owner.type === 'getCurrentStageObject') return '触发此组件事件的舞台对象';
+    if (owner.type === 'hideStageObject') {
+      const linked = sourceLabel(owner, 'hidden');
+      const hidden = blueprintInputValue(owner, 'hidden');
+      const action = linked ? '显隐状态 来自：' + linked : hidden === true ? '隐藏对象' : hidden === false ? '显示对象' : '显隐设置无效';
+      return join(stageTarget(owner), action);
+    }
+    const property = stageObjectPropertyLabel(owner);
+    if (property === '舞台对象属性无效') return property;
+    if (owner.type === 'getStageObjectProperty') return join(stageTarget(owner), '读取 ' + property);
+    if (owner.type === 'setStageObjectProperty') return join(stageTarget(owner), '设置 ' + property, '目标值 ' + input('value'));
+    if (owner.type === 'animateStageObject') return join(stageTarget(owner), '动画 ' + property + ' 至 ' + input('value'), '时长 ' + input('duration', .3) + ' 秒',
+      option({ linear: '线性', ease: '缓入缓出', easeIn: '缓入', easeOut: '缓出' }, blueprintInputValue(owner, 'easing'), 'linear', '缓动方式无效'));
+    return '舞台对象节点配置无效';
+  };
   const stateLabel = (owner: BlueprintNode) => {
     if (owner.properties.scope !== undefined && !Object.hasOwn(blueprintStateScopes, String(owner.properties.scope))) return '状态作用域无效';
     const scope = blueprintStateScope(project, owner), variable = blueprintStateVariable(project, graph, owner);
@@ -90,10 +161,14 @@ export function blueprintCardSummary(project: Project, graph: BlueprintGraph, no
     return Object.hasOwn(playerPreferences, key) ? preferenceInfo(project, key as PlayerPreference).name : '玩家选项无效';
   };
   const sources = new Map<string, string | undefined>();
+  const resolvingSources = new Set<string>();
   const sourceLabel = (owner: BlueprintNode, pinId: string): string | undefined => {
     const cacheKey = owner.id + ':' + pinId;
     if (sources.has(cacheKey)) return sources.get(cacheKey);
-    const label = (() => {
+    if (resolvingSources.has(cacheKey)) return '循环来源';
+    resolvingSources.add(cacheKey);
+    try {
+      const label = (() => {
       const incoming = graph.links.find(link => link.toNodeId === owner.id && link.toPinId === pinId);
       if (!incoming) return;
       const source = graph.nodes.find(item => item.id === incoming.fromNodeId);
@@ -105,6 +180,25 @@ export function blueprintCardSummary(project: Project, graph: BlueprintGraph, no
       if (isUiControlOptionNode(source.type) && !uiControlOptionsKnown(source)) return '来源选项节点版本不受支持';
       if (isBlueprintChoiceType(source.type) && blueprintChoiceDefinition(source).problems.length) return '来源多路节点配置无效';
       if (isUiPageInterfaceNode(source.type) && !uiPageInterfaceKnown(uiPageInterface(project, uiPageNodeContractId(graph, source)))) return '来源页面接口版本不受支持';
+      if (isComponentBlueprintNode(source.type)) {
+        const problem = componentProblem(source);
+        if (problem) return '组件节点配置无效：' + problem;
+        if (source.type === 'getComponentState') return '实例状态 · ' + componentStateLabel(source);
+        if (source.type === 'getComponentVariable') return '作品变量 · ' + componentVariableLabel(source);
+        if (source.type === 'getComponentEventValue') {
+          const key = String(source.properties.key ?? '');
+          return '组件事件数据 · ' + (Object.hasOwn(componentEventValueKeys, key) ? componentEventValueKeys[key as keyof typeof componentEventValueKeys] : '事件数据类型无效');
+        }
+        if (source.type === 'eventComponentMessage') {
+          const message = componentPageMessages(project).find(item => item.message.name === source.properties.message);
+          return '页面消息 · ' + (message?.compatible ? text(message.message.name) : message ? '消息荷载不兼容' : '消息引用已失效') + (pinId === 'messageName' ? ' · 消息名称' : ' · 消息内容');
+        }
+      }
+      if (isStageObjectBlueprintNode(source.type)) {
+        if (source.type === 'getStageObject') return '舞台对象 · ' + stageObjectLabel(source.properties.stageObjectId);
+        if (source.type === 'getCurrentStageObject') return '触发此组件事件的舞台对象';
+        if (source.type === 'getStageObjectProperty') return '舞台对象属性 · ' + stageTarget(source) + ' · ' + stageObjectPropertyLabel(source);
+      }
       if (source.type === 'literal') return blueprintAssetNodePresentation(project, source)?.title ?? '常量 · ' + valueLabel(source.properties.value ?? pin.defaultValue, pin.dataType);
       if (source.type === 'getVariable') return stateLabel(source);
       if (source.type === 'getInput') return '输入 · ' + (graph.exposedInputs.find(item => item.id === source.properties.inputId)?.name || '输入参数引用已失效');
@@ -117,8 +211,12 @@ export function blueprintCardSummary(project: Project, graph: BlueprintGraph, no
           source.type === 'getUiDefault' ? '设计默认值' : undefined);
       }
       return blueprintInputSource(project, graph, owner.id, pinId, indexes)?.label;
-    })();
-    sources.set(cacheKey, label); return label;
+      })();
+      sources.set(cacheKey, label);
+      return label;
+    } finally {
+      resolvingSources.delete(cacheKey);
+    }
   };
   const input = (pinId: string, fallback?: BlueprintValue, type?: BlueprintPin['dataType']) => {
     const source = sourceLabel(node, pinId);
@@ -171,6 +269,8 @@ export function blueprintCardSummary(project: Project, graph: BlueprintGraph, no
       scoped ? (node.type === 'throttle' ? '冷却 ' : node.type === 'debounce' ? '安静 ' : '延后 ') + input('seconds', node.type === 'startTask' ? 0 : .3) : undefined);
   }
   if (node.type === 'confirmMessage') return join(pageLabel(uiPageNodePageId(graph, node)), input('message', '确认继续吗？'));
+  if (isComponentBlueprintNode(node.type)) return componentNodeSummary(node);
+  if (isStageObjectBlueprintNode(node.type)) return stageNodeSummary(node);
   if (isUiPageInterfaceNode(node.type)) {
     const contractId = uiPageNodeContractId(graph, node), definition = uiPageInterface(project, contractId);
     if (!uiPageInterfaceKnown(definition)) return '页面接口版本不受支持，原配置已保留';

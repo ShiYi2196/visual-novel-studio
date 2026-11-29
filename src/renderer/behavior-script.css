@@ -1,9 +1,30 @@
-.behavior-script-editor { min-height: 0; flex: 1; display: flex; flex-direction: column; gap: 12px; padding: 20px; overflow: auto; background: var(--panel-bg, #202126); }
+.behavior-script-editor { min-width: 0; min-height: 0; flex: 1; display: flex; flex-direction: column; gap: 12px; padding: 14px; overflow: hidden; background: var(--editor-panel); color: var(--editor-panel-text); }
+.behavior-script-layout { display: grid; grid-template-columns: minmax(0, 1fr) clamp(199px, 27vw, 360px); gap: 14px; flex: 1; min-width: 0; min-height: 0; }
+.behavior-script-main { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; overflow: auto; }
+.behavior-script-properties { min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; border-left: 1px solid var(--editor-border); padding-left: 14px; }
+.behavior-script-properties .field { min-width: 0; }
+.behavior-script-main .behavior-script-help { max-height: 35vh; overflow: auto; flex-shrink: 0; }
+@media(max-width:720px) { .behavior-script-editor { overflow: auto; } .behavior-script-layout { display: flex; flex-direction: column; flex: none; } .behavior-script-main { min-height: 420px; overflow: visible; } .behavior-script-properties { border-left: 0; border-top: 1px solid var(--editor-border); padding: 12px 0 0; overflow: visible; } }
 .behavior-script-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-.behavior-script-heading p, .behavior-script-editor details p { color: var(--text-muted, #aab0bc); line-height: 1.65; margin: 6px 0; }
+.behavior-script-heading p, .behavior-script-editor details p { color: var(--editor-panel-muted); line-height: 1.65; margin: 6px 0; overflow-wrap: anywhere; }
 .behavior-script-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-.behavior-script-source { flex: 1; min-height: 280px; resize: vertical; padding: 18px; border: 1px solid var(--border, #42444d); border-radius: 8px; background: #15171d; color: #d8e3fa; font: 14px/1.75 Consolas, "Microsoft YaHei", monospace; tab-size: 2; }
-.behavior-script-status { white-space: pre-wrap; color: var(--text-muted, #adb5c6); }
+.behavior-script-source-wrap { position: relative; flex: 1; min-width: 0; min-height: 280px; border: 1px solid var(--editor-border); border-radius: 8px; overflow: hidden; background: var(--editor-input); }
+.behavior-script-source-wrap .text-code-surface { border-radius: inherit; }
+.behavior-script-source-wrap .text-code-gutter { width: 54px; background: var(--editor-raised); }
+.behavior-script-source-wrap .text-gutter-row { padding-right: 0; }
+.behavior-script-source-wrap .text-code-gutter button { padding-right: 9px; color: var(--editor-raised-muted); }
+.behavior-script-source-wrap .text-code-gutter button.active { background: var(--editor-selection); color: var(--editor-selection-text); }
+.behavior-script-source-wrap .text-code-line.active { background: color-mix(in srgb, var(--editor-input-text) 7%, transparent); }
+.behavior-script-source-wrap .text-code-body .behavior-script-input { resize: none; }
+.behavior-script-editor { --script-keyword: #e2ae82; --script-type: #8bd4df; --script-string: #a9d888; --script-number: #efca91; --script-function: #94c9f5; }
+[data-editor-light="true"] .behavior-script-editor { --script-keyword: #8b421b; --script-type: #1d636e; --script-string: #446720; --script-number: #8a5920; --script-function: #265e93; }
+.behavior-code-token-keyword { color: var(--script-keyword); }
+.behavior-code-token-type { color: var(--script-type); }
+.behavior-code-token-string { color: var(--script-string); }
+.behavior-code-token-number { color: var(--script-number); }
+.behavior-code-token-function { color: var(--script-function); }
+.behavior-code-token-comment { color: var(--editor-input-muted); }
+.behavior-script-status { white-space: pre-wrap; color: var(--editor-panel-muted); overflow-wrap: anywhere; }
 .behavior-script-impacts { max-height: 160px; overflow: auto; margin: 0; color: #e6bc77; }
 .ui-script-behavior { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--border, #42444d); border-radius: 7px; margin: 8px 0; }
 .ui-script-behavior header { display: flex; justify-content: space-between; gap: 8px; align-items: center; }

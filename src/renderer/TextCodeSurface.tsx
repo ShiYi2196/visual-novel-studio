@@ -16,13 +16,15 @@ function tokens(line: string): ReactNode {
 }
 
 /** A virtualized paint layer keeps native text selection, IME and clipboard. */
-export function TextCodeSurface({ source, inputRef, cursorLine, issues, onLine, children, folds, onFold, colorful = false, softWrap = false, assetDrop }: {
+export function TextCodeSurface({ source, inputRef, cursorLine, issues, onLine, children, folds, onFold, colorful = false, softWrap = false, assetDrop, renderLine, editorTheme = false }: {
   source: string; inputRef: RefObject<HTMLTextAreaElement | null>; cursorLine: number;
   issues: Map<number, string>; onLine: (line: number) => void; children: ReactNode;
   folds?: Map<number, { key: string; name: string; collapsed: boolean }>; onFold?: (key: string) => void;
   colorful?: boolean;
   softWrap?: boolean;
   assetDrop?: { canDrop: (line: number) => boolean; drop: (event: DragEvent, line: number | undefined) => void };
+  renderLine?: (line: string) => ReactNode;
+  editorTheme?: boolean;
 }) {
   const [viewport, setViewport] = useState({ top: 0, left: 0, height: 720, width: 0 });
   const [dropLine, setDropLine] = useState<number>();
@@ -84,7 +86,7 @@ export function TextCodeSurface({ source, inputRef, cursorLine, issues, onLine, 
     if (top < 0 || top >= input.clientHeight || offset < 0 || offset >= offsets[lines.length] || event.clientX >= rect.left + input.clientWidth) return;
     return lineAt(offset) + 1;
   };
-  return <div ref={surface} data-text-font-size={fontSize} data-story-asset-drop-line={dropLine} className={'text-code-surface' + (colorful ? ' colorful-text' : '') + (softWrap ? ' soft-wrap' : '')} style={{ '--text-font-size': fontSize + 'px', '--text-line-height': lineHeight + 'px', '--text-gutter-font-size': Math.max(10, fontSize - 2) + 'px', '--text-background': palette.background, '--text-foreground': palette.text, '--text-selection': palette.selection, '--text-selection-foreground': readableColor(palette.text, palette.selection), '--text-heading': palette.heading, '--text-command': palette.command, '--text-comment': palette.comment } as CSSProperties}
+  return <div ref={surface} data-text-font-size={fontSize} data-story-asset-drop-line={dropLine} className={'text-code-surface' + (colorful ? ' colorful-text' : '') + (softWrap ? ' soft-wrap' : '')} style={{ '--text-font-size': fontSize + 'px', '--text-line-height': lineHeight + 'px', '--text-gutter-font-size': Math.max(10, fontSize - 2) + 'px', '--text-background': editorTheme ? 'var(--editor-input)' : palette.background, '--text-foreground': editorTheme ? 'var(--editor-input-text)' : palette.text, '--text-selection': editorTheme ? 'var(--editor-selection)' : palette.selection, '--text-selection-foreground': editorTheme ? 'var(--editor-selection-text)' : readableColor(palette.text, palette.selection), '--text-heading': palette.heading, '--text-command': palette.command, '--text-comment': palette.comment } as CSSProperties}
     onDragOver={event => {
       if (!assetDrop || !isStoryAssetDrag(event.dataTransfer)) return;
       event.preventDefault(); event.stopPropagation();
@@ -105,7 +107,7 @@ export function TextCodeSurface({ source, inputRef, cursorLine, issues, onLine, 
       <pre className="text-code-highlight" aria-hidden="true" style={{ paddingTop: 14 + offsets[first], width:softWrap?viewport.width:undefined, transform: `translate(${-viewport.left}px, ${-viewport.top}px)` }}>{shown.map((line, index) => {
         const color = colorful ? textLineColor(line) : undefined;
         const number = first + index + 1;
-        return <span key={first + index} data-text-row={number} data-text-kind={color?.kind} data-speaker={color?.speaker} style={color?.speaker ? { '--text-speaker': speakerTextColor(color.speaker, settings, palette) } as CSSProperties : undefined} className={`text-code-line ${number === cursorLine ? 'active' : ''} ${issues.has(number) ? 'has-issue' : ''} ${number === dropLine ? 'asset-drop-target' : ''}`}>{colorful ? tokens(line) : line || '\u200b'}</span>;
+        return <span key={first + index} data-text-row={number} data-text-kind={color?.kind} data-speaker={color?.speaker} style={color?.speaker ? { '--text-speaker': speakerTextColor(color.speaker, settings, palette) } as CSSProperties : undefined} className={`text-code-line ${number === cursorLine ? 'active' : ''} ${issues.has(number) ? 'has-issue' : ''} ${number === dropLine ? 'asset-drop-target' : ''}`}>{renderLine ? renderLine(line) : colorful ? tokens(line) : line || '\u200b'}</span>;
       })}</pre>
       {children}
     </div>

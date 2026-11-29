@@ -8,9 +8,9 @@ import { blueprintCallName, renameBlueprint, blueprintCommandReference } from '.
 import { collectReferences, projectIdentities, projectShape, referenceContext, type ReferenceKind, type ReferencePath } from './project-references';
 import { packageGraphContent, packagePageGraphs } from './content-package-page-graphs';
 
-export type ContentKind = Asset['kind'] | 'blueprint' | 'timeline' | 'character' | 'variable' | 'scene' | 'prefab';
+export type ContentKind = Asset['kind'] | 'blueprint' | 'component' | 'timeline' | 'character' | 'variable' | 'scene' | 'prefab';
 export interface ContentItem { key: string; id: string; kind: ContentKind; name: string; detail: string; assetId?: string; path?: string; callName?: string; readOnly?: true }
-export const contentKindNames: Record<ContentKind, string> = { image: '图片', audio: '音频', video: '视频', font: '字体', spine: '骨骼动画', script: '脚本', blueprint: '蓝图', timeline: '时间轴预设', character: '角色', variable: '状态', scene: '场景', prefab: '控件预制体' };
+export const contentKindNames: Record<ContentKind, string> = { image: '图片', audio: '音频', video: '视频', font: '字体', spine: '骨骼动画', script: '脚本', blueprint: '蓝图', component: '组件', timeline: '时间轴预设', character: '角色', variable: '状态', scene: '场景', prefab: '控件预制体' };
 
 export function projectContent(project: Project): ContentItem[] {
   const graphs = projectGraphs(project), graphIds = new Set(graphs.map(graph => graph.id));
@@ -20,7 +20,7 @@ export function projectContent(project: Project): ContentItem[] {
     ...graphs.map(g => {
       const owners = graphs.filter(owner => owner.id !== g.id && owner.nodes.some(node => node.properties.graphId === g.id));
       const timeline = `${g.timeline?.tracks.length ?? 0} 轨道 · ${g.exposedInputs.length} 参数${owners.length ? ` · 调用方：${owners.map(owner => owner.name).join('、')}` : ''}`;
-      return { key: graphResourceKey(g), id: g.id, kind: isTimelineResource(g) ? 'timeline' as const : 'blueprint' as const, name: g.name, callName: blueprintCallName(g), detail: isTimelineResource(g) ? timeline : g.script ? `文本行为 · ${g.exposedInputs.length} 输入 · @${blueprintCallName(g)}` : `${blueprintKindNames[g.kind]} · ${g.nodes.length} 节点 · @${blueprintCallName(g)}` };
+      return { key: graphResourceKey(g), id: g.id, kind: isTimelineResource(g) ? 'timeline' as const : g.componentDefinition ? 'component' as const : 'blueprint' as const, name: g.name, callName: blueprintCallName(g), detail: isTimelineResource(g) ? timeline : g.componentDefinition ? `${g.script ? '脚本实现' : '蓝图实现'} · ${g.exposedInputs.length} 个字段 · @${blueprintCallName(g)}` : g.script ? `脚本函数 · ${g.exposedInputs.length} 输入 · @${blueprintCallName(g)}` : `${blueprintKindNames[g.kind]} · ${g.nodes.length} 节点 · @${blueprintCallName(g)}` };
     }),
     ...(project.extensions?.installed ?? []).flatMap(record => [...packagePageGraphs(record).values()].filter(({ graph }) => !graphIds.has(graph.id)).map(preview => packageGraphContent(record.id, preview))),
     ...(project.ui.prefabs ?? []).map(prefab => ({ key: `prefab:${prefab.id}`, id: prefab.id, kind: 'prefab' as const, name: prefab.name,
@@ -97,7 +97,7 @@ export function removeContentFolder(project: Project, folderId: string) {
 export function renameContent(project: Project, item: ContentItem, name: string) {
   const clean = name.trim().slice(0, 120);
   if (!clean || item.readOnly) return;
-  if (item.kind === 'blueprint' || item.kind === 'timeline') { renameBlueprint(project, item.id, { name: clean }); return; }
+  if (item.kind === 'blueprint' || item.kind === 'component' || item.kind === 'timeline') { renameBlueprint(project, item.id, { name: clean }); return; }
   const collection = item.kind === 'prefab' ? project.ui.prefabs ?? [] : item.kind === 'scene' ? project.scenes : item.kind === 'character' ? project.characters : item.kind === 'variable' ? project.variables : project.assets;
   const target = collection.find(entry => entry.id === item.id);
   if (target) target.name = clean;
@@ -181,7 +181,7 @@ export function removeContentSelection(project: Project, keys: string[]) {
     if (called) used.add(called.id);
     if (/^\s*[@／/](?!\/)/.test(row)) inspect(row);
   }
-  const referenceKind = (item: ContentItem): ReferenceKind => item.kind === 'prefab' ? 'uiPrefab' : item.kind === 'blueprint' || item.kind === 'timeline' ? 'graph' : item.kind === 'character' || item.kind === 'variable' || item.kind === 'scene' ? item.kind : 'asset';
+  const referenceKind = (item: ContentItem): ReferenceKind => item.kind === 'prefab' ? 'uiPrefab' : item.kind === 'blueprint' || item.kind === 'component' || item.kind === 'timeline' ? 'graph' : item.kind === 'character' || item.kind === 'variable' || item.kind === 'scene' ? item.kind : 'asset';
   const blocked = chosen.filter(item => used.has(item.id) || typedUses.has(`${referenceKind(item)}:${item.id}`));
   if (blocked.length) throw new Error('仍被所选范围之外的剧情、蓝图、时间轴或界面引用，无法删除：' + blocked.map(item => item.name).join('、') + '。请先解除引用。');
   project.assets = retained.assets; setProjectGraphs(project, projectGraphs(retained)); project.characters = retained.characters; project.variables = retained.variables; project.scenes = retained.scenes;

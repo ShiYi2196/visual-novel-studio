@@ -202,7 +202,7 @@ async function stablePointerHelp(axis: 'x' | 'y', reason: RegExp, focus = false)
   }
   const after = await box(action(axis)); fields.forEach(field => near(after[field], before[field]));
 }
-async function theme(name: '黑白' | '亮白', id: 'codexDark' | 'codexLight') {
+async function theme(name: '深色' | '浅色', id: 'codexDark' | 'codexLight') {
   await button('作品设置').click(); const dialog = page!.getByRole('dialog', { name: '作品设置', exact: true });
   await dialog.getByRole('button', { name: '编辑器外观', exact: true }).click();
   await dialog.getByRole('group', { name: '编辑器配色', exact: true }).getByRole('button', { name: new RegExp('^' + name) }).click();
@@ -322,7 +322,7 @@ try {
   await check('明暗主题及1024像素窄窗口中禁用说明与布局按钮无横向溢出', async () => {
     await openPage('bound_middle'); await select(['bound_a', 'bound_b', 'bound_c']);
     const layouts: unknown[] = [];
-    for (const [name, id] of [['黑白', 'codexDark'], ['亮白', 'codexLight']] as const) {
+    for (const [name, id] of [['深色', 'codexDark'], ['浅色', 'codexLight']] as const) {
       await theme(name, id);
       for (const dimensions of [[1600, 1000], [1024, 768]]) {
         await size(dimensions[0], dimensions[1]); await expect(status()).toContainText('关联参数');

@@ -292,14 +292,15 @@ async function verifyDeletionProtection(harness: Harness, evidence: Record<strin
 async function verifyTextSource(harness: Harness, evidence: Record<string, unknown>) {
   const { main } = harness.author, extensions = harness.authorExtensions;
   await main.locator('[data-workspace-tab="blueprint"]').click();
-  await main.getByRole('button', { name: '新建文本行为', exact: true }).click();
-  const behavior = main.getByRole('region', { name: '文本行为编辑器', exact: true });
-  const source = behavior.getByLabel('文本行为源码', { exact: true });
-  const apply = behavior.getByRole('button', { name: '检查并应用接口', exact: true });
-  const status = behavior.getByRole('status');
-  await behavior.getByLabel('行为名称', { exact: true }).fill(generalizationNames.function);
+  await main.getByRole('combobox', { name: '新建组件或脚本', exact: true }).selectOption('function');
+  const script = main.getByRole('region', { name: '脚本实现', exact: true });
+  const source = script.getByRole('textbox', { name: '脚本源码', exact: true });
+  const apply = script.getByRole('button', { name: '检查并应用接口', exact: true });
+  const status = script.getByRole('status');
+  const name = script.getByRole('textbox', { name: '脚本名称', exact: true });
+  await name.fill(generalizationNames.function); await name.press('Enter');
   await source.fill(formatterSource); await apply.click();
-  await expect(status).toContainText('蓝图调用接口已同步');
+  await expect(status).toContainText('函数接口已同步');
   const getGraph = async () => (await draft(extensions)).blueprints.find(graph => graph.name === generalizationNames.function);
   await expect.poll(async () => (await getGraph())?.exposedOutputs[0]?.dataType).toBe('string');
   const previous = await getGraph(); assert.ok(previous?.script);
@@ -316,7 +317,7 @@ async function verifyTextSource(harness: Harness, evidence: Record<string, unkno
   evidence.diagnostic = await status.innerText(); evidence.selected = selected;
   evidence.screenshot = await screenshot(harness, main, '04-text-source-diagnostic');
   await source.fill(formatterSource); await apply.click();
-  await expect(status).toContainText('蓝图调用接口已同步');
+  await expect(status).toContainText('函数接口已同步');
   await expect.poll(async () => (await getGraph())?.script?.source).toBe(formatterSource);
   evidence.graphId = previous.id;
   evidence.save = await saveEditor(harness.author, extensions, harness.fixture.authorFile, harness.run);
@@ -666,7 +667,7 @@ async function main() {
     await check(harness, 'prefab-creation', '实际控件树创建与两个实例的内部标识隔离', evidence => verifyPrefabCreation(harness!, evidence));
     await check(harness, 'prefab-fields', '公开字段三态、写回来源、显式更新、恢复与撤销重做', evidence => verifyPrefabFields(harness!, evidence));
     await check(harness, 'reference-deletion', '被蓝图和动画引用的控件拒绝删除且草稿磁盘不变', evidence => verifyDeletionProtection(harness!, evidence));
-    await check(harness, 'text-source', '文本函数真实编辑、源码行列诊断、不可用源码不静默应用', evidence => verifyTextSource(harness!, evidence));
+    await check(harness, 'text-source', '脚本函数真实编辑、源码行列诊断、不可用源码不静默应用', evidence => verifyTextSource(harness!, evidence));
     await check(harness, 'prefab-portability', '仅预制体分享、跨作品显式同类型绑定与原内容保护', evidence => verifyPrefabPortability(harness!, evidence));
     await check(harness, 'development-mount', '开发挂载与刷新、源过期和失联保护、切回发行版本', evidence => verifyDevelopmentMount(harness!, evidence));
     await check(harness, 'window-session', '主窗草稿及同编号另文件使扩展窗口旧预览失效', evidence => verifyWindowSession(harness!, evidence));

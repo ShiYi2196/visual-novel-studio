@@ -23,9 +23,13 @@ import { systemRowData, systemRowLists, systemRowPageSizeLimit } from './ui-syst
 import { blueprintValueSchema } from './ui-transform-value';
 import { baseConfirmationInterface, confirmationComponentProblem, confirmBeforeClickSchema, defaultConfirmationPageId, dialogMotionSchema, transformInputSchema, uiConfirmationSchema } from './ui-confirmation-schema';
 import { buildUiConfirmationLayout } from './ui-confirmation-layout';
+import { stageObjectMountsSchema } from './stage-object-schema';
 
 export { blueprintValueSchema, uiTransformSchema, type BlueprintValue, type PageValue, type UiTransform } from './ui-transform-value';
 export type { ConfirmBeforeClick, UiConfirmation, UiDialogMotion, UiTransformInput, SystemConfirmationKey } from './ui-confirmation-schema';
+export type { ComponentValue, ComponentField, ComponentEvent, ComponentState, ComponentMessage, ComponentCapabilities, BuiltinComponent } from './component-v2-schema';
+export type { UiBehaviorDefinition, UiBehaviorDefinitionV2 } from './behavior-script-schema';
+export type { StageObjectMount, StageObjectTarget, StageObjectHotspot } from './stage-object-schema';
 
 const id = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/);
 const actorInstanceId = z.string().refine(value => actorInstanceProblem(value) === undefined, actorInstanceError).transform(parseActorInstance).optional();
@@ -249,6 +253,7 @@ export const minigameDefinitionSchema = z.object({
   script: externalScriptSchema.optional(),
   /** The authored UI page used as the interaction surface. */
   uiPageId: id,
+  stageObjects: stageObjectMountsSchema.optional(),
 }).superRefine((definition, context) => {
   if (definition.mode === 'blueprint' && !definition.blueprintId) context.addIssue({ code: 'custom', path: ['blueprintId'], message: '蓝图小游戏必须绑定蓝图。' });
   if (definition.mode === 'script' && !definition.script) context.addIssue({ code: 'custom', path: ['script'], message: '脚本小游戏必须填写脚本入口。' });
@@ -398,7 +403,7 @@ export const blueprintPinSchema = z.object({
   id: z.string().regex(/^[a-z][a-zA-Z0-9_]{0,67}$/),
   name: z.string().min(1).max(120),
   direction: z.enum(['input', 'output']),
-  dataType: z.enum(['exec', 'boolean', 'number', 'string', 'asset', 'scene', 'character', 'ui', 'component', 'uiTransform', 'any']),
+  dataType: z.enum(['exec', 'boolean', 'number', 'string', 'asset', 'scene', 'character', 'ui', 'component', 'uiTransform', 'list', 'stageObject', 'any']),
   required: z.boolean().default(false),
   defaultValue: blueprintValueSchema.optional(),
 });
@@ -407,7 +412,7 @@ export const maxBlueprintInputs = 128;
 export const maxBlueprintOutputs = 32;
 export const blueprintNodeSchema = z.object({
   id,
-  type: z.enum(['event', 'eventClick', 'eventButton', 'eventValueChanged', 'eventTextCommitted', 'eventImage', 'eventVideo', 'eventSpine', 'eventKey', 'eventTimer', 'eventPage', 'getPageInput', 'getPageOutput', 'setPageOutput', 'preventPageClose', 'showUiPage', 'closeUiPage', 'uiComponentRoute', 'makeUiTransform', 'random', 'formatText', 'sequence', 'branch', 'doOnce', 'gate', 'throttle', 'debounce', 'startTask', 'cancelTask', 'waitTask', 'taskStatus', 'compare', 'select', 'switchValue', 'selectByKey', 'not', 'and', 'or', 'xor', 'clamp', 'abs', 'round', 'inRange', 'nearlyEqual', 'mapRange', 'lerp', 'setVariable', 'getVariable', 'getInput', 'literal', 'math', 'delay', 'forLoop', 'callFunction', 'callMacro', 'sceneAction', 'switchScene', 'showBackground', 'showCharacter', 'startDialogue', 'showChapter', 'camera', 'shake', 'savedAction', 'hideCharacter', 'playMusic', 'playSound', 'stopMusic', 'setMusicVolume', 'uiAction', 'editUiControlOptions', 'getUiControlOption', 'focusUiComponent', 'setUiControlRange', 'resetUiControlRange', 'setUiProperty', 'getUiProperty', 'getUiDefault', 'resetUiProperty', 'animateUiProperty', 'stopUiAnimation', 'playUiAnimation', 'stopUiAnimationPlayback', 'resetUiComponent', 'playUiVideo', 'pauseUiVideo', 'stopUiVideo', 'playSpine', 'pauseSpine', 'setSpineSpeed', 'setPlayerPreference', 'getPlayerPreference', 'setMinigameValue', 'getMinigameValue', 'finishMinigame', 'confirmMessage', 'effect', 'setOutput', 'return', 'comment']),
+  type: z.enum(['event', 'eventClick', 'eventButton', 'eventValueChanged', 'eventTextCommitted', 'eventImage', 'eventVideo', 'eventSpine', 'eventKey', 'eventTimer', 'eventPage', 'getPageInput', 'getPageOutput', 'setPageOutput', 'preventPageClose', 'showUiPage', 'closeUiPage', 'uiComponentRoute', 'makeUiTransform', 'getComponentState', 'setComponentState', 'getComponentEventValue', 'sendComponentMessage', 'eventComponentMessage', 'getComponentVariable', 'setComponentVariable', 'random', 'formatText', 'sequence', 'branch', 'doOnce', 'gate', 'throttle', 'debounce', 'startTask', 'cancelTask', 'waitTask', 'taskStatus', 'compare', 'select', 'switchValue', 'selectByKey', 'not', 'and', 'or', 'xor', 'clamp', 'abs', 'round', 'inRange', 'nearlyEqual', 'mapRange', 'lerp', 'setVariable', 'getVariable', 'getInput', 'literal', 'math', 'delay', 'forLoop', 'callFunction', 'callMacro', 'sceneAction', 'switchScene', 'showBackground', 'showCharacter', 'startDialogue', 'showChapter', 'camera', 'shake', 'savedAction', 'hideCharacter', 'getStageObject', 'getCurrentStageObject', 'getStageObjectProperty', 'setStageObjectProperty', 'animateStageObject', 'hideStageObject', 'playMusic', 'playSound', 'stopMusic', 'setMusicVolume', 'uiAction', 'editUiControlOptions', 'getUiControlOption', 'focusUiComponent', 'setUiControlRange', 'resetUiControlRange', 'setUiProperty', 'getUiProperty', 'getUiDefault', 'resetUiProperty', 'animateUiProperty', 'stopUiAnimation', 'playUiAnimation', 'stopUiAnimationPlayback', 'resetUiComponent', 'playUiVideo', 'pauseUiVideo', 'stopUiVideo', 'playSpine', 'pauseSpine', 'setSpineSpeed', 'setPlayerPreference', 'getPlayerPreference', 'setMinigameValue', 'getMinigameValue', 'finishMinigame', 'confirmMessage', 'effect', 'setOutput', 'return', 'comment']),
   name: z.string().min(1).max(120),
   x: z.number().finite(),
   y: z.number().finite(),

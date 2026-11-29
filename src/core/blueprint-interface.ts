@@ -6,6 +6,8 @@ import { cloneData, mutateProject, projectEditSnapshot } from './project-mutatio
 import { projectGraphs } from './project-resources';
 import { blueprintUsages, type BlueprintUsageLocation } from './blueprint-usages';
 import { isUiTransform } from './ui-transform-value';
+import { componentValueSchema } from './component-v2-schema';
+import { projectStageObjects } from './stage-object-projection';
 
 export type BlueprintInterfaceChange =
   | { kind: 'update'; direction: BlueprintPin['direction']; pinId: string; patch: Partial<Pick<BlueprintPin, 'name' | 'description' | 'dataType' | 'required' | 'defaultValue'>> }
@@ -41,6 +43,7 @@ function valueValid(project: Project, pin: BlueprintPin, value: unknown): boolea
   if (value === undefined) return !pin.required;
   if (pin.dataType === 'any') return ['string', 'number', 'boolean'].includes(typeof value) && (typeof value !== 'number' || Number.isFinite(value)) || isUiTransform(value);
   if (pin.dataType === 'uiTransform') return isUiTransform(value);
+  if (pin.dataType === 'list') return Array.isArray(value) && componentValueSchema.safeParse(value).success;
   if (pin.dataType === 'number') return typeof value === 'number' && Number.isFinite(value);
   if (pin.dataType === 'string' || pin.dataType === 'boolean') return typeof value === pin.dataType;
   if (value === '') return !pin.required;
@@ -49,6 +52,7 @@ function valueValid(project: Project, pin: BlueprintPin, value: unknown): boolea
   if (pin.dataType === 'character') return project.characters.some(item => item.id === value);
   if (pin.dataType === 'ui') return typeof value === 'string' && (Object.hasOwn(blueprintScreens, value) || !!uiPage(project, value));
   if (pin.dataType === 'component') return declaredUiComponents(project).some(item => item.id === value);
+  if (pin.dataType === 'stageObject') return projectStageObjects(project).some(item => item.id === value);
   return false;
 }
 function actualType(project: Project, graph: BlueprintGraph, node: BlueprintNode, pin: BlueprintPin) {

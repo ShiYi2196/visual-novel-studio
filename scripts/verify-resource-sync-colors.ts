@@ -64,11 +64,11 @@ try {
     await page.locator('.editor-theme-card').filter({ has: page.locator('strong', { hasText: name }) }).click();
     await page.getByRole('button', { name: '关闭作品设置', exact: true }).click();
   };
-  await changeTheme('亮白');
+  await changeTheme('浅色');
   const light = await page.locator('[data-speaker="鸢姐姐"]').first().evaluate(e => getComputedStyle(e).color);
   assert.notEqual(light, yuan[0].color);
   await page.screenshot({ path: path.join(output, 'colors-light.png') });
-  await changeTheme('黑白');
+  await changeTheme('深色');
   checks.push('标题、指令和发言人颜色不同，同名发言人颜色稳定；明暗背景适配，开关保留原文及选择范围。');
 
   phase = 'hidden commands, long text and input';

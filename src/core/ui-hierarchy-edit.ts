@@ -12,6 +12,8 @@ import { uiBehaviorTargetMatches } from './ui-behavior-definition';
 import { projectUiInputEventComponents } from './ui-control-events';
 import { uiPageMediaChangeProblems } from './ui-page-media-transfer';
 import { dialogMotionWindowProblem } from './ui-confirmation-validation';
+import { visitUiBehaviorComponentReferences } from './component-v2-references';
+import { componentFieldForPin, uiComponentEvents } from './component-v2-contract';
 
 function protectStageViewportObjects(before: UiTheme, after: UiTheme): void {
   for (const instanceId of [undefined, ...(before.instances ?? []).map(instance => instance.id)]) {
@@ -70,7 +72,7 @@ function protectUiBehaviorTargets(project: Project, after: UiTheme): void {
   const before = project.ui;
   if (![before.components, ...(before.instances ?? []).map(instance => instance.components)]
     .some(components => components.some(component => component.scriptBehaviors?.length))) return;
-  const definitions = new Map(projectGraphs(project).map(graph => [graph.id, graph.componentDefinition]));
+  const definitions = new Map(projectGraphs(project).map(graph => [graph.id, graph]));
   for (const instanceId of [undefined, ...(before.instances ?? []).map(instance => instance.id)]) {
     const pages = (theme: UiTheme) => {
       const ui = { ...theme, activeInstanceId: instanceId }, peers = new Map<UiComponent['page'], UiComponent[]>();
@@ -91,14 +93,32 @@ function protectUiBehaviorTargets(project: Project, after: UiTheme): void {
         if (!oldOwner?.scriptBehaviors?.some(previous => previous.id === behavior.id)) continue;
         const fail = (previous: UiComponent) => {
           const name = before.instances?.find(instance => instance.id === instanceId)?.name ?? '基础界面';
-          throw new Error(`方案“${name}”中“${componentName(owner)}”的${behavior.definition ? '自定义组件' : '行为脚本'}仍引用“${componentName(previous)}”。请先更换触发来源或目标。`);
+          throw new Error(`方案“${name}”中“${componentName(owner)}”的${behavior.builtin ? '内置组件' : behavior.definition ? '自定义组件' : '旧版脚本挂载'}仍引用“${componentName(previous)}”。请先更换触发来源或目标。`);
         };
-        if (behavior.event !== 'show') {
-          const previous = resolveUiBehaviorEventSource(previousPeers, oldOwner, behavior);
-          const next = resolveUiBehaviorEventSource(nextPeers, owner, behavior);
-          if (previous && uiScriptEvents(project, previous).includes(behavior.event) && (!next || !uiScriptEvents(project, next).includes(behavior.event))) fail(previous);
+        const graph = behavior.definition ? definitions.get(behavior.graphId) : undefined;
+        for (const event of graph ? uiComponentEvents(graph, behavior) : [{ id: 'default', event: behavior.event }]) if (!['show', 'hide', 'timer', 'message'].includes(event.event)) {
+          const attached = { ...behavior, event: event.event, sourceId: behavior.eventSources?.[event.id] ?? behavior.sourceId };
+          const previous = resolveUiBehaviorEventSource(previousPeers, oldOwner, attached);
+          const next = resolveUiBehaviorEventSource(nextPeers, owner, attached);
+          if (previous && uiScriptEvents(project, previous).includes(event.event) && (!next || !uiScriptEvents(project, next).includes(event.event))) fail(previous);
         }
-        const definition = behavior.definition ? definitions.get(behavior.graphId) : undefined;
+        const definition = graph?.componentDefinition;
+        visitUiBehaviorComponentReferences(behavior, id => {
+          const previous = prior.get(id);
+          if (previous && !current.has(id)) fail(previous);
+        });
+        if (graph && definition?.version === 2) for (const pin of graph.exposedInputs) {
+          const field = componentFieldForPin(graph, pin), input = behavior.inputs[pin.id];
+          const type = field?.type === 'list' ? field.itemType : field?.type;
+          if (type !== 'component' && type !== 'object') continue;
+          const ids = input?.source === 'component' ? [input.componentId] : input?.source === 'object' ? [input.objectId] : input?.source === 'list' ? input.values : input?.source === 'self' ? [owner.id] : [];
+          const kind = field?.targetKind as Parameters<typeof uiBehaviorTargetMatches>[1];
+          const matches = (target: UiComponent | undefined) => !!target && (type === 'object' ? !!target.objectRoot && (!kind || target.kind === kind) : !target.objectRoot && uiBehaviorTargetMatches(target, kind));
+          for (const id of ids) if (typeof id === 'string') {
+            const previous = prior.get(id);
+            if (previous && matches(previous) && !matches(current.get(id))) fail(previous);
+          }
+        }
         for (const [pinId, input] of Object.entries(behavior.inputs)) if (input.source === 'component') {
           const previous = prior.get(input.componentId), next = current.get(input.componentId), kind = definition?.targets?.[pinId];
           if (previous && uiBehaviorTargetMatches(previous, kind) && (!next || !uiBehaviorTargetMatches(next, kind))) fail(previous);

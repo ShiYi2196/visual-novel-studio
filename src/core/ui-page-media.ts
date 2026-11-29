@@ -4,15 +4,12 @@ import { uiAncestors } from './ui-hierarchy';
 import { uiPageMediaAttachmentProblem, type UiPageAudio } from './ui-page-media-schema';
 import { resolveUiComponentStates, type UiComponentState } from './ui-component-state';
 import { uiPropertyControlInitial, uiPropertyControlSourceProblem } from './ui-property-control';
+import { isUiPageMedia, uiDialogueIndicatorName, uiPageAudioName, uiPageMediaFields, uiPageSoundName } from './ui-page-media-kind';
 
-export const uiPageAudioName = '页面音乐';
-export const uiDialogueIndicatorName = '对白继续提示';
-export const uiPageSoundName = '页面交互音效';
+export { isUiPageMedia, uiPageAudioName, uiDialogueIndicatorName, uiPageSoundName, uiPageMediaFields, type UiPageMediaKind } from './ui-page-media-kind';
+
 export const uiTitleBackgroundSlot = 'main:background';
 export const uiPageMediaNames = { pageAudio: uiPageAudioName, dialogueIndicator: uiDialogueIndicatorName, pageSound: uiPageSoundName } as const;
-export const uiPageMediaFields = { audio: 'pageAudio', indicator: 'dialogueIndicator', sound: 'pageSound' } as const;
-export type UiPageMediaKind = keyof typeof uiPageMediaFields;
-export const isUiPageMedia = (component?: Partial<UiComponent>) => !!(component?.pageAudio || component?.dialogueIndicator || component?.pageSound);
 
 export function uiPageMediaComponents(project: Project, pageId: string): UiComponent[] {
   return pageId.startsWith('ui:') ? effectiveUiComponents(project.ui).filter(component => 'ui:' + component.page === pageId)

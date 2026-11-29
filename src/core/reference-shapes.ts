@@ -33,7 +33,7 @@ export interface ReferenceContext {
   gamePresetField?(presetId: string, inputId: string): { widget?: string; columns?: readonly { key: string; type: string }[] } | undefined;
 }
 export type ReferenceVisitor = (found: FoundReference) => void;
-export interface ReferenceWalk { visit: ReferenceVisitor; context: ReferenceContext }
+export interface ReferenceWalk { visit: ReferenceVisitor; context: ReferenceContext; literal?(path: ReferencePath, key?: true): void }
 type Replace = (next: unknown) => void;
 export type CustomReferenceVisit = (value: unknown, path: ReferencePath, walk: ReferenceWalk, replace: Replace) => void;
 
@@ -75,6 +75,15 @@ export const none = (reason: string): ReferenceShape => ({ t: 'none', reason });
 export const pageAddress: ReferenceShape = { t: 'page' };
 /** A page chosen in a blueprint. Older nodes may hold a menu screen's name instead, so only a declared custom page counts. */
 export const pageValue: ReferenceShape = { t: 'page', known: true };
+export const stageObjectAddress: ReferenceShape = { t: 'custom', visit(value, path, walk, replace) {
+  if (typeof value !== 'string') return;
+  const visual = value.match(/^stage:visual:([a-z][a-z0-9_]{0,63})$/);
+  if (visual) { visitShape(use('visualInstance'), visual[1], path, walk, next => { if (typeof next === 'string') replace('stage:visual:' + next); }); return; }
+  const numbered = value.match(/^stage:actor:actor-number:([a-z][a-z0-9_]{0,63}):([1-9][0-9]*)$/);
+  if (numbered) { visitShape(use('character'), numbered[1], path, walk, next => { if (typeof next === 'string') replace('stage:actor:actor-number:' + next + ':' + numbered[2]); }); return; }
+  const actor = value.match(/^stage:actor:([a-z][a-z0-9_]{0,63})$/);
+  if (actor) visitShape(use('character'), actor[1], path, walk, next => { if (typeof next === 'string') replace('stage:actor:' + next); });
+} };
 
 const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 
@@ -97,7 +106,10 @@ function walkShape(shape: ReferenceShape, value: unknown, path: ReferencePath, w
       return;
     case 'object':
       if (!isRecord(value)) return;
-      for (const [key, field] of Object.entries(shape.fields)) if (Object.hasOwn(value, key)) walkShape(field, value[key], [...path, key], walk, next => { value[key] = next; });
+      for (const [key, field] of Object.entries(shape.fields)) if (Object.hasOwn(value, key)) {
+        walk.literal?.([...path, key], true);
+        walkShape(field, value[key], [...path, key], walk, next => { value[key] = next; });
+      }
       return;
     case 'list':
       if (!Array.isArray(value)) return;
@@ -106,7 +118,7 @@ function walkShape(shape: ReferenceShape, value: unknown, path: ReferencePath, w
     case 'record': {
       if (!isRecord(value)) return;
       const renamed = new Map<string, string>();
-      const keys: ReferenceWalk = { context: walk.context, visit: found => walk.visit({ ...found, key: true }) };
+      const keys: ReferenceWalk = { context: walk.context, visit: found => walk.visit({ ...found, key: true }), literal: walk.literal && (path => walk.literal!(path, true)) };
       for (const key of Object.keys(value)) {
         if (shape.key) walkShape(shape.key, key, [...path, key], keys, next => { if (typeof next === 'string' && next !== key) renamed.set(key, next); });
         if (shape.value) walkShape(shape.value, value[key], [...path, key], walk, next => { value[key] = next; });
@@ -123,7 +135,7 @@ function walkShape(shape: ReferenceShape, value: unknown, path: ReferencePath, w
       let decoded: unknown;
       try { decoded = JSON.parse(value); } catch { return; }
       let changed = false;
-      const inner: ReferenceWalk = { context: walk.context, visit: found => walk.visit({ ...found, replace: next => { changed = true; found.replace(next); } }) };
+      const inner: ReferenceWalk = { ...walk, visit: found => walk.visit({ ...found, replace: next => { changed = true; found.replace(next); } }) };
       walkShape(shape.shape, decoded, path, inner, next => { decoded = next; changed = true; });
       if (changed) replace(JSON.stringify(decoded));
       return;
@@ -136,7 +148,7 @@ function walkShape(shape: ReferenceShape, value: unknown, path: ReferencePath, w
       return;
     }
     case 'lazy': walkShape(shape.shape(), value, path, walk, replace); return;
-    case 'none': return;
+    case 'none': if (typeof value === 'string') walk.literal?.(path); return;
     case 'custom':
       if (shape.before) shape.visit(value, path, walk, replace);
       if (shape.shape && !shape.manual) walkShape(shape.shape, value, path, walk, replace);

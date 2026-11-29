@@ -444,7 +444,7 @@ try {
   await expect(page.locator('[data-dock-panel="settings"]')).toHaveAttribute('data-dock-slot', 'left'); await size(1024, 768);
   await page.getByRole('separator', { name: '调整左侧面板宽度', exact: true }).focus(); for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowLeft');
   await snapshot('toolbar-docked-narrow'); await resetUiPanelLayout(page!); await expect(page.locator('[data-dock-panel="settings"]')).toHaveAttribute('data-dock-slot', 'bottom');
-  await button('作品设置').click(); const settings = page.getByRole('dialog', { name: '作品设置', exact: true }); await settings.getByRole('button', { name: '编辑器外观', exact: true }).click(); await settings.locator('.editor-theme-card').filter({ has: page.locator('strong', { hasText: '亮白' }) }).click(); await settings.getByRole('button', { name: '完成', exact: true }).click(); await size(1280); await snapshot('layout-light');
+  await button('作品设置').click(); const settings = page.getByRole('dialog', { name: '作品设置', exact: true }); await settings.getByRole('button', { name: '编辑器外观', exact: true }).click(); await settings.locator('.editor-theme-card').filter({ has: page.locator('strong', { hasText: '浅色' }) }).click(); await settings.getByRole('button', { name: '完成', exact: true }).click(); await size(1280); await snapshot('layout-light');
   assert.deepEqual(errors, []); record('布局工具可随面板换位，最窄侧栏自动换行；恢复默认布局和浅色主题正常，renderer 无异常。'); report.status = 'passed';
 } catch (error) {
   report.status = 'failed'; report.phase = phase; report.error = error instanceof Error ? error.stack : String(error); process.exitCode = 1;

@@ -367,7 +367,7 @@ try {
   await expect(browseFont()).toHaveAttribute('title', `跟随上级方案：${parentFont.name}`); await checkPanelWidth();
   await page!.screenshot({ path: path.join(output, 'page-settings-docked.png') }); await resetUiPanelLayout(page!);
   await button('作品设置').click(); const dialog = page!.getByRole('dialog', { name: '作品设置', exact: true });
-  await dialog.getByRole('button', { name: '编辑器外观', exact: true }).click(); await dialog.locator('.editor-theme-card').filter({ has: page!.locator('strong', { hasText: '亮白' }) }).click(); await dialog.getByRole('button', { name: '完成', exact: true }).click();
+  await dialog.getByRole('button', { name: '编辑器外观', exact: true }).click(); await dialog.locator('.editor-theme-card').filter({ has: page!.locator('strong', { hasText: '浅色' }) }).click(); await dialog.getByRole('button', { name: '完成', exact: true }).click();
   await size(1440, 940); await openUiPageSettings(page!); await checkPanelWidth(); await page!.screenshot({ path: path.join(output, 'page-settings-light.png') });
   await expect(button('保存界面')).toBeDisabled(); assert.deepEqual(errors, []);
   record('窄窗口、面板换位和浅色主题无横向溢出；页面导航、折叠分组与单行顶部工具栏保持可用。');

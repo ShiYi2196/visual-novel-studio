@@ -269,7 +269,7 @@ async function expectCaptionSpacing(componentId: string, nodeId: string, expecte
   return result;
 }
 function flowFieldSource(input: Locator) { return input.locator('xpath=ancestor::div[contains(@class, "flow-style-field")][1]'); }
-async function theme(name: '黑白' | '亮白', id: 'codexDark' | 'codexLight') {
+async function theme(name: '深色' | '浅色', id: 'codexDark' | 'codexLight') {
   await button('作品设置').click(); const dialog = page!.getByRole('dialog', { name: '作品设置', exact: true });
   await dialog.getByRole('button', { name: '编辑器外观', exact: true }).click();
   await dialog.getByRole('group', { name: '编辑器配色', exact: true }).getByRole('button', { name: new RegExp('^' + name) }).click();
@@ -621,7 +621,7 @@ try {
 
   await check('1024像素窄窗及明暗主题中节点、基础和预设面板无横向溢出，控件保持可见', async () => {
     const layouts: unknown[] = [];
-    for (const [name, id] of [['黑白', 'codexDark'], ['亮白', 'codexLight']] as const) {
+    for (const [name, id] of [['深色', 'codexDark'], ['浅色', 'codexLight']] as const) {
       await theme(name, id); await size(1024, 768);
       for (const target of ['node', 'preset', 'base'] as const) {
         await selectNode(first.id);

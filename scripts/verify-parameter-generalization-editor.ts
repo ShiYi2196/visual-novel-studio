@@ -523,7 +523,7 @@ try {
   await check('保存重开保留全部ID及配置，明暗主题1024窄窗中的详情和新建框不横向溢出', async () => {
     finalSaved = await save(); const bytes = await fs.readFile(projectFile, 'utf8'); report.fixtureSha256BeforeReopen = digest(bytes);
     await close(); await launch(); assert.equal(await fs.readFile(projectFile, 'utf8'), bytes); assert.deepEqual(await read(), finalSaved);
-    for (const [name, theme] of [['黑白', 'codexDark'], ['亮白', 'codexLight']] as const) {
+    for (const [name, theme] of [['深色', 'codexDark'], ['浅色', 'codexLight']] as const) {
       await button('作品设置').click(); const settings = page!.getByRole('dialog', { name: '作品设置', exact: true });
       await settings.getByRole('button', { name: '编辑器外观', exact: true }).click();
       await settings.getByRole('group', { name: '编辑器配色', exact: true }).getByRole('button', { name: new RegExp('^' + name) }).click();

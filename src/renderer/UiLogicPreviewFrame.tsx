@@ -10,7 +10,7 @@ import { UiMusicCollectionPreview } from './UiMusicCollectionPreview';
 import { PlaybackStage, UiStagePreview } from './UiStagePreview';
 import { UiStageDisplaySurface } from './UiStageDisplaySurface';
 import { UiVoiceCollectionPreview } from './UiVoiceCollectionPreview';
-import { Fragment, useContext, useEffect, useLayoutEffect, useRef } from 'react';
+import { Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { CompositionEditingContext } from './CompositionEditingContext';
 import type { Project, UiComponent } from '../core/model';
 import { uiPreviewKeyboardKey, type previewUiLogic, type UiPreviewEvent } from '../core/ui-logic-preview';
@@ -28,6 +28,7 @@ import { useUiHoverSound } from './useUiHoverSound';
 import { UiRepeatPreview } from './UiRepeatPreview';
 import { uiRepeatRow, uiSystemRepeat } from '../core/ui-repeat';
 import { uiObjectComponentHasInput } from '../core/ui-object-projection';
+import { projectStageObjects } from '../core/stage-object-projection';
 
 export function UiLogicPreviewFrame({ project, previewProject, preview, assetUrl, scale, keys, background, backgroundId, backgroundOpacity, galleryUnlocks, onEvent, playing = false }: {
   project: Project; previewProject: Project; preview: ReturnType<typeof previewUiLogic>; assetUrl: AssetUrl; scale: number; keys: string[];
@@ -39,6 +40,8 @@ export function UiLogicPreviewFrame({ project, previewProject, preview, assetUrl
   const frame = useRef<HTMLDivElement>(null), focusController = useRef({ depth: 0 });
   const appliedFocusCommand = useRef<string | undefined>(undefined);
   const compositionEditing = useContext(CompositionEditingContext);
+  const hasStagePreview = !!preview.stageObjectPreview;
+  const stageNames = useMemo(() => new Map((hasStagePreview ? projectStageObjects(project) : []).map(object => [object.id, object.label])), [project, hasStagePreview]);
   useUiLayoutWheel(frame, preview, project.width, onEvent, !!compositionEditing?.isolate || !!detail);
   const hoverSound = useUiHoverSound(previewProject, assetUrl, preview.muted ? 0 : Number(preview.preferences.masterVolume) * Number(preview.preferences.soundVolume), preview.layers.flatMap(layer => layer.components.map(row => row.component)), preview.clickFeedback.at(-1), instance => preview.layers.find(layer => layer.instance === instance));
   useLayoutEffect(() => {
@@ -88,6 +91,9 @@ export function UiLogicPreviewFrame({ project, previewProject, preview, assetUrl
     if (key && keys.includes(key)) { event.preventDefault(); event.stopPropagation(); if (!event.repeat) onEvent({ kind: 'key', key }); }
   }} onKeyDown={event => event.stopPropagation()} onContextMenu={event => { if (!detail && preview.cancelPageId && !preview.closed) { event.preventDefault(); onEvent({ kind: 'cancelPage', pageId: preview.cancelPageId }); } }} style={{ position: 'relative', isolation: 'isolate', width: project.width * scale, height: project.height * scale, overflow: 'hidden', color: frameTheme.textColor, fontFamily: uiFontFamily(frameTheme.fontAssetId), background: preview.stageOutlet && !compositionEditing?.isolate ? '#000' : preview.layers.every(layer => layer.opening.presentation === 'overlay') ? '#25333b' : background }}>
     {(!preview.stageOutlet || compositionEditing?.isolate) && <UiStagePreview project={project} preview={preview} assetUrl={assetUrl} playing={playing}/>}
+    {!compositionEditing?.isolate && preview.stageObjectPreview?.hotspots.map(hotspot => <button key={hotspot.id} type="button" className="ui-stage-object-hotspot" data-stage-hotspot={hotspot.id}
+      aria-label={`舞台热区：${stageNames.get(hotspot.id) ?? hotspot.id}`} onClick={() => onEvent({ kind: 'stageClick', objectId: hotspot.id })}
+      style={{ left: hotspot.x * scale, top: hotspot.y * scale, width: hotspot.width * scale, height: hotspot.height * scale, zIndex: 0, clipPath: `polygon(${hotspot.polygon.map(point => `${(point.x - hotspot.x) / hotspot.width * 100}% ${(point.y - hotspot.y) / hotspot.height * 100}%`).join(',')})` }}/>) }
     {preview.layers.map((layer, index) => {
       const custom = project.ui.customPages.find(page => page.id === layer.pageId), page = layer.pageId.slice(3) as UiComponent['page'];
       const layerProject = { ...previewProject, ui: layer.pageId === framePage ? frameTheme : uiPageTheme(project, layer.pageId) };

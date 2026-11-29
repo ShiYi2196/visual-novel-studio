@@ -63,6 +63,8 @@ import { blueprintUiPropertyAnalysis, BlueprintUiPropertyFields, BlueprintUiProp
 import { blueprintTransformFields, setBlueprintTransformField } from '../core/blueprint-ui-transform';
 import { isUiTransform, uiTransformFields, uiTransformFieldNames, type BlueprintValue } from '../core/ui-transform-value';
 import { UiTransformInput } from './UiTransformInput';
+import { componentEventValueKeys, componentPageMessages, isComponentBlueprintNode } from '../core/component-v2-blueprint';
+import { componentDefinitionV2 } from '../core/component-v2-contract';
 
 export interface BlueprintFieldProps { project: Project; graph: BlueprintGraph; node: BlueprintNode; edit: (edit: (node: BlueprintNode) => void) => void }
 const transitionOptions = { none: '无', dissolve: '溶解', fade: '淡入淡出', move: '移动' };
@@ -161,6 +163,19 @@ export function BlueprintInlineValue({ project, graph, node, pin, edit, label: l
 /** Property-only settings sit beside the data pins, so ordinary edits need no inspector. */
 export function BlueprintNodeFields({ project, graph, node, edit, surface = 'card' }: BlueprintFieldProps & { surface?: 'card' | 'inspector' }) {
   if (node.type === 'uiComponentRoute') return <UiComponentRouteFields key={node.id} project={project} graph={graph} node={node} edit={edit} />;
+  if (isComponentBlueprintNode(node.type)) {
+    const definition = componentDefinitionV2(graph), setProperty = (key: string, value: string) => edit(target => { target.properties[key] = value; });
+    const states = (definition?.state ?? []).map(state => ({ id: state.id, name: `${state.name} · ${state.type}` }));
+    const variables = (definition?.capabilities?.variables ?? []).map(capability => ({ id: capability.fieldId, name: graph.exposedInputs.find(pin => pin.id === capability.fieldId)?.name ?? capability.fieldId }));
+    const messages = (definition?.messages ?? []).map(message => ({ id: message.name, name: `${message.name}${message.payloadType ? ` · ${message.payloadType}` : ''}` }));
+    const pageMessages = componentPageMessages(project).filter(item => item.compatible).map(item => ({ id: item.message.name, name: `${item.message.name}${item.message.payloadType ? ` · ${item.message.payloadType}` : ''}` }));
+    if (node.type === 'getComponentEventValue') return <InlineField label="事件数据"><select aria-label="组件事件数据" value={String(node.properties.key ?? 'self')} onChange={event => setProperty('key', event.currentTarget.value)}>{Object.entries(componentEventValueKeys).map(([key, name]) => <option key={key} value={key}>{name}</option>)}</select><small>定时事件提供累计次数与累计秒数；值类型会随选择更新。</small></InlineField>;
+    if (node.type === 'getComponentState' || node.type === 'setComponentState') return <InlineField label="实例状态"><select aria-label="组件实例状态" value={String(node.properties.stateId ?? '')} onChange={event => setProperty('stateId', event.currentTarget.value)}><option value="">选择组件状态</option>{states.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></InlineField>;
+    if (node.type === 'getComponentVariable' || node.type === 'setComponentVariable') return <InlineField label="作品变量字段"><select aria-label="组件作品变量字段" value={String(node.properties.fieldId ?? '')} onChange={event => setProperty('fieldId', event.currentTarget.value)}><option value="">选择已授权字段</option>{variables.filter(item => node.type === 'getComponentVariable' || definition?.capabilities?.variables?.find(capability => capability.fieldId === item.id)?.access === 'readWrite').map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></InlineField>;
+    if (node.type === 'sendComponentMessage') return <InlineField label="发送消息"><select aria-label="组件消息名称" value={String(node.properties.message ?? '')} onChange={event => setProperty('message', event.currentTarget.value)}><option value="">选择已授权消息</option>{messages.filter(item => definition?.capabilities?.emits?.includes(item.id)).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></InlineField>;
+    if (node.type === 'eventComponentMessage') return <><InlineField label="页面"><select aria-label="组件消息所属页面" value={String(node.properties.pageId ?? graph.uiPageId ?? '')} disabled={!!graph.uiPageId} onChange={event => setProperty('pageId', event.currentTarget.value)}><option value="">选择此事件图所属页面</option>{uiPages(project).map(page => <option key={page.id} value={page.id}>{page.name}</option>)}</select></InlineField><InlineField label="订阅消息"><select aria-label="收到组件消息名称" value={String(node.properties.message ?? '')} onChange={event => setProperty('message', event.currentTarget.value)}><option value="">选择页面可用消息</option>{pageMessages.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></InlineField></>;
+    return null;
+  }
   if (node.type === 'makeUiTransform') {
     const fields = blueprintTransformFields(node);
     return <details className="blueprint-transform-fields" open={surface === 'inspector' || undefined}><summary>选择覆盖项（{fields.length}）</summary>{uiTransformFields.map(field => {
@@ -204,6 +219,7 @@ export function BlueprintNodeFields({ project, graph, node, edit, surface = 'car
       : (node.type === 'animateUiProperty' ? '动画变化会写回参数。' : '赋值会写回参数。') + '共享此参数的属性随之更新；程序写入不触发用户改值事件。';
     return <small key="property-control" role={target.control.mode === 'follow' && ['setUiProperty', 'animateUiProperty', 'setSpineSpeed'].includes(node.type) ? 'status' : undefined}>{mode}{source}。{behavior}</small>;
   };
+  if (isStageObjectBlueprintNode(node.type) && surface === 'inspector') fields.push(<StageObjectNodeFields key="stage-object" project={project} graph={graph} node={node} edit={edit} />);
   if (isUiPageInterfaceNode(node.type)) fields.push(<BlueprintPageFields key="pageInterface" project={project} graph={graph} node={node} edit={edit} surface={surface} />);
   if (isBlueprintTaskNode(node.type)) fields.push(<BlueprintTaskFields key="tasks" project={project} graph={graph} node={node} edit={edit} surface={surface} />);
   if (isBlueprintChoiceType(node.type)) fields.push(<BlueprintChoiceFields key="choices" project={project} graph={graph} node={node} edit={edit} surface={surface} />);
@@ -305,3 +321,5 @@ export function BlueprintNodeFields({ project, graph, node, edit, surface = 'car
   }
   return <>{fields}{advancedFields.length > 0 && (surface === 'inspector' ? advancedFields : <details className="blueprint-node-advanced"><summary>高级角色过渡{node.properties.actorTransitions && <small>已自定义</small>}</summary>{advancedFields}</details>)}</>;
 }
+import { StageObjectNodeFields } from './StageObjectNodeFields';
+import { isStageObjectBlueprintNode } from '../core/stage-object-blueprint';

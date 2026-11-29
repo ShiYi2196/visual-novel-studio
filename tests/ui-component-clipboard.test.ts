@@ -203,7 +203,7 @@ test('existing automatic parameter-link graphs keep working and remain editable 
 });
 
 function scriptedControls() {
-  const project = createProject('文本行为复制'), graph = createBlueprintGraph('function', '设置标题');
+  const project = createProject('旧版脚本挂载复制'), graph = createBlueprintGraph('function', '设置标题');
   const source = 'function caption(target: component, value: string): void { setText(target, value); }';
   graph.nodes = []; graph.links = []; graph.script = { language: 'vns-ts', version: 1, source }; Object.assign(graph, behaviorScriptPins(compileBehaviorScript(source)));
   project.blueprints = [graph]; project.schemaVersion = 11;
@@ -232,9 +232,9 @@ test('ordinary control copies remap attached behaviors and component arguments w
 
 test('ordinary behavior cuts keep identities and cross-page missing or incoming targets reject atomically', () => {
   const { project, button, label } = scriptedControls(), before = structuredClone(project);
-  assert.throws(() => pasteUiSelection(project, captureUiSelection(project, 'source', [button.id]), 'target'), /文本行为.*一并选择/);
+  assert.throws(() => pasteUiSelection(project, captureUiSelection(project, 'source', [button.id]), 'target'), /旧版脚本挂载.*一并选择/);
   assert.deepEqual(project, before);
-  assert.throws(() => pasteUiSelection(project, captureUiSelection(project, 'source', [label.id], { cut: true }), 'target'), /文本行为.*还在使用/);
+  assert.throws(() => pasteUiSelection(project, captureUiSelection(project, 'source', [label.id], { cut: true }), 'target'), /旧版脚本挂载.*还在使用/);
   assert.deepEqual(project, before);
   pasteUiSelection(project, captureUiSelection(project, 'source', [button.id, label.id], { cut: true }), 'target');
   const moved = project.ui.customPages[1].components.find(component => component.id === button.id)!;

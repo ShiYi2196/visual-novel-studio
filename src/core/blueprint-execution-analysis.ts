@@ -1,5 +1,5 @@
 import { isUiLayoutObservation } from './ui-layout';
-import { behaviorScriptUsesPage, compileBehaviorScript } from './behavior-script';
+import { behaviorScriptBlueprintCalls, behaviorScriptUsesPage, compileBehaviorScript, type ScriptExpression, type ScriptProgram, type ScriptStatement } from './behavior-script';
 import { uiPageLifecycleHandlers } from './ui-logic';
 import { uiPageLifecyclePhases } from './ui-page-interface';
 import { blueprintTaskPins, isBlueprintTaskLaunch } from './blueprint-tasks';
@@ -28,6 +28,13 @@ import { uiPropertyControlFor } from './ui-property-control';
 import { blueprintUiPropertyDefinition, blueprintUiPropertyPins, type BlueprintUiPropertyRow } from './blueprint-ui-property-batch';
 import { createBlueprintUiPropertyControlAnalysis } from './blueprint-ui-property-control';
 import { uiLayoutProblem } from './ui-layout';
+import { inspectUiBehaviorBindings } from './ui-script-behaviors';
+import { componentDefinitionV2, componentFieldForPin, uiComponentEvents } from './component-v2-contract';
+import { componentClosingOperations } from './component-v2-execution';
+import type { UiScriptBehavior } from './behavior-script-schema';
+import { uiComponentStateParentId } from './ui-component-state';
+import { projectStageObjects } from './stage-object-projection';
+import { stageObjectId } from './stage-object-schema';
 
 interface Session { token: number; modal: Value; parent?: string; shown: boolean; context: Context; completion: 'close' | 'auto' | 'confirm'; input?: string; closeOnEscape?: boolean }
 interface Completion { reason: Value; result: Value }
@@ -37,12 +44,15 @@ interface State {
   closed: Map<number, Completion>;
   ui: Map<string, Value>;
   events: Set<string>;
+  messages: Set<string>;
 }
 interface Context {
   environment?: BlueprintEnvironment;
   flow?: { phase: GameFlowPhase; step: GameFlowStep };
   origin: string;
   minigamePage?: string;
+  minigameId?: string;
+  eventPage?: string;
   path: string[];
   calls: string[];
   owner?: number;
@@ -59,11 +69,12 @@ interface Run {
   stop?: 'return' | 'cancelled' | 'blocked' | 'jump';
 }
 interface PageOutcome { state: State; reason: Value; result: Value; blocked?: boolean }
-interface Handler { graphId: string; nodeId?: string }
-interface EventBundle { handlers: Handler[]; component?: UiComponent; primary?: boolean; timer?: boolean; passive?: boolean; key?: string }
-const cloneState = (state: State): State => ({ controls: new Map(state.controls), pages: new Map(state.pages), closed: new Map(state.closed), ui: new Map(state.ui), events: new Set(state.events) });
+interface Handler { graphId: string; nodeId?: string; inputs?: Map<string, Value>; scriptFunction?: string; bindingKey?: string; pageId?: string; hostId?: string; sourceId?: string; optional?: boolean }
+interface EventBundle { handlers: Handler[]; component?: UiComponent; primary?: boolean; timer?: boolean; passive?: boolean; key?: string; message?: string; presented?: boolean }
+type ComponentBinding = ReturnType<typeof inspectUiBehaviorBindings>['bindings'][number];
+const cloneState = (state: State): State => ({ controls: new Map(state.controls), pages: new Map(state.pages), closed: new Map(state.closed), ui: new Map(state.ui), events: new Set(state.events), messages: new Set(state.messages) });
 const cloneRun = (run: Run): Run => ({ ...run, controls: new Map(run.controls), state: cloneState(run.state), results: new Map(run.results), outputs: new Map(run.outputs) });
-const emptyState = (): State => ({ controls: new Map(), pages: new Map(), closed: new Map(), ui: new Map(), events: new Set() });
+const emptyState = (): State => ({ controls: new Map(), pages: new Map(), closed: new Map(), ui: new Map(), events: new Set(), messages: new Set() });
 const alive = (state: State, owner?: number) => owner === undefined || [...state.pages.values()].some(session => session.token === owner);
 const valueKey = (value: Value) => value === unknown ? { unknown: true } : value;
 
@@ -76,6 +87,8 @@ class BlueprintPathAnalyzer {
   private byId: Map<string, BlueprintGraph>;
   private components: Map<string, UiComponent>;
   private propertyControls: ReturnType<typeof createBlueprintUiPropertyControlAnalysis>;
+  private componentBindings = new Map<string, ComponentBinding[]>();
+  private stageTargets?: Set<string>;
   private diagnostics: Diagnostic[] = [];
   private reported = new Set<string>();
   private required = new Set<BlueprintCapability>();
@@ -133,13 +146,15 @@ class BlueprintPathAnalyzer {
     for (const page of pages) {
       // Unbound legacy callable entries do not become display events. Native
       // pages without any authored blueprint hooks need no execution traversal.
-      if (!uiPageShowGraphIds(this.project, page.id).length && !Object.keys(uiPageLifecyclePhases).some(phase => uiPageLifecycleHandlers(this.project, page.id, phase).length) && !this.bundles(page.id).some(bundle => bundle.handlers.length || bundle.component?.action?.startsWith('minigame'))) continue;
-      this.fuel = 24000;
-      const minigame = this.project.minigames.some(game => game.uiPageId === page.id);
-      const context: Context = { environment: minigame ? 'minigame' : 'ui', origin: '界面 / ' + page.name,
-        minigamePage: minigame ? page.id : undefined, path: [], calls: [], menus: [] };
-      if (page.id.startsWith('ui:')) this.openBuiltinPage(page.id, emptyState(), context);
-      else this.openPage(page.id, true, undefined, 'close', emptyState(), context);
+      const minigames = this.project.minigames.filter(game => game.uiPageId === page.id);
+      for (const minigame of minigames.length ? minigames : [undefined]) {
+        const context: Context = { environment: minigame ? 'minigame' : 'ui', origin: '界面 / ' + page.name,
+          minigamePage: minigame ? page.id : undefined, minigameId: minigame?.id, path: [], calls: [], menus: [] };
+        if (!this.showHandlers(page.id, context).length && !this.boundComponents(page.id).some(binding => binding.behavior.event === 'hide') && !Object.keys(uiPageLifecyclePhases).some(phase => uiPageLifecycleHandlers(this.project, page.id, phase).length) && !this.bundles(page.id, context).some(bundle => bundle.handlers.length || bundle.component?.action?.startsWith('minigame'))) continue;
+        this.fuel = 24000;
+        if (page.id.startsWith('ui:')) this.openBuiltinPage(page.id, emptyState(), context);
+        else this.openPage(page.id, true, undefined, 'close', emptyState(), context);
+      }
     }
     return this.diagnostics;
   }
@@ -181,7 +196,7 @@ class BlueprintPathAnalyzer {
   private issue(context: Context, code: string, message: string, node?: BlueprintNode, severity: Diagnostic['severity'] = 'warning', component?: UiComponent): void {
     if (['dynamicPage', 'dynamicCharacter', 'analysisLimit', 'moduleRecursion', 'menuRecursion'].includes(code)) this.incomplete = true;
     if (!context.environment) return; // Capability summaries collect requirements, not runtime diagnostics.
-    if (!context.flow && !['capability', 'dynamicPage', 'dynamicCharacter', 'analysisLimit', 'moduleRecursion'].includes(code)) return;
+    if (!context.flow && !['capability', 'componentLifecycle', 'dynamicPage', 'dynamicCharacter', 'analysisLimit', 'moduleRecursion'].includes(code)) return;
     const fullMessage = context.origin + ' / ' + [...context.path, message].join(' → ');
     const key = JSON.stringify([context.flow?.step.id, code, node?.id, component?.id, fullMessage]);
     if (this.reported.has(key)) return;
@@ -231,11 +246,11 @@ class BlueprintPathAnalyzer {
     const target = link && graph.nodes.find(node => node.id === link.toNodeId);
     return target && link ? { node: target, pin: link.toPinId } : undefined;
   }
-  private invoke(graph: BlueprintGraph, state: State, context: Context, rootId?: string, arguments_ = new Map<string, Value>()): Run[] {
+  private invoke(graph: BlueprintGraph, state: State, context: Context, rootId?: string, arguments_ = new Map<string, Value>(), scriptFunction?: string): Run[] {
     const inputs = new Map<string, Value>(graph.exposedInputs.map(pin => [pin.id, arguments_.has(pin.id) ? arguments_.get(pin.id)! : pin.defaultValue]));
     const run: Run = { state, controls: new Map(), results: new Map(), outputs: new Map(graph.exposedOutputs.map(pin => [pin.id, pin.defaultValue])) };
     const root = rootId ? graph.nodes.find(node => node.id === rootId) : graph.nodes.find(node => node.type === 'event');
-    const key = graph.id + ':' + (rootId ?? '') + ':' + (context.owner ?? '');
+    const key = graph.id + ':' + (rootId ?? scriptFunction ?? '') + ':' + (context.owner ?? '');
     const nested = { ...context, path: [...context.path, graph.name], calls: [...context.calls, key] };
     if (context.calls.includes(key)) {
       this.issue(nested, 'moduleRecursion', '此调用重新进入尚未返回的模块，无法确认完成出口。', root);
@@ -244,7 +259,21 @@ class BlueprintPathAnalyzer {
     if (--this.fuel < 0 || context.calls.length >= 48) { this.limit(context, root); return [{ ...run, stop: 'blocked' }]; }
     this.requirements(nested, graph.requiredCapabilities ?? [], root);
     if (graph.script || graph.native) {
-      try { if (graph.script && behaviorScriptUsesPage(compileBehaviorScript(graph.script.source))) this.requirements(nested, ['page'], root); } catch { this.incomplete = true; }
+      try {
+        if (graph.script) {
+          const program = compileBehaviorScript(graph.script.source, { version: graph.script.version, functionName: scriptFunction });
+          const entry = { ...program, functions: undefined };
+          if (behaviorScriptUsesPage(entry)) this.requirements(nested, ['page'], root);
+          this.scriptMessages(entry, graph, state, nested);
+          for (const id of behaviorScriptBlueprintCalls(entry)) {
+            const called = this.byId.get(id);
+            if (!called) { this.incomplete = true; continue; }
+            for (const outcome of this.invoke(called, cloneState(state), nested, undefined, new Map(called.exposedInputs.map(pin => [pin.id, unknown])))) {
+              for (const message of outcome.state.messages) state.messages.add(message);
+            }
+          }
+        }
+      } catch { this.incomplete = true; }
       for (const pin of graph.exposedOutputs) run.outputs.set(pin.id, unknown);
       return [run];
     }
@@ -262,6 +291,31 @@ class BlueprintPathAnalyzer {
     });
   }
 
+  private scriptMessages(program: ScriptProgram, graph: BlueprintGraph, state: State, context: Context): void {
+    const visit = (expression: ScriptExpression): void => {
+      if (--this.fuel < 0) { this.limit(context); return; }
+      if (expression.kind === 'call') {
+        if (expression.name === 'emitMessage' && expression.args[0]?.kind === 'literal') this.emitMessage(String(expression.args[0].value), graph, state, context);
+        expression.args.forEach(visit);
+      } else if (expression.kind === 'unary') visit(expression.operand);
+      else if (expression.kind === 'binary') { visit(expression.left); visit(expression.right); }
+      else if (expression.kind === 'conditional') { visit(expression.condition); visit(expression.yes); visit(expression.no); }
+    };
+    const walk = (body: ScriptStatement[]): void => {
+      for (const statement of body) {
+        if (this.fuel < 0) break;
+        if (statement.kind === 'if') { visit(statement.condition); walk(statement.yes); walk(statement.no); }
+        else if (statement.kind === 'for') { visit(statement.initial); visit(statement.condition); visit(statement.update.expression); walk(statement.body); }
+        else if (statement.expression) visit(statement.expression);
+      }
+    };
+    walk(program.body);
+  }
+  private emitMessage(name: string, graph: BlueprintGraph, state: State, context: Context): void {
+    const definition = componentDefinitionV2(graph), pageId = context.eventPage;
+    if (pageId && definition?.capabilities?.emits?.includes(name)) state.messages.add(JSON.stringify([pageId, name]));
+  }
+
   private walk(frame: Frame, run: Run, node: BlueprintNode, visited: Set<string>, entryPin = 'exec_in'): Run[] {
     if (run.stop) return [run];
     if (!alive(run.state, frame.context.owner)) return [{ ...run, stop: 'cancelled' }];
@@ -276,6 +330,10 @@ class BlueprintPathAnalyzer {
       return this.bound(next ? items.flatMap(item => this.walk(frame, item, next.node, seen, next.pin)) : items, context);
     };
     this.checkNode(context, node);
+    if (context.lifecyclePhase === 'hide' && (componentClosingOperations as readonly string[]).includes(node.type)) {
+      this.issue(context, 'componentLifecycle', '组件隐藏事件只允许同步收尾；等待、导航和新异步任务请在页面关闭前完成。', node, 'error');
+      return [run];
+    }
     if (!node.pins.some(pin => pin.dataType === 'exec')) {
       // Palette probes can start at a pure expression. Use the same evaluator
       // as a real consumer instead of eagerly acquiring every input dependency.
@@ -300,7 +358,9 @@ class BlueprintPathAnalyzer {
         const arguments_ = new Map<string, Value>(target.exposedInputs.map(pin => [pin.id, read('arg_' + pin.id)]));
         // Analyze requirements without claiming that asynchronous writes or
         // completion occurred in the launching call's execution order.
-        this.invoke(target, cloneState(run.state), context, undefined, arguments_);
+        for (const outcome of this.invoke(target, cloneState(run.state), context, undefined, arguments_)) {
+          for (const message of outcome.state.messages) run.state.messages.add(message);
+        }
       }
       run.results.set(node.id + ':handle', unknown);
       return this.bound(['exec_out', 'blocked'].flatMap(pin => follow([cloneRun(run)], pin)), context);
@@ -446,6 +506,11 @@ class BlueprintPathAnalyzer {
       run.outputs.set(String(node.properties.outputId), read('value'));
       return follow([run]);
     }
+    if (node.type === 'sendComponentMessage') {
+      for (const pin of node.pins.filter(pin => pin.direction === 'input' && pin.dataType !== 'exec')) read(pin.id);
+      this.emitMessage(String(node.properties.message ?? ''), frame.graph, run.state, context);
+      return follow([run]);
+    }
     if (node.type === 'setUiProperty') {
       const id = read('componentId'), definition = blueprintUiPropertyDefinition(node), expected = blueprintUiPropertyPins(node);
       // All expressions observe the pre-write snapshot. Reading and writing in
@@ -480,7 +545,8 @@ class BlueprintPathAnalyzer {
       return follow([run]);
     }
     if (node.type === 'finishMinigame') {
-      if (context.minigamePage) this.closePage(run.state, context.minigamePage);
+      if (context.minigamePage) return this.requestPageClose(context.minigamePage, 'completed', '', run.state, context, node, true)
+        .map(outcome => ({ ...cloneRun(run), state: outcome.state, stop: 'return' as const }));
       return [{ ...run, stop: 'return' }];
     }
     if (node.type === 'savedAction' || node.type === 'sceneAction' || node.type === 'effect') {
@@ -527,6 +593,62 @@ class BlueprintPathAnalyzer {
     return after([run]);
   }
 
+  private boundComponents(pageId: string): ComponentBinding[] {
+    let bindings = this.componentBindings.get(pageId);
+    if (!bindings) {
+      bindings = inspectUiBehaviorBindings(this.project, uiPageComponents(this.project, pageId)).bindings;
+      this.componentBindings.set(pageId, bindings);
+    }
+    return bindings;
+  }
+  private componentArguments(graph: BlueprintGraph, behavior: UiScriptBehavior, hostId: string): Map<string, Value> {
+    return new Map<string, Value>(graph.exposedInputs.map((pin): [string, Value] => {
+      const source = behavior.inputs[pin.id];
+      const value = !source ? componentFieldForPin(graph, pin)?.defaultValue ?? pin.defaultValue
+        : source.source === 'constant' ? source.value
+        : source.source === 'component' ? source.componentId
+        : source.source === 'object' ? source.objectId
+        : source.source === 'asset' ? source.assetId
+        : source.source === 'variable' ? source.variableId
+        : source.source === 'self' ? hostId : unknown;
+      return [pin.id, Array.isArray(value) || value === undefined ? unknown : value];
+    }));
+  }
+  private componentHandler(binding: ComponentBinding, pageId: string): Handler {
+    return { graphId: binding.graph.id, nodeId: binding.entryNodeId, scriptFunction: binding.scriptFunction,
+      inputs: this.componentArguments(binding.graph, binding.behavior, binding.host.id), pageId, hostId: binding.host.id, sourceId: binding.source.id,
+      bindingKey: JSON.stringify([binding.host.id, binding.behavior.id, binding.eventId ?? binding.behavior.event]) };
+  }
+  private componentHandlers(pageId: string, event: UiScriptBehavior['event']): Handler[] {
+    return this.boundComponents(pageId).filter(binding => binding.behavior.event === event).map(binding => this.componentHandler(binding, pageId));
+  }
+  private stageHandlers(pageId: string, context: Context, event: 'show' | 'click'): Handler[] {
+    if (context.minigamePage !== pageId || !context.minigameId) return [];
+    const game = this.project.minigames.find(game => game.id === context.minigameId);
+    if (!game?.stageObjects?.length) return [];
+    this.stageTargets ??= new Set(projectStageObjects(this.project).map(object => object.id));
+    return game.stageObjects.flatMap(mount => {
+      const target = stageObjectId(mount.target);
+      if (!this.stageTargets!.has(target) || event === 'click' && !mount.hotspot) return [];
+      return mount.components.flatMap(behavior => {
+        const graph = this.byId.get(behavior.graphId);
+        if (behavior.enabled === false || behavior.version !== 2 || behavior.definition !== true || behavior.builtin || !graph || !componentDefinitionV2(graph)?.events?.length) return [];
+        return uiComponentEvents(graph, behavior).filter(entry => entry.event === event).map(entry => ({
+          graphId: graph.id, nodeId: entry.entryNodeId, scriptFunction: entry.scriptFunction, pageId, optional: event === 'show',
+          inputs: this.componentArguments(graph, behavior, target), bindingKey: JSON.stringify([target, behavior.id, entry.id]),
+        }));
+      });
+    });
+  }
+  private showHandlers(pageId: string, context: Context): Handler[] {
+    return [...uiPageLifecycleHandlers(this.project, pageId, 'created'), ...this.componentHandlers(pageId, 'show'),
+      ...this.stageHandlers(pageId, context, 'show'), ...uiPageShowGraphIds(this.project, pageId).map(graphId => ({ graphId }))];
+  }
+  private clearMessages(state: State, pageId: string): void {
+    const prefix = JSON.stringify([pageId]).slice(0, -1) + ',';
+    for (const message of state.messages) if (message.startsWith(prefix)) state.messages.delete(message);
+  }
+
   private closePage(state: State, pageId: string, reason: Value = 'completed', result: Value = ''): void {
     const session = state.pages.get(pageId);
     if (!session) return;
@@ -534,44 +656,65 @@ class BlueprintPathAnalyzer {
     for (const key of state.controls.keys()) if (key.startsWith(session.token + ':')) state.controls.delete(key);
     for (const [childId, child] of state.pages) if (child.parent === pageId) this.closePage(state, childId, 'parentClosed', '');
     for (const event of state.events) if (event.startsWith(session.token + ':')) state.events.delete(event);
+    this.clearMessages(state, pageId);
     for (const component of uiPageComponents(this.project, pageId)) for (const key of state.ui.keys()) if (key.startsWith(component.id + ':')) state.ui.delete(key);
   }
 
   private requestPageClose(pageId: string, reason: Value, result: Value, state: State, context: Context, node?: BlueprintNode, force = false): { state: State; closed: boolean }[] {
     const session = state.pages.get(pageId), native = context.menus.includes(pageId);
-    if (!session && !native || context.closeRequestPageId === pageId && !force) return [{ state, closed: false }];
+    if (!session && !native || context.closeRequestPageId === pageId && (!force || context.lifecyclePhase === 'hide')) return [{ state, closed: false }];
     const marker = 'closeRequest:' + pageId;
     state.controls.set(marker, false);
-    const requestedContext = { ...context, owner: session?.token, closeRequestPageId: pageId, lifecyclePhase: 'closeRequested' };
+    const requestedContext = { ...context, eventPage: pageId, owner: session?.token, closeRequestPageId: pageId, lifecyclePhase: 'closeRequested' };
     const requested = force ? [{ state, controls: new Map<string, boolean>(), results: new Map<string, Value>(), outputs: new Map<string, Value>() } as Run] : this.dispatch(uiPageLifecycleHandlers(this.project, pageId, 'closeRequested'), state, requestedContext);
     return this.bound(requested.flatMap<{ state: State; closed: boolean }>(run => {
       const prevented = run.state.controls.get(marker); run.state.controls.delete(marker);
       if (run.stop === 'blocked' || prevented && !force) return [{ state: run.state, closed: false }];
       if (session && !run.state.pages.has(pageId)) return [{ state: run.state, closed: true }];
-      const losing = force ? [run] : this.dispatch(uiPageLifecycleHandlers(this.project, pageId, 'focusLost'), run.state, { ...context, owner: session?.token, closeRequestPageId: pageId, lifecyclePhase: 'focusLost' });
+      const losing = force ? [run] : this.dispatch(uiPageLifecycleHandlers(this.project, pageId, 'focusLost'), run.state, { ...requestedContext, lifecyclePhase: 'focusLost' });
       return losing.flatMap(lost => {
         let finishing = [lost.state];
         for (const [childId, child] of lost.state.pages) if (child.parent === pageId) finishing = finishing.flatMap(candidate => this.requestPageClose(childId, 'parentClosed', '', candidate, child.context, node, true).map(outcome => outcome.state));
         return finishing.flatMap(candidate => {
-          this.closePage(candidate, pageId, reason, result);
-          return this.dispatch(uiPageLifecycleHandlers(this.project, pageId, 'closed'), candidate, { ...context, owner: undefined, closeRequestPageId: undefined, lifecyclePhase: 'closed' }).map(notified => ({ state: notified.state, closed: true }));
+          const hidden = this.dispatch(session && !session.shown ? [] : this.componentHandlers(pageId, 'hide'), candidate, { ...requestedContext, lifecyclePhase: 'hide' });
+          return hidden.flatMap(hiddenRun => {
+            this.closePage(hiddenRun.state, pageId, reason, result);
+            this.clearMessages(hiddenRun.state, pageId);
+            return this.dispatch(uiPageLifecycleHandlers(this.project, pageId, 'closed'), hiddenRun.state, { ...requestedContext, owner: undefined, closeRequestPageId: undefined, lifecyclePhase: 'closed' }).map(notified => ({ state: notified.state, closed: true }));
+          });
         });
       });
     }), context);
   }
 
-  private bundles(pageId: string): EventBundle[] {
+  private bundles(pageId: string, context: Context): EventBundle[] {
     const components = uiPageComponents(this.project, pageId), byId = new Map(components.map(component => [component.id, component]));
+    const bindings = this.boundComponents(pageId);
     const bundles: EventBundle[] = components.filter(component => component.kind === 'button' && (!component.action || uiActionAvailable(this.project.ui, component.action))).map(component => ({
-      component, handlers: uiClickHandlers(this.project, pageId, component.id), primary: component.action !== 'blueprint',
+      component, handlers: [...bindings.filter(binding => binding.behavior.event === 'click' && binding.source.id === component.id).map(binding => this.componentHandler(binding, pageId)),
+        ...uiClickHandlers(this.project, pageId, component.id)], primary: component.action !== 'blueprint',
     }));
     const grouped = new Map<string, EventBundle>();
+    for (const binding of bindings) {
+      const event = binding.behavior.event;
+      if (!['timer', 'message', 'valueChanged', 'textCommitted'].includes(event)) continue;
+      const handler = this.componentHandler(binding, pageId), message = event === 'message' ? binding.message : undefined;
+      const key = event === 'timer' ? 'componentTimer:' + handler.bindingKey : event === 'message' ? 'message:' + message : binding.source.id + (event === 'valueChanged' ? ':value' : ':commit');
+      let bundle = grouped.get(key);
+      if (!bundle) {
+        bundle = { handlers: [], component: event === 'valueChanged' || event === 'textCommitted' ? binding.source : undefined,
+          timer: event === 'timer', passive: event === 'message', presented: true, message };
+        grouped.set(key, bundle);
+      }
+      bundle.handlers.push(handler);
+    }
+    for (const handler of this.stageHandlers(pageId, context, 'click')) bundles.push({ handlers: [handler], presented: true });
     for (const graph of this.graphs) {
       if (!uiGraphOnPage(this.project, graph, pageId)) continue;
       for (const node of graph.nodes) {
         if (!uiEventInActiveInstance(this.project, node)) continue;
         const component = byId.get(String(node.properties.componentId));
-        let key: string | undefined, timer = false;
+        let key: string | undefined, timer = false, message: string | undefined;
         if ((node.type === 'eventKey' || node.type === 'eventTimer') && node.properties.pageId === pageId) {
           timer = node.type === 'eventTimer'; key = timer ? 'timer:' + node.id : 'key:' + String(node.properties.key ?? 'K_SPACE');
         } else if (node.type === 'eventButton' && component?.kind === 'button') key = component.id + ':' + String(node.properties.trigger);
@@ -580,10 +723,11 @@ class BlueprintPathAnalyzer {
         else if (node.type === 'eventVideo' && component?.kind === 'video') key = component.id + ':video:' + String(node.properties.trigger);
         else if (node.type === 'eventImage' && component?.kind === 'image') key = component.id + ':image:' + String(node.properties.trigger);
         else if (node.type === 'eventTextCommitted' && uiTextInput(this.project, component)) key = component!.id + ':commit';
+        else if (node.type === 'eventComponentMessage' && node.properties.pageId === pageId) { message = String(node.properties.message ?? ''); key = 'message:' + message; }
         else if (node.type === 'eventPage' && (node.properties.pageId || graph.uiPageId) === pageId && ['focusGained', 'focusLost'].includes(String(node.properties.phase))) key = 'lifecycle:' + node.id;
         if (!key) continue;
         let bundle = grouped.get(key);
-        if (!bundle) { bundle = { handlers: [], component, timer, passive: node.type === 'eventImage' || node.type === 'eventVideo' || node.type === 'eventSpine', key: node.type === 'eventKey' ? String(node.properties.key ?? 'K_SPACE') : undefined }; grouped.set(key, bundle); }
+        if (!bundle) { bundle = { handlers: [], component, timer, passive: node.type === 'eventImage' || node.type === 'eventVideo' || node.type === 'eventSpine' || message !== undefined, message, key: node.type === 'eventKey' ? String(node.properties.key ?? 'K_SPACE') : undefined }; grouped.set(key, bundle); }
         bundle.handlers.push({ graphId: graph.id, nodeId: node.id });
       }
     }
@@ -596,13 +740,16 @@ class BlueprintPathAnalyzer {
       if (!graph) continue;
       runs = this.bound(runs.flatMap(run => {
         if (run.stop || !alive(run.state, context.owner)) return [run];
-        const key = (context.owner ?? 'menu') + ':' + graph.id + ':' + (handler.nodeId ?? 'show');
+        const activity = [handler.hostId, handler.sourceId].filter((id): id is string => !!id).map(id => this.componentActive(id, run.state));
+        if (activity.includes(false)) return [run];
+        const key = (context.owner ?? context.eventPage ?? 'menu') + ':' + graph.id + ':' + (handler.bindingKey ?? handler.nodeId ?? 'show');
         if (run.state.events.has(key)) return [run];
+        const skipped = handler.optional || activity.includes(undefined) ? [cloneRun(run)] : [];
         run.state.events.add(key);
-        return this.invoke(graph, run.state, context, handler.nodeId).map(result => {
+        return [...skipped, ...this.invoke(graph, run.state, handler.pageId ? { ...context, eventPage: handler.pageId } : context, handler.nodeId, handler.inputs, handler.scriptFunction).map(result => {
           if (result.stop !== 'blocked') result.state.events.delete(key);
           return { ...result, stop: result.stop === 'return' ? undefined : result.stop };
-        });
+        })];
       }), context);
     }
     return runs;
@@ -614,7 +761,22 @@ class BlueprintPathAnalyzer {
     const pages = [...state.pages.entries()], index = pages.findIndex(([id]) => id === pageId);
     return index >= 0 && !pages.slice(index + 1).some(([, session]) => session.modal === true);
   }
+  private componentActive(componentId: string, state: State): boolean | undefined {
+    const seen = new Set<string>();
+    let current = this.components.get(componentId), uncertain = false;
+    while (current && !seen.has(current.id)) {
+      seen.add(current.id);
+      const active = uiPropertyControlFor(this.project, current, 'active') ? unknown : state.ui.get(current.id + ':active') ?? current.active;
+      if (active === false) return false;
+      if (active === unknown) uncertain = true;
+      const parentId = uiComponentStateParentId(current);
+      if (!parentId) return uncertain ? undefined : true;
+      current = this.components.get(parentId);
+    }
+    return false;
+  }
   private componentInteractive(component: UiComponent, state: State, pageId: string, input = true): boolean {
+    if (this.componentActive(component.id, state) === false) return false;
     const components = uiPageComponents(this.project, pageId), seen = new Set<string>();
     let current: UiComponent | undefined = component;
     while (current && !seen.has(current.id)) {
@@ -622,11 +784,12 @@ class BlueprintPathAnalyzer {
       if (!uiPropertyControlFor(this.project, current, 'visible') && state.ui.get(current.id + ':visible') === false) return false;
       const enabled = uiPropertyControlFor(this.project, current, 'enabled') ? unknown : state.ui.get(current.id + ':enabled');
       if (input && (enabled === false || enabled === undefined && current.disabled)) return false;
-      current = components.find(candidate => candidate.id === current!.parentId);
+      current = components.find(candidate => candidate.id === uiComponentStateParentId(current!));
     }
     return true;
   }
   private event(bundle: EventBundle, state: State, context: Context, pageId: string): Run[] {
+    if (bundle.message !== undefined && !state.messages.delete(JSON.stringify([pageId, bundle.message]))) return [];
     const component = bundle.component;
     const nested = component ? { ...context, path: [...context.path, component.name || component.text || '控件事件'] } : context;
     let runs = this.dispatch(bundle.handlers, state, nested);
@@ -641,7 +804,8 @@ class BlueprintPathAnalyzer {
       if (['minigameSuccess', 'minigameFailure', 'minigameCancel'].includes(action)) {
         this.required.add('minigame');
         if (context.environment && !blueprintEnvironments[context.environment].includes('minigame')) this.issue(nested, 'capability', '此按钮需要小游戏会话，当前页面环境不提供该会话。', undefined, 'error', component);
-        else if (context.minigamePage) this.closePage(run.state, context.minigamePage);
+        else if (context.minigamePage) return this.requestPageClose(context.minigamePage, 'completed', '', run.state, context, undefined, true)
+          .map(outcome => ({ ...cloneRun(run), state: outcome.state }));
       } else if (action === 'return' && !pageId.startsWith('ui:')) return this.requestPageClose(pageId, 'completed', '', run.state, context).map(outcome => ({ ...cloneRun(run), state: outcome.state }));
       else {
         const screen = ({ load: 'load', save: 'save', preferences: 'preferences', gallery: 'gallery', music: 'music_room', history: 'history', pause: 'pause_menu', chapterSelect: 'chapter_select', voiceCollection: 'voice_collection', flowchart: 'flowchart', staff: 'staff_roll', voiceSettings: 'voice_settings' } as Record<string, string>)[action];
@@ -650,6 +814,19 @@ class BlueprintPathAnalyzer {
       return [run];
     });
     return this.bound(runs, context);
+  }
+  private drainMessages(items: Run[], context: Context, pageId: string): Run[] {
+    const bundles = this.bundles(pageId, context).filter(bundle => bundle.message !== undefined);
+    const queue = [...items], results: Run[] = [], keys = new Set<string>();
+    for (let index = 0; index < queue.length; index++) {
+      const run = queue[index], key = this.stateKey(run.state, context.owner ?? -1);
+      const bundle = !run.stop && alive(run.state, context.owner) && bundles.find(bundle => run.state.messages.has(JSON.stringify([pageId, bundle.message])));
+      if (!bundle || keys.has(key)) { results.push(run); continue; }
+      if (index >= this.maxStates || this.fuel < 0) { this.limit(context); results.push(run); break; }
+      keys.add(key);
+      queue.push(...this.event(bundle, run.state, context, pageId));
+    }
+    return this.bound(results, context);
   }
   private openMenu(screen: Value, state: State, context: Context, node?: BlueprintNode): State[] {
     if (screen === unknown) { this.issue(context, 'dynamicPage', '内置页面目标来自运行时参数，请验证实际显示事件与返回路径。', node); return [state]; }
@@ -665,15 +842,15 @@ class BlueprintPathAnalyzer {
       if (node) this.issue(context, 'menuRecursion', '内置页面在返回之前再次自动调用自身；这不是自定义页面的 alreadyOpen 复用，请检查显示事件的递归调用。', node);
       return node ? [] : [state]; // A manually revisited menu is navigation, not automatic recursion.
     }
-    const nested: Context = { ...context, path: [...context.path, pageId], owner: undefined, menus: [...context.menus, pageId] };
-    const shown = this.dispatch([...uiPageLifecycleHandlers(this.project, pageId, 'created'), ...uiPageShowGraphIds(this.project, pageId).map(graphId => ({ graphId }))], state, nested).filter(run => run.stop !== 'jump');
+    const nested: Context = { ...context, eventPage: pageId, path: [...context.path, pageId], owner: undefined, menus: [...context.menus, pageId] };
+    const shown = this.drainMessages(this.dispatch(this.showHandlers(pageId, nested), state, nested), nested, pageId).filter(run => run.stop !== 'jump');
     // Created/OnShow may already have completed this menu. Do not synthesize a
     // second Return, or run interactions against an instance that has ended.
     const result = shown.flatMap(run => run.stop === 'cancelled' ? [run.state] : this.requestPageClose(pageId, 'cancelled', '', cloneState(run.state), nested, node).filter(outcome => outcome.closed).map(outcome => outcome.state));
-    for (const run of shown.filter(run => !run.stop)) for (const bundle of this.bundles(pageId)) {
+    for (const run of shown.filter(run => !run.stop)) for (const bundle of this.bundles(pageId, nested)) {
       if (this.fuel < 0) break;
       if (bundle.component && !this.componentInteractive(bundle.component, run.state, pageId, !bundle.passive)) continue;
-      for (const outcome of this.event(bundle, cloneState(run.state), nested, pageId)) if (outcome.stop !== 'jump') { if (outcome.stop === 'cancelled') result.push(outcome.state); else result.push(...this.requestPageClose(pageId, 'cancelled', '', outcome.state, nested, node).filter(closed => closed.closed).map(closed => closed.state)); }
+      for (const outcome of this.drainMessages(this.event(bundle, cloneState(run.state), nested, pageId), nested, pageId)) if (outcome.stop !== 'jump') { if (outcome.stop === 'cancelled') result.push(outcome.state); else result.push(...this.requestPageClose(pageId, 'cancelled', '', outcome.state, nested, node).filter(closed => closed.closed).map(closed => closed.state)); }
     }
     return this.bound(result, context);
   }
@@ -693,13 +870,14 @@ class BlueprintPathAnalyzer {
       [...state.controls].map(([key, value]) => [key.replace(/^([0-9]+):/, (_, id) => (owners.get(Number(id)) ?? 'closed') + ':'), value]).sort(),
       [...state.ui].sort(([a], [b]) => a.localeCompare(b)).map(([key, value]) => [key, valueKey(value)]),
       [...state.events].map(event => event.replace(/^([0-9]+):/, (_, id) => (owners.get(Number(id)) ?? 'closed') + ':')).sort(),
+      [...state.messages].sort(),
       state.closed.has(token) ? Object.fromEntries(Object.entries(state.closed.get(token)!).map(([key, value]) => [key, valueKey(value)])) : null,
     ]);
   }
   private openPage(pageId: string, wait: boolean, modal: Value, completion: 'close' | 'auto' | 'confirm', state: State, context: Context, node?: BlueprintNode, opening?: UiPageOpening): PageOutcome[] {
     const page = this.project.ui.customPages.find(page => page.id === pageId);
     if (!page) return [{ state, reason: unknown, result: unknown }];
-    const nested: Context = { ...context, path: [...context.path, page.name] };
+    const nested: Context = { ...context, eventPage: pageId, path: [...context.path, page.name] };
     if (state.pages.has(pageId)) {
       this.issue(nested, 'pageReentry', '页面已打开；本次复用已有会话并立即返回 alreadyOpen，不会再触发显示事件或建立第二个等待。', node);
       return [{ state, reason: 'alreadyOpen', result: '' }];
@@ -711,7 +889,7 @@ class BlueprintPathAnalyzer {
     if (!wait) return [{ state, reason: 'shown', result: '' }];
     const { terminal, settled } = this.settlePages(state, nested, token);
     if ((!terminal.length || terminal.some(state => alive(state, context.owner))) && !terminal.some(state => state.closed.get(token)?.reason === 'completed')) {
-      const cancellation = this.bundles(pageId).some(bundle => bundle.key === 'game_menu')
+      const cancellation = this.bundles(pageId, nested).some(bundle => bundle.key === 'game_menu')
         ? '取消不等同于完成；已自定义 game_menu 按键，请另外确认取消出口。'
         : '页面可交互时可按 Esc 取消，但取消不等同于完成。';
       this.issue(nested, 'noCompletion', '静态检查没有找到可达的完成出口；' + cancellation + '请连接可执行的关闭事件，或选择自动/确认完成，并检查事件条件和嵌套页面。', node);
@@ -747,14 +925,14 @@ class BlueprintPathAnalyzer {
         const [pageId, session] = pending, next = cloneState(current);
         // Persist dispatch before callbacks, just like vn_ui_page_shown.
         next.pages.set(pageId, { ...session, shown: true });
-        const shown = this.dispatch([...uiPageLifecycleHandlers(this.project, pageId, 'created'), ...uiPageShowGraphIds(this.project, pageId).map(graphId => ({ graphId }))], next, session.context);
+        const shown = this.dispatch(this.showHandlers(pageId, session.context), next, session.context);
         for (const run of shown) if (run.stop !== 'jump') enqueue(run.state);
         continue;
       }
       settled.push(current);
       if (onlyShows) continue;
       for (const [pageId, session] of current.pages) {
-        const interactive = this.interactive(current, pageId), bundles = this.bundles(pageId);
+        const interactive = this.interactive(current, pageId), bundles = this.bundles(pageId, session.context);
         if (session.completion === 'auto' || session.completion === 'confirm' && interactive) {
           for (const outcome of this.requestPageClose(pageId, 'completed', '', cloneState(current), session.context)) enqueue(outcome.state);
         }
@@ -762,7 +940,7 @@ class BlueprintPathAnalyzer {
           for (const outcome of this.requestPageClose(pageId, 'cancelled', '取消', cloneState(current), session.context)) enqueue(outcome.state);
         }
         for (const bundle of bundles) {
-          if (!bundle.timer && !bundle.passive && !interactive || bundle.component && !this.componentInteractive(bundle.component, current, pageId, !bundle.passive)) continue;
+          if (bundle.presented && !session.shown || !bundle.timer && !bundle.passive && !interactive || bundle.component && !this.componentInteractive(bundle.component, current, pageId, !bundle.passive)) continue;
           for (const run of this.event(bundle, cloneState(current), session.context, pageId)) if (run.stop !== 'jump') enqueue(run.state);
         }
       }

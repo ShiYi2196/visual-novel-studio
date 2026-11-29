@@ -138,7 +138,7 @@ export function UiHierarchy({ project, pageId, components, previewComponents, pr
   const completed = notice && selectedId === notice.sourceId && byId.get(notice.sourceId)?.parentId === notice.parentId ? byId.get(notice.sourceId) : undefined;
   return <aside className="ui-hierarchy" aria-label="对象层级">
     <header><Layers size={16} /><strong>层级</strong><span>{ordered.length}</span></header>
-    <div className="ui-hierarchy-search"><Search size={14} /><input aria-label="搜索对象或组件" placeholder="搜索对象、组件或脚本…" value={query} onChange={e => setQuery(e.target.value)} /></div>
+    <div className="ui-hierarchy-search"><Search size={14} /><input aria-label="搜索对象或组件" placeholder="搜索对象或组件…" value={query} onChange={e => setQuery(e.target.value)} /></div>
     <div className="ui-hierarchy-tools">
       <IconButton title="在列表中上移" disabled={selectedIds.length > 1 || !selected || index <= 0 || !canReorder || !canEdit(selected.id) || !!matching} onClick={() => move(selected!.id, index - 1)}><ArrowUp size={15} /></IconButton>
       <IconButton title="在列表中下移" disabled={selectedIds.length > 1 || !selected || index === siblings.length - 1 || !canReorder || !canEdit(selected.id) || !!matching} onClick={() => move(selected!.id, index + 1)}><ArrowDown size={15} /></IconButton>

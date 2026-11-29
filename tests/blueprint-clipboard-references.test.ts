@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import { createProject, uiComponentSchema, type BlueprintGraph, type BlueprintNode, type Project } from '../src/core/model';
 import { blueprintNodeDefaults, blueprintPin, connectBlueprintPins, createBlueprintGraph } from '../src/core/blueprint';
 import { createBlueprintAssetNode } from '../src/core/blueprint-asset-node';
-import { captureBlueprintFragment } from '../src/core/blueprint-clipboard';
+import { captureBlueprintFragment, parseBlueprintFragment, pasteBlueprintFragment, serializeBlueprintFragment } from '../src/core/blueprint-clipboard';
 import { blueprintFragmentReferenceNames, blueprintFragmentWarnings } from '../src/core/blueprint-clipboard-references';
+import { stageObjectId, stageObjectNodeTypes } from '../src/core/stage-object-schema';
+import { createVisualObject } from '../src/core/visual-object';
 
 function fixture() {
   const project = createProject(), graph = createBlueprintGraph('function', '试验图');
@@ -14,6 +16,12 @@ function fixture() {
 function capture(project: Project, graph: BlueprintGraph, ...nodes: BlueprintNode[]) {
   graph.nodes.push(...nodes);
   return captureBlueprintFragment(project, graph, nodes.map(node => node.id));
+}
+
+function stageVisual(project: Project, instanceId: string, name: string) {
+  const passage = project.nodes.find(node => node.kind === 'passage'); assert.ok(passage?.kind === 'passage');
+  passage.lines[0].actions.push({ ...createVisualObject('solid'), instanceId, name });
+  return { kind: 'visual' as const, instanceId };
 }
 
 test('普通文字、表达式和系统菜单别名均不当成外部资源', () => {
@@ -132,4 +140,65 @@ test('跨项目片段核对角色实际拥有的入离场动画而不复制定�
   const warnings = blueprintFragmentWarnings(target.project, target.graph, fragment).join('\n');
   assert.match(warnings, /入场动画.*从天而降.*不存在/);
   assert.doesNotMatch(warnings, /离场动画/);
+});
+
+test('舞台对象片段文本只带生效的身份与名称，跨作品不按同名重绑', () => {
+  const source = fixture(), target = fixture();
+  const lantern = stageVisual(source.project, 'lantern', '岸边灯塔'), unused = stageVisual(source.project, 'backup', '备用雾灯');
+  const lanternId = stageObjectId(lantern), actor = { kind: 'actor' as const, characterId: 'guide', instanceId: '2' }, actorId = stageObjectId(actor);
+  source.project.characters.push({ id: actor.characterId, name: '引航员', color: '#ffffff', expressions: [] });
+  const passage = source.project.nodes.find(node => node.kind === 'passage'); assert.ok(passage?.kind === 'passage');
+  passage.lines[0].actions.push({ kind: 'show', characterId: actor.characterId, expressionId: '', instanceId: actor.instanceId, x: .5, y: .9, scale: 1, layer: 1, transition: 'none' });
+  const get = blueprintNodeDefaults('getStageObject'), read = blueprintNodeDefaults('getStageObjectProperty'), hide = blueprintNodeDefaults('hideStageObject');
+  const literal = blueprintNodeDefaults('literal'), text = blueprintNodeDefaults('literal');
+  get.properties.stageObjectId = actorId; read.pins.find(pin => pin.id === 'object')!.defaultValue = lanternId; hide.properties.object = stageObjectId(unused);
+  literal.pins[0].dataType = 'stageObject'; literal.properties.value = lanternId; text.pins[0].dataType = 'string'; text.properties.value = stageObjectId(unused);
+  const selected = [get, read, hide, literal, text]; source.graph.nodes.push(...selected);
+  assert.equal(connectBlueprintPins(source.graph, get.id, 'object', hide.id, 'object'), undefined);
+  const fragment = parseBlueprintFragment(serializeBlueprintFragment(captureBlueprintFragment(source.project, source.graph, selected.map(node => node.id))));
+  assert.deepEqual(fragment.referenceNames, { [get.id + ':stageObjectId']: '引航员', [read.id + ':pin_object']: '岸边灯塔', [literal.id + ':pin_value']: '岸边灯塔' });
+  assert.deepEqual(blueprintFragmentWarnings(source.project, source.graph, fragment), []);
+  assert.deepEqual(blueprintFragmentReferenceNames(source.project, source.graph, [hide]), { [hide.id + ':pin_object']: '备用雾灯' });
+  stageVisual(target.project, 'another_lantern', '岸边灯塔');
+  const missing = blueprintFragmentWarnings(target.project, target.graph, fragment).join('\n');
+  assert.match(missing, /舞台对象.*岸边灯塔.*stage:visual:lantern.*不存在/);
+  assert.match(missing, /舞台对象.*引航员.*stage:actor:actor-number:guide:2.*不存在/);
+  assert.doesNotMatch(missing, /备用雾灯|stage:visual:backup/);
+  stageVisual(target.project, 'lantern', '目标烽火');
+  const before = JSON.stringify([source.project, target.project, fragment]);
+  const warnings = blueprintFragmentWarnings(target.project, target.graph, fragment).join('\n');
+  assert.match(warnings, /岸边灯塔.*stage:visual:lantern.*对应「目标烽火」/);
+  assert.equal(JSON.stringify([source.project, target.project, fragment]), before);
+  const pasted = pasteBlueprintFragment(target.graph, fragment, { x: 30, y: 40 });
+  const pastedGet = target.graph.nodes.find(node => node.id === pasted.nodeIds[0]), pastedRead = target.graph.nodes.find(node => node.id === pasted.nodeIds[1]);
+  assert.equal(pastedGet?.properties.stageObjectId, actorId); assert.equal(pastedRead?.pins.find(pin => pin.id === 'object')?.defaultValue, lanternId);
+  assert.equal(target.graph.links.find(link => link.id === pasted.linkIds[0])?.fromNodeId, pastedGet?.id);
+});
+
+test('同工程跨图按实际小游戏配置检查舞台身份，普通函数不假定有小游戏会话', () => {
+  const { project, graph } = fixture(), lantern = stageVisual(project, 'beacon', '港口信标'), lanternId = stageObjectId(lantern);
+  graph.kind = 'minigame';
+  const page = createBlueprintGraph('ui', '港口界面'), otherGame = createBlueprintGraph('minigame', '林地小游戏'), ordinary = createBlueprintGraph('function', '普通函数');
+  page.uiPageId = 'harbor_page'; project.blueprints.push(page, otherGame, ordinary);
+  project.ui.customPages.push({ id: 'harbor_page', name: '港口', modal: true, components: [] }, { id: 'wood_page', name: '林地', modal: true, components: [] });
+  project.minigames.push({ id: 'harbor', name: '入港', mode: 'blueprint', blueprintId: graph.id, uiPageId: 'harbor_page', stageObjects: [{ target: lantern, components: [] }] },
+    { id: 'wood', name: '寻林', mode: 'blueprint', blueprintId: otherGame.id, uiPageId: 'wood_page' });
+  const probes = stageObjectNodeTypes.map(type => blueprintNodeDefaults(type));
+  const get = probes.find(node => node.type === 'getStageObject')!, current = probes.find(node => node.type === 'getCurrentStageObject')!;
+  get.properties.stageObjectId = lanternId; probes.find(node => node.type === 'setStageObjectProperty')!.properties.object = lanternId;
+  const fragment = capture(project, graph, ...probes, blueprintNodeDefaults('finishMinigame'));
+  assert.deepEqual(blueprintFragmentWarnings(project, graph, fragment), []);
+  const shared = blueprintFragmentWarnings(project, page, fragment);
+  assert.equal(shared.length, 1); assert.ok(shared[0].includes(current.name)); assert.match(shared[0], /舞台组件回调/);
+  const other = blueprintFragmentWarnings(project, otherGame, fragment).join('\n');
+  assert.match(other, /目标小游戏「寻林」未配置舞台对象「港口信标」/);
+  assert.doesNotMatch(other, /在目标中不存在/);
+  const unscoped = blueprintFragmentWarnings(project, ordinary, fragment);
+  for (const node of fragment.nodes) assert.ok(unscoped.some(message => message.startsWith(`「${node.name}」`) && message.includes('小游戏会话')), node.name);
+  assert.ok(unscoped.some(message => message.startsWith(`「${current.name}」`) && message.includes('舞台组件回调')));
+  const otherFunction = createBlueprintGraph('function', '无绑定函数'); project.blueprints.push(otherFunction);
+  const fragmentWithoutBinding = capture(project, ordinary, blueprintNodeDefaults('hideStageObject'));
+  assert.match(blueprintFragmentWarnings(project, otherFunction, fragmentWithoutBinding).join('\n'), /小游戏会话/);
+  project.minigames[1].stageObjects = [{ target: lantern, components: [] }];
+  assert.doesNotMatch(blueprintFragmentWarnings(project, otherGame, fragment).join('\n'), /未配置|不存在/);
 });

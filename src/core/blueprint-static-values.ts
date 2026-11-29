@@ -59,7 +59,7 @@ export function blueprintStaticOutput(context: StaticValueContext, source: Bluep
     }
     case 'getInput': return inputs.has(String(source.properties.inputId)) ? inputs.get(String(source.properties.inputId))! : unknown;
     case 'getPageInput': case 'getPageOutput': read('pageId'); return unknown;
-    case 'getVariable': case 'getMinigameValue': case 'eventPage': case 'eventValueChanged': case 'eventTextCommitted': case 'eventImage': case 'eventVideo': case 'eventSpine': return unknown;
+    case 'getVariable': case 'getMinigameValue': case 'getComponentState': case 'getComponentVariable': case 'getComponentEventValue': case 'eventComponentMessage': case 'eventPage': case 'eventValueChanged': case 'eventTextCommitted': case 'eventImage': case 'eventVideo': case 'eventSpine': return unknown;
     case 'focusUiComponent': case 'startTask': case 'debounce': case 'cancelTask': case 'waitTask': case 'callFunction': case 'callMacro': case 'showUiPage': case 'confirmMessage': case 'forLoop':
       // Reading an output does not execute the source node or its module.
       return results.has(key) ? results.get(key)! : unknown;

@@ -714,7 +714,7 @@ try {
 
   await check('明暗主题与真实窄窗字段可操作，无横向溢出且示意不影响剧情', async () => {
     const before = transitionSnapshot(await save()), layouts: unknown[] = [];
-    for (const theme of ['黑白', '亮白']) {
+    for (const theme of ['深色', '浅色']) {
       await button('作品设置').click(); await button('编辑器外观').click();
       await page!.getByRole('group', { name: '编辑器配色', exact: true }).getByRole('button', { name: new RegExp('^' + theme) }).click();
       await button('关闭作品设置').click();
@@ -731,7 +731,7 @@ try {
         assert.ok(layout.width > 200); assert.ok(layout.scrollWidth <= layout.clientWidth + 1, 'Inspector must not require horizontal scrolling.');
         for (const control of layout.controls) { assert.ok(control.width > 0); assert.ok(control.left >= layout.left - 1 && control.right <= layout.right + 1, JSON.stringify(control)); }
         await field('总时长（秒）').focus(); await expect(field('总时长（秒）')).toBeFocused(); await field('总时长（秒）').press('Tab');
-        layouts.push({ theme, requestedWindowWidth: width, ...layout }); await screenshot(`08-${theme === '亮白' ? 'light' : 'dark'}-${width}`);
+        layouts.push({ theme, requestedWindowWidth: width, ...layout }); await screenshot(`08-${theme === '浅色' ? 'light' : 'dark'}-${width}`);
       }
     }
     evidence.layouts = layouts; assert.deepEqual(transitionSnapshot(await save()), before);

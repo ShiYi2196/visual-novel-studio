@@ -716,7 +716,7 @@ try {
 
   await check('220、280、360像素属性栏在明暗主题均无横向溢出', async () => {
     const layouts: unknown[] = [];
-    for (const theme of ['黑白', '亮白']) {
+    for (const theme of ['深色', '浅色']) {
       await page!.getByRole('button', { name: '作品设置', exact: true }).click();
       await page!.getByRole('button', { name: '编辑器外观', exact: true }).click();
       await page!.getByRole('group', { name: '编辑器配色', exact: true }).getByRole('button', { name: new RegExp('^' + theme) }).click();
@@ -737,7 +737,7 @@ try {
           layouts.push({ theme, requestedWidth: width, id, layout: await assertFits(), contrast: await textContrast() });
           if (id === 'qa_save') await returnRoot();
         }
-        await screenshot(`08-${theme === '亮白' ? 'light' : 'dark'}-${width}`);
+        await screenshot(`08-${theme === '浅色' ? 'light' : 'dark'}-${width}`);
       }
     }
     evidence.responsive = layouts;

@@ -505,17 +505,17 @@ try {
 
   await check('明暗主题和窄栏均无横向溢出，字段来源菜单留在可视范围', async () => {
     await select(['multi_a', 'multi_b']); const layouts: unknown[] = [];
-    for (const theme of ['黑白', '亮白']) {
+    for (const theme of ['深色', '浅色']) {
       await button('作品设置').click(); await button('编辑器外观').click();
       const themeButton = page!.getByRole('group', { name: '编辑器配色', exact: true }).getByRole('button', { name: new RegExp('^' + theme) });
       await themeButton.click(); await expect(themeButton).toHaveAttribute('aria-pressed', 'true');
-      await expect(page!.locator('html')).toHaveAttribute('data-editor-theme', theme === '亮白' ? 'codexLight' : 'codexDark');
+      await expect(page!.locator('html')).toHaveAttribute('data-editor-theme', theme === '浅色' ? 'codexLight' : 'codexDark');
       await button('关闭作品设置').click(); await expect(page!.getByRole('dialog', { name: '作品设置', exact: true })).toBeHidden();
       for (const width of [260, 360]) {
         await panelWidth(width); await sources('fontSize'); layouts.push({ theme, width, layout: await assertFits() });
         await openMenu('font', font(), true); const bounds = await menu().boundingBox(), viewport = await page!.evaluate(() => ({ width: innerWidth, height: innerHeight }));
         assert.ok(bounds && bounds.x >= 0 && bounds.y >= 0 && bounds.x + bounds.width <= viewport.width + 1 && bounds.y + bounds.height <= viewport.height + 1);
-        await screenshot(`10-${theme === '亮白' ? 'light' : 'dark'}-${width}`); await page!.keyboard.press('Escape'); await unchanged(saved);
+        await screenshot(`10-${theme === '浅色' ? 'light' : 'dark'}-${width}`); await page!.keyboard.press('Escape'); await unchanged(saved);
       }
     }
     evidence.layouts = layouts;

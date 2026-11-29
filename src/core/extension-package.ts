@@ -13,7 +13,7 @@ import { activeLogic, keepParameterLink, pageName, pageSettings, pageVariableUse
 import { gameDataEntry, gameDataParameterProblem } from './game-data';
 import { parameterKind, parameterKindNames } from './parameter-sets';
 import { uiRepeatDataProblem } from './ui-repeat';
-import { projectGraphs } from './project-resources';
+import { isTimelineResource, projectGraphs } from './project-resources';
 import {
   collectReferences, componentShape, flowStyleShape, graphShape, list, pageInterfaceShape, pageSettingsShape, pageVariableShape, projectIdentities, referenceContext, referenceKindNames, referenceScopes,
   rewriteReferences, uiAnimationShape, undescribedIdentities, type CollectedReference, type ReferenceKind,
@@ -26,6 +26,7 @@ import { builtinUiPages } from './ui-page-catalog';
 import { uiParameterBindingMarker } from './ui-parameter-links';
 import { isUiPageInterfaceNode, uiPageInterface, uiPageInterfaceKnown, uiPageNodeContractId, uiPageNodePageId, uiPageNodePins, uiPageParameterTypes, validUiPageParameterValue } from './ui-page-interface';
 import { blueprintInputValue, blueprintScreens } from './blueprint';
+import { componentBlueprintPins } from './component-v2-blueprint';
 import { blueprintStaticInput, unknownBlueprintValue, type StaticValueContext } from './blueprint-static-values';
 import { extensionThemeNames, isMediaThemeSlot, matchesThemeAsset, readThemeSetting, themeSettingShape, validThemeNumber, type ExtensionThemeSlot, type ExtensionThemeValue } from './extension-theme';
 import { uiPrefabContext, uiPrefabProblems } from './ui-prefab';
@@ -235,10 +236,13 @@ export function packageContents(source: ExtensionSource, authoring = false): Pac
       else add({ kind: 'flowStyle', id: style.id, name: style.name, content: structuredClone(style) });
       continue;
     }
-    if (offered.kind !== 'blueprint') continue;
+    if (offered.kind !== 'blueprint' && offered.kind !== 'component') continue;
     const graph = graphs.get(offered.id);
-    if (!graph) problems.add(`扩展里找不到清单提供的蓝图“${offered.name}”。`);
-    else if (!authoring && graph.name !== offered.name) problems.add(`清单里的蓝图名称“${offered.name}”与扩展内的“${graph.name}”不一致。`);
+    const label = offered.kind === 'component' ? '组件' : '蓝图';
+    if (!graph) problems.add(`扩展里找不到清单提供的${label}“${offered.name}”。`);
+    else if (offered.kind === 'component' && !graph.componentDefinition) problems.add(`清单把“${offered.name}”标为组件，但扩展内没有对应的组件定义。`);
+    else if (offered.kind === 'component' && graph.componentDefinition?.version === 2 && uiBehaviorDefinitionProblem(graph)) problems.add(`组件“${graph.name}”定义无效：${uiBehaviorDefinitionProblem(graph)}。`);
+    else if (!authoring && graph.name !== offered.name) problems.add(`清单里的${label}名称“${offered.name}”与扩展内的“${graph.name}”不一致。`);
     else add({ kind: 'blueprint', id: graph.id, name: graph.name, graph: structuredClone(graph) });
   }
 
@@ -300,6 +304,7 @@ export function packageContents(source: ExtensionSource, authoring = false): Pac
       const graph = graphs.get(found.id);
       if (!graph) problems.add(`${owner}调用的${target}不存在。`);
       else if (graph.uiPageId) problems.add(`${owner}调用了页面的事件蓝图“${graph.name}”；事件蓝图只随它自己的页面和界面方案一起做成扩展。`);
+      else if (graph.componentDefinition?.version === 2 && uiBehaviorDefinitionProblem(graph)) problems.add(`${owner}使用的组件“${graph.name}”：${uiBehaviorDefinitionProblem(graph)}。`);
       else add({ kind: 'blueprint', id: graph.id, name: graph.name, graph: structuredClone(graph) });
       return;
     }
@@ -370,6 +375,11 @@ export function packageContents(source: ExtensionSource, authoring = false): Pac
       }
       for (const pin of ports) {
         if (pin.dataType === 'exec' || pin.dataType === 'any') continue;
+        if (pin.dataType === 'list' || pin.dataType === 'stageObject') {
+          const typeName = pin.dataType === 'list' ? '列表' : '舞台对象';
+          problems.add(`${from}将组件专用类型“${typeName}”用作页面参数；页面接口不支持此类型。`);
+          continue;
+        }
         pageValueProblem(`${from}连接点“${pin.name}”`, pin.dataType, pin.defaultValue);
         if (Object.hasOwn(node.properties, pin.id)) pageValueProblem(`${from}参数“${pin.name}”`, pin.dataType, node.properties[pin.id]);
       }
@@ -464,7 +474,7 @@ export function packageContents(source: ExtensionSource, authoring = false): Pac
           if (found.path[0] === 'transformInput' || confirmationInputKey(found)) continue;
           if (found.kind !== 'component') carry(from, found, { components, control: target || control });
           else if (found.role === 'use' && !controls.has(found.id) && !(confirmation && found.path[0] === 'confirmBeforeClick' && confirmationComponentOwner(confirmation, found.id))) problems.add(controllerRoute ? `${from}指向不在这一页的对象或组件“${found.id}”。`
-            : found.path[0] === 'scriptBehaviors' ? `${owner}里的行为组件引用了不在这一页的触发来源或目标“${found.id}”。`
+            : found.path[0] === 'scriptBehaviors' ? `${owner}挂载的组件或旧版脚本引用了不在这一页的触发来源或目标“${found.id}”。`
               : found.path[0] === 'confirmBeforeClick' ? `${owner}里的二次确认引用了不随扩展携带的控件“${found.id}”。`
                 : `${owner}里有控件的上级对象不在这一页。`);
         }
@@ -554,9 +564,26 @@ export function packageContents(source: ExtensionSource, authoring = false): Pac
         if (asset && asset.kind !== expected) problems.add(`${owner}的${found.path.join('.')}需要${expected === 'image' ? '图片' : '字体'}素材，“${asset.name}”的类型不符。`);
       }
     } else if (resource.kind === 'blueprint') {
-      const owner = `蓝图“${resource.name}”`, graph = resource.graph;
+      const graph = resource.graph, component = !!graph.componentDefinition;
+      const owner = `${component ? '组件' : '蓝图'}“${resource.name}”`;
       const scriptProblem = graph.componentDefinition ? uiBehaviorDefinitionProblem(graph) : behaviorScriptProblem(graph);
       if (scriptProblem) problems.add(`${owner}：${scriptProblem}`);
+      if (graph.componentDefinition?.version === 2) {
+        for (const node of graph.nodes) if (node.type === 'event') {
+          const expected = componentBlueprintPins(project, graph, node);
+          if (!expected || expected.length !== node.pins.length || expected.some(pin => !node.pins.some(existing => pin.id === existing.id && pin.direction === existing.direction && pin.dataType === existing.dataType))) {
+            problems.add(`“${graph.name} / ${node.name}”：组件事件入口的输出连接点与事件定义不一致，请同步事件定义。`);
+          }
+        }
+        const functions = new Set(graph.componentDefinition.capabilities?.functions);
+        for (const functionId of functions) {
+          const helper = graphs.get(functionId);
+          if (!helper || helper.kind !== 'function' || helper.native || helper.uiPageId || helper.uiInstanceId || isTimelineResource(helper)) problems.add(`${owner}声明调用的共享蓝图“${functionId}”不存在或不是独立的普通蓝图函数。`);
+        }
+        for (const node of graph.nodes) if (node.type === 'callFunction' && !functions.has(String(node.properties.graphId ?? ''))) {
+          problems.add(`${owner}的“${node.name}”节点调用了未声明的蓝图函数。请先在组件能力中声明。`);
+        }
+      }
       if (Object.values(graph.componentDefinition?.routes ?? {}).some(route => route.kind === 'pageInput' || route.kind === 'pageOutput')) {
         problems.add(`${owner}的自定义组件引用了特定页面的输入或返回值，不能在其他作品安全绑定；请改用作品参数，或把联动写在页面中。`);
       }

@@ -132,11 +132,10 @@ async function narrow() {
   }
   throw new Error('真实分栏器与 Electron 窗口未达到 199px。');
 }
-async function setTheme(id: 'codexDark' | 'codexLight' | 'custom') {
-  const label = { codexDark: '黑白', codexLight: '亮白', custom: '自定义' }[id];
+async function setTheme(id: 'codexDark' | 'codexLight') {
+  const label = { codexDark: '深色', codexLight: '浅色' }[id];
   await button(page, '作品设置').click(); const settings = page.getByRole('dialog', { name: '作品设置', exact: true });
   await button(settings, '编辑器外观').click(); await settings.getByRole('group', { name: '编辑器配色' }).getByRole('button', { name: new RegExp('^' + label) }).click();
-  if (id === 'custom') { await settings.getByLabel('自定义面板', { exact: true }).fill('#f1f8f5'); await settings.getByLabel('自定义重点色', { exact: true }).fill('#176747'); }
   await expect(page.locator('html')).toHaveAttribute('data-editor-theme', id); await button(settings, '关闭作品设置').click(); await settle();
 }
 async function open(section: Locator) {
@@ -381,9 +380,9 @@ try {
     }
     await expect(inspector().getByRole('group', { name: '待修复关联', exact: true })).toHaveCount(0);
   });
-  await check('真实分栏器 199px：深色、浅色、实际自定义色的开关均可命中，无横向溢出', async () => {
+  await check('真实分栏器 199px：深色、浅色的开关均可命中，无横向溢出', async () => {
     await select(activity.child.id); const results = [], windowWidth = await narrow();
-    for (const theme of ['codexDark', 'codexLight', 'custom'] as const) {
+    for (const theme of ['codexDark', 'codexLight'] as const) {
       await setTheme(theme); await assertSimplified(); const sample = await snapshotGeometry();
       await expect(memberSwitch(activity.childClick.id)).not.toBeChecked(); const hits = await rightPanel().evaluate(element => {
         const bounds = element.getBoundingClientRect(); return Array.from(element.querySelectorAll<HTMLElement>('.ui-card-header-menu .ui-active-checkbox')).filter(item => item.offsetWidth && item.offsetHeight).map(item => {

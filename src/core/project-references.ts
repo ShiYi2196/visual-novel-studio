@@ -12,6 +12,8 @@ import { by, collectReferences, define, json, lazy, list, maybe, none, object, p
 import { blueprintNodeShape, pageInputValueShape, pinShape } from './blueprint-node-references';
 import { themeSettingShape } from './extension-theme';
 import { defaultConfirmationPageId } from './ui-confirmation-schema';
+import { behaviorScriptBlueprintCalls, compileBehaviorScript, remapBehaviorScriptBlueprintCalls } from './behavior-script';
+import { uiAttachedBuiltinDescription } from './ui-builtin-description';
 
 export * from './reference-shapes';
 
@@ -20,7 +22,7 @@ export const referenceKindNames = {
   variable: '参数', parameterSet: '参数集', effect: '演出效果', textPreset: '文字预设', minigame: '小游戏', gamePreset: '玩法预设', folder: '资源文件夹',
   chapter: '章节', scene: '小章节', node: '剧情节点', line: '台词', port: '剧情出口', storyGroup: '剧情组', flowGroup: '剧情图分组',
   graph: '蓝图', graphNode: '蓝图节点', graphLink: '蓝图连线', graphInput: '蓝图输入', graphOutput: '蓝图输出', graphVariable: '蓝图变量', timelineTrack: '时间轴轨道',
-  component: '界面控件', uiScheme: '界面方案', uiPrefab: '预制体', uiPrefabInstance: '预制体实例', uiScriptBehavior: '控件脚本行为', customPage: '自定义页面', builtinPage: '系统页面', pageInput: '页面输入', pageOutput: '页面输出', pageVariable: '页面变量',
+  component: '界面控件', uiScheme: '界面方案', uiPrefab: '预制体', uiPrefabInstance: '预制体实例', uiScriptBehavior: '组件挂载实例', customPage: '自定义页面', builtinPage: '系统页面', pageInput: '页面输入', pageOutput: '页面输出', pageVariable: '页面变量',
   flowStyle: '节点外观预设', uiAnimation: '界面动画', uiAnimationTrack: '动画轨道', uiAnimationKey: '动画关键帧', galleryGroup: '图鉴分组',
   gameFlowStep: '游戏流程步骤', visualInstance: '画面对象', visualParameter: '组合变量', audioInstance: '音频片段',
 } as const;
@@ -49,6 +51,10 @@ export const passedValue = maybe('asset', 'character', 'scene', 'component', 'cu
 
 const asset = use('asset'), variable = use('variable'), graph = use('graph'), character = use('character'), component = use('component');
 const storyNode = use('node'), scene = use('scene');
+const componentLiteral = none('组件契约中的文字或有限值，不是工程标识');
+const componentLiteralValue: ReferenceShape = { t: 'custom', shape: componentLiteral, manual: true, visit(value, path, walk, replace) {
+  visitShape(Array.isArray(value) ? list(componentLiteral) : componentLiteral, value, path, walk, replace);
+} };
 
 function withParameterValue(shape: ReferenceShape): ReferenceShape {
   return { t: 'custom', shape, before: true, visit(value, path, walk) {
@@ -97,14 +103,41 @@ const confirmBeforeClick: ReferenceShape = {
     }
   },
 };
+const variableReference = (field: string, many = false): ReferenceShape => ({
+  t: 'custom', shape: object({ [field]: many ? list(variable) : variable }), manual: true,
+  visit(value, path, walk) {
+    if (!value || typeof value !== 'object') return;
+    const stored = value as Record<string, unknown>, reference = stored.access === 'readWrite' ? writes('variable') : variable;
+    visitShape(many ? list(reference) : reference, stored[field], [...path, field], walk, replacement => { stored[field] = replacement; });
+  },
+});
+export const builtinComponentShape: ReferenceShape = { t: 'custom', shape: object({ type: componentLiteral, fields: record(none('内置组件描述的字段名称')) }), visit(value, path, walk) {
+  if (!value || typeof value !== 'object' || !('type' in value) || typeof value.type !== 'string' || !('fields' in value) || !value.fields || typeof value.fields !== 'object' || Array.isArray(value.fields)) return;
+  const description = uiAttachedBuiltinDescription(value.type), fields = value.fields as Record<string, unknown>;
+  for (const [fieldId, field] of Object.entries(description?.fields ?? {})) {
+    const type = field.type === 'list' ? field.itemType : field.type;
+    const reference = type === 'asset' ? asset : type === 'variable' ? field.access === 'readWrite' ? writes('variable') : variable : type === 'component' || type === 'object' ? component : undefined;
+    visitShape(reference ? field.type === 'list' ? list(reference) : reference : componentLiteralValue, fields[fieldId], [...path, 'fields', fieldId], walk, replacement => { fields[fieldId] = replacement; });
+  }
+} };
+export const uiScriptBehaviorShape = object({ id: define('uiScriptBehavior'), graphId: graph, sourceId: component, enabled: none('组件启用开关'),
+  eventSources: record(none('组件定义内的事件名称'), component),
+  builtin: builtinComponentShape,
+  inputs: record(use('graphInput'), by('source', {
+    source: object({ source: none('本次事件的触发对象') }), messageName: object({ source: none('本次事件的消息名称') }),
+    component: object({ componentId: component }), object: object({ objectId: component }), asset: object({ assetId: asset }),
+    parameter: object({ parameterId: variable }), variable: variableReference('variableId'),
+    pageInput: object({ pageId: pageAddress, parameterId: use('pageInput') }),
+    list: by('itemType', { asset: object({ values: list(asset) }), component: object({ values: list(component) }), object: object({ values: list(component) }),
+      variable: variableReference('values', true), string: object({ values: componentLiteralValue }), number: object({ values: componentLiteralValue }), boolean: object({ values: componentLiteralValue }), uiTransform: object({ values: componentLiteralValue }) }),
+    constant: object({ value: componentLiteralValue }),
+  })) });
 export const componentShape = object({
   id: define('component'), parentId: component, objectId: component, assetId: asset, posterId: asset, skin,
   active: none('对象或组件的启用开关'), visible: none('对象或组件的显隐开关'),
   pageAudio: object({ assetId: asset }), dialogueIndicator: object({ assetId: asset, targetId: component }), pageSound: object({ hoverSoundId: asset, clickSoundId: asset }),
   controller: object({ enabled: none('控制器启用开关'), routes: list(by('kind', controllerSources, object({ targetId: component }))), openSlots: list(by('kind', controllerSources)) }),
-  scriptBehaviors: list(object({ id: define('uiScriptBehavior'), graphId: graph, sourceId: component, enabled: none('行为启用开关'), inputs: record(use('graphInput'), by('source', {
-    component: object({ componentId: component }), parameter: object({ parameterId: variable }), constant: object({ value: none('文本行为的字面值，不是资源标识') }),
-  })) })),
+  scriptBehaviors: list(uiScriptBehaviorShape),
   // A property that follows a parameter reads it; one kept in sync also writes the player's change back.
   propertyControls: record(undefined, by('mode', { follow: object({ parameterId: variable }), sync: object({ parameterId: writes('variable') }) }, object({ preferenceCharacterId: character }))),
   visibleWhen: conditionShape, enabledWhen: conditionShape, selectedWhen: conditionShape,
@@ -151,19 +184,75 @@ export const actionShape: ReferenceShape = lazy(() => by('kind', {
   characterFeature: object({ characterId: character, featureId: use('characterFeature') }),
 }));
 
-export const graphShape = object({
+const componentScriptShape: ReferenceShape = {
+  t: 'custom',
+  visit(value, path, walk) {
+    if (!value || typeof value !== 'object' || !('source' in value) || typeof value.source !== 'string' || !('version' in value) || value.version !== 2) return;
+    const source = value.source, remap = new Map<string, string>();
+    let calls: string[];
+    try { calls = behaviorScriptBlueprintCalls(compileBehaviorScript(source, { version: 2 })); } catch { return; }
+    for (const id of calls) visitShape(graph, id, [...path, 'source'], walk, replacement => {
+      if (typeof replacement !== 'string') return;
+      remap.set(id, replacement);
+      value.source = remapBehaviorScriptBlueprintCalls(source, remap);
+    });
+  },
+};
+
+const componentFieldsShape: ReferenceShape = {
+  t: 'custom',
+  shape: record(use('graphInput'), by('type', {
+    string: object({ defaultValue: componentLiteralValue }), number: object({ defaultValue: componentLiteralValue }), boolean: object({ defaultValue: componentLiteralValue }),
+    enum: object({ defaultValue: componentLiteralValue }), color: object({ defaultValue: componentLiteralValue }), uiTransform: object({ defaultValue: componentLiteralValue }),
+    asset: object({ defaultValue: asset }), component: object({ defaultValue: component }), object: object({ defaultValue: component }),
+    variable: variableReference('defaultValue'),
+    list: by('itemType', { asset: object({ defaultValue: list(asset) }), component: object({ defaultValue: list(component) }), object: object({ defaultValue: list(component) }), variable: variableReference('defaultValue', true),
+      string: object({ defaultValue: componentLiteralValue }), number: object({ defaultValue: componentLiteralValue }), boolean: object({ defaultValue: componentLiteralValue }), uiTransform: object({ defaultValue: componentLiteralValue }) }),
+  }, object({ type: componentLiteral, description: componentLiteral, group: componentLiteral, width: componentLiteral,
+    assetKind: componentLiteral, variableType: componentLiteral, access: componentLiteral, targetKind: componentLiteral, itemType: componentLiteral,
+    options: list(object({ value: componentLiteral, label: componentLiteral })), visibleWhen: object({ fieldId: use('graphInput') }) }))),
+  visit(value, path, walk) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return;
+    const fields = value as Record<string, { type?: string; visibleWhen?: { fieldId: string; equals: unknown } }>;
+    for (const [id, field] of Object.entries(fields)) {
+      const condition = field?.visibleWhen;
+      if (!condition) continue;
+      const type = fields[condition.fieldId]?.type;
+      const reference = type === 'asset' ? asset : type === 'variable' ? variable : type === 'component' || type === 'object' ? component
+        : type && ['string', 'number', 'boolean', 'enum', 'color', 'list', 'uiTransform'].includes(type) ? componentLiteral : undefined;
+      if (reference) visitShape(reference, condition.equals, [...path, id, 'visibleWhen', 'equals'], walk, replacement => { condition.equals = replacement; });
+    }
+  },
+};
+
+export const graphShape: ReferenceShape = { t: 'custom', shape: object({
   // `'base'` means the base interface rather than a scheme.
   id: define('graph'), uiPageId: pageAddress, uiInstanceId: maybe('uiScheme'),
   native: object({ entryId: none('高级代码包的公开入口标识') }),
+  script: componentScriptShape,
   componentDefinition: object({ targets: record(use('graphInput'), none('组件目标的固定种类，不是工程标识')),
-    routes: record(use('graphInput'), by('kind', controllerSources)) }),
+    routes: record(use('graphInput'), by('kind', controllerSources)),
+    fields: componentFieldsShape,
+    events: list(object({ id: none('组件事件的局部名称'), event: componentLiteral, entryNodeId: use('graphNode'), scriptFunction: none('受限脚本内的函数名称'), message: componentLiteral })),
+    state: list(object({ id: none('组件实例状态的局部名称'), name: componentLiteral, description: componentLiteral, type: componentLiteral, itemType: componentLiteral, initial: componentLiteralValue })),
+    messages: list(object({ name: componentLiteral, description: componentLiteral, payloadType: componentLiteral })),
+    capabilities: object({ variables: list(object({ fieldId: use('graphInput'), access: componentLiteral })), objects: list(object({ fieldId: use('graphInput'), access: componentLiteral })), functions: list(graph), emits: list(componentLiteral), receives: list(componentLiteral) }),
+  }),
   localVariables: list(object({ id: define('graphVariable') })),
   nodes: list(lazy(() => blueprintNodeShape({ action: actionShape, controllerRoute: by('kind', controllerSources) }))),
   // Pin names belong to the node or to the called graph's contract and are kept as written.
   links: list(object({ id: define('graphLink'), fromNodeId: use('graphNode'), toNodeId: use('graphNode') })),
   exposedInputs: interfaceParameters('graphInput'), exposedOutputs: interfaceParameters('graphOutput'),
   timeline: object({ tracks: list(object({ id: define('timelineTrack') })), clips: list(object({ nodeId: use('graphNode'), trackId: use('timelineTrack') })), tailNodeId: use('graphNode') }),
-});
+}), visit(value, path, walk) {
+  if (!value || typeof value !== 'object' || !('componentDefinition' in value)) return;
+  const stored = value as { componentDefinition?: { version?: number; fields?: Record<string, { type?: string }> }; exposedInputs?: { id: string; dataType: string; defaultValue?: unknown }[] };
+  if (stored.componentDefinition?.version !== 2) return;
+  for (const [index, pin] of (stored.exposedInputs ?? []).entries()) {
+    const type = stored.componentDefinition.fields?.[pin.id]?.type ?? pin.dataType;
+    if (['string', 'number', 'boolean', 'enum', 'color', 'uiTransform'].includes(type)) visitShape(componentLiteralValue, pin.defaultValue, [...path, 'exposedInputs', index, 'defaultValue'], walk);
+  }
+} };
 
 export const assetShape = object({ id: define('asset') });
 const pageAppearance = object({ fontAssetId: asset, hoverSoundId: asset, clickSoundId: asset });
@@ -361,6 +450,7 @@ export const projectShape = object({
   effects: list(object({ id: define('effect'), actions: list(actionShape) })),
   blueprints: list(graphShape), timelinePresets: list(graphShape), textPresets: list(textPresetShape),
   minigames: list(object({ id: define('minigame'), blueprintId: graph, uiPageId: use('customPage'),
+    stageObjects: list(object({ target: by('kind', { actor: object({ characterId: character }), visual: object({ instanceId: use('visualInstance') }) }), components: list(uiScriptBehaviorShape) })),
     script: object({ assetId: asset, entry: none('外接脚本里的入口名称'), args: record(none('外接脚本的参数名称')) }) })),
   gamePresets: list(gamePresetShape),
   contentBrowser: object({ folders: list(object({ id: define('folder'), parentId: use('folder') })), assignments: record(contentKey, use('folder')), favorites: list(contentKey) }),
@@ -428,13 +518,18 @@ export interface UndescribedIdentity { path: ReferencePath; id: string; key?: tr
  * Encoded settings are opened the way the walk opens them.
  */
 export function undescribedIdentities(value: unknown, shape: ReferenceShape, identities: ReadonlySet<string>, context: ReferenceContext = {}): UndescribedIdentity[] {
-  const described = new Set(collectReferences(value, shape, context).map(found => JSON.stringify([found.path, !!found.key])));
+  const described = new Set<string>(), literals = new Set<string>();
+  visitShape(shape, value, [], { context, visit: found => { described.add(JSON.stringify([found.path, !!found.key])); }, literal: (path, key) => {
+    described.add(JSON.stringify([path, !!key]));
+    if (!key) literals.add(JSON.stringify(path));
+  } });
   const gaps: UndescribedIdentity[] = [];
   const check = (text: string, path: ReferencePath, key: boolean) => {
     if (identities.has(text) && !described.has(JSON.stringify([path, key]))) gaps.push({ path, id: text, ...(key ? { key: true as const } : {}) });
   };
   (function scan(item: unknown, path: ReferencePath) {
     if (typeof item === 'string') {
+      if (literals.has(JSON.stringify(path))) return;
       check(item, path, false);
       if (/^\s*[[{]/.test(item)) { try { scan(JSON.parse(item), path); } catch { /* ordinary text */ } }
     } else if (Array.isArray(item)) item.forEach((child, index) => scan(child, [...path, index]));

@@ -13,6 +13,7 @@ import { ensureUiInspectorEvent, uiConditionDescription, uiInspectorControlEvent
 import { uiPageFlowEvents } from '../core/ui-page-flow';
 import { preferenceInfo } from '../core/preferences';
 import { uiHasInteractionSounds } from '../core/ui-sound';
+import { uiClickExecutionSteps } from '../core/ui-component-click-order';
 import { UiInteractionSoundGroup } from './UiButtonBehaviorFields';
 import { ConditionEditor, Field } from './components';
 import { UiPreferenceFields } from './PlayerPreferences';
@@ -30,9 +31,11 @@ type OpenGraph = (graphId: string, nodeId?: string) => void;
 const flowExitChoices = '按钮流程图出口 自动判断 公开为流程图出口 只在页面内部使用';
 const flowExitName = '按钮流程图出口名称';
 
-export function UiInspectorInteraction({ project, component, pageId, edit, commit, assetUrl, onOpenGraph, onParameter, includeVisibility = true, controllerLinks = [], controlledInput, compact = false, extraSecondary }: {
+export function UiInspectorInteraction({ project, component, pageId, edit, commit, assetUrl, onOpenGraph, onOpenDefinition, onSelectComponent, onParameter, includeVisibility = true, controllerLinks = [], controlledInput, compact = false, extraSecondary }: {
   project: Project; component: UiComponent; pageId?: string; edit: EditComponent; commit: Commit; assetUrl: AssetUrl; onOpenGraph?: OpenGraph; onParameter?: (id: string) => void;
+  onOpenDefinition?: OpenGraph;
   includeVisibility?: boolean;
+  onSelectComponent?: (id: string) => void;
   controllerLinks?: readonly UiPageControllerLink[]; controlledInput?: UiComponent;
   compact?: boolean; extraSecondary?: ReactNode;
 }) {
@@ -54,7 +57,8 @@ export function UiInspectorInteraction({ project, component, pageId, edit, commi
   const extraEvents = events.filter(event => event.type === 'eventButton');
   const actionGroups = uiActionGroups(project, component, owner), actions = actionGroups.flatMap(group => group.actions);
   const actionInfo = component.action && uiActionInfo[component.action];
-  const clickSteps = handlers.length + (actionDriven || component.action && component.action !== 'blueprint' ? 1 : 0);
+  const clickOrder = useMemo(() => owner && button ? uiClickExecutionSteps(project, owner, component.id) : [], [project, owner, button, component.id]);
+  const clickSteps = clickOrder.length;
   const openEvent = (event: UiInspectorControlEvent, independent = false) => {
     if (!owner || !onOpenGraph) return;
     try {
@@ -75,7 +79,14 @@ export function UiInspectorInteraction({ project, component, pageId, edit, commi
     </div>;
   };
   const inactiveEvents = owner ? uiPageGraphs(project, owner).flatMap(graph => graph.nodes.filter(node => [...(recordList ? ['eventClick'] : []), 'eventValueChanged', 'eventTextCommitted', 'eventButton', 'eventImage', 'eventVideo', 'eventSpine'].includes(node.type) && node.properties.componentId === component.id && !events.some(event => event.type === node.type && (event.trigger === undefined || event.trigger === node.properties.trigger))).map(node => ({ graph, node }))) : [];
-  const showEvent = <UiBoundGraphField label="显示事件蓝图" hint="控件所在页面显示时执行一次；不随显示条件反复触发。" project={project} value={component.events?.onShow} onChange={value => edit(target => { target.events = { ...target.events, onShow: value }; })} onOpenGraph={onOpenGraph} />;
+  const flowAndInactiveEvents = (!recordList && button || inactiveEvents.length > 0) && <UiPropertyGroup id="interaction-existing-graphs" title={button ? '流程出口与事件诊断' : '当前绑定不适用的事件'} searchKeywords={[
+    button && owner ? `${flowExitChoices} ${flowExitName} 在页面流程图中显示此出口` : '', ...(inactiveEvents.length ? ['当前绑定不适用的事件', ...inactiveEvents.map(({ node }) => node.name)] : []),
+  ]}>
+    {button && component.clickMode === 'replace' && <p className="muted ui-field-help">此旧配置停用原点击事件，保留页面接入与主操作；自定义组件的点击事件仍先执行。</p>}
+    {inactiveEvents.length > 0 && <div className="ui-inspector-inactive-events">{button && <strong>当前绑定不适用的事件</strong>}{inactiveEvents.map(({ graph, node }) => <button key={node.id} type="button" className="text-button" disabled={!onOpenGraph} onClick={() => onOpenGraph?.(graph.id, node.id)}>{node.name}</button>)}<p className="muted ui-field-help">事件保留在原蓝图中；更换组件来源后可能重新适用。</p></div>}
+    {button && !recordList && owner && <UiFlowExitFields project={project} component={component} pageId={owner} edit={edit} />}
+    {button && component.nativeSlot && <p className="muted ui-field-help">此组件替代原系统按钮。修改点击行为后，系统按钮的位置仍由此组件占用。</p>}
+  </UiPropertyGroup>;
   return <div className="ui-inspector-interaction">
     {notice && <p role="alert" className="ui-field-help">{notice}</p>}
     {button && <>
@@ -101,15 +112,20 @@ export function UiInspectorInteraction({ project, component, pageId, edit, commi
       <UiPreferenceFields project={project} component={component} edit={edit} assetUrl={assetUrl} section="interaction" onParameter={onParameter} />
       </>}
       {primaryEvents.length > 0 && <div className="ui-inspector-events" aria-label="控件事件">{primaryEvents.map(eventRow)}</div>}
-      {clickSteps > 1 && <UiPropertyGroup id="interaction-click-order" className="ui-inspector-click-order" title="点击执行顺序" summary={clickSteps + ' 项'} searchKeywords="按钮执行顺序 点击事件 绑定事件 主操作 页面接入">
-        <ol aria-label="按钮执行顺序">{handlers.map((handler, index) => {
-          const graph = projectGraphs(project).find(item => item.id === handler.graphId), node = graph?.nodes.find(item => item.id === handler.nodeId);
-          return <li key={handler.graphId + ':' + (handler.nodeId ?? index)}><span>{{ beforeClick: '页面接入', event: '点击事件', callback: '绑定事件', action: '主操作' }[handler.source]}：</span><button type="button" className="text-button" disabled={!graph || !onOpenGraph} onClick={() => graph && onOpenGraph?.(graph.id, node?.id)}>{graph ? node?.name ?? graph.name : '蓝图已删除'}</button></li>;
-        })}{drivenAction ? <li>主操作：{drivenAction.label}（页面控制器）</li> : component.action && component.action !== 'blueprint' && <li>主操作：{uiActionInfo[component.action].name}</li>}</ol>
+      {(clickSteps > 1 || clickOrder.some(step => step.source !== 'action' || step.graphId)) && <UiPropertyGroup id="interaction-click-order" className="ui-inspector-click-order" title="点击执行顺序" summary={clickSteps + ' 项'} searchKeywords="按钮执行顺序 自定义组件 页面逻辑 点击事件 绑定事件 主操作 页面接入">
+        <ol aria-label="按钮执行顺序">{clickOrder.map(step => <li key={step.id} data-click-source={step.source}>
+          <span>{{ component: '自定义组件', beforeClick: '页面接入', event: '点击事件', callback: '绑定事件', action: '主操作', pageLogic: '页面逻辑' }[step.source]}：</span>
+          <button type="button" className="text-button" aria-label={`编辑：${step.label}`} disabled={step.graphId ? step.instanceId ? !onOpenDefinition : !onOpenGraph : step.ownerId ? !onSelectComponent : step.source !== 'action'} onClick={event => {
+            if (step.graphId) (step.instanceId ? onOpenDefinition : onOpenGraph)?.(step.graphId, step.nodeId);
+            else if (step.ownerId) onSelectComponent?.(step.ownerId);
+            else event.currentTarget.closest('.ui-inspector-interaction')?.querySelector<HTMLSelectElement>('select[aria-label="点击动作"]')?.focus();
+          }}>{step.label}</button>
+          {step.ownerName && <small>所在对象：{step.ownerName}</small>}
+          {step.inactive && <small>{step.inactive}{step.source === 'pageLogic' ? `；执行原操作：${step.fallback ?? '无操作'}` : ''}</small>}
+        </li>)}</ol>
         <p className="muted ui-field-help">按顺序开始执行；含等待或打开页面的事件仍遵守其原有流程。</p>
       </UiPropertyGroup>}
       {!actionDriven && clickSteps > 1 && handlers.some(handler => handler.source === 'event' || handler.source === 'callback') && component.action && actions.includes(component.action) && <p className="ui-click-action-description">点击事件先执行，再执行上方动作；事件关闭页面或中断流程时，后续动作不再执行。可展开“点击执行顺序”查看。</p>}
-      {component.clickMode === 'replace' && <p className="muted ui-field-help">原点击事件已停用；页面接入入口和主操作仍会执行。可在下方“已有蓝图与流程出口”恢复。</p>}
       </div>}
       <UiConfirmBeforeClick key={component.id} project={project} component={component} edit={edit} />
       {!compact && sounds}
@@ -126,42 +142,14 @@ export function UiInspectorInteraction({ project, component, pageId, edit, commi
       {extraEvents.length > 0 && <UiPropertyGroup id="interaction-button-events" title="其他触发时机" searchKeywords={['鼠标 更多按钮事件', ...extraEvents.map(event => `${event.label} ${event.command}`)]}>{extraEvents.map(eventRow)}</UiPropertyGroup>}
       {(button || uiControlValueType(project, eventComponent)) && <UiConditionRule project={project} component={component} field="enabledWhen" edit={edit} />}
       {button && <UiConditionRule project={project} component={component} field="selectedWhen" edit={edit} />}
-      {!button && !recordList && showEvent}
       {!button && recordList && component.events?.onShow && <p role="alert">行模板不能绑定显示事件蓝图。<button type="button" className="text-button" onClick={() => edit(target => { if (target.events) delete target.events.onShow; }, { separate: true })}>移除行模板的显示事件</button></p>}
-      {(!recordList && button || inactiveEvents.length > 0) && <UiPropertyGroup id="interaction-existing-graphs" title={button ? '已有蓝图与流程出口' : '当前绑定不适用的事件'} summary={button && (component.events?.beforeClick || component.events?.onClick || component.events?.onShow) ? '已绑定' : undefined} searchKeywords={[
-        button ? '已有蓝图绑定 高级事件 按钮页面接入入口 原点击事件模式 停用原点击事件 点击事件蓝图 显示事件蓝图' : '',
-        button && owner ? `${flowExitChoices} ${flowExitName} 在页面流程图中显示此出口` : '', ...(inactiveEvents.length ? ['当前绑定不适用的事件', ...inactiveEvents.map(({ node }) => node.name)] : []),
-      ]}>
-        {button && !recordList && <>
-          <UiBoundGraphField label="页面接入入口" ariaLabel="按钮页面接入入口" hint="先执行此入口，再执行点击事件和主操作。" project={project} value={component.events?.beforeClick} onChange={value => edit(target => { target.events = { ...target.events, beforeClick: value }; })} onOpenGraph={onOpenGraph} />
-          <Field label="原点击事件"><select aria-label="原点击事件模式" value={component.clickMode ?? 'append'} onChange={event => edit(target => { target.clickMode = event.target.value as 'append' | 'replace'; })}><option value="append">执行点击事件，再执行主操作</option><option value="replace">停用原点击事件，保留接入与主操作</option></select></Field>
-          <UiBoundGraphField label="点击事件蓝图" hint={component.clickMode === 'replace' ? '引用保留，当前停用。切回执行点击事件后恢复。' : '在页面点击事件之后、主操作之前执行。'} disabled={component.clickMode === 'replace'} project={project} value={component.events?.onClick} onChange={value => edit(target => { target.events = { ...target.events, onClick: value }; })} onOpenGraph={onOpenGraph} />
-        </>}
-        {button && !recordList && showEvent}
-        {inactiveEvents.length > 0 && <div className="ui-inspector-inactive-events">{button && <strong>当前绑定不适用的事件</strong>}{inactiveEvents.map(({ graph, node }) => <button key={node.id} type="button" className="text-button" disabled={!onOpenGraph} onClick={() => onOpenGraph?.(graph.id, node.id)}>{node.name}</button>)}<p className="muted ui-field-help">事件保留在原蓝图中；更换控件来源后可能重新适用。</p></div>}
-        {button && !recordList && owner && <UiFlowExitFields project={project} component={component} pageId={owner} edit={edit} />}
-        {button && component.nativeSlot && <p className="muted ui-field-help">此控件替代原系统按钮。修改点击行为后，系统按钮的位置仍由此控件占用。</p>}
-      </UiPropertyGroup>}
+      {flowAndInactiveEvents}
     </UiPropertyGroup> : <>
       {(button || uiControlValueType(project, eventComponent)) && <UiConditionRule project={project} component={component} field="enabledWhen" edit={edit} />}
       {button && <UiConditionRule project={project} component={component} field="selectedWhen" edit={edit} />}
       {!button && sounds}
-      {!button && !recordList && showEvent}
       {!button && recordList && component.events?.onShow && <p role="alert">行模板不能绑定显示事件蓝图。<button type="button" className="text-button" onClick={() => edit(target => { if (target.events) delete target.events.onShow; }, { separate: true })}>移除行模板的显示事件</button></p>}
-      {(!recordList && button || inactiveEvents.length > 0) && <UiPropertyGroup id="interaction-existing-graphs" title={button ? '已有蓝图与流程出口' : '当前绑定不适用的事件'} summary={button && (component.events?.beforeClick || component.events?.onClick || component.events?.onShow) ? '已绑定' : undefined} searchKeywords={[
-      button ? '已有蓝图绑定 高级事件 按钮页面接入入口 原点击事件模式 停用原点击事件 点击事件蓝图 显示事件蓝图' : '',
-      button && owner ? `${flowExitChoices} ${flowExitName} 在页面流程图中显示此出口` : '', ...(inactiveEvents.length ? ['当前绑定不适用的事件', ...inactiveEvents.map(({ node }) => node.name)] : []),
-    ]}>
-      {button && !recordList && <>
-        <UiBoundGraphField label="页面接入入口" ariaLabel="按钮页面接入入口" hint="先执行此入口，再执行点击事件和主操作。" project={project} value={component.events?.beforeClick} onChange={value => edit(target => { target.events = { ...target.events, beforeClick: value }; })} onOpenGraph={onOpenGraph} />
-        <Field label="原点击事件"><select aria-label="原点击事件模式" value={component.clickMode ?? 'append'} onChange={event => edit(target => { target.clickMode = event.target.value as 'append' | 'replace'; })}><option value="append">执行点击事件，再执行主操作</option><option value="replace">停用原点击事件，保留接入与主操作</option></select></Field>
-        <UiBoundGraphField label="点击事件蓝图" hint={component.clickMode === 'replace' ? '引用保留，当前停用。切回执行点击事件后恢复。' : '在页面点击事件之后、主操作之前执行。'} disabled={component.clickMode === 'replace'} project={project} value={component.events?.onClick} onChange={value => edit(target => { target.events = { ...target.events, onClick: value }; })} onOpenGraph={onOpenGraph} />
-      </>}
-      {button && !recordList && showEvent}
-      {inactiveEvents.length > 0 && <div className="ui-inspector-inactive-events">{button && <strong>当前绑定不适用的事件</strong>}{inactiveEvents.map(({ graph, node }) => <button key={node.id} type="button" className="text-button" disabled={!onOpenGraph} onClick={() => onOpenGraph?.(graph.id, node.id)}>{node.name}</button>)}<p className="muted ui-field-help">事件保留在原蓝图中；更换控件来源后可能重新适用。</p></div>}
-      {button && !recordList && owner && <UiFlowExitFields project={project} component={component} pageId={owner} edit={edit} />}
-      {button && component.nativeSlot && <p className="muted ui-field-help">此控件替代原系统按钮。修改点击行为后，系统按钮的位置仍由此控件占用。</p>}
-    </UiPropertyGroup>}
+      {flowAndInactiveEvents}
     </>}
   </div>;
 }

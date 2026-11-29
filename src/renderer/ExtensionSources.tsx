@@ -2,11 +2,11 @@ import { useMemo } from 'react';
 import type { PackageResource } from '../core/extension-package';
 import type { ExtensionOrigin, InstalledExtension } from '../core/extension-state';
 
-type SourceResource = Pick<PackageResource, 'id' | 'name' | 'kind' | 'sources'>;
-type SourceEntry = { resource: SourceResource; direct: boolean; inherited: boolean };
+type SourceResource = Pick<PackageResource, 'id' | 'name' | 'kind' | 'sources'> & { component?: boolean };
+type SourceEntry = { resource: SourceResource; kind: keyof typeof resourceNames; direct: boolean; inherited: boolean };
 type SourceGroup = { origin: ExtensionOrigin; resources: Map<string, SourceEntry> };
 
-const resourceNames = { page: '页面', blueprint: '蓝图', asset: '素材', theme: '基础主题', flowStyle: '节点外观预设', prefab: '控件预制体', gamePage: '玩法页面', gamePreset: '玩法预设' } as const;
+const resourceNames = { page: '页面', blueprint: '蓝图', component: '组件', asset: '素材', theme: '基础主题', flowStyle: '节点外观预设', prefab: '控件预制体', gamePage: '玩法页面', gamePreset: '玩法预设' } as const;
 const sourceKey = (origin: ExtensionOrigin) => JSON.stringify([origin.id, origin.name, origin.version, origin.author, origin.license]);
 
 export function ExtensionSources({ resources, installed }: { resources: readonly SourceResource[]; installed?: InstalledExtension }) {
@@ -16,8 +16,9 @@ export function ExtensionSources({ resources, installed }: { resources: readonly
       const key = sourceKey(origin);
       let group = byOrigin.get(key);
       if (!group) { group = { origin, resources: new Map() }; byOrigin.set(key, group); }
-      const resourceKey = `${resource.kind}/${resource.id}`;
-      const entry = group.resources.get(resourceKey) ?? { resource, direct: false, inherited: false };
+      const kind = resource.component && resource.kind === 'blueprint' ? 'component' : resource.kind;
+      const resourceKey = `${kind}/${resource.id}`;
+      const entry = group.resources.get(resourceKey) ?? { resource, kind, direct: false, inherited: false };
       if (direct) entry.direct = true; else entry.inherited = true;
       group.resources.set(resourceKey, entry);
     };
@@ -41,7 +42,7 @@ export function ExtensionSources({ resources, installed }: { resources: readonly
       </dl>
       <details className="extension-source-contents" open={group.resources.size <= 4}>
         <summary>对应 {group.resources.size} 项内容</summary>
-        <ul className="extension-source-resources" aria-label={`${group.origin.name}对应的资源`}>{[...group.resources.entries()].map(([resourceKey, entry]) => <li key={resourceKey}><span>{resourceNames[entry.resource.kind]} · {entry.resource.name}</span>{installed && <small>{[entry.direct && '直接归属', entry.inherited && '继承来源'].filter(Boolean).join('、')}</small>}</li>)}</ul>
+        <ul className="extension-source-resources" aria-label={`${group.origin.name}对应的资源`}>{[...group.resources.entries()].map(([resourceKey, entry]) => <li key={resourceKey}><span>{resourceNames[entry.kind]} · {entry.resource.name}</span>{installed && <small>{[entry.direct && '直接归属', entry.inherited && '继承来源'].filter(Boolean).join('、')}</small>}</li>)}</ul>
       </details>
     </li>)}</ul>}
   </section>;

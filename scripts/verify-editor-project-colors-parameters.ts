@@ -75,7 +75,7 @@ try {
   await dialog.getByRole('button', { name: '完成', exact: true }).click();
   await page!.getByRole('button', { name: '作品设置', exact: true }).click();
   await page!.getByRole('button', { name: '编辑器外观', exact: true }).click();
-  await page!.locator('.editor-theme-card').filter({ hasText: '亮白' }).click();
+  await page!.locator('.editor-theme-card').filter({ hasText: '浅色' }).click();
   await page!.getByRole('button', { name: '完成', exact: true }).click();
   await expect(page!.locator('.text-code-line[data-text-kind=heading]').first()).toHaveCSS('color', 'rgb(116, 65, 161)');
   await page!.getByRole('button', { name: '文本配色设置', exact: true }).click();
@@ -83,7 +83,7 @@ try {
   await dialog.getByRole('button', { name: '完成', exact: true }).click();
   await page!.getByRole('button', { name: '作品设置', exact: true }).click();
   await page!.getByRole('button', { name: '编辑器外观', exact: true }).click();
-  await page!.locator('.editor-theme-card').filter({ hasText: '黑白' }).click();
+  await page!.locator('.editor-theme-card').filter({ hasText: '深色' }).click();
   await page!.getByRole('button', { name: '完成', exact: true }).click();
   checks.push('逐类配色、发言人覆盖、背景与光标即时生效，重启保留且不改写工程');
 

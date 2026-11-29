@@ -42,7 +42,7 @@ const parameterRow = (id: string) => paramWorkspace().locator(`[data-parameter-i
 const parameterSetCard = (id: string) => paramWorkspace().locator(`[data-parameter-set-id="${id}"]`);
 const inspectorGroup = (id: string) => page!.locator(`.ui-inspector [data-ui-inspector-group="${id}"]`);
 
-async function setTheme(theme: '黑白' | '亮白') {
+async function setTheme(theme: '深色' | '浅色') {
   await page!.getByRole('button', { name: '作品设置', exact: true }).click();
   const settings = page!.getByRole('dialog', { name: '作品设置', exact: true });
   await settings.getByRole('button', { name: '编辑器外观', exact: true }).click();
@@ -50,7 +50,7 @@ async function setTheme(theme: '黑白' | '亮白') {
   await card.click();
   await expect(card).toHaveAttribute('aria-pressed', 'true');
   await settings.getByRole('button', { name: '完成', exact: true }).click();
-  await expect(page!.locator('html')).toHaveAttribute('data-editor-light', theme === '亮白' ? 'true' : 'false');
+  await expect(page!.locator('html')).toHaveAttribute('data-editor-light', theme === '浅色' ? 'true' : 'false');
 }
 
 async function setInspectorWidth(width: number) {
@@ -159,7 +159,7 @@ try {
   await enterUi();
   await page.locator('[data-hierarchy-id="qa_text"]').click();
   await expect(page.locator('.ui-inspector')).toHaveAttribute('data-ui-inspector-kind', 'text');
-  for (const theme of ['黑白', '亮白'] as const) {
+  for (const theme of ['深色', '浅色'] as const) {
     await setTheme(theme);
     for (const width of [220, 280, 360]) {
       await setInspectorWidth(width);

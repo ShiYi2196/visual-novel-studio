@@ -107,7 +107,7 @@ export function uiRepeatProblem(components: readonly UiComponent[], row: UiCompo
     const partName = part.id === row.id ? name : part.name || kindNames[part.kind] || '控件';
     if (part.stageDisplay) return `「${partName}」是演出显示组件，请放在按数据重复的列表行外。`;
     if (uiLayoutValues(part).scroll !== 'none') return `「${partName}」是按数据重复的一行或在行里，不能单独滚动；整个列表会一起滚动。`;
-    if (part.action || part.blueprintId || Object.values(part.events ?? {}).some(Boolean) || part.scriptBehaviors?.length || part.shortcut) return `「${partName}」位于重复列表内，请使用点击交互的“本行操作”，移除普通点击动作、蓝图、文本行为和快捷键。`;
+    if (part.action || part.blueprintId || Object.values(part.events ?? {}).some(Boolean) || part.scriptBehaviors?.length || part.shortcut) return `「${partName}」位于重复列表内，请使用点击交互的“本行操作”，移除普通点击动作、事件蓝图和快捷键。组件挂载和旧版脚本挂载须移到行外。`;
     if (part.id === row.id) continue;
     if (part.repeat) return `「${partName}」在「${name}」里，列表里不能再套列表。`;
     if (!uiRepeatPartKinds.has(part.kind)) return `「${name}」的每一行目前只能放面板、文字、图片、进度条和记录操作按钮；请把「${partName}」移到行外。`;

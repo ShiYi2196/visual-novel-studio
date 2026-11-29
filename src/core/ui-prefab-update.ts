@@ -1,4 +1,4 @@
-import { declaredUiComponents, makeId, projectSchema, uiComponentSchema, uiPrefabInternalIds, uiPrefabSchema, type Project, type UiComponent, type UiPrefab, type UiPrefabInstance } from './model';
+import { declaredUiComponents, makeId, projectSchema, uiComponentSchema, uiPrefabInternalIds, uiPrefabSchema, type ComponentValue, type Project, type UiComponent, type UiPrefab, type UiPrefabInstance } from './model';
 import { sameProjectValue } from './project-history';
 import { collectReferences, componentShape, projectReferences, rewriteReferences, uiPrefabShape } from './project-references';
 import { cloneData } from './project-mutation';
@@ -14,6 +14,8 @@ import { uiObjectComponentHasInput } from './ui-object-projection';
 import { uiControllerRouteKey } from './ui-controller-routes';
 import type { UiController, UiControllerSlotSource } from './ui-controller-schema';
 import { uiPageMediaChangeProblems, uiPageMediaPlacementProblems } from './ui-page-media-transfer';
+import { uiBehaviorReferencesComponents } from './component-v2-references';
+import { uiBuiltinDescription, uiBuiltinFieldProblem, uiBuiltinPrefabPublicField, uiBuiltinPrefabPublicFields } from './ui-builtin-components';
 
 type JsonObject = Record<string, unknown>;
 const object = (value: unknown): value is JsonObject => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -22,6 +24,7 @@ const unsafePath = (path: string) => !/^[a-zA-Z][a-zA-Z0-9]*(\.[a-zA-Z][a-zA-Z0-
 
 export function uiPrefabFieldValue(value: unknown, path: string): unknown {
   if (unsafePath(path)) throw new Error('属性路径无效。');
+  if (path.startsWith('scriptBehaviors.')) return object(value) ? uiBuiltinPrefabPublicField(value as UiComponent, path)?.value : undefined;
   let current = value;
   for (const key of path.split('.')) current = object(current) ? current[key] : undefined;
   return current;
@@ -29,6 +32,13 @@ export function uiPrefabFieldValue(value: unknown, path: string): unknown {
 
 function setField(target: unknown, path: string, value: unknown) {
   if (!object(target) || unsafePath(path)) throw new Error('属性路径无效。');
+  if (path.startsWith('scriptBehaviors.')) {
+    const builtin = uiBuiltinPrefabPublicField(target as UiComponent, path);
+    if (!builtin) throw new Error('内置组件公开字段的实例已不存在。');
+    if (value === undefined) delete builtin.builtin.fields[builtin.fieldId];
+    else builtin.builtin.fields[builtin.fieldId] = cloneData(value) as ComponentValue;
+    return;
+  }
   const parts = path.split('.');
   let current = target;
   for (const key of parts.slice(0, -1)) {
@@ -42,18 +52,47 @@ function setField(target: unknown, path: string, value: unknown) {
 function fields(before: unknown, after: unknown, prefix = ''): string[] {
   if (sameProjectValue(before, after)) return [];
   if ((object(before) || before === undefined) && (object(after) || after === undefined) && (object(before) || object(after))) {
-    return [...new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})])].flatMap(key => fields(object(before) ? before[key] : undefined, object(after) ? after[key] : undefined, prefix ? `${prefix}.${key}` : key));
+    return [...new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})])].flatMap(key => {
+      if (!prefix && key === 'scriptBehaviors' && object(before) && object(after)) {
+        const prior = before as UiComponent, next = after as UiComponent;
+        const publicFields = uiBuiltinPrefabPublicFields(prior);
+        if (publicFields.length) {
+          const strippedPrior = cloneData(prior), strippedNext = cloneData(next);
+          const changed = publicFields.flatMap(field => {
+            const base = uiBuiltinPrefabPublicField(strippedPrior, field.path), local = uiBuiltinPrefabPublicField(strippedNext, field.path);
+            if (!base || !local || base.behavior.id !== local.behavior.id) return [];
+            delete base.builtin.fields[field.fieldId]; delete local.builtin.fields[field.fieldId];
+            return sameProjectValue(field.value, local.value) ? [] : [field.path];
+          });
+          if (sameProjectValue(strippedPrior.scriptBehaviors, strippedNext.scriptBehaviors)) return changed;
+        }
+      }
+      return fields(object(before) ? before[key] : undefined, object(after) ? after[key] : undefined, prefix ? `${prefix}.${key}` : key);
+    });
   }
   return prefix ? [prefix] : [];
 }
 
-function mergeFields(baseline: unknown, current: unknown, incoming: unknown): unknown {
+function mergeFields(baseline: unknown, current: unknown, incoming: unknown, path = ''): unknown {
   if (sameProjectValue(current, baseline)) return cloneData(incoming);
   if (sameProjectValue(incoming, baseline) || sameProjectValue(current, incoming)) return cloneData(current);
+  if (path === 'scriptBehaviors' && Array.isArray(baseline) && Array.isArray(current) && Array.isArray(incoming)) {
+    type Mount = NonNullable<UiComponent['scriptBehaviors']>[number];
+    const baseMounts = baseline as Mount[], sourceMounts = incoming as Mount[];
+    return (current as Mount[]).map(local => {
+      const base = baseMounts.find(item => item.id === local.id), source = sourceMounts.find(item => item.id === local.id), builtin = base?.builtin;
+      if (!base || !source || !builtin || !uiBuiltinDescription(builtin.type)?.attachable
+        || local.builtin?.type !== builtin.type || source.builtin?.type !== builtin.type
+        || local.builtin.version !== builtin.version || source.builtin.version !== builtin.version) return cloneData(local);
+      const result = cloneData(local);
+      result.builtin!.fields = mergeFields(builtin.fields, local.builtin.fields, source.builtin.fields) as NonNullable<Mount['builtin']>['fields'];
+      return result;
+    });
+  }
   if (object(baseline) && object(current) && object(incoming)) {
     const result: JsonObject = {};
     for (const key of new Set([...Object.keys(baseline), ...Object.keys(current), ...Object.keys(incoming)])) {
-      const next = mergeFields(baseline[key], current[key], incoming[key]);
+      const next = mergeFields(baseline[key], current[key], incoming[key], path ? `${path}.${key}` : key);
       if (next !== undefined) result[key] = next;
     }
     return result;
@@ -122,7 +161,11 @@ export function restoreUiPrefabField(project: Project, instanceId: string, compo
   const component = owner.components.find(item => item.id === componentId), base = materializeUiPrefab(project, instance.baseline, instance).components.find(item => item.id === componentId);
   if (!component || !base) throw new Error('控件已不存在，请恢复整个实例或先解除关联。');
   const changed = cloneData(component);
-  setField(changed, path, uiPrefabFieldValue(base, path));
+  if (path.startsWith('scriptBehaviors.')) {
+    const source = uiBuiltinPrefabPublicField(base, path), target = uiBuiltinPrefabPublicField(changed, path);
+    if (!source || !target || source.behavior.id !== target.behavior.id) throw new Error('内置组件挂载不再匹配来源，请恢复整个实例。');
+    setField(changed, path, source.builtin.fields[source.fieldId]);
+  } else setField(changed, path, uiPrefabFieldValue(base, path));
   const parsed = uiComponentSchema.parse(changed);
   if (['pageAudio', 'dialogueIndicator', 'pageSound'].includes(path.split('.')[0])) {
     const problems = uiPageMediaPlacementProblems(scoped, instance.pageId, [parsed], new Set([componentId]));
@@ -134,6 +177,7 @@ export function restoreUiPrefabField(project: Project, instanceId: string, compo
 
 export function uiPrefabExposedFieldProblem(component: UiComponent, path: string): string | undefined {
   const head = path.split('.')[0];
+  if (head === 'scriptBehaviors') return uiBuiltinPrefabPublicField(component, path) ? undefined : '此内置组件字段不允许公开，或所属挂载实例已不存在。';
   if (head === 'binding') return '旧系统文字绑定只读。如需输入固定文字，请在文字属性中解除旧绑定；如需指定系统文字，请在页面控制器中接线。';
   if (head === 'controller') return '页面控制器引用不能公开为字面值，请在页面控制器中编辑联动。';
   if (path === 'dialogueIndicator' || path === 'dialogueIndicator.targetId') return '对白继续提示的目标不能公开为字面值，请在组件属性中选择台词文字。';
@@ -153,6 +197,11 @@ export function setUiPrefabInstanceField(project: Project, instanceId: string, f
   const parsed = uiComponentSchema.safeParse(changed);
   if (!parsed.success) throw new Error(`“${field.name}”的值无效：${parsed.error.issues[0].message}`);
   if (field.path === 'assetId' && typeof value === 'string' && value && !project.assets.some(asset => asset.id === value)) throw new Error('找不到此素材，请选择作品中已有的素材标识。');
+  const exposedBuiltin = uiBuiltinPrefabPublicField(parsed.data, field.path);
+  if (exposedBuiltin) {
+    const problem = uiBuiltinFieldProblem(project, parsed.data, exposedBuiltin.builtin, owner.components);
+    if (problem) throw new Error(`“${field.name}”的值无效：${problem}`);
+  }
   Object.assign(component, parsed.data);
   for (const key of Object.keys(component) as (keyof UiComponent)[]) if (!Object.hasOwn(parsed.data, key)) delete component[key];
 }
@@ -161,7 +210,9 @@ export function setUiPrefabExposedField(project: Project, prefabId: string, comp
   const prefab = project.ui.prefabs?.find(prefab => prefab.id === prefabId);
   if (!prefab) throw new Error('预制体已不存在。');
   if (prefab.controllerOnly) throw new Error('控制器逻辑预制体只提供联动槽位，不公开外观字段。');
-  const component = prefab.components.find(component => component.id === componentId), problem = component && uiPrefabExposedFieldProblem(component, path);
+  const component = prefab.components.find(component => component.id === componentId);
+  if (!component) throw new Error('预制体目标控件已不存在。');
+  const problem = uiPrefabExposedFieldProblem(component, path);
   if (problem) throw new Error(problem);
   const next = cloneData(prefab), existing = next.exposed.find(field => field.componentId === componentId && field.path === path);
   if (existing) existing.name = name.trim();
@@ -272,7 +323,7 @@ function alignPrefabOwnership(project: Project, instance: UiPrefabInstance, befo
       const [head, key] = path.split('.');
       if (['id', 'kind', 'page', 'objectRoot', 'objectId'].includes(head)) return ownershipConflict(`“${local.name || local.id}”的本地身份与原基准不同。`);
       if (reset && !(local.id === before.rootId && placement.has(head))) continue;
-      if (['controller', 'scriptBehaviors'].includes(head)) return ownershipConflict(`“${local.name || local.id}”的控制器或脚本接线在本地改过，不能自动迁移。`);
+      if (['controller', 'scriptBehaviors'].includes(head)) return ownershipConflict(`“${local.name || local.id}”的页面逻辑或组件挂载在本地改过，不能自动迁移。`);
       const onOwner = ownerFields.has(head) || head === 'style' && ['opacity', 'playerOpacity'].includes(key)
         || head === 'propertyControls' && ownerProperties.has(key) || !uiObjectComponentHasInput(local) && ['disabled', 'enabledWhen', 'selectedWhen'].includes(head);
       if (onOwner && !owner && head !== 'name' && head !== 'style') return ownershipConflict(`“${local.name || local.id}”本地修改了独立布局或对象状态（${path}），新版组件与父对象共用布局，不能无损合并。`);
@@ -426,9 +477,8 @@ export function planUiPrefabUpdate(project: Project, instanceId: string, binding
     const controller = components.find(component => component.controller?.routes.some(route => removed.has(route.targetId)));
     if (controller) throw new Error(`页面控制器“${controller.name || controller.id}”仍引用来源将移除的对象。请先更换目标、解除联动或解除实例关联。`);
     const scripted = components.find(component => component.scriptBehaviors?.some(behavior => removed.has(behavior.graphId)
-      || !!behavior.sourceId && removed.has(behavior.sourceId)
-      || Object.values(behavior.inputs).some(input => input.source === 'component' && removed.has(input.componentId))));
-    if (scripted) throw new Error(`“${scripted.name || scripted.id}”的行为组件仍引用来源将移除的定义、触发来源或目标。请先调整行为或解除实例关联。`);
+      || uiBehaviorReferencesComponents(behavior, removed)));
+    if (scripted) throw new Error(`“${scripted.name || scripted.id}”挂载的组件或旧版脚本仍引用即将移除的定义、触发来源或目标。请先调整引用或解除预制体实例关联。`);
     if (components.length > 4096 || graphs.length > 256 || animations.length > 256) throw new Error('更新后的控件、蓝图或动画数量超过上限。');
     owner.components.splice(0, owner.components.length, ...components);
     const mediaProblems = uiPageMediaChangeProblems(project.ui, draft.ui, instance.pageId, instance.uiInstanceId ?? 'base');

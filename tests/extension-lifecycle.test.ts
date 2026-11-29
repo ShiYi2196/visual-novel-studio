@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { synchronizeBlueprintNodeValuePins } from '../src/core/blueprint';
 import { extensionPageSlots, projectExtensionsSchema } from '../src/core/extension-state';
 import { compareExtensionVersions, extensionResourceModified, parseExtensionManifest, planExtension, type ExtensionSource } from '../src/core/extensions';
 import { isExtensionMediaPath, packageContents } from '../src/core/extension-package';
 import { visiblePage } from '../src/core/extension-pages';
 import { assetFiles, createProject, projectSchema, type Project, type UiComponent } from '../src/core/model';
+import type { ComponentEvent } from '../src/core/component-v2-schema';
+import { componentV2ProjectFormat } from '../src/core/project-format';
 import { projectGraphs } from '../src/core/project-resources';
 import { previewActionContext, previewActionRunner } from '../src/core/preview-actions';
 import { validateProject } from '../src/core/validate';
@@ -25,6 +28,22 @@ const toolPackage = (id: string, version: string, options: Parameters<typeof pac
   const project = createProject('工具');
   echoGraph(project, 'check', name);
   return packageSource(id, version, project, [offersGraph('check', name)], options);
+};
+const componentPackage = (version: string, minimum = 0, messages = ['finished', 'changed'], events: ComponentEvent[] = [{ id: 'shown', event: 'show', entryNodeId: 'timer_start' }]) => {
+  const project = createProject('组件扩展');
+  project.schemaVersion = componentV2ProjectFormat;
+  const entries = events.flatMap(event => event.entryNodeId ? [event.entryNodeId] : []);
+  const graph = graphOf(project, 'timer_component', '计时器', entries.map(id => ({ id, type: 'event' as const })), [], { exposedInputs: [numberInput('duration', '时长')] });
+  graph.componentDefinition = {
+    version: 2,
+    fields: { duration: { type: 'number', min: minimum, defaultValue: 5 } },
+    events,
+    state: [{ id: 'remaining', name: '剩余秒数', type: 'number', initial: 5 }],
+    messages: messages.map(name => ({ name, payloadType: 'number' as const })),
+    capabilities: { emits: messages },
+  };
+  for (const node of graph.nodes) synchronizeBlueprintNodeValuePins(project, graph, node);
+  return packageSource('sample.component-v2', version, project, [{ kind: 'component', id: graph.id, name: graph.name }]);
 };
 const problemsOf = (source: ExtensionSource) => packageContents(source).problems.join('\n');
 const errors = (project: Project) => validateProject(project).filter(issue => issue.severity === 'error').map(issue => issue.message);
@@ -53,6 +72,63 @@ test('manifest parsing rejects unknown fields, unsafe files and the first format
   invalid.extensions!.formatVersion = 3 as 2;
   assert.equal(projectExtensionsSchema.safeParse(invalid.extensions).success, false);
   assert.equal(projectSchema.safeParse(invalid).success, false);
+});
+
+test('v2 components install as a component, preview capabilities, and protect mounted and stage instances from breaking updates', () => {
+  const source = componentPackage('1.0.0');
+  assert.deepEqual(source.manifest.provides, [{ kind: 'component', id: 'timer_component', name: '计时器' }]);
+  assert.deepEqual(packageContents(source).problems, []);
+  const first = install(createProject(), source);
+  assert.match(first.impacts.join('\n'), /组件“计时器”声明的能力：发出消息“finished”、发出消息“changed”/);
+  const project = expectCandidate(first), definition = project.extensions!.installed[0].resources.find(resource => resource.kind === 'blueprint' && resource.baseline.componentDefinition);
+  assert.ok(definition?.kind === 'blueprint');
+  const stageProject = structuredClone(project);
+  const mounted = control('timer_host', 'main', 'panel', { objectRoot: true, scriptBehaviors: [{ id: 'timer_instance', graphId: definition.projectId, definition: true, version: 2, event: 'show', inputs: { duration: { source: 'constant', value: 5 } } }] });
+  project.ui.components.push(mounted);
+  const breaking = componentPackage('2.0.0', 1);
+  const refused = install(project, breaking);
+  assert.equal(refused.canApply, false);
+  assert.match(refused.problems.join('\n'), /自定义组件“计时器”的接口已经改变，仍被.*使用/);
+
+  stageProject.minigames = [{ id: 'mini', name: '小游戏', mode: 'blueprint', blueprintId: 'main', uiPageId: 'mini_page', stageObjects: [{
+    target: { kind: 'visual', instanceId: 'visual_one' }, components: [{ id: 'stage_timer', graphId: definition.projectId, definition: true, version: 2, event: 'show', inputs: {} }],
+  }] }];
+  const stageRefused = install(stageProject, breaking);
+  assert.equal(stageRefused.canApply, false);
+  assert.match(stageRefused.problems.join('\n'), /自定义组件“计时器”的接口已经改变，仍被.*舞台组件.*使用/);
+});
+
+test('packaging validates v2 component event pins only in the selected resource closure', () => {
+  const selectedSource = componentPackage('1.0.0');
+  const selectedGraph = projectGraphs(selectedSource.project).find(graph => graph.id === 'timer_component');
+  assert.ok(selectedGraph);
+  const selectedEntry = selectedGraph.nodes.find(node => node.type === 'event');
+  assert.ok(selectedEntry);
+  selectedEntry.pins = selectedEntry.pins.filter(pin => pin.id !== 'source');
+  assert.match(problemsOf(selectedSource), /组件事件入口的输出连接点与事件定义不一致/);
+
+  const unselectedSource = componentPackage('1.0.0');
+  const unselectedGraph = graphOf(unselectedSource.project, 'unused_component', '未选中的组件', [{ id: 'unused_start', type: 'event' }]);
+  const unusedDefinition = structuredClone(projectGraphs(unselectedSource.project).find(graph => graph.id === 'timer_component')!.componentDefinition!);
+  if (unusedDefinition.version !== 2) throw new Error('测试组件定义应为第二版。');
+  unusedDefinition.events![0].entryNodeId = 'unused_start';
+  unselectedGraph.componentDefinition = unusedDefinition;
+  assert.deepEqual(packageContents(unselectedSource).problems, []);
+});
+
+test('reordering component events is a breaking change for mounted instances', () => {
+  const events = [
+    { id: 'shown', event: 'show' as const, entryNodeId: 'timer_start' },
+    { id: 'hidden', event: 'hide' as const, entryNodeId: 'timer_hide' },
+  ];
+  const first = install(createProject(), componentPackage('1.0.0', 0, ['finished', 'changed'], events));
+  const project = expectCandidate(first), definition = project.extensions!.installed[0].resources.find(resource => resource.kind === 'blueprint' && resource.baseline.componentDefinition);
+  assert.ok(definition?.kind === 'blueprint');
+  project.ui.components.push(control('timer_host', 'main', 'panel', { objectRoot: true, scriptBehaviors: [{ id: 'timer_instance', graphId: definition.projectId, definition: true, version: 2, event: 'show', inputs: { duration: { source: 'constant', value: 5 } } }] }));
+  const reordered = componentPackage('2.0.0', 0, ['finished', 'changed'], [...events].reverse());
+  const result = install(project, reordered);
+  assert.equal(result.canApply, false);
+  assert.match(result.problems.join('\n'), /接口已经改变/);
 });
 
 test('reinstalling identical content is a no-op and generated resource identifiers stay stable', () => {

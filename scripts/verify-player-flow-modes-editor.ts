@@ -223,7 +223,7 @@ async function assertStoryUnchanged(project?: Project) {
     : initial.scriptText;
   assert.deepEqual(storySnapshot(snapshot), { ...untouchedStory, scriptText }, 'Local flow-map editing must preserve the source story, script text, shared presets, and page settings.');
 }
-async function theme(name: '黑白' | '亮白', id: 'codexDark' | 'codexLight') {
+async function theme(name: '深色' | '浅色', id: 'codexDark' | 'codexLight') {
   await button('作品设置').click();
   const dialog = page!.getByRole('dialog', { name: '作品设置', exact: true });
   await dialog.getByRole('button', { name: '编辑器外观', exact: true }).click();
@@ -761,7 +761,7 @@ try {
 
   await check('窄栏深浅主题下模式、成员管理和修复面板均不横向溢出', async () => {
     const layouts: unknown[] = [];
-    for (const [name, themeId] of [['黑白', 'codexDark'], ['亮白', 'codexLight']] as const) {
+    for (const [name, themeId] of [['深色', 'codexDark'], ['浅色', 'codexLight']] as const) {
       await theme(name, themeId);
       await size(1024, 768);
       await selectMap(ids.copy);

@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { chromium, expect, type Page } from '@playwright/test';
 import { build } from 'esbuild';
+import { createBlueprintGraph } from '../src/core/blueprint';
 import { createProject, type Project, type UiComponent } from '../src/core/model';
 import { applyUiAnchorPreset, uiAnchorPresets } from '../src/core/ui-inspector-layout';
 import { uiInspectorSearchLabels, uiObjectMemberSearchLabels } from '../src/core/ui-inspector-search';
@@ -123,6 +124,7 @@ declare global {
     inspectorFixture: {
       render: (project: Project, id: string, pageId: string) => void;
       read: () => { project: Project; selectionCalls: number; commitCalls: number };
+      openedGraphs: () => ['script' | 'event', string][];
     };
   }
 }
@@ -139,22 +141,25 @@ async function inspectorBrowserBundle() {
         import { uiComponentPageId } from '../core/ui-page-settings';
         import { ThemeInspector } from './UiInspector';
         const root = createRoot(document.getElementById('fixture'));
-        let project, commitCalls = 0, selectionCalls = 0, mount = 0;
+        let project, commitCalls = 0, selectionCalls = 0, mount = 0, opened = [];
         window.inspectorFixture = {
           render(next, id, pageId) {
-            project = next; commitCalls = selectionCalls = 0;
+            project = next; commitCalls = selectionCalls = 0; opened = [];
             const components = effectiveUiComponents(project.ui).filter(component => uiComponentPageId(project, component) === pageId);
             const previewScene = {
               rows: resolveUiHierarchy(components, { viewport: { width: project.width, height: project.height }, design: true }),
               snapshots: new Map(), bindings: {},
             };
             flushSync(() => root.render(createElement(ThemeInspector, {
-              key: ++mount, project, id, pageContext: { pageId, settings: null, previewScene }, assetUrl: () => undefined,
+              key: ++mount, project, id, pageContext: { pageId, settings: null, previewScene,
+                onOpenDefinition: graphId => opened.push(['script', graphId]), onOpenGraph: graphId => opened.push(['event', graphId]),
+              }, assetUrl: () => undefined,
               commit: () => { commitCalls++; throw new Error('查看检查器不得修改工程'); },
               selectUi: () => { selectionCalls++; },
             })));
           },
           read: () => ({ project, commitCalls, selectionCalls }),
+          openedGraphs: () => opened,
         };`,
       resolveDir: fileURLToPath(new URL('../src/renderer/', import.meta.url)),
     },
@@ -189,6 +194,7 @@ test('redesigned inspector browser regressions', async context => {
       page.on('pageerror', error => errors.push(error));
       await page.route('https://inspector.test/', route => route.fulfill({ contentType: 'text/html', body: '<div id="fixture"></div>' }));
       await page.goto('https://inspector.test/');
+      await page.addStyleTag({ content: readFileSync(new URL('../src/renderer/ui-property-control.css', import.meta.url), 'utf8') });
       await page.addScriptTag({ content: bundle });
       assert.deepEqual(errors, []);
       await check(page);
@@ -215,6 +221,45 @@ test('redesigned inspector browser regressions', async context => {
       await expect(group(page, `member-${selected.id}`)).toHaveJSProperty('open', true);
       await expect(page.getByRole('button', { name: '返回所属对象' })).toHaveCount(0);
       await assertReadOnly(page, before);
+    }
+  }));
+
+  await context.test('旧逻辑在每个宿主只显示一次，原脚本与页面事件各自打开对应的图', () => withInspector(async page => {
+    const project = createProject('旧逻辑导航'), pageId = 'ui:main';
+    const root = insertUiObject(project, pageId);
+    const shown = createBlueprintGraph('ui', '显示回调'), clicked = createBlueprintGraph('ui', '点击回调');
+    shown.uiPageId = clicked.uiPageId = pageId;
+    const script = createBlueprintGraph('function', '原点击脚本');
+    script.nodes = []; script.links = []; script.script = { version: 1, language: 'vns-ts', source: 'function oldClick(): void { return; }' };
+    project.blueprints.push(shown, clicked, script);
+    const legacy = (host: UiComponent) => group(page, `legacy-component-${pageId}-${host.id}`);
+    const editableOldSelectors = page.locator('select[aria-label="显示事件蓝图"], select[aria-label="按钮页面接入入口"], select[aria-label="点击事件蓝图"], select[aria-label="原点击事件模式"]');
+    await renderInspector(page, project, root);
+    await expect(page.locator('.ui-legacy-component-card')).toHaveCount(0);
+
+    root.events = { onShow: shown.id };
+    await renderInspector(page, project, root);
+    await expect(page.locator('.ui-object-empty')).toHaveCount(0);
+    await expect(editableOldSelectors).toHaveCount(0);
+    await legacy(root).getByRole('button', { name: '打开原事件图', exact: true }).click();
+    assert.deepEqual(await page.evaluate(() => window.inspectorFixture.openedGraphs()), [['event', shown.id]]);
+    await assertReadOnly(page, project);
+
+    const member = addUiObjectComponent(project, pageId, root.id, 'button');
+    const flat: UiComponent = { id: 'legacy_flat', kind: 'button', page: 'main', text: '独立按钮', x: 0, y: 0, width: .3, height: .1 };
+    project.ui.components.push(flat);
+    member.events = { beforeClick: clicked.id }; flat.events = { onClick: clicked.id };
+    for (const host of [member, flat]) host.scriptBehaviors = [{ id: `mount_${host.id}`, graphId: script.id, event: 'click', inputs: {} }];
+    for (const selected of [root, member, flat]) {
+      await renderInspector(page, project, selected);
+      const standalone = selected === flat, section = legacy(standalone ? flat : member);
+      await expect(page.locator('.ui-legacy-component-card')).toHaveCount(standalone ? 1 : 2);
+      await expect(legacy(root)).toHaveCount(standalone ? 0 : 1);
+      await expect(editableOldSelectors).toHaveCount(0);
+      await section.getByRole('button', { name: '打开原脚本', exact: true }).click();
+      await section.getByRole('button', { name: '打开原事件图', exact: true }).click();
+      assert.deepEqual(await page.evaluate(() => window.inspectorFixture.openedGraphs()), [['script', script.id], ['event', clicked.id]]);
+      await assertReadOnly(page, project);
     }
   }));
 

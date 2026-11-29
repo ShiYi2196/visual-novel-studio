@@ -10,9 +10,11 @@ import { uiPages } from '../core/ui-pages';
 import { Field, IconButton } from './components';
 import { UiControllerSourceSelect, uiControllerSourceLabel } from './UiControllerSourceSelect';
 import { BlueprintMemberName, blueprintMemberNameProblem } from './BlueprintMembers';
-import { behaviorImplementation, behaviorTargetName, setUiBehaviorPinRoute, uiBehaviorRouteChoices, type UiBehaviorKind } from './ui-behavior-authoring';
+import { behaviorImplementation, behaviorTargetName, setUiBehaviorPinRoute, uiBehaviorRouteChoices, uiBehaviorV2UpgradeProblem, upgradeUiBehaviorDefinitionToV2, type UiBehaviorKind } from './ui-behavior-authoring';
+import { ComponentDefinitionEditor } from './ComponentDefinitionEditor';
+import type { Commit } from './editor';
 
-export function UiBehaviorDefinitionFields({ project, graph, commit }: { project: Project; graph: BlueprintGraph; commit: (label: string, change: (draft: Project) => void) => boolean }) {
+export function UiBehaviorDefinitionFields({ project, graph, commit }: { project: Project; graph: BlueprintGraph; commit: Commit }) {
   const [notice, setNotice] = useState(''), [chosenPage, setChosenPage] = useState('');
   const definition = graph.componentDefinition;
   const initialPage = Object.values(definition?.routes ?? {}).find(source => 'pageId' in source);
@@ -21,6 +23,7 @@ export function UiBehaviorDefinitionFields({ project, graph, commit }: { project
   const choices = useMemo(() => definition && graph.exposedInputs.some(pin => pin.dataType === 'component') ? uiBehaviorRouteChoices(project, pageId) : [], [project, pageId, graph.exposedInputs, definition]);
   if (graph.kind !== 'function' || graph.native || graph.uiPageId || graph.uiInstanceId || graph.timeline || graph.timelineComponent || graph.performanceKind || graph.visualComposition || graph.compositionContainer) return null;
   const enabled = !!definition, pins = graph.exposedInputs.filter(pin => pin.dataType === 'component');
+  const upgradeProblem = definition?.version === 1 ? uiBehaviorV2UpgradeProblem(project, graph) : undefined;
   const issue = uiBehaviorDefinitionProblem(graph), oldFields = [...new Set([...Object.keys(definition?.targets ?? {}), ...Object.keys(definition?.routes ?? {})])].filter(id => !pins.some(pin => pin.id === id));
   const changeDefinition = (label: string, edit: (draft: Project, current: BlueprintGraph) => void) => {
     try {
@@ -33,8 +36,8 @@ export function UiBehaviorDefinitionFields({ project, graph, commit }: { project
           edit(draft, current);
         } catch (error) { issue = error instanceof Error ? error.message : String(error); throw error; }
       });
-      setNotice(changed ? '' : issue || '没有保存本次修改。');
-      return changed;
+      setNotice(changed === false ? issue || '没有保存本次修改。' : '');
+      return changed !== false;
     } catch (error) { setNotice(error instanceof Error ? error.message : String(error)); return false; }
   };
   const syncCanvas = (draft: Project, current: BlueprintGraph) => {
@@ -47,6 +50,8 @@ export function UiBehaviorDefinitionFields({ project, graph, commit }: { project
       changeDefinition(next ? '发布界面组件定义' : '取消界面组件定义', draft => { setUiBehaviorDefinition(draft, graph.id, next); });
     }} /></Field>
     {enabled && <><p className="field-hint">{behaviorImplementation(graph)} · {graph.exposedInputs.length} 个实例字段</p>
+      {definition?.version === 1 && <div className="ui-inspector-notice"><p>这是第一版组件定义。{upgradeProblem ?? '可保留公开字段和页面功能，将原事件入口设为“页面显示”。转换可一次撤销。'}</p><button type="button" className="small-button" disabled={!!upgradeProblem} onClick={() => changeDefinition('升级到第二版组件', (draft, current) => upgradeUiBehaviorDefinitionToV2(draft, current.id))}>升级到第二版组件</button></div>}
+      {definition?.version === 2 && <ComponentDefinitionEditor project={project} graph={graph} commit={commit} />}
       {needsUiBehaviorRouteProjection(graph) && <><p className="field-hint">画布正在预览已有的页面功能；仅查看不会更改工程格式。</p><button type="button" className="small-button" onClick={() => changeDefinition('同步生成画布节点', syncCanvas)}>同步生成画布节点</button></>}
       {graph.script && graph.exposedInputs.length > 0 && <details><summary>实例字段名称</summary>{graph.exposedInputs.map(pin => <Field key={pin.id} label={pin.id}><BlueprintMemberName value={pin.name} label={`${pin.id}的显示名称`} problem={value => blueprintMemberNameProblem(value, graph.exposedInputs, pin.id)} onCommit={value => changeDefinition('修改脚本字段显示名称', (_draft, current) => {
         const field = current.exposedInputs.find(item => item.id === pin.id && item.dataType === pin.dataType), problem = blueprintMemberNameProblem(value, current.exposedInputs, pin.id);

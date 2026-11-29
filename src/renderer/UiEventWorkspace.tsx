@@ -1,6 +1,6 @@
+import { PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, RotateCcw } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { ChevronDown, ChevronRight, PanelLeftClose, PanelLeftOpen, RotateCcw } from 'lucide-react';
-import { defaultUiEventLayout, editorLayoutEvent, editorLayoutKeys, readUiEventLayout, uiEventLayoutBounds, uiEventWorkspaceWidths, writeUiEventLayout } from '../core/editor-layout';
+import { defaultUiEventLayout, editorLayoutEvent, editorLayoutKeys, readUiEventLayout, uiEventLayoutBounds, uiEventWorkspaceWidths, writeUiEventLayout, type EditorLayoutState } from '../core/editor-layout';
 import './ui-event-workspace.css';
 
 export interface UiEventWorkspaceProps {
@@ -13,44 +13,56 @@ export interface UiEventWorkspaceProps {
   label?: string;
 }
 
-function readLayout() {
+type Side = 'directory' | 'properties';
+type Layout = EditorLayoutState['uiLogic'];
+const defaults = defaultUiEventLayout();
+const collapseKey = { directory: 'directoryCollapsed', properties: 'propertiesCollapsed' } as const;
+const widthKey = { directory: 'directoryWidth', properties: 'propertiesWidth' } as const;
+const bounds = {
+  directory: [uiEventLayoutBounds.directoryMin, uiEventLayoutBounds.directoryMax],
+  properties: [uiEventLayoutBounds.propertiesMin, uiEventLayoutBounds.propertiesMax],
+} as const;
+const names = { directory: '目录', properties: '属性栏' } as const;
+
+function readLayout(): Layout {
   try { return readUiEventLayout(localStorage); } catch { return defaultUiEventLayout(); }
 }
 
-/** A single sidebar: navigation stays above one independently scrolling detail editor. */
 export function UiEventWorkspace({ directory, canvas, details, directoryScroll, detailScrollKey = '', detailScroll, label = '界面事件图工作区' }: UiEventWorkspaceProps) {
   const [layout, setLayout] = useState(readLayout);
-  const [extent, setExtent] = useState({ width: 0, height: 0 });
-  const [overlayOpen, setOverlayOpen] = useState(false);
+  const [extent, setExtent] = useState(0);
+  const [drawer, setDrawer] = useState<Side>();
   const root = useRef<HTMLDivElement>(null);
   const directoryElement = useRef<HTMLDivElement>(null);
   const detailElement = useRef<HTMLDivElement>(null);
-  const railButton = useRef<HTMLButtonElement>(null);
-  const closeButton = useRef<HTMLButtonElement>(null);
-  const directoryButton = useRef<HTMLButtonElement>(null);
+  const railButtons = useRef<Partial<Record<Side, HTMLButtonElement | null>>>({});
+  const closeButtons = useRef<Partial<Record<Side, HTMLButtonElement | null>>>({});
+  const restoreFocus = useRef<{ side: Side; visible: boolean } | undefined>(undefined);
   const fallbackDirectoryScroll = useRef(0);
   const fallbackDetailScroll = useRef(new Map<string, number>());
   const restoringDirectory = useRef(false);
   const restoringDetails = useRef(false);
-  const resize = useRef<{ axis: 'width' | 'height'; pointer: number; origin: number; value: number; extent: number } | undefined>(undefined);
+  const drag = useRef<{ side: Side; pointerId: number; pointerX: number; width: number; element: HTMLDivElement } | undefined>(undefined);
+  const [preview, setPreview] = useState<{ side: Side; width: number }>();
   const currentLayout = useRef(layout);
   currentLayout.current = layout;
-  const sidebarId = useId(), directoryId = useId(), detailsId = useId();
+  const directoryId = useId(), propertiesId = useId();
+  const ids = { directory: directoryId, properties: propertiesId };
   const directoryMemory = directoryScroll ?? fallbackDirectoryScroll;
   const detailMemory = detailScroll ?? fallbackDetailScroll.current;
-  const { narrow, sidebarWidth, maxSidebarWidth } = uiEventWorkspaceWidths(layout.sidebarWidth, extent.width);
-  const sidebarVisible = narrow ? overlayOpen : !layout.sidebarCollapsed;
-  const directoryVisible = sidebarVisible && !layout.directoryCollapsed;
-  const usableHeight = Math.max(0, extent.height - uiEventLayoutBounds.divider);
-  const directoryHeight = Math.min(Math.max(76, usableHeight * layout.directoryRatio / 100), Math.max(34, usableHeight - Math.min(132, usableHeight * .55)));
+  const widths = uiEventWorkspaceWidths(layout, extent);
+  const { narrow, railWidth } = widths;
+  const drawerSize = {
+    directory: widths.directoryWidth,
+    properties: widths.propertiesWidth,
+  };
+  const directoryVisible = narrow ? drawer === 'directory' : !layout.directoryCollapsed;
+  const propertiesVisible = narrow ? drawer === 'properties' : !layout.propertiesCollapsed;
 
   useLayoutEffect(() => {
     const element = root.current;
     if (!element) return;
-    const measure = () => {
-      const width = element.clientWidth, height = element.clientHeight;
-      setExtent(previous => previous.width === width && previous.height === height ? previous : { width, height });
-    };
+    const measure = () => setExtent(element.clientWidth);
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(element);
@@ -60,10 +72,9 @@ export function UiEventWorkspace({ directory, canvas, details, directoryScroll, 
   useEffect(() => {
     const refresh = (event: Event) => {
       if ((event as CustomEvent<string>).detail !== editorLayoutKeys.uiLogic) return;
-      const next = readLayout();
+      const previous = currentLayout.current, next = readLayout();
       setLayout(next);
-      // Explicit AI actions can open the temporary drawer in a narrow window.
-      setOverlayOpen(!next.sidebarCollapsed);
+      setDrawer(open => !next.propertiesCollapsed && previous.propertiesCollapsed ? 'properties' : !next.directoryCollapsed && previous.directoryCollapsed ? 'directory' : open && next[collapseKey[open]] ? undefined : open);
     };
     window.addEventListener(editorLayoutEvent, refresh);
     return () => window.removeEventListener(editorLayoutEvent, refresh);
@@ -71,16 +82,17 @@ export function UiEventWorkspace({ directory, canvas, details, directoryScroll, 
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      try { writeUiEventLayout(localStorage, layout); } catch { /* The session remains usable without storage. */ }
+      try { writeUiEventLayout(localStorage, layout); } catch { /* Retain in-memory settings. */ }
     }, 120);
     return () => window.clearTimeout(timer);
   }, [layout]);
   useEffect(() => () => {
-    try { writeUiEventLayout(localStorage, currentLayout.current); } catch { /* Preserve the in-memory layout. */ }
+    try { writeUiEventLayout(localStorage, currentLayout.current); } catch { /* Retain in-memory settings. */ }
   }, []);
+  useLayoutEffect(() => {
+    if (!narrow) setDrawer(undefined);
+  }, [narrow]);
 
-  // The second assignment runs after portal content has mounted. Hiding the
-  // sidebar never replaces these elements, their children, or the detail target.
   useLayoutEffect(() => {
     if (!directoryVisible || !directoryElement.current) return;
     const element = directoryElement.current, saved = directoryMemory.current;
@@ -90,69 +102,114 @@ export function UiEventWorkspace({ directory, canvas, details, directoryScroll, 
     return () => { cancelAnimationFrame(frame); restoringDirectory.current = false; };
   }, [directoryMemory, directoryVisible]);
   useLayoutEffect(() => {
-    if (!sidebarVisible || !detailElement.current) return;
+    if (!propertiesVisible || !detailElement.current) return;
     const element = detailElement.current, saved = detailMemory.get(detailScrollKey) ?? 0;
     restoringDetails.current = true;
     element.scrollTop = saved;
     const frame = requestAnimationFrame(() => { element.scrollTop = saved; restoringDetails.current = false; });
     return () => { cancelAnimationFrame(frame); restoringDetails.current = false; };
-  }, [detailMemory, detailScrollKey, sidebarVisible]);
+  }, [detailMemory, detailScrollKey, propertiesVisible]);
+  useLayoutEffect(() => {
+    const pending = restoreFocus.current;
+    if (!pending) return;
+    restoreFocus.current = undefined;
+    (pending.visible ? closeButtons : railButtons).current[pending.side]?.focus({ preventScroll: true });
+  }, [directoryVisible, propertiesVisible]);
 
-  const setWidth = (value: number) => setLayout(current => ({ ...current, sidebarWidth: Math.round(Math.max(uiEventLayoutBounds.sidebarMin, Math.min(maxSidebarWidth, value))) }));
-  const setRatio = (value: number) => setLayout(current => ({ ...current, directoryRatio: Math.round(Math.max(uiEventLayoutBounds.directoryMin, Math.min(uiEventLayoutBounds.directoryMax, value))) }));
-  const toggleSidebar = () => {
-    if (narrow) setOverlayOpen(!sidebarVisible);
-    else setLayout(current => ({ ...current, sidebarCollapsed: !current.sidebarCollapsed }));
-    requestAnimationFrame(() => (sidebarVisible ? railButton : closeButton).current?.focus());
+  const toggle = (side: Side) => {
+    const visible = side === 'directory' ? directoryVisible : propertiesVisible;
+    restoreFocus.current = { side, visible: !visible };
+    if (narrow) setDrawer(visible ? undefined : side);
+    else setLayout(current => ({ ...current, [collapseKey[side]]: visible }));
   };
-  const finishResize = (element: HTMLDivElement, pointer: number) => {
-    resize.current = undefined;
-    if (element.hasPointerCapture(pointer)) element.releasePointerCapture(pointer);
+  const closeDrawer = () => { if (drawer) toggle(drawer); };
+  const setWidth = (side: Side, value: number) => {
+    const [min, max] = bounds[side];
+    setLayout(current => ({ ...current, [widthKey[side]]: Math.round(Math.max(min, Math.min(max, value))) }));
   };
+  const finishDrag = () => {
+    const current = drag.current;
+    if (!current) return;
+    drag.current = undefined;
+    setPreview(undefined);
+    if (current.element.hasPointerCapture(current.pointerId)) current.element.releasePointerCapture(current.pointerId);
+  };
+  useLayoutEffect(() => { if (narrow) finishDrag(); }, [narrow]);
 
-  return <div ref={root} className="ui-event-workspace" aria-label={label} data-sidebar-collapsed={!sidebarVisible} data-sidebar-overlay={narrow && sidebarVisible}
-    style={{ gridTemplateColumns: `${narrow || !sidebarVisible ? uiEventLayoutBounds.rail : sidebarWidth}px ${narrow || !sidebarVisible ? 0 : uiEventLayoutBounds.divider}px minmax(0, 1fr)` }}>
-    <aside className="ui-event-sidebar-rail" hidden={sidebarVisible} aria-label="事件图左栏已收起">
-      <button ref={railButton} type="button" className="ui-event-panel-button" aria-label="展开事件图左栏" title="展开事件图左栏" aria-expanded={false} aria-controls={sidebarId} onClick={toggleSidebar}><PanelLeftOpen size={16} /></button>
-      <span aria-hidden="true">我的界面</span>
-    </aside>
-    <aside id={sidebarId} className="ui-event-sidebar" hidden={!sidebarVisible} aria-label="我的界面与详情"
-      style={{ width: narrow ? sidebarWidth : undefined, gridTemplateRows: layout.directoryCollapsed ? '34px 0 minmax(0, 1fr)' : `${directoryHeight}px ${uiEventLayoutBounds.divider}px minmax(0, 1fr)` }}
-      onKeyDown={event => { if (narrow && event.key === 'Escape' && !event.defaultPrevented) { event.stopPropagation(); toggleSidebar(); } }}>
-      <section className="ui-event-directory" aria-label="我的界面目录">
-        <header className="ui-event-panel-heading">
-          <button ref={directoryButton} type="button" className="ui-event-directory-toggle" aria-expanded={!layout.directoryCollapsed} aria-controls={directoryId} onClick={() => setLayout(current => ({ ...current, directoryCollapsed: !current.directoryCollapsed }))}>
-            {layout.directoryCollapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}<strong>我的界面</strong>
-          </button>
-          <button ref={closeButton} type="button" className="ui-event-panel-button" aria-label="收起事件图左栏" title="收起事件图左栏" aria-expanded={true} aria-controls={sidebarId} onClick={toggleSidebar}><PanelLeftClose size={16} /></button>
-        </header>
-        <div id={directoryId} ref={directoryElement} className="ui-event-directory-scroll" hidden={layout.directoryCollapsed} onScroll={event => { if (directoryVisible && !restoringDirectory.current) directoryMemory.current = event.currentTarget.scrollTop; }}>{directory}</div>
-      </section>
-      <div className="ui-event-divider ui-event-height-divider" hidden={layout.directoryCollapsed} role="separator" tabIndex={0} aria-label="调整目录与详情高度" aria-orientation="horizontal" aria-controls={`${directoryId} ${detailsId}`} aria-valuemin={uiEventLayoutBounds.directoryMin} aria-valuemax={uiEventLayoutBounds.directoryMax} aria-valuenow={layout.directoryRatio} aria-valuetext={`目录占左栏 ${layout.directoryRatio}%`}
-        onDoubleClick={() => setRatio(defaultUiEventLayout().directoryRatio)}
-        onKeyDown={event => {
-          if (event.key === 'Enter') { event.preventDefault(); setLayout(current => ({ ...current, directoryCollapsed: true })); directoryButton.current?.focus(); return; }
-          const delta = event.key === 'ArrowDown' ? 2 : event.key === 'ArrowUp' ? -2 : 0;
-          if (event.key === 'Home' || event.key === 'End' || delta) { event.preventDefault(); setRatio(event.key === 'Home' ? uiEventLayoutBounds.directoryMin : event.key === 'End' ? uiEventLayoutBounds.directoryMax : layout.directoryRatio + delta * (event.shiftKey ? 5 : 1)); }
-        }}
-        onPointerDown={event => { if (event.button !== 0) return; event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); resize.current = { axis: 'height', pointer: event.pointerId, origin: event.clientY, value: directoryHeight * 100 / Math.max(1, usableHeight), extent: Math.max(1, usableHeight) }; }}
-        onPointerMove={event => { const current = resize.current; if (current?.axis === 'height' && current.pointer === event.pointerId) setRatio(current.value + (event.clientY - current.origin) * 100 / current.extent); }}
-        onPointerUp={event => finishResize(event.currentTarget, event.pointerId)} onPointerCancel={event => finishResize(event.currentTarget, event.pointerId)} onLostPointerCapture={() => { resize.current = undefined; }} />
-      <section className="ui-event-details" aria-label="详情">
-        <header className="ui-event-panel-heading"><strong>详情</strong><button type="button" className="ui-event-panel-button" aria-label="恢复默认事件图布局" title="恢复默认宽度、目录高度和展开状态" onClick={() => { setLayout(defaultUiEventLayout()); setOverlayOpen(false); }}><RotateCcw size={14} /></button></header>
-        <div id={detailsId} ref={detailElement} className="ui-event-detail-scroll" onScroll={event => { if (sidebarVisible && !restoringDetails.current) detailMemory.set(detailScrollKey, event.currentTarget.scrollTop); }}>{details}</div>
-      </section>
-    </aside>
-    <div className="ui-event-divider ui-event-width-divider" hidden={!sidebarVisible || narrow} role="separator" tabIndex={0} aria-label="调整事件图左栏宽度" aria-orientation="vertical" aria-controls={sidebarId} aria-valuemin={uiEventLayoutBounds.sidebarMin} aria-valuemax={Math.max(uiEventLayoutBounds.sidebarMin, Math.floor(maxSidebarWidth))} aria-valuenow={Math.round(sidebarWidth)} aria-valuetext={`${Math.round(sidebarWidth)} 像素`}
-      onDoubleClick={() => setWidth(defaultUiEventLayout().sidebarWidth)}
+  const displayWidth = (side: Side) => preview?.side === side ? preview.width : drawerSize[side];
+  const rail = (side: Side, visible: boolean) => {
+    const Icon = side === 'directory' ? PanelLeftOpen : PanelRightOpen;
+    return <div className={`ui-event-sidebar-rail ui-event-${side}-rail`} hidden={visible && !narrow}>
+      <button ref={element => { railButtons.current[side] = element; }} type="button" className="ui-event-panel-button" aria-label={`${visible ? '收起' : '展开'}事件图${names[side]}`} title={`${visible ? '收起' : '展开'}事件图${names[side]}`} aria-expanded={visible} aria-controls={ids[side]} onClick={() => toggle(side)}><Icon size={16} /></button>
+      <span aria-hidden="true">{side === 'directory' ? '我的界面' : '属性'}</span>
+    </div>;
+  };
+  const heading = (side: Side, title: string) => {
+    const Icon = side === 'directory' ? PanelLeftClose : PanelRightClose;
+    return <header className="ui-event-panel-heading">
+      <strong>{title}</strong>
+      {side === 'properties' && <button type="button" className="ui-event-panel-button" aria-label="恢复默认事件图布局" title="恢复目录与属性栏的默认宽度和展开状态" onClick={() => { if (narrow) closeDrawer(); setLayout(defaultUiEventLayout()); }}><RotateCcw size={14} /></button>}
+      <button ref={element => { closeButtons.current[side] = element; }} type="button" className="ui-event-panel-button" aria-label={`收起事件图${names[side]}`} title={`收起事件图${names[side]}`} aria-expanded={true} aria-controls={ids[side]} onClick={() => toggle(side)}><Icon size={16} /></button>
+    </header>;
+  };
+  const divider = (side: Side, visible: boolean) => {
+    const min = bounds[side][0], max = side === 'directory' ? widths.maxDirectoryWidth : widths.maxPropertiesWidth;
+    const sign = side === 'directory' ? 1 : -1;
+    const resizeTo = (value: number) => Math.round(Math.max(min, Math.min(max, value)));
+    return <div className={`ui-event-divider ui-event-${side}-divider`} hidden={narrow || !visible} role="separator" tabIndex={0}
+      aria-label={`调整事件图${names[side]}宽度`} aria-orientation="vertical" aria-controls={ids[side]} aria-valuemin={min} aria-valuemax={max} aria-valuenow={displayWidth(side)} aria-valuetext={`${displayWidth(side)} 像素`}
+      onDoubleClick={() => setWidth(side, defaults[widthKey[side]])}
       onKeyDown={event => {
-        if (event.key === 'Enter') { event.preventDefault(); toggleSidebar(); return; }
+        if (event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229) return;
+        if (event.key === 'Enter') { event.preventDefault(); toggle(side); return; }
+        if (drag.current) return;
         const delta = event.key === 'ArrowRight' ? 8 : event.key === 'ArrowLeft' ? -8 : 0;
-        if (event.key === 'Home' || event.key === 'End' || delta) { event.preventDefault(); setWidth(event.key === 'Home' ? uiEventLayoutBounds.sidebarMin : event.key === 'End' ? maxSidebarWidth : sidebarWidth + delta * (event.shiftKey ? 4 : 1)); }
+        if (event.key === 'Home' || event.key === 'End' || delta) {
+          event.preventDefault();
+          setWidth(side, event.key === 'Home' ? min : event.key === 'End' ? max : resizeTo(displayWidth(side) + sign * delta * (event.shiftKey ? 4 : 1)));
+        }
       }}
-      onPointerDown={event => { if (event.button !== 0) return; event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); resize.current = { axis: 'width', pointer: event.pointerId, origin: event.clientX, value: sidebarWidth, extent: 1 }; }}
-      onPointerMove={event => { const current = resize.current; if (current?.axis === 'width' && current.pointer === event.pointerId) setWidth(current.value + event.clientX - current.origin); }}
-      onPointerUp={event => finishResize(event.currentTarget, event.pointerId)} onPointerCancel={event => finishResize(event.currentTarget, event.pointerId)} onLostPointerCapture={() => { resize.current = undefined; }} />
+      onPointerDown={event => {
+        if (event.button !== 0 || drag.current) return;
+        event.preventDefault();
+        const element = event.currentTarget;
+        element.focus({ preventScroll: true });
+        element.setPointerCapture(event.pointerId);
+        drag.current = { side, pointerId: event.pointerId, pointerX: event.clientX, width: displayWidth(side), element };
+      }}
+      onPointerMove={event => { const current = drag.current; if (current?.pointerId === event.pointerId) setPreview({ side, width: resizeTo(current.width + sign * (event.clientX - current.pointerX)) }); }}
+      onPointerUp={event => {
+        const current = drag.current;
+        if (current?.pointerId !== event.pointerId) return;
+        const value = resizeTo(current.width + sign * (event.clientX - current.pointerX));
+        if (value !== current.width) setWidth(side, value);
+        finishDrag();
+      }}
+      onPointerCancel={event => { if (drag.current?.pointerId === event.pointerId) finishDrag(); }}
+      onLostPointerCapture={event => { if (drag.current?.pointerId === event.pointerId) finishDrag(); }} />;
+  };
+  const column = (side: Side, visible: boolean) => narrow || !visible ? railWidth : displayWidth(side);
+
+  return <div ref={root} className="ui-event-workspace" aria-label={label} data-directory-collapsed={!directoryVisible} data-properties-collapsed={!propertiesVisible} data-overlay-panel={narrow ? drawer : undefined}
+    style={{ gridTemplateColumns: `${column('directory', directoryVisible)}px ${!narrow && directoryVisible ? uiEventLayoutBounds.divider : 0}px minmax(0, 1fr) ${!narrow && propertiesVisible ? uiEventLayoutBounds.divider : 0}px ${column('properties', propertiesVisible)}px` }}
+    onKeyDown={event => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229) return;
+      if (!drag.current && !(narrow && drawer)) return;
+      event.preventDefault(); event.stopPropagation();
+      if (drag.current) finishDrag(); else closeDrawer();
+    }}>
+    {rail('directory', directoryVisible)}
+    <aside id={directoryId} className="ui-event-sidebar ui-event-directory" hidden={!directoryVisible} aria-label="我的界面目录" style={{ width: narrow ? drawerSize.directory : undefined }}>
+      {heading('directory', '我的界面')}
+      <div ref={directoryElement} className="ui-event-directory-scroll" onScroll={event => { if (directoryVisible && !restoringDirectory.current) directoryMemory.current = event.currentTarget.scrollTop; }}>{directory}</div>
+    </aside>
+    {divider('directory', directoryVisible)}
     <section className="ui-event-canvas" aria-label="事件图画布">{canvas}</section>
+    {divider('properties', propertiesVisible)}
+    <aside id={propertiesId} className="ui-event-sidebar ui-event-details" hidden={!propertiesVisible} aria-label="事件图属性" style={{ width: narrow ? drawerSize.properties : undefined }}>
+      {heading('properties', '属性')}
+      <div ref={detailElement} className="ui-event-detail-scroll" onScroll={event => { if (propertiesVisible && !restoringDetails.current) detailMemory.set(detailScrollKey, event.currentTarget.scrollTop); }}>{details}</div>
+    </aside>
+    {rail('properties', propertiesVisible)}
   </div>;
 }

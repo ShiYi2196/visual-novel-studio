@@ -5,6 +5,7 @@ import { visitBlueprintOperationClosure } from './blueprint-operation-closure';
 import type { BlueprintGraph, BlueprintNode, BlueprintPin, Project } from './model';
 import { projectGraphs } from './project-resources';
 import { isUiTransform } from './ui-transform-value';
+import { componentValueSchema } from './component-v2-schema';
 
 export type BlueprintTaskNodeType = keyof typeof blueprintTaskCatalog;
 export type BlueprintTaskScope = 'call' | 'page';
@@ -25,6 +26,7 @@ export function validBlueprintTaskValue(type: BlueprintPin['dataType'], value: u
   if (type === 'number') return typeof value === 'number' && Number.isFinite(value);
   if (type === 'boolean') return typeof value === 'boolean';
   if (type === 'uiTransform') return isUiTransform(value);
+  if (type === 'list') return Array.isArray(value) && componentValueSchema.safeParse(value).success;
   if (type === 'any') return typeof value === 'string' || typeof value === 'boolean' || typeof value === 'number' && Number.isFinite(value) || isUiTransform(value);
   return type !== 'exec' && typeof value === 'string';
 }
@@ -51,8 +53,8 @@ export function transitionBlueprintThrottle(entry: string, until: number | undef
 
 // These operations never enter a nested Ren'Py interaction. Cooperative waits,
 // animations and module calls are serialized continuations, not Python threads.
-const taskActions = new Set<BlueprintNode['type']>(['event', 'return', 'sequence', 'branch', 'switchValue', 'doOnce', 'gate', 'throttle', 'delay', 'forLoop', 'callFunction', 'callMacro', 'setVariable', 'setOutput', 'setPageOutput', 'editUiControlOptions', 'focusUiComponent', 'setUiControlRange', 'resetUiControlRange', 'setUiProperty', 'resetUiProperty', 'resetUiComponent', 'animateUiProperty', 'playUiAnimation', 'stopUiAnimation', 'stopUiAnimationPlayback', 'setPlayerPreference', 'playSound', 'playMusic', 'stopMusic', 'setMusicVolume', 'playUiVideo', 'pauseUiVideo', 'stopUiVideo', 'playSpine', 'pauseSpine', 'setSpineSpeed', 'startTask', 'debounce', 'cancelTask', 'waitTask']);
-export function blueprintTaskOperationSupported(node: BlueprintNode): boolean { return node.type === 'confirmMessage' || node.pins.every(pin => pin.dataType !== 'exec') || taskActions.has(node.type); }
+const taskActions = new Set<BlueprintNode['type']>(['event', 'return', 'sequence', 'branch', 'switchValue', 'doOnce', 'gate', 'throttle', 'delay', 'forLoop', 'callFunction', 'callMacro', 'setVariable', 'setComponentState', 'setComponentVariable', 'sendComponentMessage', 'setOutput', 'setPageOutput', 'editUiControlOptions', 'focusUiComponent', 'setUiControlRange', 'resetUiControlRange', 'setUiProperty', 'resetUiProperty', 'resetUiComponent', 'animateUiProperty', 'playUiAnimation', 'stopUiAnimation', 'stopUiAnimationPlayback', 'setPlayerPreference', 'playSound', 'playMusic', 'stopMusic', 'setMusicVolume', 'playUiVideo', 'pauseUiVideo', 'stopUiVideo', 'playSpine', 'pauseSpine', 'setSpineSpeed', 'startTask', 'debounce', 'cancelTask', 'waitTask']);
+export function blueprintTaskOperationSupported(node: BlueprintNode): boolean { return node.type === 'confirmMessage' || ['setStageObjectProperty', 'animateStageObject', 'hideStageObject'].includes(node.type) || node.pins.every(pin => pin.dataType !== 'exec') || taskActions.has(node.type); }
 export interface BlueprintTaskProblem { graphId: string; nodeId?: string; message: string }
 /** Audit only executable paths and actually evaluated data dependencies. */
 export function blueprintTaskProblems(project: Project, graphId: string): BlueprintTaskProblem[] {

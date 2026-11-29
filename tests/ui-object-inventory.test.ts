@@ -32,7 +32,16 @@ test('层级的主名称属于对象，副行只列真实成员，保留重名�
   assert.deepEqual(components, before);
 });
 
-test('控制器与行为脚本按真实页面及资源命名，不将待接目标或蓝图名称当作挂载组件', () => {
+test('层级按内置组件描述显示名称，不把空蓝图编号显示为缺失的脚本', () => {
+  const host = component('badgeHost', { objectRoot: true, scriptBehaviors: [{ id: 'badge', graphId: '', event: 'show', inputs: {}, builtin: { type: 'ui.cornerBadge', version: 1, fields: {} } }] });
+  const row = buildUiObjectInventory(createProject(), 'ui:say', [host]).get(host.id)!;
+  assert.equal(row.summary, '图标角标');
+  assert.equal(matches(row, '图标角标 内置组件'), true);
+  assert.equal(matches(row, '缺失的脚本'), false);
+  assert.deepEqual(row.entries.map(entry => [entry.id, entry.kind, entry.hostId]), [['badge', 'component', host.id]]);
+});
+
+test('页面控制器与旧版脚本挂载按真实资源命名，兼容历史搜索词', () => {
   const project = createProject(), pageId = 'profile';
   project.ui.customPages = [{ id: pageId, name: '人物面板', modal: true, components: [] }];
   const script = createBlueprintGraph('function', '刷新好感度'), other = createBlueprintGraph('function', '不是行为脚本');
@@ -46,6 +55,7 @@ test('控制器与行为脚本按真实页面及资源命名，不将待接目�
   assert.equal(row.entries.find(entry => entry.kind === 'controller')?.name, '人物面板控制器');
   assert.deepEqual(row.entries.filter(entry => entry.kind === 'script').map(entry => [entry.name, entry.hostId]), [['缺失的脚本', member.id], [script.name, owner.id]]);
   assert.equal(matches(row, '刷新好感度 页面控制器 行为脚本'), true);
+  assert.equal(matches(row, '刷新好感度 旧版脚本挂载'), true);
   assert.equal(matches(row, '演出显示'), false);
   assert.equal(matches(row, other.name), false);
   project.ui.customPages[0].name = '人物详情'; script.name = '更新资料';
@@ -54,7 +64,7 @@ test('控制器与行为脚本按真实页面及资源命名，不将待接目�
   assert.equal(matches(updated, '刷新好感度'), false);
   script.name = '进度条';
   const collision = buildUiObjectInventory(project, pageId, [owner, member]).get(owner.id)!;
-  assert.match(collision.summary, /进度条（行为脚本）/);
+  assert.match(collision.summary, /进度条（旧版脚本挂载）/);
   assert.doesNotMatch(collision.summary, /进度条 ×2/);
 });
 

@@ -32,6 +32,7 @@ import { actionHasActorMotion, nodeHasActorMotion } from '../core/actor-motion-f
 import { createPerformancePlaybackRuntime } from './performance-playback';
 import { createStageViewportRuntime } from './stage-viewport-runtime';
 import { createUiStageDisplayRuntime, uiStageDisplayTargets } from './ui-stage-display-runtime';
+import { createStageObjectRuntime } from './minigame-runtime';
 import { createFlowTransitionLookahead, createFlowTransitionRuntime } from './flow-transition-runtime';
 import { storyTransition } from '../core/flow-transitions';
 import { earlyDialogueRuntime } from './early-dialogue';
@@ -59,6 +60,9 @@ import { expandStageAction, textCommandAction } from '../core/text-script';
 import { blueprintInputValue } from '../core/blueprint';
 import { createBlueprintRuntime } from './blueprint-runtime';
 import { createBehaviorScriptRuntime } from './behavior-script-runtime';
+import { componentV2Defaults, createComponentV2Runtime } from './component-v2-runtime';
+import { createComponentTransactionBlueprintRuntime } from './component-transaction-blueprint-runtime';
+import { componentDefinitionV2 } from '../core/component-v2-contract';
 import { nativeBlueprintEntry } from '../core/runtime-extensions';
 import { createRuntimeExtensionRuntime } from './runtime-extension-runtime';
 import { blueprintTaskRuntime } from './blueprint-task-runtime';
@@ -160,6 +164,7 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
   if (result.diagnostics.some(item => item.severity === 'error')) return result;
   const storyNodes = new Map(project.nodes.map(node => [node.id, node]));
   const stageTargets = uiStageDisplayTargets(project);
+  const stageObjectViews = project.minigames.some(minigame => minigame.stageObjects?.length);
   const stageViewportRuntime = createStageViewportRuntime(project, !stageTargets.size);
   const staticStageTransitions = !!stageViewportRuntime && !stageTargets.size;
   const stageTransition = (expression: string) => staticStageTransitions ? `vn_stage_viewport_transition(${expression})` : expression;
@@ -284,7 +289,10 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
         write(`    show vn_actor_${action.characterId} ${action.expressionId}${action.instanceId ? ` as ${actorTag(action)}` : ''} at ${action.transition === 'move' && (action.moveOffsets || action.afterOffsets) ? `vn_move_offsets(${pythonLiteral(actorTag(action))}, ${placement.x}, ${placement.y}, ${placement.scale}, ${action.duration ?? .5}, ${pythonLiteral(action.moveOffsets ?? {})}, ${pythonLiteral(action.afterOffsets ?? {})})` : action.transition === 'move' ? `vn_move_stage(${placement.x}, ${placement.y}, ${placement.scale}, ${action.duration ?? .5})` : (action.moveOffsets || action.afterOffsets) ? `vn_show_offsets(${placement.x}, ${placement.y}, ${placement.scale}, ${action.transition === 'none' ? 0 : action.duration ?? (action.transition === 'fade' ? 1 : .5)}, ${pythonLiteral(action.moveOffsets ?? {})}, ${pythonLiteral(action.afterOffsets ?? {})})` : `vn_stage(${placement.x}, ${placement.y}, ${placement.scale})`} zorder ${layerExpression ? '(' + layerExpression + ')' : action.layer}`);
         write(`    $ vn_track_actor(${pythonLiteral(action.characterId)}, ${pythonLiteral(action.expressionId)}, ${layerExpression ?? action.layer}, ${pythonLiteral(action.instanceId ?? '')}, ${pythonLiteral(action.lifetime ?? '')})`);
         write(`$ vn_unlock(${pythonLiteral(expression.assetId)})`);
-        if (character.blueprintId) write(`call vn_blueprint_${character.blueprintId} from ${callSite(`vn_character_blueprint_${action.characterId}`)}`);
+        if (character.blueprintId) {
+          if (hasV2ComponentGraphs) write('$ ' + componentFunction(character.blueprintId));
+          write(`call vn_blueprint_${character.blueprintId} from ${callSite(`vn_character_blueprint_${action.characterId}`)}`);
+        }
         break;
       }
       case 'hide': write(`$ vn_bp_hide(${pythonLiteral(action.characterId)}, ${pythonLiteral(action.instanceId ?? '')}, ${pythonLiteral({ mode: action.transition, duration: action.duration ?? (action.transition === 'fade' ? 1 : .5) })}, ${pythonLiteral(action.wait !== false)}${actorMotionArgument('actor_motion', action.actorMotion)})`); break;
@@ -313,14 +321,18 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
       }
       case 'camera': {
         write('$ vn_flow_transition_flush()');
+        if (stageObjectViews) write('$ vn_stage_object_view_begin()');
         const transform = transformName(action);
         write(`camera master at ${transform}`);
+        if (stageObjectViews) write('$ vn_stage_object_view_update()');
         if (action.wait && cameraAnimationDuration(action)) { flushTransition(origin, indent); pause(cameraAnimationDuration(action), origin, indent); }
         break;
       }
       case 'shake':
         flushTransition(origin, indent);
+        if (stageObjectViews) write('$ vn_stage_object_view_begin()');
         write(`show layer master at vn_blueprint_shake(${pythonLiteral(action.direction)}, ${action.duration ?? 0.6}, ${action.amplitude ?? 20})`);
+        if (stageObjectViews) write('$ vn_stage_object_view_update()');
         if (action.wait !== false) pause(action.duration ?? 0.6, origin, indent);
         break;
       case 'effect':
@@ -329,6 +341,7 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
         break;
       case 'blueprint': {
         const args = Object.entries((action.inputs ?? {})).map(([id, value]) => `vn_bp_in_${action.blueprintId}_${id}=${pythonLiteral(value)}`).join(', ');
+        if (hasV2ComponentGraphs) write('$ ' + componentFunction(action.blueprintId));
         if (action.actorTransitions) write(`$ vn_actor_transition_overrides.append(${pythonLiteral(action.actorTransitions)})`);
         write(`call vn_blueprint_${action.blueprintId}${args ? `(${args})` : ''} from ${callSite(`vn_blueprint_call_${action.blueprintId}`)}`);
         if (action.actorTransitions) write('$ vn_actor_transition_overrides.pop()');
@@ -553,7 +566,7 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
   emit('        if component_instance is not None and (not vn_bp_task or vn_bp_task.get("page") != page_id): return');
   emit('        if component_instance is not None: task = dict(vn_bp_task, componentInstance=component_instance, componentGraph=blueprint_id)');
   emit('        else: task = dict(page=None, pageToken=None, minigame=None, flow=None) if (lifecycle_context or {}).get("phase") == "closed" else vn_bp_task_create(page_id)');
-  emit('        task = vn_ui_component_event_task(task, blueprint_id, event_id, button_id)');
+  emit('        if not task.get("stageObject"): task = vn_ui_component_event_task(task, blueprint_id, event_id, button_id)');
   emit('        key = (label, task.get("page"), task.get("pageToken"), task.get("minigame"), (task.get("flow") or {}).get("token"), (lifecycle_context or {}).get("phase") or ("show" if show else None), (lifecycle_context or {}).get("key"), button_id, component_instance)');
   emit('        if key in vn_running_blueprint_events and vn_bp_task_alive(vn_running_blueprint_events[key]) or not vn_bp_task_alive(task):');
   emit('            return');
@@ -570,16 +583,23 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
   emit('        parents = [(context, {key: (value.last_changed, value.secondary_volume_time, value.pause, value.pan_time) for key, value in context.music.items()}) for context in renpy.game.contexts]');
   emit('        audio_changes = {}');
   if (stageTargets.size) emit('        stage_changes = {}');
+  if (stageObjectViews) emit('        stage_view_changes = {}');
   emit('        vn_running_blueprint_events[key] = task');
   emit('        frame_ids = set(vn_bp_live_frames)');
   emit('        try:');
   emit('            arguments = {"vn_bp_in_" + blueprint_id + "_" + pin: value for pin, value in (component_inputs or {}).items()}');
-  emit(`            renpy.call_in_new_context("vn_ui_blueprint_call", label, audio_changes, event_values or {}, vn_ui_component_inputs=arguments, vn_bp_task=task, vn_ui_lifecycle_context=lifecycle_context, ${stageTargets.size ? 'vn_stage_display_changes=stage_changes, ' : ''}_clear_layers=False)`);
+  emit(`            renpy.call_in_new_context("vn_ui_blueprint_call", label, audio_changes, event_values or {}, vn_ui_component_inputs=arguments, vn_bp_task=task, vn_ui_lifecycle_context=lifecycle_context, ${stageTargets.size ? 'vn_stage_display_changes=stage_changes, ' : ''}${stageObjectViews ? 'vn_stage_object_view_changes=stage_view_changes, ' : ''}_clear_layers=False)`);
+  if (stageObjectViews) {
+    emit('        except BaseException:');
+    emit('            vn_stage_object_view_discard(stage_view_changes)');
+    emit('            raise');
+  }
   emit('        finally:');
   emit('            if vn_running_blueprint_events.get(key) is task: vn_running_blueprint_events.pop(key, None)');
   emit('            vn_bp_close_label_frames_since(frame_ids)');
   emit('            if component_instance is not None: vn_bp_task["steps"] = task.get("steps", 0)');
   if (stageTargets.size) emit('        vn_stage_display_restore(stage_changes, task)');
+  if (stageObjectViews) emit('        vn_stage_object_view_return(stage_view_changes, task)');
   emit('        vn_ui_blueprint_audio_restore(parents, audio_changes)');
   emit('        renpy.restart_interaction()');
   emit('        if vn_bp_task_alive(task):');
@@ -609,15 +629,24 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
   // A UI callback needs a second interaction context for dialogs and waits.
   // Preserve authored audio changes when that context and its menu return.
   // Voice is excluded: Ren'Py stops dialogue voice while opening menus itself.
-  emit(`label vn_ui_blueprint_call(vn_ui_graph_id, vn_ui_audio_changes, vn_ui_event_values=None, vn_ui_audio_before=None, vn_bp_task=None, vn_bp_wait=None, vn_ui_lifecycle_context=None, vn_ui_component_inputs=None${stageTargets.size ? ', vn_stage_display_changes=None' : ''}):`);
+  emit(`label vn_ui_blueprint_call(vn_ui_graph_id, vn_ui_audio_changes, vn_ui_event_values=None, vn_ui_audio_before=None, vn_bp_task=None, vn_bp_wait=None, vn_ui_lifecycle_context=None, vn_ui_component_inputs=None${stageTargets.size ? ', vn_stage_display_changes=None' : ''}${stageObjectViews ? ', vn_stage_object_view_changes=None' : ''}):`);
   emit('    $ vn_ui_audio_before = dict(renpy.game.context().music)');
   emit('    call expression "vn_blueprint_" + vn_ui_graph_id pass (**(vn_ui_component_inputs or ({"vn_bp_event_values": vn_ui_event_values} if vn_ui_event_values else {})))');
   emit('    $ vn_ui_audio_changes.update(vn_ui_blueprint_audio_collect(vn_ui_audio_before))');
   if (stageTargets.size) emit('    $ vn_stage_display_capture(vn_stage_display_changes)');
+  if (stageObjectViews) emit('    $ vn_stage_object_view_update()');
   emit('    return');
   emit('');
   for (const line of createBlueprintRuntime(project).split('\n')) emit(line);
   for (const line of createBehaviorScriptRuntime(project).split('\n')) emit(line);
+  for (const line of componentV2Defaults.split('\n')) emit(line);
+  for (const line of createComponentV2Runtime(project).split('\n')) emit(line);
+  if (project.minigames.some(minigame => minigame.stageObjects?.length) || blueprintGraphs.some(graph => graph.nodes.some(node => ['getStageObject', 'getCurrentStageObject', 'getStageObjectProperty', 'setStageObjectProperty', 'animateStageObject', 'hideStageObject'].includes(node.type)))) {
+    for (const line of createStageObjectRuntime(project).split('\n')) emit(line);
+  }
+  if (projectGraphs(project).some(graph => graph.script?.version === 2)) {
+    for (const line of createComponentTransactionBlueprintRuntime(project).split('\n')) emit(line);
+  }
   for (const line of blueprintTaskRuntime.split('\n')) emit(line);
   for (const line of blueprintInvocationRuntime.split('\n')) emit(line);
   for (const line of blueprintAsyncRuntime.split('\n')) emit(line);
@@ -655,8 +684,17 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
     result.files['game/98-blueprint-debug.rpy'] = blueprintDebugRuntime;
   }
   const hasComponentGraphs = blueprintGraphs.some(graph => graph.componentDefinition && !graph.script && !uiBehaviorIsRouteOnly(graph));
+  const hasV2ComponentGraphs = blueprintGraphs.some(graph => componentDefinitionV2(graph));
+  const componentVariableRead = (identity: string) => hasV2ComponentGraphs
+    ? `vn_parameter_get(vn_component_guard_variable(${pythonLiteral(identity)}))`
+    : variableReference(project, identity);
+  const componentFunction = (identity: unknown) => hasV2ComponentGraphs
+    ? `vn_component_guard_function(${pythonLiteral(identity)})`
+    : pythonLiteral(identity);
   const observeInput = (graph: BlueprintGraph, node: BlueprintNode, pin: string, expression: string, source?: { node: string; pin: string }) => {
-    const value = hasComponentGraphs && pin === 'componentId' ? `vn_script_bound_component(${expression})` : expression;
+    const value = pin !== 'componentId' ? expression : hasV2ComponentGraphs
+      ? `vn_component_guard_object(${expression}, ${pythonLiteral(node.type.startsWith('get') ? 'read' : 'write')})`
+      : hasComponentGraphs ? `vn_script_bound_component(${expression})` : expression;
     return debug ? 'vn_bp_debug_value(' + [pythonLiteral(graph.id), pythonLiteral(node.id), pythonLiteral(pin), value, ...(source ? [pythonLiteral(source.node), pythonLiteral(source.pin)] : [])].join(', ') + ')' : value;
   };
   const nextBlueprint = (graph: BlueprintGraph, node: BlueprintNode, pinId?: string) => {
@@ -680,7 +718,14 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
     if (!source || visited.has(`${source.id}:${incoming.fromPinId}`)) return undefined;
     const nextVisited = new Set(visited).add(`${source.id}:${incoming.fromPinId}`);
     const expression = (() => { switch (source.type) {
-      case 'eventPage': case 'eventValueChanged': case 'eventTextCommitted': case 'eventImage': case 'eventVideo': case 'eventSpine': return `((vn_bp_event_values or {}).get(${pythonLiteral(source.id)}, {}).get(${pythonLiteral(incoming.fromPinId)}, ${pythonLiteral(source.pins.find(p=>p.id===incoming.fromPinId)?.defaultValue)}))`;
+      case 'event': return componentDefinitionV2(graph) ? `vn_component_event_value(${pythonLiteral(incoming.fromPinId)}, ${pythonLiteral(source.pins.find(pin => pin.id === incoming.fromPinId)?.defaultValue)})` : undefined;
+      case 'eventPage': case 'eventValueChanged': case 'eventTextCommitted': case 'eventImage': case 'eventVideo': case 'eventSpine': case 'eventComponentMessage': return `((vn_bp_event_values or {}).get(${pythonLiteral(source.id)}, {}).get(${pythonLiteral(incoming.fromPinId)}, ${pythonLiteral(source.pins.find(p=>p.id===incoming.fromPinId)?.defaultValue)}))`;
+      case 'getComponentState': return `vn_component_state_get(${pythonLiteral(source.properties.stateId)})`;
+      case 'getComponentEventValue': return `vn_component_event_value(${pythonLiteral(source.properties.key)}, ${pythonLiteral(source.pins.find(pin => pin.id === 'value')?.defaultValue)})`;
+      case 'getComponentVariable': return `vn_component_variable_get(${pythonLiteral(source.properties.fieldId)})`;
+      case 'getStageObject': return `vn_stage_object_get(${pythonLiteral(source.properties.stageObjectId)}, vn_bp_task)`;
+      case 'getCurrentStageObject': return 'vn_stage_object_current(vn_bp_task)';
+      case 'getStageObjectProperty': return `vn_stage_object_read(${blueprintDataExpression(graph, source, 'object', nextVisited) ?? 'None'}, ${pythonLiteral(source.properties.property ?? 'x')}, vn_bp_task)`;
       case 'literal': return pythonLiteral(source.properties.value ?? source.properties.text ?? source.pins.find(pin => pin.id === incoming.fromPinId)?.defaultValue);
       case 'makeUiTransform': {
         const fields = blueprintTransformFields(source).flatMap(field => {
@@ -695,7 +740,7 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
         if (!variable) return undefined;
         if (scope === 'call') return `vn_bp_state_get(${pythonLiteral(graph.id)}, ${pythonLiteral(variable.id)})`;
         if (scope === 'page') return `vn_ui_state_get(${blueprintDataExpression(graph, source, 'pageId', nextVisited) ?? pythonLiteral(blueprintStatePageId(graph, source))}, ${pythonLiteral(variable.id)}, ${pythonLiteral(variable.type)})`;
-        return variableReference(project, variable.id);
+        return componentVariableRead(variable.id);
       }
       case 'getInput': {
         const inputId = typeof source.properties.inputId === 'string' ? source.properties.inputId : undefined;
@@ -867,8 +912,8 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
     }
     if (isBlueprintTaskLaunch(node.type)) {
       const target = blueprintById.get(String(node.properties.graphId)), slot = 'vn_bp_task_submit_' + node.id;
-      const args = '{' + (target?.exposedInputs ?? []).map(pin => pythonLiteral(pin.id) + ': ' + value('arg_' + pin.id, pin.defaultValue)).join(', ') + '}';
-      captureLocal(slot, 'vn_bp_async_start(' + [pythonLiteral(node.properties.scope), blueprintTaskScope(node) === 'page' ? value('pageId', blueprintTaskPageId(graph, node)) : 'None', pythonLiteral(graph.id), pythonLiteral(node.id), pythonLiteral(node.properties.graphId), args, value('seconds', node.type === 'debounce' ? .3 : 0), pythonLiteral(node.type === 'debounce' ? 'replace' : node.properties.conflict)].join(', ') + ')');
+      const args = '{' + (target?.exposedInputs ?? []).map(pin => pythonLiteral(pin.id) + ': ' + (blueprintDataExpression(graph, node, 'arg_' + pin.id) ?? pythonLiteral(componentDefinitionV2(target)?.fields?.[pin.id]?.defaultValue ?? pin.defaultValue))).join(', ') + '}';
+      captureLocal(slot, 'vn_bp_async_start(' + [pythonLiteral(node.properties.scope), blueprintTaskScope(node) === 'page' ? value('pageId', blueprintTaskPageId(graph, node)) : 'None', pythonLiteral(graph.id), pythonLiteral(node.id), componentFunction(node.properties.graphId), args, value('seconds', node.type === 'debounce' ? .3 : 0), pythonLiteral(node.type === 'debounce' ? 'replace' : node.properties.conflict)].join(', ') + ')');
       captureLocal('vn_bp_task_handle_' + node.id, invocationValue(slot) + '["handle"]');
       for (const [index, pin] of ['exec_out', 'blocked'].entries()) { write((index ? 'elif' : 'if') + ' ' + invocationValue(slot) + '["output"] == ' + pythonLiteral(pin) + ':'); emitNext(nextExec(pin), new Set(visited), indent + '    '); write('    pass'); }
       return;
@@ -936,9 +981,15 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
         const value = blueprintDataExpression(graph, node, 'value') ?? observeInput(graph, node, 'value', pythonLiteral(node.properties.value ?? variable.initial));
         if (scope === 'call') write(`$ vn_bp_state_set(${pythonLiteral(graph.id)}, ${pythonLiteral(variable.id)}, ${value})`);
         else if (scope === 'page') write(`$ vn_ui_state_set(${blueprintDataExpression(graph, node, 'pageId') ?? pythonLiteral(blueprintStatePageId(graph, node))}, ${pythonLiteral(variable.id)}, ${value}, ${pythonLiteral(variable.type)})`);
-        else write(`$ vn_parameter_set(${pythonLiteral(variable.id)}, ${value}, False)`);
+        else write(`$ vn_parameter_set(${hasV2ComponentGraphs ? `vn_component_guard_variable(${pythonLiteral(variable.id)}, "write")` : pythonLiteral(variable.id)}, ${value}, False)`);
         if (debug) write('$ vn_bp_debug_written(' + pythonLiteral(graph.id) + ', ' + pythonLiteral(node.id) + ')');
       }
+    } else if (node.type === 'setComponentState') {
+      write(`$ vn_component_state_set(${pythonLiteral(node.properties.stateId)}, ${value('value')})`);
+    } else if (node.type === 'setComponentVariable') {
+      write(`$ vn_component_variable_set(${pythonLiteral(node.properties.fieldId)}, ${value('value')})`);
+    } else if (node.type === 'sendComponentMessage') {
+      write(`$ vn_component_send_message(${pythonLiteral(node.properties.message)}, ${value('value')})`);
     } else if (node.type === 'showBackground') {
       write(`$ vn_bp_background(${value('assetId')})`);
       appearance();
@@ -964,11 +1015,16 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
       write(`        if ${value('wait', true)}:`); write(`            $ vn_performance_pause(${value('duration', 4.2)})`); write('            hide screen vn_chapter_title onlayer master');
     } else if (node.type === 'camera') {
       write('$ vn_flow_transition_flush()');
+      if (stageObjectViews) write('$ vn_stage_object_view_begin()');
       write(`camera master at vn_blueprint_camera(${value('x', 0)}, ${value('y', 0)}, ${value('zoom', 1)}, ${value('rotation', 0)}, ${value('duration', 0.5)}, ${value('easing', 'ease')})`);
+      if (stageObjectViews) write('$ vn_stage_object_view_update()');
       write(`$ vn_performance_extend(${value('duration', .5)})`);
       write(`if ${value('wait', true)}:`); pause(value('duration', .5), origin, indent + '    ');
     } else if (node.type === 'shake') {
-      flushTransition(origin, indent); write(`show layer master at vn_blueprint_shake(${value('direction', 'vertical')}, ${value('duration', 0.6)}, ${value('amplitude', 20)})`);
+      flushTransition(origin, indent);
+      if (stageObjectViews) write('$ vn_stage_object_view_begin()');
+      write(`show layer master at vn_blueprint_shake(${value('direction', 'vertical')}, ${value('duration', 0.6)}, ${value('amplitude', 20)})`);
+      if (stageObjectViews) write('$ vn_stage_object_view_update()');
       write(`$ vn_performance_extend(${value('duration', .6)})`);
       write(`if ${value('wait', true)}:`); pause(value('duration', .6), origin, indent + '    ');
     } else if (node.type === 'savedAction') {
@@ -1075,6 +1131,12 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
       write(`$ vn_preference_set(${pythonLiteral(node.properties.preference)}, ${value('value')}, ${value('characterId')})`);
     } else if (node.type === 'setMinigameValue') {
       write(`$ vn_minigame_set(${pythonLiteral(node.properties.key ?? 'value')}, ${value('value')})`);
+    } else if (node.type === 'setStageObjectProperty') {
+      write(`$ vn_stage_object_write(${value('object')}, ${pythonLiteral(node.properties.property ?? 'x')}, ${value('value')}, vn_bp_task)`);
+    } else if (node.type === 'animateStageObject') {
+      write(`$ vn_stage_object_animate(${value('object')}, ${pythonLiteral(node.properties.property ?? 'x')}, ${value('value')}, ${value('duration', .3)}, ${value('easing', 'linear')}, vn_bp_task)`);
+    } else if (node.type === 'hideStageObject') {
+      write(`$ vn_stage_object_hide(${value('object')}, ${value('hidden', true)}, vn_bp_task)`);
     } else if (node.type === 'finishMinigame') {
       write(`$ vn_finish_minigame(${pythonLiteral(node.properties.result ?? 'success')})`);
       write('$ vn_bp_leave_frame()');
@@ -1116,8 +1178,9 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
       const graphId = typeof node.properties.graphId === 'string' ? node.properties.graphId : undefined;
       const calledGraph = graphId ? blueprintById.get(graphId) : undefined;
       if (calledGraph) {
+        if (hasV2ComponentGraphs) write('$ ' + componentFunction(graphId));
         const args = calledGraph.exposedInputs.map((pin, index) => {
-          const argument = blueprintDataExpression(graph, node, `arg_${pin.id}`) ?? blueprintDataExpression(graph, node, `arg_${index}`) ?? pythonLiteral(node.properties[`arg_${pin.id}`] ?? node.properties[`arg_${index}`] ?? pin.defaultValue);
+          const argument = blueprintDataExpression(graph, node, `arg_${pin.id}`) ?? blueprintDataExpression(graph, node, `arg_${index}`) ?? pythonLiteral(node.properties[`arg_${pin.id}`] ?? node.properties[`arg_${index}`] ?? componentDefinitionV2(calledGraph)?.fields?.[pin.id]?.defaultValue ?? pin.defaultValue);
           return argument;
         });
         const launch = node.properties.wait === false && canLaunchTimeline(project, calledGraph);
@@ -1141,7 +1204,7 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
       const variableId = typeof node.properties.variableId === 'string' ? node.properties.variableId : undefined;
       const variable = variableId ? project.variables.find(item => item.id === variableId) : undefined;
       const linkedCondition = blueprintDataExpression(graph, node, 'condition');
-      const test = linkedCondition ?? (variable ? `${variableReference(project, variable.id)} == ${pythonLiteral(node.properties.value ?? variable.initial)}` : pythonLiteral(node.properties.condition ?? true));
+      const test = linkedCondition ?? (variable ? `${componentVariableRead(variable.id)} == ${pythonLiteral(node.properties.value ?? variable.initial)}` : pythonLiteral(node.properties.condition ?? true));
       emit(`${indent}if ${test}:`, origin);
       const yes = nextExec('true'); if (yes) emitNext(yes, new Set(visited), `${indent}    `);
       emit(`${indent}    pass`, origin);
@@ -1180,10 +1243,12 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
   for (const graph of blueprintGraphs) {
     if (uiBehaviorIsRouteOnly(graph)) continue;
     // Label parameters keep wait tokens local when another UI callback calls the same graph.
-    const inputParameters = [...graph.exposedInputs.map(pin => `vn_bp_in_${graph.id}_${pin.id}=${pythonLiteral(pin.defaultValue)}`), ...(graph.timeline ? [`vn_bp_layer_base_${graph.id}=10`] : []), ...(graph.timeline?.tailNodeId ? [`vn_bp_timeline_end_${graph.id}=0.0`, `vn_bp_launch_${graph.id}=False`] : []), ...graph.nodes.filter(node => ['animateUiProperty','playUiAnimation'].includes(node.type)).map(node => `vn_bp_animation_${node.id}=None`), ...(graph.nodes.some(n=>['eventPage','eventValueChanged','eventTextCommitted','eventImage', 'eventVideo', 'eventSpine'].includes(n.type))?['vn_bp_event_values=None']:[])].join(', ');
-    const roots = [graph.nodes.find(node => node.type === 'event'), ...graph.nodes.filter(node => ['eventClick', 'eventButton', 'eventValueChanged', 'eventTextCommitted', 'eventImage', 'eventVideo', 'eventSpine', 'eventKey', 'eventTimer', 'eventPage'].includes(node.type))];
-    for (const event of roots) {
-    emit(`label vn_blueprint_${graph.id}${event && event.type !== 'event' ? `__${event.id}` : ''}${inputParameters ? `(${inputParameters})` : ''}:`);
+    const definition = componentDefinitionV2(graph);
+    const inputParameters = [...graph.exposedInputs.map(pin => `vn_bp_in_${graph.id}_${pin.id}=${pythonLiteral(definition?.fields?.[pin.id]?.defaultValue ?? pin.defaultValue)}`), ...(graph.timeline ? [`vn_bp_layer_base_${graph.id}=10`] : []), ...(graph.timeline?.tailNodeId ? [`vn_bp_timeline_end_${graph.id}=0.0`, `vn_bp_launch_${graph.id}=False`] : []), ...graph.nodes.filter(node => ['animateUiProperty','playUiAnimation'].includes(node.type)).map(node => `vn_bp_animation_${node.id}=None`), ...(graph.nodes.some(n=>['eventPage','eventValueChanged','eventTextCommitted','eventImage', 'eventVideo', 'eventSpine', 'eventComponentMessage'].includes(n.type))?['vn_bp_event_values=None']:[])].join(', ');
+    const entries = new Set(definition?.events?.map(event => event.entryNodeId).filter(Boolean));
+    const roots = [{ event: graph.nodes.find(node => node.type === 'event'), suffix: '' }, ...graph.nodes.filter(node => ['eventClick', 'eventButton', 'eventValueChanged', 'eventTextCommitted', 'eventImage', 'eventVideo', 'eventSpine', 'eventKey', 'eventTimer', 'eventPage', 'eventComponentMessage'].includes(node.type) || entries.has(node.id)).map(event => ({ event, suffix: `__${event.id}` }))];
+    for (const { event, suffix } of roots) {
+    emit(`label vn_blueprint_${graph.id}${suffix}${inputParameters ? `(${inputParameters})` : ''}:`);
     // Dynamic scope inherits through nested calls but restores on return. UI
     // callbacks explicitly replace it with their own source-page instance.
     emit('    $ renpy.dynamic("vn_bp_task", "vn_bp_wait")');
@@ -1194,6 +1259,7 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
     const frame = `vn_bp_enter_frame(${pythonLiteral(graph.id)}, ${pythonLiteral(blueprintInvocationDefaults(graph, blueprintById))})`;
     emit(`    $ vn_bp_frame = ${debug ? 'vn_bp_debug_frame(' + frame + ', vn_bp_frame, ' + pythonLiteral(event?.id) + ')' : frame}`);
     emit('    $ vn_bp_task = vn_bp_task or vn_bp_task_create()');
+    if (definition) emit(`    $ vn_component_require_entry(${pythonLiteral(graph.id)})`);
     emit('    $ vn_bp_protect_flow_skip(vn_bp_task)');
     emit('    $ vn_bp_wait = None');
     if (graph.timeline?.tailNodeId) emit(`    $ vn_bp_timeline_end_${graph.id} = vn_stage_clock()`);
@@ -1313,6 +1379,7 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
             // the retained UI values. A soft boundary adds no player back step.
             // From here the say screen shows this line's own words and look.
             emit('    $ vn_showing_retained = False', lineOrigin);
+            if (hasV2ComponentGraphs) emit('    $ vn_component_dialogue_prepare()', lineOrigin);
             emit('    $ renpy.checkpoint(hard=False)', lineOrigin);
             emit(`    ${line.speakerId ? `vn_character_${line.speakerId} ` : ''}${pythonLiteral(words)} id vn_say_${node.id}_${line.id}`, lineOrigin);
             emit('    $ vn_keep_dialogue()', lineOrigin);

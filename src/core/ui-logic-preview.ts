@@ -1,6 +1,11 @@
 import { uiSpineRequest, uiSpineSkinProblem, uiSpineSpeedProblem, playUiSpine, pauseUiSpine, resetUiSpine, suspendUiSpine, acceptUiSpineReport, uiSpineObservation, uiSpineObservationProperties, type UiSpineRequest, type UiSpineReport } from './ui-spine';
 import { uiVideoRequest, controlUiVideo, suspendUiVideo, acceptUiVideoReport, uiVideoObservation, type UiVideoRequest, type UiVideoReport } from './ui-video';
-import { behaviorScriptWriteBatch, compileBehaviorScript, evaluateBehaviorScript } from './behavior-script';
+import { behaviorScriptWriteBatch, compileBehaviorScript, evaluateBehaviorScript, evaluateBehaviorScriptTransaction, type ScriptValue } from './behavior-script';
+import { componentDefinitionV2, componentFieldValueProblem, componentInitialState, uiComponentArguments } from './component-v2-contract';
+import { componentClosingOperations, componentInputReferencesProblem, componentInputsProblem, componentMessageValueProblem, componentObjectCapability, componentScriptCapabilities, componentVariableCapabilities, prepareComponentScriptJournal } from './component-v2-execution';
+import { evaluateComponentBlueprintTransaction } from './component-transaction-blueprint';
+import type { ComponentValue } from './component-v2-schema';
+import { advanceComponentRuntimeTimers, closeComponentRuntimePage, componentRuntimeKey, componentRuntimeLease, componentRuntimeLeaseAlive, createComponentRuntimeSnapshot, enqueueComponentRuntimeMessage, finishComponentRuntimeTimer, mountComponentRuntime, nextComponentRuntimeTimer, setComponentRuntimeActive, setComponentRuntimeState, shiftComponentRuntimeMessage, type ComponentRuntimeLease, type ComponentRuntimeIdentity } from './component-v2-state';
 import { uiScriptArguments, uiScriptEventNames } from './ui-script-behaviors';
 import { uiBehaviorDispatchKey, uiBehaviorPageDispatch } from './ui-behavior-dispatch';
 import type { UiScriptBehavior } from './behavior-script-schema';
@@ -76,6 +81,7 @@ import { uiActionAvailable, uiScreenAvailable } from './ui-availability';
 import { uiPropertyControlDisplayValue, uiPropertyControlFor, uiPropertyControlInitial, uiPropertyControlSourceProblem } from './ui-property-control';
 import { maxBlueprintUiPropertyRows, type BlueprintUiPropertyAssignment } from './blueprint-ui-property-batch';
 import { uiScriptComponentWriteGroups, type UiPropertyWriteGroup } from './ui-script-component-writes';
+import { createStageObjectPreview } from './stage-object-preview';
 
 export interface UiPreviewFocusCommand { sequence: number; componentId: string; pageId: string; pageInstance: number; focused: boolean; active?: { componentId: string; pageInstance: number } }
 
@@ -90,7 +96,8 @@ type UiPreviewRepeatInput = { pageInstance: number; rowId: string; generation: n
 );
 export type UiPreviewEvent=UiPreviewButtonInput|UiPreviewRepeatInput|({kind:'spine';componentId:string}&UiSpineReport)|({kind:'video';componentId:string}&UiVideoReport)|{kind:'scroll';componentId:string;pageInstance:number;dx:number;dy:number}|({kind:'image';componentId:string}&UiImageReport)|({kind:'history';componentId:string}&HistoryPreviewAction)|({kind:'historyData'}&HistoryPreviewSource)|{kind:'music';componentId:string;action:'page';page:number}|{kind:'music';componentId:string;action:'play';assetId:string}|{kind:'musicData';ids?:string[]}|{kind:'musicEnded';requestId:number;failed?:boolean}|{kind:'musicStop'}|{kind:'textCommit';componentId:string;pageInstance?:number;method:UiTextCommitMethod}|{kind:'voice';componentId:string}&VoicePreviewAction|{kind:'voiceData';data:'favorites'|'unlocks';ids?:string[]}|{kind:'voiceEnded';requestId:number}|{kind:'confirm';requestId:number;value:boolean}|{kind:'cancelPage';pageId:string}|{kind:'focus';componentId:string;pageInstance?:number;focused:boolean}|{kind:'control';componentId:string;pageInstance?:number;value:VariableValue;optionsKey?:string;optionIndex?:number}|{kind:'advance';seconds:number}|{kind:'key';key:string}|{kind:'parameter';id:string;value:VariableValue}|({kind:'gallery';componentId:string}&GalleryPreviewAction)
  | { kind: 'confirmBackdrop'; requestId: number } | { kind: 'saveSample'; pageInstance: number; action: 'overwriteSave' | 'loadSave' | 'deleteSave' }
- | { kind: 'galleryData'; ids?: string[] } | { kind: 'repeatGalleryDetail'; rowId: string; pageInstance: number; generation: number; action: GalleryPreviewDetailAction };
+ | { kind: 'galleryData'; ids?: string[] } | { kind: 'repeatGalleryDetail'; rowId: string; pageInstance: number; generation: number; action: GalleryPreviewDetailAction }
+ | { kind: 'stageClick'; objectId: string };
 
 export const uiPreviewImageReportLimit = 8192;
 export const uiPreviewInputCount = (events: readonly UiPreviewEvent[]) => events.filter(event => event.kind !== 'image' && event.kind !== 'video' && event.kind !== 'spine').length;
@@ -134,13 +141,16 @@ interface PreviewRepeatState { page: UiRepeatPage; manualPage: number; generatio
 interface PreviewLifecycle { phase: UiPageLifecyclePhase; page: PreviewPage; completion?: UiPageCompletion; inputs: Record<string, PageValue>; requestId?: number }
 type Runner = ReturnType<typeof previewActionRunner> & {
  label: string; eventKey?: string; buttonId?: string; componentInstance?: string; owner?: PreviewPage; lifecycle?: PreviewLifecycle;
+ componentContext?: PreviewComponentContext;
+ componentCallInputs?: { graphId: string; inputs: Record<string, ComponentValue> };
  cancelled?: boolean; executing?: boolean; traceWaiting?: boolean; taskHandle?: string; lease?: () => boolean;
  done: () => void; onStopped?: () => void; deferred?: (() => void)[];
 };
+interface PreviewComponentContext { lease: ComponentRuntimeLease; graphId: string; inputs: Record<string, ComponentValue>; payload: Record<string, ComponentValue> }
 interface PreviewPage {
  dialogueAdvanceNotice?: string;
  inputs: Record<string, PageValue>; outputs: Record<string, PageValue>; interfaceProblem?: string;
- created: boolean; createdReady: boolean; focused: boolean; closing?: boolean; requestSerial: number; closeRequest?: { id: number; prevented: boolean };
+ created: boolean; createdReady: boolean; focused: boolean; closing?: boolean; componentClosing?: boolean; requestSerial: number; closeRequest?: { id: number; prevented: boolean };
  controls: Map<string, boolean>;
  cooldowns: Map<string, number>;
  variables: Record<string, VariableValue>;
@@ -212,7 +222,7 @@ export function prepareUiPropertyBatchMedia(project: Project, pages: readonly Ui
 }
 
 /** Replay local authoring input, retaining interpreter continuations across custom pages. */
-export function previewUiLogic(project: Project, initialComponents: UiComponent[], initialPageId: string, values: Record<string, VariableValue> = {}, events: UiPreviewEvent[] = [], options: { host?: 'title' | 'story'; getStoryStage?: (project: Project) => ReturnType<typeof uiStageStorySample>; pageInputs?: Record<string, PageValue>; confirmationCanCancel?: boolean; trace?: boolean | { limit?: number }; timed?: boolean; galleryUnlocks?: readonly string[]; voiceUnlocks?: readonly string[]; voiceFavorites?: readonly string[] } = {}) {
+export function previewUiLogic(project: Project, initialComponents: UiComponent[], initialPageId: string, values: Record<string, VariableValue> = {}, events: UiPreviewEvent[] = [], options: { host?: 'title' | 'story'; minigameId?: string; getStoryStage?: (project: Project) => ReturnType<typeof uiStageStorySample>; pageInputs?: Record<string, PageValue>; confirmationCanCancel?: boolean; trace?: boolean | { limit?: number }; timed?: boolean; galleryUnlocks?: readonly string[]; voiceUnlocks?: readonly string[]; voiceFavorites?: readonly string[] } = {}) {
  const authoredProject = project;
  project = projectUiControllersForPlayback(project);
  let activeRunner:Runner|undefined;
@@ -244,12 +254,18 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
  const preferenceDefaults = Object.fromEntries(playerPreferenceKeys.map(key=>[key,preferenceInfo(project,key).initial]));
  context.preferences = { ...preferenceDefaults }; context.characterVolumes = {};
  let muted = false, transitions = true;
- let host = options.host ?? (['ui:say', 'ui:choice'].includes(initialPageId) ? 'story' : 'title');
+ const stageGame = options.minigameId ? project.minigames.find(game => game.id === options.minigameId && game.uiPageId === initialPageId && game.mode === 'blueprint' && game.stageObjects !== undefined) : undefined;
+ let host = stageGame ? 'story' : options.host ?? (['ui:say', 'ui:choice'].includes(initialPageId) ? 'story' : 'title');
  const storyData = uiPreviewStorySample(project);
  Object.assign(context.variables, uiPreviewGameValues(project, host === 'story' ? storyData : {}));
  let returnPageId = host === 'story' ? ['ui:say', 'ui:choice'].includes(initialPageId) ? initialPageId : 'ui:say' : 'ui:main';
  const theme = effectiveUiTheme(project.ui); let serial = 0;
  let elapsed = 0, fired = 0, exhausted = false, invocations = 0, runDepth = 0, flushing = false;
+ const stageReference = stageGame ? (options.getStoryStage ?? uiStageStorySample)(authoredProject) : undefined;
+ const stageSample = () => uiStagePlan(stageEvents, elapsed, stageReference).sample.state;
+ const stageObjects = stageGame ? createStageObjectPreview(project, stageGame, stageSample, () => elapsed) : undefined;
+ let stageFinished: 'success' | 'failure' | 'cancelled' | undefined;
+ const minigameValues: Record<string, VariableValue> = {};
  let stopReason: string | undefined;
  let trigger = '页面显示', triggerComponent: string | undefined;
  const trace = options.trace ? new BlueprintTraceRecorder({ limit: typeof options.trace === 'object' ? options.trace.limit : undefined, time: () => elapsed }) : undefined;
@@ -276,13 +292,16 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
  let syncPageFocus = () => {};
  const running = new Set<string>();
  const runners = new Set<Runner>();
- type TaskRecord = BlueprintTaskCompletion & { handle: string; serial: number; completedOrder?: number; submission?: PreviewTaskSubmission; due?: number; owner?: PreviewPage; runner?: Runner; componentInstance?: string; lease?: () => boolean };
+ type TaskRecord = BlueprintTaskCompletion & { handle: string; serial: number; completedOrder?: number; submission?: PreviewTaskSubmission; due?: number; owner?: PreviewPage; runner?: Runner; componentInstance?: string; componentContext?: PreviewComponentContext; componentCallInputs?: Record<string, ComponentValue>; componentOutputs?: Record<string, ComponentValue>; lease?: () => boolean };
+ let componentRuntime = createComponentRuntimeSnapshot();
+ let directComponent: { context: PreviewComponentContext; owner: PreviewPage } | undefined;
+ let pendingComponentTaskInputs: Record<string, ComponentValue> | undefined;
  const tasks = new Map<string, TaskRecord>(), taskWaits = new Map<Runner, { handle: string; graphId?: string }>(), taskReady = new Set<Runner>();
  let taskSerial = 0, taskFinishedSerial = 0, callSerial = 0, nextTaskPump = 0;
  const finishTask = (handle: string, status: 'completed' | 'cancelled' | 'failed', reason: string, outputs: Record<string, PageValue> = {}) => {
   const task = tasks.get(handle); if (!task || blueprintTaskFinished(task.status)) return false;
   const runner = task.runner;
-  tasks.set(handle, { handle, serial: task.serial, completedOrder: ++taskFinishedSerial, graphId: task.graphId, status, reason, outputs: status === 'completed' ? { ...outputs } : {} });
+  tasks.set(handle, { handle, serial: task.serial, completedOrder: ++taskFinishedSerial, graphId: task.graphId, status, reason, outputs: status === 'completed' ? { ...outputs } : {}, componentOutputs: status === 'completed' ? task.componentOutputs : undefined });
   if (runner) { taskReady.delete(runner); taskWaits.delete(runner); if (status !== 'completed') cancelRunner(runner); }
   for (const animation of [...animations.values()]) if (animation.taskHandle === handle) { if (status === 'completed') delete animation.taskHandle; else stopAnimation(animation.id, animation.property, false); }
   for (const [waiter, request] of [...taskWaits]) if (request.handle === handle) { taskWaits.delete(waiter); resumes.push(() => drive(waiter)); }
@@ -360,6 +379,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   return { id, inputs, outputs: uiPageOutputDefaults(project, id), interfaceProblem, created: false, createdReady: false, focused: false, requestSerial: 0, controls: new Map(), cooldowns: new Map(), variables: Object.fromEntries((project.ui.pageVariables?.[id] ?? []).map(variable => [variable.id, variable.initial])), instance: ++serial, openedAt: elapsed, components: layoutComponents, nativeLayout, projection, mode, opening, modal: opening.input === 'block', musicPages: {}, voice: {}, timers: [], gallery: { pages: {} }, repeatLists: new Map(), ...(confirmation ? { canCancel, confirmation: previewConfirmationParts(project, components, id, settings?.dialogMotion), message: String(inputs.message ?? ''), nativeConfirm: id === defaultConfirmationPageId && (theme.disabledPages?.includes('messageBox') || theme.pages?.messageBox?.layout !== 'custom') } : {}) };
  };
  let root = makePage(initialPageId, 'root', options.pageInputs);
+ const stagePage = stageGame ? root : undefined;
  root.saveMode = initialPageId === 'ui:save' ? 'load' : undefined;
  let rootOpen = true;
  const openPages: PreviewPage[] = [];
@@ -381,10 +401,83 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   syncPageFocus();
  };
  const pageIsOpen = (page: PreviewPage) => rootOpen && page === root || openPages.includes(page);
- context.componentTargetAllowed = id => {
-  if (!activeRunner?.componentInstance) return true;
-  const page = activeRunner.owner, target = page?.components.find(component => component.id === id);
-  return !!page && pageIsOpen(page) && !!target && !uiRepeatRow(page.components, target);
+ context.componentOperationAllowed = nodeType => !(directComponent?.context ?? activeRunner?.componentContext) || !(directComponent?.owner ?? activeRunner?.owner)?.componentClosing || !(componentClosingOperations as readonly string[]).includes(nodeType);
+ context.componentTargetAllowed = (id, access = 'write') => {
+  if (!directComponent && !activeRunner?.componentInstance) return true;
+  const page = directComponent?.owner ?? activeRunner?.owner, target = page?.components.find(component => component.id === id);
+  const component = directComponent?.context ?? activeRunner?.componentContext, graph = component && projectGraphs(project).find(graph => graph.id === component.graphId);
+  return !!page && pageIsOpen(page) && !!target && !uiRepeatRow(page.components, target) && (!component || componentRuntimeLeaseAlive(componentRuntime, component.lease) && !!graph && componentObjectCapability(graph, component.inputs, id, access));
+ };
+ const currentComponent = () => {
+  const component = directComponent?.context ?? activeRunner?.componentContext;
+  return component && componentRuntimeLeaseAlive(componentRuntime, component.lease) ? component : undefined;
+ };
+ context.componentEntryAllowed = graphId => currentComponent()?.graphId === graphId;
+ context.componentRuntime = {
+  callBlueprint: (id, args, transaction) => evaluateComponentBlueprintTransaction(project, id, args, transaction),
+  functionAllowed: id => {
+   const target = projectGraphs(project).find(graph => graph.id === id);
+   if (componentDefinitionV2(target)) return false;
+   const component = currentComponent(), graph = component && projectGraphs(project).find(graph => graph.id === component.graphId);
+   return component ? !!target && target.kind === 'function' && !target.native && !!componentDefinitionV2(graph)?.capabilities?.functions?.includes(id) : !(directComponent?.context ?? activeRunner?.componentContext);
+  },
+  input: (graphId, name) => { const component = currentComponent(), call = activeRunner?.componentCallInputs; return call?.graphId === graphId ? call.inputs[name] : component?.graphId === graphId ? component.inputs[name] : undefined; },
+  eventValue: name => currentComponent()?.payload[name],
+  getState: name => {
+   const component = currentComponent();
+   const value = component && componentRuntime.instances[componentRuntimeKey(component.lease)]?.state[name];
+   return value === undefined || value === null ? undefined : structuredClone(value) as ComponentValue;
+  },
+  setState: (name, value) => {
+   const component = currentComponent(); if (!component) return false;
+   const graph = projectGraphs(project).find(graph => graph.id === component.graphId);
+   const field = graph && componentDefinitionV2(graph)?.state?.find(field => field.id === name);
+   if (!field) return false;
+   try {
+    componentRuntime = setComponentRuntimeState(componentRuntime, component.lease, { [name]: value }, (_name, candidate) => !componentFieldValueProblem({ type: field.type, itemType: field.itemType }, candidate));
+    return true;
+   } catch { return false; }
+  },
+  sendMessage: (name, value) => {
+   const component = currentComponent(), owner = directComponent?.owner ?? activeRunner?.owner;
+   if ((directComponent?.context ?? activeRunner?.componentContext) && !component) return false;
+   if (!owner || !pageIsOpen(owner)) return false;
+   if (component) {
+    const graph = projectGraphs(project).find(graph => graph.id === component.graphId), definition = componentDefinitionV2(graph);
+    const declaration = definition?.messages?.find(message => message.name === name);
+    if (!definition?.capabilities?.emits?.includes(name) || !declaration || componentMessageValueProblem(declaration, value)) return false;
+   }
+   try { componentRuntime = enqueueComponentRuntimeMessage(componentRuntime, owner.id, owner.instance, name, value ?? null, component?.lease); return true; }
+   catch (error) { incomplete(error instanceof Error ? error.message : String(error)); return false; }
+  },
+  variableAllowed: (id, access) => {
+   const component = currentComponent(); if (!component) return !(directComponent?.context ?? activeRunner?.componentContext);
+   const graph = projectGraphs(project).find(graph => graph.id === component.graphId); if (!graph) return false;
+   try { return Object.values(componentVariableCapabilities(project, graph, component.inputs)).some(declaration => declaration.id === id && (access === 'read' || declaration.access === 'readWrite')); } catch { return false; }
+  },
+  getVariable: fieldId => {
+   const component = currentComponent(), graph = component && projectGraphs(project).find(graph => graph.id === component.graphId); if (!component || !graph) return;
+   const variable = componentVariableCapabilities(project, graph, component.inputs)[fieldId];
+   return variable && context.variables[variable.id];
+  },
+  setVariable: (fieldId, value) => {
+   const component = currentComponent(), graph = component && projectGraphs(project).find(graph => graph.id === component.graphId); if (!component || !graph) return false;
+   const variable = componentVariableCapabilities(project, graph, component.inputs)[fieldId];
+   return !!variable && variable.access === 'readWrite' && validBlueprintStateValue(variable.type, value) && writeParameter(variable.id, value);
+  },
+  scriptHost: (graphId, inputs) => {
+   const component = currentComponent(), graph = projectGraphs(project).find(graph => graph.id === graphId);
+   if (!component || !graph || component.graphId !== graphId) return {};
+   return { capabilities: componentScriptCapabilities(project, graph, inputs), get: (id, property) => context.componentTargetAllowed?.(id, 'read') ? get(id, property) : undefined, getVariable: id => context.variables[id], getState: id => componentRuntime.instances[componentRuntimeKey(component.lease)]?.state[id] as ScriptValue | undefined };
+  },
+  applyJournal: (graphId, inputs, journal) => {
+   const component = currentComponent(), graph = projectGraphs(project).find(graph => graph.id === graphId);
+   if (!component || !graph || component.graphId !== graphId) return false;
+   const prepared = prepareComponentScriptJournal(project, graph, inputs, componentRuntime, component.lease, journal);
+   return setPropertyGroups(prepared.groups, id => context.componentTargetAllowed?.(id, 'write') !== false, prepared.variables, () => { componentRuntime = prepared.snapshot; }, id => context.componentRuntime?.variableAllowed?.(id, 'write') !== false);
+  },
+  startTask: (submission, inputs) => { pendingComponentTaskInputs = inputs; try { return context.tasks?.start(submission); } finally { pendingComponentTaskInputs = undefined; } },
+  taskOutputs: handle => tasks.get(handle)?.componentOutputs,
  };
  let readingPage: PreviewPage | undefined;
  const statePage = (pageId: string) => {
@@ -441,7 +534,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
    if (componentInstance && owner !== activeRunner?.owner) return;
    const definition = projectGraphs(project).find(graph => graph.id === submission.graphId); if (!definition) return;
    for (const pin of definition.exposedInputs) {
-    const value = submission.inputs[pin.id] ?? pin.defaultValue, type = pin.dataType;
+    const value = pendingComponentTaskInputs?.[pin.id] ?? submission.inputs[pin.id] ?? pin.defaultValue, type = pin.dataType;
     if (value === undefined && pin.defaultValue === undefined && !pin.required) continue;
     if (!validBlueprintTaskValue(type, value)) return;
     if (pin.required && ['asset','character','scene','ui','component'].includes(type) && !value) return;
@@ -451,7 +544,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
    if (submission.conflict === 'replace') for (const task of previous) finishTask(task.handle, 'cancelled', 'replaced');
    if ([...tasks.values()].filter(task => !blueprintTaskFinished(task.status)).length >= blueprintTaskActiveLimit) return { handle: '', output: 'blocked' };
    const serial = ++taskSerial, handle = 'task:preview:' + serial;
-   tasks.set(handle, { handle, serial, graphId: submission.graphId, status: 'queued', reason: '', outputs: {}, due: elapsed + submission.seconds, owner, componentInstance, lease: activeRunner?.lease, submission: { ...submission, inputs: { ...submission.inputs } } });
+   tasks.set(handle, { handle, serial, graphId: submission.graphId, status: 'queued', reason: '', outputs: {}, due: elapsed + submission.seconds, owner, componentInstance, componentContext: activeRunner?.componentContext, componentCallInputs: pendingComponentTaskInputs && structuredClone(pendingComponentTaskInputs), lease: activeRunner?.lease, submission: { ...submission, inputs: { ...submission.inputs } } });
    return { handle, output: 'exec_out' };
   },
   cancel: handle => finishTask(handle, 'cancelled', 'cancelled'),
@@ -479,8 +572,12 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
    return result;
   },
   instance: pageId => statePage(pageId)?.instance,
-  get: (pageId, variableId) => statePage(pageId)?.variables[variableId],
+  get: (pageId, variableId) => {
+   if (directComponent || activeRunner?.componentContext) { incomplete('第二版组件不能访问共享页面变量；请使用实例私有状态或声明的作品变量。'); return; }
+   return statePage(pageId)?.variables[variableId];
+  },
   set: (pageId, variableId, value) => {
+   if (directComponent || activeRunner?.componentContext) { incomplete('第二版组件不能访问共享页面变量；请使用实例私有状态或声明的作品变量。'); return false; }
    const page = statePage(pageId), variable = project.ui.pageVariables?.[pageId]?.find(variable => variable.id === variableId);
    if (!page || !variable || !validBlueprintStateValue(variable.type, value)) return false;
    page.variables = { ...page.variables, [variableId]: value }; return true;
@@ -787,6 +884,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   return true;
  };
  const writeParameters = (pending: Record<string, VariableValue>, driver?: Animation, target?: PendingProperties): boolean => {
+  if (!driver && Object.keys(pending).some(id => context.componentRuntime?.variableAllowed?.(id, 'write') === false)) return false;
   if (!parameterWritesValid(pending, target)) return false;
   // Even an equal explicit write transfers ownership away from an animation.
   // Internal clock samples carry their driver so they cannot cancel themselves.
@@ -804,6 +902,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   const problem = uiPropertyControlSourceProblem(project, componentById.get(id)!, source.property, source.control);
   if (problem) { sourceProblem(id, property, problem); return false; }
   if (source.control.mode === 'follow') { sourceProblem(id, property, '此属性正在单向跟随参数，不能直接赋值或播放属性动画；请修改来源参数或更改控制方式。'); return false; }
+  if (source.control.parameterId && context.componentRuntime?.variableAllowed?.(source.control.parameterId, 'write') === false) { sourceProblem(id, property, '组件没有声明此属性同步参数的写入能力。'); return false; }
   return true;
  };
  const writePropertyValue = (id: string, property: string, value: VariableValue, driver?: Animation): boolean => {
@@ -823,6 +922,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
  };
  const releaseAnimations = (selected: Animation[], finish: boolean): boolean => {
   const pending = Object.fromEntries(selected.filter(animation => animation.parameterId && finish).map(animation => [animation.parameterId!, animation.to]));
+  if (finish && Object.keys(pending).some(id => context.componentRuntime?.variableAllowed?.(id, 'write') === false)) return false;
   if (finish && (!parameterWritesValid(pending) || selected.some(animation => !parameterWritesValid(pending, { id: animation.id, values: { [animation.property]: animation.to } })))) return false;
   // Stopping/resetting without finishing only releases parameter drivers.
   // Their last clock sample remains unchanged; no render read writes back.
@@ -843,10 +943,10 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   if(!clip || activeRunner?.componentInstance && !clip.tracks.every(track => context.componentTargetAllowed!(track.componentId)))return false;
   return releaseAnimations([...animations.values()].filter(animation => animation.clip === id), finish);
  };
- const setPropertyGroups = (groups: readonly UiPropertyWriteGroup[], stillOwned?: (id: string) => boolean): boolean => {
+ const setPropertyGroups = (groups: readonly UiPropertyWriteGroup[], stillOwned?: (id: string) => boolean, parameterInputs: Record<string, VariableValue> = {}, commit?: () => void, parameterAllowed?: (id: string) => boolean): boolean => {
   type WriteTarget = { id: string; values: Record<string, VariableValue>; local: Record<string, VariableValue>; properties: Set<string>; cleared: Set<string>; info: ReturnType<typeof uiControlDefinition> };
   const targets = new Map<string, WriteTarget>(), pending = new Map<string, PendingPropertyValues>();
-  const parameters: Record<string, VariableValue> = Object.create(null), preferences = new Map<string, PendingPreference>();
+  const parameters: Record<string, VariableValue> = { ...parameterInputs }, preferences = new Map<string, PendingPreference>();
   const addParameter = (id: string, property: string, parameterId: string, value: VariableValue): boolean => {
    if (Object.hasOwn(parameters, parameterId) && parameters[parameterId] !== value) {
     sourceProblem(id, property, '多项属性正同步同一参数，不能在同一次操作中写入不同值。'); return false;
@@ -891,7 +991,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
     target.properties.add(property); rows.push({ target, property, input: row.property, value: row.value, writeMode: row.writeMode });
    }
   }
-  if (!rows.length) return true;
+  if (!rows.length && !Object.keys(parameters).length) { commit?.(); return true; }
   let effects: ReturnType<typeof preparePropertyBatchEffects>, displaced: Animation[];
   const nextOverrides = new Map<string, Record<string, VariableValue>>();
   try {
@@ -937,11 +1037,15 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
    effects = preparePropertyBatchEffects(parameters, pending, preferences);
    displaced = [...animations.values()].filter(animation => animation.parameterId ? Object.hasOwn(parameters, animation.parameterId) : targets.get(animation.id)?.properties.has(animation.property));
    if (stillOwned && groups.some(group => !stillOwned(group.id))) return false;
+   if (Object.keys(parameters).some(id => parameterAllowed ? !parameterAllowed(id) : context.componentRuntime?.variableAllowed?.(id, 'write') === false)) return false;
   } catch (error) {
-   sourceProblem(rows[0].target.id, rows[0].property, error instanceof Error ? error.message : String(error)); return false;
+   if (rows.length) sourceProblem(rows[0].target.id, rows[0].property, error instanceof Error ? error.message : String(error));
+   else incomplete(error instanceof Error ? error.message : String(error));
+   return false;
   }
   // From this point there are no more fallible checks. Continuations are only
   // queued, so they cannot observe a partly written batch.
+  commit?.();
   for (const animation of displaced) {
    animations.delete(animationKey(animation.id, animation.property));
    if (animation.done) { if (activeRunner) (activeRunner.deferred ??= []).push(animation.done); else resumes.push(animation.done); }
@@ -1060,7 +1164,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   const index = createUiComponentStateIndex(page.components), activity = { index, states: index.resolve({ active: component => get(component.id, 'active') !== false }), epochs: new Map<string, number>() };
   activities.set(page, activity); return activity;
  };
- const componentActive = (page: PreviewPage, id: string) => activityFor(page).states.get(id)?.active === true;
+ const componentActive = (page: PreviewPage, id: string) => page === stagePage && id.startsWith('stage:') ? !!stageObjects?.active(id) : activityFor(page).states.get(id)?.active === true;
  const pageSoundDefinitions = new WeakMap<PreviewPage, ReturnType<typeof pageSoundDefinition>>();
  const customSoundOwners = new Map(project.ui.customPages.flatMap(page => page.components.map(component => [component.id,page.id] as const)));
  const audioAssets = new Set(project.assets.filter(asset => asset.kind === 'audio').map(asset => asset.id));
@@ -1114,6 +1218,9 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
    try { activity.states = activity.index.resolve({ active: component => get(component.id, 'active') !== false }); } finally { readingPage = oldPage; }
    if ([...activity.states].some(([id, state]) => state.active !== previous.get(id)?.active)) refreshProjection(page);
    const audio = page.components.find(component => component.pageAudio); if (audio) pageAudio.change(page.instance, componentActive(page, audio.id), elapsed);
+   for (const instance of Object.values(componentRuntime.instances)) if (instance.identity.pageId === page.id && instance.identity.pageToken === page.instance) {
+    componentRuntime = setComponentRuntimeActive(componentRuntime, instance.identity, componentActive(page, instance.identity.hostId));
+   }
    for (const [id, value] of activity.states) if (previous.get(id)?.active && !value.active) {
     activity.epochs.set(id, (activity.epochs.get(id) ?? 0) + 1); changed = true;
     const image = imageRequests.get(id); if (image?.pageInstance === page.instance) imageRequests.set(id, uiImageRequest(image, '', page.instance));
@@ -1299,11 +1406,21 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
  const finishPage = (page: PreviewPage, result: PreviewUiResult, done: (closed: boolean) => void = () => {}, force = true) => {
   if (!pageIsOpen(page)) { done(true); return; }
   page.closing = true;
-  const notification = result && typeof result === 'object' ? result : completionFor(page, typeof result === 'string' ? result : '', result === false ? 'cancelled' : 'completed', page.outputs);
+  let notification = result && typeof result === 'object' ? result : completionFor(page, typeof result === 'string' ? result : '', result === false ? 'cancelled' : 'completed', page.outputs);
   const finish = () => {
-   if (!pageIsOpen(page)) { done(true); return; }
+   if (!pageIsOpen(page) || page.componentClosing) { done(true); return; }
+   page.componentClosing = true;
    trace?.record(activeRunner?.traceStack() ?? [], { kind: 'page', pageId: page.id, pageInstance: page.instance, reason: '页面关闭：' + notification.reason, value: notification.result, available: true });
    for (const child of [...openPages].reverse()) if (child.parent === page) finishPage(child, completionFor(child, '', 'parentClosed'));
+   const beforeCloseOutputs = page.outputs;
+   sequence(behaviorSteps(page, 'hide'), page);
+   if (page === stagePage) {
+    stageFinished ??= notification.result === 'success' || notification.result === 'failure' ? notification.result : 'cancelled';
+    stageObjects?.close();
+   }
+   const changedOutputs = Object.fromEntries(Object.entries(page.outputs).filter(([key, value]) => value !== beforeCloseOutputs[key]));
+   notification = completionFor(page, notification.result, notification.reason, { ...notification.outputs, ...changedOutputs });
+   componentRuntime = closeComponentRuntimePage(componentRuntime, page.id, page.instance);
    if (page === root) rootOpen = false; else openPages.splice(openPages.indexOf(page), 1);
    pageAudio.close(page.instance, elapsed);
    page.focused = false; page.closeRequest = undefined;
@@ -1321,7 +1438,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
     if (resume && confirmHost(page)) {
      resumes.push(() => { try { resume(notification); } finally { restoreOwner(); } });
     } else {
-     if (resume) resumes.push(() => resume(result));
+     if (resume) resumes.push(() => resume(notification));
      restoreOwner();
     }
    });
@@ -1542,8 +1659,8 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
    runDepth--; flush();
   }
  };
- const run = (graphId: string, eventId?: string, done: () => void = () => {}, eventData?:Record<string,PageValue>, sourcePage?: PreviewPage,
-  { eventTrigger, lifecycle, onStopped, buttonId, sourceId, binding }: { eventTrigger?: string; lifecycle?: PreviewLifecycle; onStopped?: () => void; buttonId?: string; sourceId?: string; binding?: { id: string; hostId: string; inputs: Record<string, VariableValue> } } = {}) => {
+ const run = (graphId: string, eventId?: string, done: () => void = () => {}, eventData?:Record<string,ComponentValue>, sourcePage?: PreviewPage,
+  { eventTrigger, lifecycle, onStopped, buttonId, sourceId, binding, componentContext }: { eventTrigger?: string; lifecycle?: PreviewLifecycle; onStopped?: () => void; buttonId?: string; sourceId?: string; binding?: { id: string; hostId: string; inputs: Record<string, PageValue> }; componentContext?: PreviewComponentContext } = {}) => {
   if (++invocations > uiPreviewTimerLimit) { exhaust('本次预演的事件／任务次数达到上限。', { graphId, nodeId: eventId, pageId: sourcePage?.id, pageInstance: sourcePage?.instance }); return; }
   const graph = projectGraphs(project).find(g => g.id === graphId); if (!graph) { incomplete('事件要调用的蓝图已不存在。', { graphId, pageId: sourcePage?.id, pageInstance: sourcePage?.instance, componentId: triggerComponent }); if (onStopped) onStopped(); else done(); return; }
   const event = eventId ? graph.nodes.find(node => node.id === eventId) : undefined;
@@ -1574,7 +1691,8 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
    const sampled = event ? { ...graph, nodes: [{ ...event, type: 'event' as const }, ...graph.nodes.filter(node => node.id !== event.id)] } : graph;
   running.add(label);
   const runner: Runner = { ...previewActionRunner(event ? withProjectGraphs({ ...project }, projectGraphs(project).map(g => g.id === graphId ? sampled : g)) : project, [{ kind: 'blueprint', blueprintId: graphId, inputs: binding?.inputs }], context,undefined,eventData&&eventId?{graphId,nodeId:eventId,...eventData}:undefined,undefined,location), label, eventKey, buttonId, componentInstance: binding && JSON.stringify([binding.hostId, binding.id]), done: () => { if ((lifecycle || binding) && runner.failed()) { const stopped = runner.onStopped; runner.onStopped = undefined; stopped?.(); } else done(); }, owner, lifecycle, onStopped };
-  runner.lease = lease; runners.add(runner); drive(runner);
+  runner.componentContext = componentContext;
+  runner.lease = componentContext ? () => lease?.() !== false && componentRuntimeLeaseAlive(componentRuntime, componentContext.lease) : lease; runners.add(runner); drive(runner);
  };
  const dispatchLifecycle = (page: PreviewPage, phase: UiPageLifecyclePhase, completion: UiPageCompletion | undefined, done: (ok: boolean) => void = () => {}, requestId?: number) => {
   const handlers = uiPageLifecycleHandlers(project, page.id, phase);
@@ -1610,15 +1728,27 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   };
   next();
  };
- const sequence = (steps: ((next: () => void) => void)[], owner?: PreviewPage, alive?: () => boolean) => {
+ const sequence = (steps: ((next: () => void) => void)[], owner?: PreviewPage, alive?: () => boolean, settled?: () => void) => {
   let index = 0;
-  const next = () => { if(exhausted || index >= steps.length || owner && !pageIsOpen(owner) || alive?.() === false)return; runDepth++; try { steps[index++](next); } finally { runDepth--; flush(); } };
+  let finished = false;
+  const next = () => { if (finished) return; if(exhausted || index >= steps.length || owner && !pageIsOpen(owner) || alive?.() === false) { finished = true; settled?.(); return; } runDepth++; try { steps[index++](next); } finally { runDepth--; flush(); } };
   next();
  };
  const behaviorPages = new WeakMap<PreviewPage, ReturnType<typeof uiBehaviorPageDispatch>>();
  const behaviorDispatch = (page: PreviewPage) => {
   let dispatch = behaviorPages.get(page);
-  if (!dispatch) { dispatch = uiBehaviorPageDispatch(project, page.components); behaviorPages.set(page, dispatch); }
+  if (!dispatch) {
+   dispatch = uiBehaviorPageDispatch(project, page.components);
+   if (page === stagePage && stageObjects) {
+    for (const { hostId, behavior, graph, event } of stageObjects.bindings) {
+     const source: UiComponent = { id: hostId, page: 'custom', kind: 'panel', objectRoot: true, x: 0, y: 0, width: 0, height: 0, text: '', style: {} };
+     const binding = { host: source, source, graph, behavior: { ...behavior, event: event.event }, eventId: event.id, entryNodeId: event.entryNodeId, scriptFunction: event.scriptFunction, intervalSeconds: event.intervalSeconds, message: event.message };
+     const key = uiBehaviorDispatchKey(event.event, hostId);
+     dispatch.entries.set(key, [...(dispatch.entries.get(key) ?? []), binding]);
+    }
+   }
+   behaviorPages.set(page, dispatch);
+  }
   return dispatch;
  };
  const checkComponents = (page: PreviewPage) => {
@@ -1642,8 +1772,43 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   }
  };
  const behaviorPrograms = new Map<string, ReturnType<typeof compileBehaviorScript>>();
- const behaviorSteps = (page: PreviewPage, event: UiScriptBehavior['event'], sourceId?: string, payload: Record<string, VariableValue> = {}): ((next: () => void) => void)[] => {
-  const attached = behaviorDispatch(page).entries.get(uiBehaviorDispatchKey(event, sourceId));
+ type ComponentBinding = ReturnType<typeof uiBehaviorPageDispatch>['entries'] extends Map<string, infer Bindings> ? Bindings extends (infer Binding)[] ? Binding : never : never;
+ const componentIdentity = (page: PreviewPage, hostId: string, mountId: string): ComponentRuntimeIdentity => ({ pageId: page.id, pageToken: page.instance, hostId, mountId });
+ const mountPageComponents = (page: PreviewPage) => {
+  for (const entries of behaviorDispatch(page).entries.values()) for (const { host, behavior, graph } of entries) {
+   const definition = componentDefinitionV2(graph); if (!definition) continue;
+   const timers = Object.fromEntries((definition.events ?? []).filter(event => event.event === 'timer').map(event => [event.id, event.intervalSeconds!]));
+   componentRuntime = mountComponentRuntime(componentRuntime, componentIdentity(page, host.id, behavior.id), graph.id, componentInitialState(graph), timers, componentActive(page, host.id));
+  }
+ };
+ let componentMessagesRunning = false;
+ const drainComponentMessages = () => {
+  if (componentMessagesRunning || !componentRuntime.messages.length) return;
+  componentMessagesRunning = true;
+  let count = 0;
+  const next = () => {
+   if (!componentRuntime.messages.length) { componentMessagesRunning = false; return; }
+   if (++count > 256) { componentRuntime = { ...componentRuntime, messages: [] }; componentMessagesRunning = false; incomplete('组件消息连锁超过 256 条，已停止。'); return; }
+   const shifted = shiftComponentRuntimeMessage(componentRuntime); componentRuntime = shifted.snapshot;
+   const message = shifted.message!;
+   const page = [root, ...openPages].find(page => page.id === message.pageId && page.instance === message.pageToken && pageIsOpen(page));
+   if (!page) { next(); return; }
+   const payload = { ...(message.payload === null ? {} : { message: message.payload as ComponentValue, value: message.payload as ComponentValue }), messageName: message.name, sender: message.sender?.hostId ?? '' };
+   const steps = behaviorSteps(page, 'message', undefined, payload, binding => binding.message === message.name);
+   sequence([...steps, ...pageComponentMessageSteps(page, message.name, payload)], page, undefined, next);
+  };
+  next();
+ };
+ const pageComponentMessageSteps = (page: PreviewPage, name: string, payload: Record<string, ComponentValue>) => {
+  const steps: ((next: () => void) => void)[] = [];
+  for (const graph of projectGraphs(project)) if (uiGraphOnPage(project, graph, page.id)) for (const node of graph.nodes) {
+   if (String(node.type) === 'eventComponentMessage' && node.properties.message === name && node.properties.pageId === page.id && uiEventInActiveInstance(project, node)) steps.push(next => run(graph.id, node.id, next, payload, page, { eventTrigger: '收到组件消息：' + name, onStopped: next }));
+  }
+  return steps;
+ };
+ const behaviorSteps = (page: PreviewPage, event: UiScriptBehavior['event'], sourceId?: string, payload: Record<string, ComponentValue> = {}, filter?: (binding: ComponentBinding) => boolean): ((next: () => void) => void)[] => {
+  const selected = behaviorDispatch(page).entries.get(uiBehaviorDispatchKey(event, sourceId))?.filter(binding => !filter || filter(binding));
+  const attached = event === 'show' && page === stagePage ? [...(selected?.filter(binding => binding.host.id.startsWith('stage:')) ?? []), ...(selected?.filter(binding => !binding.host.id.startsWith('stage:')) ?? [])] : selected;
   if (!attached?.length) return [];
   return [done => {
    let index = 0, scriptBudget = 100000;
@@ -1654,31 +1819,52 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
      const { host, graph, behavior } = entry;
      if (behavior.enabled === false || !componentActive(page, host.id) || !componentActive(page, entry.source.id)) continue;
      const location = { graphId: graph.id, componentId: host.id, pageId: page.id, pageInstance: page.instance };
+     const previousReadingPage = readingPage, previousDirectComponent = directComponent; readingPage = page;
      try {
-      const inputs = uiScriptArguments(graph, behavior, host.id, payload, id => context.variables[id]);
+      const definition = componentDefinitionV2(graph);
+      if (event === 'message' && definition && !definition.capabilities?.receives?.includes(entry.message ?? '')) throw new Error('组件未声明收到消息的能力。');
+      const eventPayload = { ...payload, self: host.id, source: entry.source.id };
+      const inputs = definition ? uiComponentArguments(graph, behavior, host.id, eventPayload, { parameter: id => context.variables[id], pageInput: (pageId, parameterId) => pageId === page.id ? page.inputs[parameterId] : undefined }) : uiScriptArguments(graph, behavior, host.id, payload as Record<string, VariableValue>, id => context.variables[id]);
+      const problem = definition && (componentInputsProblem(graph, inputs) ?? componentInputReferencesProblem(project, graph, inputs, page.components, host)); if (problem) throw new Error(problem);
+      const lease = definition ? componentRuntimeLease(componentRuntime, componentIdentity(page, host.id, behavior.id)) : undefined;
+      if (definition && !lease) continue;
+      const componentContext = lease ? { lease, graphId: graph.id, inputs, payload: eventPayload } : undefined;
       if (!graph.script) {
        let synchronous = true, completed = false;
        const resume = () => { if (synchronous) completed = true; else advance(); };
-       run(graph.id, undefined, resume, undefined, page, { binding: { id: behavior.id, hostId: host.id, inputs }, sourceId: entry.source.id, onStopped: resume, eventTrigger: uiScriptEventNames[event] + ' · ' + (behavior.name ?? graph.name) });
+       const safeInputs = Object.fromEntries(Object.entries(inputs).filter(([, value]) => !Array.isArray(value))) as Record<string, PageValue>;
+       run(graph.id, entry.entryNodeId, resume, payload, page, { binding: { id: behavior.id, hostId: host.id, inputs: safeInputs }, componentContext, sourceId: entry.source.id, onStopped: resume, eventTrigger: uiScriptEventNames[event] + ' · ' + (behavior.name ?? graph.name) });
        synchronous = false;
        if (!completed) return;
       } else {
        const target = (id: string) => pageIsOpen(page) && page.components.some(item => item.id === id && !uiRepeatRow(page.components, item));
-       let program = behaviorPrograms.get(graph.id);
-       if (!program) { program = compileBehaviorScript(graph.script.source); behaviorPrograms.set(graph.id, program); }
-       const result = evaluateBehaviorScript(program, inputs, { instance: [page.id, page.instance, host.id, behavior.id].join(':'), step: () => --scriptBudget >= 0 && pageIsOpen(page), get: (id, property) => target(id) ? get(id, property) : undefined });
+       const programKey = graph.id + ':' + (entry.scriptFunction ?? '');
+       let program = behaviorPrograms.get(programKey);
+       if (!program) { program = compileBehaviorScript(graph.script.source, { version: graph.script.version, functionName: entry.scriptFunction }); behaviorPrograms.set(programKey, program); }
+       if (program.version === 2 && componentContext) {
+        directComponent = { context: componentContext, owner: page };
+        const result = evaluateBehaviorScriptTransaction(program, inputs as Record<string, ScriptValue>, { capabilities: componentScriptCapabilities(project, graph, inputs), instance: componentRuntimeKey(lease!), step: () => --scriptBudget >= 0 && pageIsOpen(page) && componentRuntimeLeaseAlive(componentRuntime, lease), get: (id, property) => target(id) ? get(id, property) : undefined, getVariable: id => context.variables[id], getState: id => componentRuntime.instances[componentRuntimeKey(lease!)]?.state[id] as ScriptValue | undefined, callBlueprint: context.componentRuntime?.callBlueprint });
+        const prepared = prepareComponentScriptJournal(project, graph, inputs, componentRuntime, lease!, result.journal);
+        const writableVariables = new Set(Object.values(componentScriptCapabilities(project, graph, inputs).variables ?? {}).filter(variable => variable.access === 'readWrite').map(variable => variable.id));
+        if (!setPropertyGroups(prepared.groups, target, prepared.variables, () => { componentRuntime = prepared.snapshot; }, id => writableVariables.has(id))) throw new Error('组件事务的属性或参数不可写，全部写入已取消。');
+        trace?.record([], { kind: 'return', ...location, reason: '脚本实现完成', value: typeof result.value === 'object' ? JSON.stringify(result.value) : result.value });
+        continue;
+       }
+       const result = evaluateBehaviorScript(program, inputs as Record<string, VariableValue>, { instance: [page.id, page.instance, host.id, behavior.id].join(':'), step: () => --scriptBudget >= 0 && pageIsOpen(page), get: (id, property) => target(id) ? get(id, property) : undefined });
        if (behavior.definition) {
         const publicTargets = new Set(program.inputs.filter(input => input.type === 'component').map(input => String(inputs[input.id])));
         const groups = uiScriptComponentWriteGroups(result.writes, publicTargets);
         if (!setPropertyGroups(groups, target)) throw new Error('脚本目标不属于当前页面实例，或属性不可写，所有写入已取消。');
        } else {
         const batch = behaviorScriptWriteBatch(result.writes);
-        if (batch && (!target(batch.componentId) || !setProperties(batch.componentId, batch.assignments))) throw new Error('行为目标不属于当前页面实例，或属性不可写，所有写入已取消。');
+        if (batch && (!target(batch.componentId) || !setProperties(batch.componentId, batch.assignments))) throw new Error('脚本函数目标不属于当前页面实例，或属性不可写，所有写入已取消。');
        }
-       trace?.record([], { kind: 'return', ...location, reason: '文本行为完成', value: result.value });
+       trace?.record([], { kind: 'return', ...location, reason: '脚本函数完成', value: result.value });
       }
-     } catch (error) { incomplete(error instanceof Error ? error.message : String(error), location); return; }
+     } catch (error) { incomplete(error instanceof Error ? error.message : String(error), location); if (event !== 'hide') { done(); return; } }
+     finally { readingPage = previousReadingPage; directComponent = previousDirectComponent; }
     }
+    done();
    };
    advance();
   }];
@@ -1692,6 +1878,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   if (page.opening.autoClose > 0) page.autoCloseAt = elapsed + page.opening.autoClose;
   trace?.record(activeRunner?.traceStack() ?? [], { kind: 'page', pageId: page.id, pageInstance: page.instance, reason: '页面显示' });
   checkComponents(page);
+  mountPageComponents(page);
   page.timers = projectGraphs(project).flatMap(graph => graph.nodes.filter(node => node.type === 'eventTimer' && uiGraphOnPage(project,graph,page.id) && node.properties.pageId === page.id && uiEventInActiveInstance(project, node)).flatMap(node => {
    const interval = node.properties.interval ?? 1;
    if (typeof interval !== 'number' || !Number.isFinite(interval) || interval <= 0) { incomplete('定时事件间隔必须是大于零的有限秒数。', { graphId: graph.id, nodeId: node.id, pageId: page.id, pageInstance: page.instance }); return []; }
@@ -1729,6 +1916,8 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   }
  };
  const update = (tickInputs = true) => {
+  syncStageObjects();
+  drainComponentMessages();
   normalizeVoices();syncButtonStates();
   if (!options.timed && tickInputs) for (const page of layers()) for (const timer of page.timers) if (pageIsOpen(page) && !exhausted) run(timer.graphId, timer.nodeId, undefined, undefined, page);
   syncRepeatGalleryDetail();
@@ -1757,7 +1946,9 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
  const pumpTasks = () => {
   for (const task of [...tasks.values()]) if (task.status === 'queued' && (task.due ?? Infinity) <= elapsed + 1e-9 && task.submission) {
    if (task.owner && !pageIsOpen(task.owner) || task.submission.scope === 'call' && !task.submission.call.alive || task.lease?.() === false) { finishTask(task.handle, 'cancelled', 'ownerClosed'); continue; }
-   const runner: Runner = { ...previewActionRunner(project, [{ kind: 'blueprint', blueprintId: task.submission.graphId, inputs: task.submission.inputs }], context, undefined, undefined, undefined, { pageId: task.owner?.id, pageInstance: task.owner?.instance, trigger: '后台任务', parentStack: [] }, { cooperative: true }), owner: task.owner, label: task.handle, taskHandle: task.handle, componentInstance: task.componentInstance, done: () => { finishTask(task.handle, runner.failed() ? 'failed' : 'completed', runner.failureReason() ?? 'completed', runner.outputs(task.graphId!)); } };
+   const runner: Runner = { ...previewActionRunner(project, [{ kind: 'blueprint', blueprintId: task.submission.graphId, inputs: task.submission.inputs }], context, undefined, undefined, undefined, { pageId: task.owner?.id, pageInstance: task.owner?.instance, trigger: '后台任务', parentStack: [] }, { cooperative: true }), owner: task.owner, label: task.handle, taskHandle: task.handle, componentInstance: task.componentInstance, done: () => { task.componentOutputs = runner.componentOutputs(task.graphId!); finishTask(task.handle, runner.failed() ? 'failed' : 'completed', runner.failureReason() ?? 'completed', runner.outputs(task.graphId!)); } };
+   runner.componentContext = task.componentContext;
+   runner.componentCallInputs = task.componentCallInputs && { graphId: task.graphId!, inputs: task.componentCallInputs };
    runner.lease = task.lease; task.runner = runner; task.status = 'running'; runners.add(runner); drive(runner);
   }
   let budget = 64;
@@ -1767,6 +1958,21 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   }
   nextTaskPump = elapsed + .02;
   flush();
+ };
+ const componentPresented = (identity: ComponentRuntimeIdentity) => layers().some(page => page.id === identity.pageId && page.instance === identity.pageToken && pageIsOpen(page) && !page.closing);
+ const advanceComponents = (seconds: number) => {
+  syncStageObjects();
+  const result = advanceComponentRuntimeTimers(componentRuntime, seconds, componentPresented);
+  componentRuntime = result.snapshot;
+  for (const delivery of result.deliveries) {
+   const page = [root, ...openPages].find(page => page.id === delivery.identity.pageId && page.instance === delivery.identity.pageToken && pageIsOpen(page));
+   const lease = componentRuntimeLease(componentRuntime, delivery.identity);
+   if (!page || !lease) continue;
+   const finish = () => { componentRuntime = finishComponentRuntimeTimer(componentRuntime, lease, delivery.eventId); drainComponentMessages(); };
+   const steps = behaviorSteps(page, 'timer', undefined, { count: delivery.count, elapsed: delivery.elapsed }, binding => binding.host.id === delivery.identity.hostId && binding.behavior.id === delivery.identity.mountId && binding.eventId === delivery.eventId);
+   sequence(steps, page, undefined, finish);
+  }
+  drainComponentMessages();
  };
  const advance = (seconds: number) => {
   if (!options.timed || !Number.isFinite(seconds) || seconds < 0) { incomplete('推进时间需要开启按时间预演，且秒数必须为非负有限值。'); return; }
@@ -1778,10 +1984,13 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
    const stageEnd=Math.min(...stageWaits.values());
    const taskAt = nextTaskTime();
    const closeAt = Math.min(...layers().map(page => Math.min(page.autoCloseAt ?? Infinity, page.exit?.at ?? Infinity)));
-   const at=Math.min(next?.next??Infinity,end,stageEnd,taskAt,closeAt);
+   const componentAt = elapsed + nextComponentRuntimeTimer(componentRuntime, componentPresented);
+   const at=Math.min(next?.next??Infinity,end,stageEnd,taskAt,closeAt,componentAt);
    if(at>target+1e-9)break;
    if (fired >= uiPreviewTimerLimit) { exhaust('计时事件或动画完成次数达到本次预演上限。'); return; }
+   const componentDelta = Math.max(0, at - elapsed);
    elapsed=Math.max(elapsed,at);fired++;sampleParameterAnimations();
+   advanceComponents(componentDelta);
    for (const page of [...layers()].reverse()) if (page.exit && page.exit.at <= elapsed + 1e-9) { const { finish } = page.exit; delete page.exit; finish(); }
    for (const page of [...layers()].reverse()) if (page.autoCloseAt !== undefined && page.autoCloseAt <= elapsed + 1e-9) { delete page.autoCloseAt; close(page.id, '完成', 'completed'); }
    for(const [runner,until] of [...stageWaits])if(until<=elapsed+1e-9){stageWaits.delete(runner);drive(runner);}
@@ -1796,7 +2005,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
    applyInputFocus(); syncImageRequests(); syncVideoRequests(); syncSpineRequests();
   }
   if (exhausted) return;
-  elapsed = target; sampleParameterAnimations(); applyInputFocus(); syncImageRequests(); syncVideoRequests(); syncSpineRequests(); if (target >= uiPreviewDurationLimit) exhaust('本次预演达到 60 秒时长上限。');
+  const componentDelta = target - elapsed; elapsed = target; advanceComponents(componentDelta); sampleParameterAnimations(); applyInputFocus(); syncImageRequests(); syncVideoRequests(); syncSpineRequests(); if (target >= uiPreviewDurationLimit) exhaust('本次预演达到 60 秒时长上限。');
  };
  const locate = (componentId: string) => {
   for (const page of [...interactivePages()].reverse()) { const component = page.components.find(c => c.id === componentId); if (component) return { page, component }; }
@@ -1885,6 +2094,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
    else if (component.action && uiActionPages[component.action]) navigate('ui:' + uiActionPages[component.action], component.action === 'save' || component.action === 'load' ? component.action : undefined);
    else if (isConfirmationPage(project, page.id) && (component.action==='confirmYes'||component.action==='confirmNo')) close(page.id, component.action==='confirmYes' ? '确定' : '取消', component.action==='confirmYes' ? 'completed' : 'cancelled', {}, undefined, page);
    else if (component.action === 'return') { if (page.id.startsWith('ui:')) cancel(page); else close(page.id, '', 'completed'); }
+   else if (['minigameSuccess', 'minigameFailure', 'minigameCancel'].includes(component.action ?? '') && page === stagePage) finishStageGame(component.action === 'minigameSuccess' ? 'success' : component.action === 'minigameFailure' ? 'failure' : 'cancel');
    else if (component.action) incomplete('此按钮的系统操作尚不支持页面预演，请在实际游戏中验证：' + component.action, { pageId: page.id, pageInstance: page.instance, componentId: component.id });
    next();
   });
@@ -1914,7 +2124,46 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
    buttonEvent(page,c,'release',()=>{syncButtonStates();if(buttonStates.get(c.id)===state&&state.hover)click(page,c);});
   }
  };
- show(root); update();
+ const syncStageObjects = () => {
+  if (!stageObjects || !stagePage || stageFinished) return;
+  stageObjects.tick();
+  for (const instance of Object.values(componentRuntime.instances)) if (instance.identity.pageId === stagePage.id && instance.identity.pageToken === stagePage.instance && instance.identity.hostId.startsWith('stage:')) {
+   componentRuntime = setComponentRuntimeActive(componentRuntime, instance.identity, stageObjects.active(instance.identity.hostId));
+  }
+ };
+ const finishStageGame = (result: string) => {
+  if (!stagePage || !pageIsOpen(stagePage) || stageFinished) return;
+  if (!['success', 'failure', 'cancel'].includes(result)) throw new Error('小游戏结束结果必须为 success、failure 或 cancel。');
+  finishPage(stagePage, completionFor(stagePage, result, result === 'cancel' ? 'cancelled' : 'completed', stagePage.outputs));
+ };
+ const currentStageHotspots = () => {
+  if (!stageObjects) return [];
+  const presented = layers().map(page => ({ pageId: page.id, instance: page.instance, hidden: false, components: page.components.filter(isUiStageDisplayActive).map(component => ({ component, visible: visible(component, page), geometry: layoutFor(page).get(component.id) })) }));
+  const outlet = uiStagePreviewOutlet(presented), sample = uiStagePlan(stageEvents, elapsed, stageReference).sample;
+  return stageObjects.hotspots(sample.state, { outlet, layers: presented, outletReady: host === 'story', mapStage: host === 'story', shake: sample.shake });
+ };
+ if (stageObjects && stagePage) {
+  const activeStageHost = () => {
+   const instance = directComponent?.context ?? activeRunner?.componentContext;
+   const id = instance?.lease.hostId;
+   const alive = activeRunner?.lease ?? (() => pageIsOpen(stagePage) && !stageFinished);
+   return stageObjects.host(() => id, alive, finishStageGame);
+  };
+  const stageAccess = () => !stageFinished && pageIsOpen(stagePage) && (directComponent?.owner ?? activeRunner?.owner ?? stagePage) === stagePage;
+  context.stageObjects = {
+   get: id => stageAccess() ? activeStageHost().get(id) : undefined, current: () => stageAccess() ? activeStageHost().current() : undefined, read: (id, property) => stageAccess() ? activeStageHost().read(id, property) : undefined,
+   write: (id, property, value) => { if (stageAccess()) activeStageHost().write(id, property, value); }, animate: (id, property, value, duration, easing) => { if (stageAccess()) activeStageHost().animate(id, property, value, duration, easing); },
+   hide: (id, hidden) => { if (stageAccess()) activeStageHost().hide(id, hidden); }, finish: result => { if (stageAccess()) finishStageGame(result); },
+  };
+  context.minigame = { get: (key, fallback) => Object.hasOwn(minigameValues, key) ? minigameValues[key] : fallback, set: (key, value) => {
+   if (stageFinished || !pageIsOpen(stagePage) || !['number', 'string', 'boolean'].includes(typeof value) || typeof value === 'number' && !Number.isFinite(value)) return false;
+   minigameValues[key] = value as VariableValue; return true;
+  } };
+  syncStageObjects();
+ }
+ if (stageGame?.blueprintId && stagePage && pageIsOpen(stagePage)) run(stageGame.blueprintId, undefined, undefined, undefined, stagePage, { eventTrigger: '舞台玩法开始' });
+ if (pageIsOpen(root)) show(root);
+ update();
  let inputCount = 0, imageReportCount = 0;
  for (const event of events) {
   if (event.kind === 'image' || event.kind === 'video' || event.kind === 'spine' ? ++imageReportCount > uiPreviewImageReportLimit : ++inputCount > 256) {
@@ -1924,6 +2173,13 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   triggerComponent = 'componentId' in event ? event.componentId : undefined;
   if (event.kind !== 'advance') trace?.record([], { kind: 'event', pageId: active()?.id, pageInstance: active()?.instance, componentId: triggerComponent, trigger, reason: '预演输入' });
   if (exhausted) break;
+  if (event.kind === 'stageClick') {
+   if (stageObjects && stagePage && pageIsOpen(stagePage) && interactivePages().includes(stagePage) && !stagePage.closing && !detailPage() && currentStageHotspots().some(hotspot => hotspot.id === event.objectId)) {
+    sequence(behaviorSteps(stagePage, 'click', event.objectId, { stageObject: event.objectId }), stagePage);
+    update();
+   }
+   continue;
+  }
   if(event.kind==='historyData'){if(event.nodeId&&!project.nodes.some(n=>n.kind==='passage'&&n.id===event.nodeId))continue;historySource={nodeId:event.nodeId,empty:event.empty};voice={...voice,playback:undefined};continue;}
   if(event.kind==='choiceData'){if(event.nodeId&&!project.nodes.some(node=>node.kind==='choice'&&node.id===event.nodeId))continue;choiceNodeId=event.nodeId;choiceGeneration++;choiceSelection=undefined;continue;}
   if(event.kind==='galleryData'){
@@ -2217,15 +2473,17 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
  const repeatPreview = { choiceNodeId, choiceGeneration, choiceSelection, galleryUnlocks, history: uiHistoryRepeatRecords(project, historySource), choices: choiceSelection ? [] : uiChoicePreviewRecords(project, context.variables, choiceNodeId) };
  const controllerProblems = [...new Set(visibleLayers.map(page => page.id))].flatMap(pageId => pageProjection(pageId).problems.map(problem => ({ ...problem, pageId })));
  const stageOutlet = uiStagePreviewOutlet(rendered);
- const showStorySample = host === 'story' && (stageOutlet || projectedInitial.some(isUiStageDisplayActive) || project.ui.customPages.some(page => page.components.some(isUiStageDisplayActive)) || effectiveUiComponents(project.ui).some(isUiStageDisplayActive));
+ const showStorySample = host === 'story' && (stageGame || stageOutlet || projectedInitial.some(isUiStageDisplayActive) || project.ui.customPages.some(page => page.components.some(isUiStageDisplayActive)) || effectiveUiComponents(project.ui).some(isUiStageDisplayActive));
  const visualEvents = host === 'story' || !stageEvents.length ? stageEvents : stageEvents.filter(event => {
   const page = stageOwners.get(event);
   return stageOutlet ? stageOutlet.instance === page?.instance : !page?.components.some(isUiStageDisplayActive);
  });
  const stage = uiStagePlan(stageEvents, elapsed, showStorySample ? (options.getStoryStage ?? uiStageStorySample)(authoredProject) : undefined, visualEvents.length === stageEvents.length ? stageEvents : visualEvents);
+ if (stageObjects) stage.sample = { ...stage.sample, state: stageObjects.projectStage(stage.sample.state) };
  if (pageAudio.events.length) stage.audio = [...pageAudio.events, ...stage.audio].sort((first, second) => first.at - second.at);
  const stageOutletReady = !!stageOutlet && (host === 'story' || visualEvents.some(({action}) => ['background','show','visual','chapter'].includes(action.kind)));
- return { dialogueAdvanceNotice: current?.dialogueAdvanceNotice, stageOutlet, stageOutletReady,
+ const stageObjectPreview = stageObjects && stageGame && stagePage ? { id: stageGame.id, finished: stageFinished, values: { ...minigameValues }, hotspots: pageIsOpen(stagePage) && interactivePages().includes(stagePage) && !stagePage.closing && !detailPage() ? stageObjects.hotspots(stage.sample.state, { outlet: stageOutlet, layers: rendered, outletReady: stageOutletReady, mapStage: host === 'story', shake: stage.sample.shake }) : [] } : undefined;
+ return { componentRuntime: structuredClone(componentRuntime), stageObjectPreview, dialogueAdvanceNotice: current?.dialogueAdvanceNotice, stageOutlet, stageOutletReady,
   repeatPreview, controllerProblems, storyData: host === 'story' ? storyData : {}, spineProblems: Object.fromEntries(spineProblems), spineRequests: Object.fromEntries([...spineRequests].map(([id, request]) => [id, { ...request }])), videoRequests: Object.fromEntries([...videoRequests].map(([id, request]) => [id, { ...request }])), imageRequests: Object.fromEntries([...imageRequests].map(([id, request]) => [id, { ...request }])), controlValues, controlOptions, focusedComponentId, inputFocusCommand, clickFeedback, tasks: [...tasks.values()].map(({ handle, graphId, status, reason, outputs }) => ({ handle, graphId, status, reason, outputs: { ...outputs } })), taskWaiting: taskWaits.size, trace: trace?.snapshot(), pageResults, stage, stageWaiting:stageWaits.size, historySource, history:historyPreviewView(project,voice,historySource,voiceUnlocks), music, musicUnlocks, musicRoomOpen:visibleLayers.some(p=>p.id==='ui:musicRoom'), voice, voiceUnlocks, muted, transitions, pageId: current?.id ?? root.id, host, returnPageId, gallery: current?.gallery ?? { pages: {} } as GalleryPreviewState, saveMode: current?.saveMode, layers: rendered, keys, cancelPageId: cancelTarget?.id, closed: visibleLayers.length === 0, waitingPages: openPages.filter(p => ['waiting','confirm','menu'].includes(p.mode)).map(p => p.id), characterVolumes: context.characterVolumes, preferences: Object.fromEntries(playerPreferenceKeys.map(key => [key, context.preferences?.[key] ?? preferenceDefaults[key]])), elapsed, fired, exhausted, stopReason, incomplete: context.incomplete, variables: context.variables, components: top?.components.filter(row => top.pageId !== 'ui:main' || !nativeIds.has(row.component.id)) ?? [] };
 }
 

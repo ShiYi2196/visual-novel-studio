@@ -383,7 +383,7 @@ try {
 
   await check('明暗主题与220、360像素属性栏的来源、右键和设置窗口均完整可用', async () => {
     await select('pc_author'); const before = await save(), layouts: unknown[] = [];
-    for (const theme of ['黑白', '亮白']) {
+    for (const theme of ['深色', '浅色']) {
       await page!.getByRole('button', { name: '作品设置', exact: true }).click();
       await page!.getByRole('button', { name: '编辑器外观', exact: true }).click();
       await page!.getByRole('group', { name: '编辑器配色', exact: true }).getByRole('button', { name: new RegExp('^' + theme) }).click();
@@ -394,7 +394,7 @@ try {
         await openSettings('opacity', true); const windowLayout = await assertFits(dialog());
         await expect(dialog().getByLabel('控制方式', { exact: true })).toHaveValue('follow');
         await expect(dialog().getByLabel('来源参数', { exact: true })).toHaveValue('pc_alpha');
-        await screenshot(`02-${theme === '亮白' ? 'light' : 'dark'}-${width}-settings`);
+        await screenshot(`02-${theme === '浅色' ? 'light' : 'dark'}-${width}-settings`);
         await dialog().getByRole('button', { name: '取消', exact: true }).click();
         layouts.push({ theme, width, inspector, windowLayout });
       }

@@ -1,0 +1,94 @@
+.component-v2-definition,
+.component-v2-section,
+.component-v2-instance-events {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+.component-v2-definition header,
+.component-v2-section header,
+.component-v2-inline-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+.component-v2-inline-fields > .field {
+  flex: 1 1 7rem;
+  min-width: 0;
+}
+.component-v2-section fieldset,
+.component-v2-field {
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+}
+.component-v2-field summary,
+.component-v2-section legend {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.component-v2-message-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  min-width: 0;
+}
+.component-v2-message-actions > label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.component-v2-message-actions > button {
+  max-width: 100%;
+}
+.component-v2-definition input,
+.component-v2-definition select,
+.component-v2-definition textarea,
+.component-v2-instance-field input,
+.component-v2-instance-field select,
+.component-v2-instance-events select {
+  min-width: 0;
+  max-width: 100%;
+}
+.component-v2-instance-group {
+  min-width: 0;
+  container-type: inline-size;
+}
+.component-v2-instance-group > strong,
+.component-v2-instance-events > small {
+  overflow-wrap: anywhere;
+}
+.component-v2-instance-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+.component-v2-instance-field {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@container (min-width: 290px) {
+  .component-v2-instance-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .component-v2-instance-grid > * { grid-column: span 6; }
+  .component-v2-instance-grid > [data-field-width='half'] { grid-column: span 3; }
+}
+@container (min-width: 420px) {
+  .component-v2-instance-grid > [data-field-width='third'] { grid-column: span 2; }
+}
+.component-v2-list {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+.component-v2-list-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px;
+  align-items: start;
+  min-width: 0;
+}

@@ -2,16 +2,16 @@ import { compileBehaviorScript, type ScriptExpression, type ScriptStatement } fr
 import type { BlueprintGraph } from './model';
 
 const noTextInputs: ReadonlySet<string> = new Set();
-const textInputs = new WeakMap<NonNullable<BlueprintGraph['script']>, { source: string; inputs: ReadonlySet<string> }>();
+const textInputs = new WeakMap<NonNullable<BlueprintGraph['script']>, { source: string; version: number; inputs: ReadonlySet<string> }>();
 
 export function behaviorScriptTextWriteInputs(graph: BlueprintGraph): ReadonlySet<string> {
   const script = graph.script;
   if (!script || graph.kind !== 'function') return noTextInputs;
   let cached = textInputs.get(script);
-  if (!cached || cached.source !== script.source) {
+  if (!cached || cached.source !== script.source || cached.version !== script.version) {
     let result = noTextInputs;
     try {
-      const program = compileBehaviorScript(script.source);
+      const program = compileBehaviorScript(script.source, { version: Number(script.version) === 2 ? 2 : 1 });
       type Scope = ReadonlyMap<string, readonly string[]>;
       const written = new Set<string>(), uncertain = new Set<string>();
       const origins = (expression: ScriptExpression, scope: Scope): readonly string[] => expression.kind === 'name' ? scope.get(expression.name) ?? []
@@ -36,20 +36,26 @@ export function behaviorScriptTextWriteInputs(graph: BlueprintGraph): ReadonlySe
             visit(statement.condition, scope);
             const yesReturns = walk(statement.yes, scope), noReturns = walk(statement.no, scope);
             if (yesReturns && noReturns) return true;
+          } else if (statement.kind === 'for') {
+            visit(statement.initial, scope); visit(statement.condition, scope); visit(statement.update.expression, scope); walk(statement.body, scope);
           } else {
             if (statement.expression) visit(statement.expression, scope);
             if (statement.kind === 'return') return true;
-            if (statement.kind === 'const') scope.set(statement.name, origins(statement.expression, scope));
+            if (statement.kind === 'const' || statement.kind === 'let' || statement.kind === 'assign') {
+              const next = origins(statement.expression, scope);
+              if (statement.kind !== 'const') for (const id of [...next, ...(scope.get(statement.name) ?? [])]) uncertain.add(id);
+              scope.set(statement.name, next);
+            }
           }
         }
         return false;
       };
-      walk(program.body, new Map(program.inputs.filter(input => input.type === 'component').map(input => [input.id, [input.id]])));
+      for (const entry of Object.values(program.functions ?? { [program.name]: program })) walk(entry.body, new Map(entry.inputs.filter(input => input.type === 'component').map(input => [input.id, [input.id]])));
       result = new Set([...written].filter(input => !uncertain.has(input)));
     } catch {
       result = noTextInputs;
     }
-    cached = { source: script.source, inputs: result };
+    cached = { source: script.source, version: script.version, inputs: result };
     textInputs.set(script, cached);
   }
   const { inputs } = cached;

@@ -5,6 +5,7 @@ import { blueprintCardSummary } from '../src/core/blueprint-card-summary';
 import { setBlueprintTransformField } from '../src/core/blueprint-ui-transform';
 import { blueprintCatalog, blueprintNodeDefaults, blueprintPin, createBlueprintGraph, synchronizeBlueprintNodeValuePins } from '../src/core/blueprint';
 import { createProject, type BlueprintNode, type UiComponent, type VariableValue } from '../src/core/model';
+import { createVisualObject } from '../src/core/visual-object';
 
 function fixture() {
   const project = createProject('紧凑卡片');
@@ -222,6 +223,88 @@ test('unknown nodes and broken source pins give problems while route-only nodes 
     const summary = f.summary(f.add(type));
     assert.notEqual(summary, '节点摘要尚未支持此配置，请查看节点参数', type + ' has an explicit display or omission policy');
   }
+});
+
+test('component blueprint summaries name state, variable, message and linked event data', () => {
+  const f = fixture();
+  f.graph.componentDefinition = {
+    version: 2,
+    fields: { scoreRef: { type: 'variable', variableType: 'number', access: 'readWrite' } },
+    events: [],
+    state: [{ id: 'lives', name: '剩余次数', type: 'number', initial: 3 }],
+    messages: [{ name: 'advance', payloadType: 'number' }],
+    capabilities: { variables: [{ fieldId: 'scoreRef', access: 'readWrite' }], emits: ['advance'] },
+  };
+  f.graph.exposedInputs = [blueprintPin('scoreRef', '得分变量', 'input', 'string', 'score')];
+  const sync = (node: BlueprintNode) => synchronizeBlueprintNodeValuePins(f.project, f.graph, node);
+  const readState = f.add('getComponentState', { stateId: 'lives' }); sync(readState);
+  assert.equal(f.summary(readState), '实例状态 · 剩余次数');
+  const writeState = f.add('setComponentState', { stateId: 'lives' }); sync(writeState);
+  f.connect(readState, writeState, 'value');
+  assert.equal(f.summary(writeState), '实例状态 · 剩余次数 · 写入 来自：实例状态 · 剩余次数');
+
+  const eventValue = f.add('getComponentEventValue', { key: 'count' }); sync(eventValue);
+  const countWrite = f.add('setComponentState', { stateId: 'lives' }); sync(countWrite);
+  f.connect(eventValue, countWrite, 'value');
+  assert.equal(f.summary(countWrite), '实例状态 · 剩余次数 · 写入 来自：组件事件数据 · 累计次数');
+  f.graph.links.find(link => link.toNodeId === countWrite.id)!.fromPinId = 'deleted_pin';
+  assert.match(f.summary(countWrite)!, /来源连接点已失效/);
+
+  const readVariable = f.add('getComponentVariable', { fieldId: 'scoreRef' }); sync(readVariable);
+  assert.equal(f.summary(readVariable), '读取作品变量 · 得分变量');
+  const writeVariable = f.add('setComponentVariable', { fieldId: 'scoreRef', value: 12 }); sync(writeVariable);
+  assert.equal(f.summary(writeVariable), '写入作品变量 · 得分变量 · 新值 12');
+  const send = f.add('sendComponentMessage', { message: 'advance', value: 4 }); sync(send);
+  assert.equal(f.summary(send), '发送消息 · advance · 消息内容 4');
+
+  const pageGraph = createBlueprintGraph('ui', '消息页面事件');
+  pageGraph.id = 'page_events'; pageGraph.uiPageId = 'page'; f.project.blueprints.push(pageGraph);
+  const receive = blueprintNodeDefaults('eventComponentMessage');
+  Object.assign(receive.properties, { pageId: 'page', message: 'advance' });
+  pageGraph.nodes.push(receive); synchronizeBlueprintNodeValuePins(f.project, pageGraph, receive);
+  assert.equal(blueprintCardSummary(f.project, pageGraph, receive), '主页面 · 订阅消息 · advance · 提供消息内容');
+  const receivedMath = blueprintNodeDefaults('math'); pageGraph.nodes.push(receivedMath);
+  pageGraph.links.push({ id: 'message_value', fromNodeId: receive.id, fromPinId: 'value', toNodeId: receivedMath.id, toPinId: 'a' });
+  assert.match(blueprintCardSummary(f.project, pageGraph, receivedMath)!, /来自：页面消息 · advance · 消息内容/);
+
+  const missingState = f.add('getComponentState', { stateId: 'deleted_state' }); sync(missingState);
+  assert.equal(f.summary(missingState), '请选择已声明的实例状态。');
+  const missingMessage = f.add('sendComponentMessage', { message: 'deleted_message' }); sync(missingMessage);
+  assert.equal(f.summary(missingMessage), '请选择有发送能力的已声明消息。');
+});
+
+test('stage object summaries resolve scoped targets and describe operations and sources', () => {
+  const f = fixture(); f.graph.kind = 'minigame';
+  const visual = createVisualObject('solid'); visual.instanceId = 'lantern'; visual.name = '岸边灯塔';
+  const passage = f.project.nodes.find(node => node.kind === 'passage');
+  assert.ok(passage?.kind === 'passage'); passage.lines[0].actions.push(visual);
+  f.project.minigames.push({ id: 'game', name: '试玩', mode: 'blueprint', blueprintId: f.graph.id, uiPageId: 'page', stageObjects: [{ target: { kind: 'visual', instanceId: 'lantern' }, components: [] }] });
+
+  const target = f.add('getStageObject', { stageObjectId: 'stage:visual:lantern' });
+  assert.equal(f.summary(target), '岸边灯塔');
+  const read = f.add('getStageObjectProperty', { property: 'x' });
+  f.connect(target, read, 'object', 'object');
+  assert.equal(f.summary(read), '舞台对象 · 岸边灯塔 · 读取 横向位置');
+  const downstream = f.add('math', { operation: 'add', a: 90, b: 1 });
+  f.connect(read, downstream, 'a');
+  assert.match(f.summary(downstream)!, /来自：舞台对象属性 · 舞台对象 · 岸边灯塔 · 横向位置/);
+  const write = f.add('setStageObjectProperty', { property: 'opacity', value: .65 });
+  f.connect(target, write, 'object', 'object');
+  assert.equal(f.summary(write), '舞台对象 · 岸边灯塔 · 设置 不透明度 · 目标值 0.65');
+  const animate = f.add('animateStageObject', { property: 'x', value: .5, duration: .4, easing: 'easeOut' });
+  f.connect(target, animate, 'object', 'object');
+  assert.equal(f.summary(animate), '舞台对象 · 岸边灯塔 · 动画 横向位置 至 0.5 · 时长 0.4 秒 · 缓出');
+  const hide = f.add('hideStageObject'); f.connect(target, hide, 'object', 'object');
+  assert.equal(f.summary(hide), '舞台对象 · 岸边灯塔 · 隐藏对象');
+  const cyclic = f.add('getStageObjectProperty', { property: 'x' });
+  f.connect(cyclic, cyclic, 'object');
+  assert.match(f.summary(cyclic)!, /循环来源/);
+  assert.equal(f.summary(f.add('getCurrentStageObject')), '触发此组件事件的舞台对象');
+
+  target.properties.stageObjectId = 'stage:visual:deleted';
+  assert.equal(f.summary(target), '舞台对象引用已失效');
+  read.properties.property = 'future_property';
+  assert.equal(f.summary(read), '舞台对象属性无效');
 });
 
 test('summary generation preserves every input, link, malformed definition and project resource', () => {

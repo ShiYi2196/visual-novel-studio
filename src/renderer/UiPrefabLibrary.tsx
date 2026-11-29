@@ -26,7 +26,7 @@ export function UiPrefabLibrary({ project, pageId, selectedIds, commit, onSelect
   const page = uiPageSchema.safeParse(pageId.startsWith('ui:') ? pageId.slice(3) : 'custom');
   const incompatiblePage = prefab && page.success ? uiControllerPrefabPageProblem(prefab, page.data, { project, pageId }) : undefined;
   useEffect(() => { const previous = document.activeElement as HTMLElement | null; dialog.current?.showModal(); return () => { dialog.current?.close(); previous?.focus(); }; }, []);
-  useEffect(() => { setBindings({}); setError(''); setNotice(''); }, [selected]);
+  useEffect(() => { setBindings({}); setError(''); }, [selected]);
   const perform = (action: () => void) => { try { setError(''); setNotice(''); action(); } catch (error) { setError(error instanceof Error ? error.message : String(error)); } };
   const create = (logicOnly = false) => perform(() => {
     let id = '';
@@ -43,7 +43,7 @@ export function UiPrefabLibrary({ project, pageId, selectedIds, commit, onSelect
   });
   return createPortal(<dialog ref={dialog} className="dialog ui-prefab-library" aria-label="预制体库" onCancel={event => { event.preventDefault(); onClose(); }} onKeyDown={event => event.stopPropagation()} onPointerDown={event => event.stopPropagation()}>
     <header><Box size={19} /><h2>预制体库</h2><button type="button" className="icon-button" aria-label="关闭预制体库" onClick={onClose}><X size={18} /></button></header>
-    <div className="ui-prefab-library-body"><nav aria-label="预制体列表">{prefabs.map(item => <button type="button" key={item.id} aria-pressed={item.id === selected} data-prefab-id={item.id} onClick={() => setSelected(item.id)}><Box size={16} /><span>{item.name}<small>{item.components.length} 个对象 · 修订 {item.revision}</small></span></button>)}{!prefabs.length && <p>将一个控件和子对象保存为预制体，就能多次使用并分享。</p>}</nav>
+    <div className="ui-prefab-library-body"><nav aria-label="预制体列表">{prefabs.map(item => <button type="button" key={item.id} aria-pressed={item.id === selected} data-prefab-id={item.id} onClick={() => { setSelected(item.id); setNotice(''); }}><Box size={16} /><span>{item.name}<small>{item.components.length} 个对象 · 修订 {item.revision}</small></span></button>)}{!prefabs.length && <p>将一个控件和子对象保存为预制体，就能多次使用并分享。</p>}</nav>
       <section>{prefab ? <><h3>{prefab.name}</h3>{prefab.controllerOnly ? <p>控制器逻辑 · {prefab.components[0]?.controller?.openSlots?.length ?? 0} 个未接槽位。不包含原有目标或外观；放入后在页面控制器中连接当前页的对象或组件。</p>
         : <p>{prefab.components.length} 个对象、{prefab.graphs.length} 张行为蓝图、{prefab.animations.length} 段动画。</p>}<p>已有 {uiPrefabUses(project, prefab.id).length} 个实例。修改实例后可写回来源，再让其他实例检查更新。</p>
         <UiPrefabBindings project={project} prefab={prefab} value={bindings} onChange={setBindings} disabled={disabled} />

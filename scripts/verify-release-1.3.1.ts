@@ -104,7 +104,7 @@ evidence.nativeDesktop=path.join(root,'artifacts/native-desktop-1.3.1.json');
 const files=[];
 for(const file of [installation.installer,portable.zip,...android.files.map((item:any)=>item.file)]) files.push({file,bytes:(await fs.stat(file)).size,sha256:await digest(file)});
 const report={status:'passed_with_limits',version,generatedAt:new Date().toISOString(),binaries,codeFiles,contentFiles,evidence,files,
-  checks:['安装器实际安装，安装文件与打包目录一致；便携包移位、重启与独立游戏三个结局通过。','最终安装版的亮白等主题、资源浏览器和5000句章节编辑、保存、重开通过。AI文件引用、导入撤销、一键配置和Windows/Android导出沿用相同代码的实测证据，见styleOnlyRebuild。','流程图取消已读标记，未见节点锁定；标题使用游戏内附燕书体，长标题适配；悬停与双向滚动实测通过。','APK签名、中文资源加载、标题动画、触控分支与存读档通过。','发行代码和资源与当前构建一致，用户工程与旧发行文件哈希保持不变。'],
+  checks:['安装器实际安装，安装文件与打包目录一致；便携包移位、重启与独立游戏三个结局通过。','最终安装版的编辑器配色、资源浏览器和5000句章节编辑、保存、重开通过。AI文件引用、导入撤销、一键配置和Windows/Android导出沿用相同代码的实测证据，见styleOnlyRebuild。','流程图取消已读标记，未见节点锁定；标题使用游戏内附燕书体，长标题适配；悬停与双向滚动实测通过。','APK签名、中文资源加载、标题动画、触控分支与存读档通过。','发行代码和资源与当前构建一致，用户工程与旧发行文件哈希保持不变。'],
   limits:['原游戏和独立游戏的Windows桌面捕获接口持续超时；本轮未完成该接口的外部键鼠及原游戏窗口目视核对。样式比对使用原游戏提取的界面数据、图片与字体；导出游戏使用引擎截图及Android截图验收。','Android实测设备为AEHD加速的Android35 x86_64模拟器；未做物理ARM设备实测或音频试听。内置读档确认提示仍为英文。','AI附件验收使用本机模拟服务；图片、音频仅引用名称与路径，不做视觉或语音识别；本轮未重复付费生成。','原游戏流程标题是预制图片，编辑器使用原游戏内附字体呈现可编辑名称；粒子随机细节不保证逐帧相同。','Windows安装器未进行代码签名。']};
 await fs.writeFile(path.join(release,'verification-1.3.1.json'),JSON.stringify(report,null,2)+'\n');
 await fs.writeFile(path.join(release,'SHA256SUMS-1.3.1.txt'),files.map(item=>item.sha256+'  '+item.file.replaceAll('\\','/')).join('\n')+'\n');

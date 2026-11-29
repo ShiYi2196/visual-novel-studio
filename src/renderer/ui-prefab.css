@@ -1,4 +1,4 @@
-.ui-prefab-library { width: min(900px, 92vw); max-height: 88vh; padding: 0; }
+.dialog.ui-prefab-library { width: min(900px, 92vw); max-height: 88vh; padding: 0; }
 .ui-prefab-library > header { display: flex; align-items: center; gap: 10px; padding: 16px 20px; border-bottom: 1px solid var(--border); }
 .ui-prefab-library h2 { margin: 0; flex: 1; font-size: 17px; }
 .ui-prefab-library-body { display: grid; grid-template-columns: 230px minmax(0, 1fr); min-height: 280px; max-height: 55vh; }

@@ -26,7 +26,7 @@ const artifactRoot = path.resolve(process.env.VNS_ARTIFACT_ROOT ?? 'artifacts/ev
 const output = path.join(artifactRoot, 'member-authoring-' + new Date().toISOString().replaceAll(':', '-') + '-' + randomUUID().slice(0, 8));
 const projectFile = path.join(output, 'fixture/project.vns.json'), profile = path.join(output, 'profile');
 const hash = (value: Buffer) => createHash('sha256').update(value).digest('hex');
-const typeNames: Record<Exclude<BlueprintDataType, 'exec'>, string> = { boolean: '开关', number: '数值', string: '文字', asset: '素材引用', scene: '场景引用', character: '角色引用', ui: '页面引用', component: '控件引用', uiTransform: '界面变换', any: '任意值' };
+const typeNames: Record<Exclude<BlueprintDataType, 'exec'>, string> = { boolean: '开关', number: '数值', string: '文字', asset: '素材引用', scene: '场景引用', character: '角色引用', ui: '页面引用', component: '控件引用', uiTransform: '界面变换', list: '列表', stageObject: '舞台对象引用', any: '任意值' };
 
 function fixture() {
   const project = createProject('蓝图成员创建与整行拖放验收'); project.id = 'blueprint_member_authoring_acceptance';
@@ -60,8 +60,8 @@ const variablePanel = () => properties().getByRole('region', { name: '蓝图变�
 const inputPanel = () => properties().getByRole('region', { name: '输入参数', exact: true });
 const outputPanel = () => properties().getByRole('region', { name: '输出结果', exact: true });
 const pageDock = () => page!.getByLabel('界面事件图工作区', { exact: true });
-const pageSidebar = () => pageDock().getByRole('complementary', { name: '我的界面与详情', exact: true });
-const pageDirectory = () => pageDock().getByRole('region', { name: '我的界面目录', exact: true });
+const pageSidebar = () => pageDock().locator('.ui-event-details:visible');
+const pageDirectory = () => pageDock().locator('.ui-event-directory:visible');
 // Activity retains previously visited editors. Only the current detail is actionable.
 const pageDetails = () => pageDock().locator('.ui-event-detail-host > .ui-event-detail:visible');
 const pageGraphInputs = () => pageDetails().getByRole('region', { name: '调用输入', exact: true });
@@ -121,41 +121,40 @@ async function saveUi() {
 async function openGraph(id = 'member_graph') {
   await page!.locator('[data-workspace-tab="blueprint"]').click(); await page!.getByLabel('蓝图资源', { exact: true }).selectOption('graph:' + id);
   await expect(properties()).toBeVisible(); await fitBlueprintCanvas(page!); await settle();
-  await assertInspectorLeft('普通蓝图-' + id);
+  await assertInspectorRight('普通蓝图-' + id);
 }
 async function openTab(name: '节点参数' | '变量' | '输入与输出') { await properties().locator('.blueprint-property-tabs').getByRole('button', { name, exact: true }).click(); }
 async function openPageGraph() {
   await page!.locator('[data-workspace-tab="ui"]').click(); await page!.getByLabel('界面编辑模式', { exact: true }).getByRole('button', { name: '事件图', exact: true }).click();
   await page!.getByLabel('事件图页面', { exact: true }).selectOption('member_page'); await page!.getByLabel('当前页面事件图', { exact: true }).selectOption('member_page_graph');
   await fitBlueprintCanvas(page!); await settle(); await pageDirectory().getByRole('button', { name: '本图设置', exact: true }).click();
-  await assertPageInspectorLeft('页面事件图-member_page_graph');
+  await assertPageInspectorRight('页面事件图-member_page_graph');
 }
-async function assertInspectorLeft(description: string) {
+async function assertInspectorRight(description: string) {
   await expect(properties()).toBeVisible(); await expect(properties().locator('.blueprint-property-tabs > button')).toHaveText(['节点参数', '输入与输出', '变量']);
   const inspector = await properties().boundingBox(), canvas = await page!.locator('.flow-container').boundingBox(); assert.ok(inspector); assert.ok(canvas);
-  assert.ok(inspector.width > 0 && inspector.x + inspector.width <= canvas.x + 2, description + ': blueprint inspector must be on the left of the canvas.');
+  assert.ok(inspector.width > 0 && canvas.x + canvas.width <= inspector.x + 2, description + ': blueprint inspector must be on the right of the canvas.');
   assert.ok(inspector.y < canvas.y + canvas.height && inspector.y + inspector.height > canvas.y, description + ': inspector and canvas must share the workspace height.');
-  (evidence.inspectorLayouts as unknown[]).push({ description, inspector, canvas, leftOfCanvas: true });
+  (evidence.inspectorLayouts as unknown[]).push({ description, inspector, canvas, rightOfCanvas: true });
 }
-async function assertPageInspectorLeft(description: string) {
-  await expect(pageSidebar()).toBeVisible(); await expect(pageDock().locator('.ui-event-sidebar')).toHaveCount(1);
+async function assertPageInspectorRight(description: string) {
+  await expect(pageSidebar()).toBeVisible(); await expect(pageDock().locator('.ui-event-sidebar')).toHaveCount(2);
   await expect(pageDetails()).toHaveCount(1); await expect(pageDock().locator('.blueprint-property-tabs')).toHaveCount(0);
   await expect(pageDock().locator('[data-dock-slot="right"]')).toHaveCount(0);
   const inspector = await pageSidebar().boundingBox(), canvas = await page!.locator('.flow-container').boundingBox(); assert.ok(inspector); assert.ok(canvas);
-  const directory = await pageDirectory().boundingBox(), details = await pageDock().getByRole('region', { name: '详情', exact: true }).boundingBox(); assert.ok(directory); assert.ok(details);
-  assert.ok(inspector.width > 0 && inspector.x + inspector.width <= canvas.x + 2, description + ': the single event sidebar must remain left of the canvas.');
-  assert.ok(inspector.y < canvas.y + canvas.height && inspector.y + inspector.height > canvas.y, description + ': sidebar and canvas share the workspace height.');
-  assert.ok(directory.y + directory.height <= details.y + 2, description + ': member directory is above the unique detail editor.');
-  assert.ok(directory.x + directory.width <= canvas.x + 2 && details.x + details.width <= canvas.x + 2, description + ': both member navigation and details stay on the left.');
-  (evidence.inspectorLayouts as unknown[]).push({ description, inspector, canvas, directory, details, leftOfCanvas: true, singleSidebar: true });
+  const directory = await pageDirectory().boundingBox(); assert.ok(directory);
+  assert.ok(directory.width > 0 && directory.x + directory.width <= canvas.x + 2, description + ': the member directory must remain left of the canvas.');
+  assert.ok(inspector.width > 0 && canvas.x + canvas.width <= inspector.x + 2, description + ': the event inspector must remain right of the canvas.');
+  assert.ok(inspector.y < canvas.y + canvas.height && inspector.y + inspector.height > canvas.y, description + ': properties and canvas share the workspace height.');
+  (evidence.inspectorLayouts as unknown[]).push({ description, inspector, canvas, directory, propertiesRightOfCanvas: true, fixedColumns: true });
 }
 async function setInspectorWidth(width: 220 | 280 | 360) {
   const separator = page!.getByRole('separator', { name: '调整蓝图属性宽度', exact: true });
   await separator.focus(); await separator.press('Home');
-  for (let index = 0; index < Math.abs(width - 280) / 10; index++) await separator.press(width > 280 ? 'ArrowRight' : 'ArrowLeft');
+  for (let index = 0; index < Math.abs(width - 280) / 10; index++) await separator.press(width > 280 ? 'ArrowLeft' : 'ArrowRight');
   await expect(separator).toHaveAttribute('aria-valuenow', String(width)); await settle();
-  await expect.poll(async () => Math.abs((await properties().boundingBox())!.width - width), { message: 'The left inspector width follows its accessible separator value.' }).toBeLessThanOrEqual(2);
-  await assertInspectorLeft('普通蓝图左栏-' + width + 'px'); return separator;
+  await expect.poll(async () => Math.abs((await properties().boundingBox())!.width - width), { message: 'The right inspector width follows its accessible separator value.' }).toBeLessThanOrEqual(2);
+  await assertInspectorRight('普通蓝图右栏-' + width + 'px'); return separator;
 }
 async function unfold(panel: Locator) {
   const toggle = panel.locator(':scope > .ui-library-heading .ui-library-toggle');
@@ -315,7 +314,7 @@ async function assertIdentityRow(form: Locator, nameLabel: string, typeLabel: st
 }
 
 const variableIds: Record<string, string> = {}, inputIds: Record<string, string> = {}, outputIds: Record<string, string> = {}, pageInputIds: Record<string, string> = {}, pageOutputIds: Record<string, string> = {};
-let retainedLayout: { normalInspectorWidth: number; pageSidebarWidth: number; pageDirectoryRatio: number } | undefined;
+let retainedLayout: { normalInspectorWidth: number; pagePropertiesWidth: number } | undefined;
 let inputPayload = '', outputPayload = '', callPayload = '';
 try {
   await fs.mkdir(path.dirname(projectFile), { recursive: true }); report.fingerprintsBefore = await fingerprints();
@@ -477,35 +476,35 @@ try {
     await button('收起蓝图属性').click(); await expect(properties()).toHaveCount(0); await expect(button('展开蓝图属性')).toHaveAttribute('aria-expanded', 'false');
     await expect.poll(async () => (await page!.locator('.flow-container').boundingBox())!.width).toBeGreaterThan(expandedCanvas.width + 150);
     await screenshot('10-inspector-collapsed-left'); await button('展开蓝图属性').click(); await expect(properties()).toBeVisible();
-    await expect(page!.getByRole('separator', { name: '调整蓝图属性宽度', exact: true })).toHaveAttribute('aria-valuenow', '220'); await assertInspectorLeft('普通蓝图左栏折叠恢复');
+    await expect(page!.getByRole('separator', { name: '调整蓝图属性宽度', exact: true })).toHaveAttribute('aria-valuenow', '220'); await assertInspectorRight('普通蓝图右栏折叠恢复');
     assert.deepEqual(await save(), beforeCollapse); await openTab('变量');
-    for (const [name, id] of [['黑白', 'codexDark'], ['亮白', 'codexLight']] as const) {
-      await setTheme(name, id); await assertInspectorLeft('普通蓝图左栏220px-' + id); await variablePanel().getByRole('button', { name: '新建变量', exact: true }).click(); await assertLayout(variablePanel(), '普通蓝图220px-' + id);
+    for (const [name, id] of [['深色', 'codexDark'], ['浅色', 'codexLight']] as const) {
+      await setTheme(name, id); await assertInspectorRight('普通蓝图右栏220px-' + id); await variablePanel().getByRole('button', { name: '新建变量', exact: true }).click(); await assertLayout(variablePanel(), '普通蓝图220px-' + id);
       const form = variablePanel().getByRole('form', { name: '创建状态变量', exact: true }); await expect(form.getByRole('button', { name: '创建变量', exact: true })).toBeVisible(); await expect(form.getByRole('button', { name: '取消', exact: true })).toBeVisible();
       await screenshot('10-variable-narrow-' + id); await form.getByRole('button', { name: '取消', exact: true }).click();
       await openTab('输入与输出'); await inputPanel().getByRole('button', { name: '添加输入', exact: true }).click(); await assertLayout(inputPanel(), '输入接口220px-' + id); await screenshot('11-interface-narrow-' + id);
       await inputPanel().getByRole('form', { name: '创建输入参数', exact: true }).getByRole('button', { name: '取消', exact: true }).click();
       const drag = await realDrag(inputIds.scene, id === 'codexDark' ? 'badge' : 'blank', inputPanel(), 'Control'); await expect(memberMenu()).toHaveCount(0);
-      await assertAdded(drag.before, 'member_graph', 'getInput', 'inputId', inputIds.scene, 'scene'); await assertInspectorLeft('普通蓝图左栏220px真实拖入-' + id); await openTab('变量');
+      await assertAdded(drag.before, 'member_graph', 'getInput', 'inputId', inputIds.scene, 'scene'); await assertInspectorRight('普通蓝图右栏220px真实拖入-' + id); await openTab('变量');
     }
     await setInspectorWidth(360); await app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1180, 850)); await openPageGraph(); await unfold(pageInterface());
-    const leftSeparator = pageDock().getByRole('separator', { name: '调整事件图左栏宽度', exact: true });
-    const heightSeparator = pageDock().getByRole('separator', { name: '调整目录与详情高度', exact: true });
-    await expect(leftSeparator).toHaveAttribute('aria-valuenow', '340'); await expect(heightSeparator).toHaveAttribute('aria-valuenow', '32');
-    await expect(pageDock().getByRole('separator', { name: '调整右侧面板宽度', exact: true })).toHaveCount(0);
-    await leftSeparator.focus(); await leftSeparator.press('ArrowRight'); await expect(leftSeparator).toHaveAttribute('aria-valuenow', '348');
-    await leftSeparator.press('ArrowLeft'); await expect(leftSeparator).toHaveAttribute('aria-valuenow', '340');
+    const propertiesSeparator = pageDock().getByRole('separator', { name: '调整事件图属性栏宽度', exact: true });
+    const directorySeparator = pageDock().getByRole('separator', { name: '调整事件图目录宽度', exact: true });
+    await expect(propertiesSeparator).toHaveAttribute('aria-valuenow', '340'); await expect(directorySeparator).toHaveAttribute('aria-valuenow', '224');
+    await expect(pageDock().locator('.ui-event-directory')).toHaveCSS('grid-column-start', '1'); await expect(pageDock().locator('.ui-event-details')).toHaveCSS('grid-column-start', '5');
+    await propertiesSeparator.focus(); await propertiesSeparator.press('ArrowLeft'); await expect(propertiesSeparator).toHaveAttribute('aria-valuenow', '348');
+    await propertiesSeparator.press('ArrowRight'); await expect(propertiesSeparator).toHaveAttribute('aria-valuenow', '340');
     const beforePageFold = await saveUi(), fold = pageInterface().locator(':scope > .ui-library-heading .ui-library-toggle');
     await fold.click(); await expect(fold).toHaveAttribute('aria-expanded', 'false'); await expect(pageDirection('inputs')).toBeHidden();
     await fold.click(); await expect(fold).toHaveAttribute('aria-expanded', 'true'); await expect(pageDirection('inputs')).toBeVisible();
     assert.deepEqual(await saveUi(), beforePageFold);
     await pageDock().getByRole('button', { name: '恢复默认事件图布局', exact: true }).click();
-    await expect(leftSeparator).toHaveAttribute('aria-valuenow', '340'); await expect(heightSeparator).toHaveAttribute('aria-valuenow', '32'); await assertPageInspectorLeft('页面事件图恢复默认布局');
-    await leftSeparator.focus(); await leftSeparator.press('Home'); await expect(leftSeparator).toHaveAttribute('aria-valuenow', '280');
-    for (const [name, id] of [['黑白', 'codexDark'], ['亮白', 'codexLight']] as const) {
-      await setTheme(name, id); await assertPageInspectorLeft('页面事件图左栏280px-' + id);
+    await expect(propertiesSeparator).toHaveAttribute('aria-valuenow', '340'); await expect(directorySeparator).toHaveAttribute('aria-valuenow', '224'); await assertPageInspectorRight('页面事件图恢复默认布局');
+    await propertiesSeparator.focus(); await propertiesSeparator.press('Home'); await expect(propertiesSeparator).toHaveAttribute('aria-valuenow', '199');
+    for (const [name, id] of [['深色', 'codexDark'], ['浅色', 'codexLight']] as const) {
+      await setTheme(name, id); await assertPageInspectorRight('页面事件图属性栏199px-' + id);
       await pageDirectory().getByRole('button', { name: '本图设置', exact: true }).click();
-      await pageGraphInputs().getByRole('button', { name: '添加调用输入', exact: true }).click(); await assertLayout(pageGraphInputs(), '页面事件图左输入窄窗口-' + id); await screenshot('12-page-left-inspector-' + id);
+      await pageGraphInputs().getByRole('button', { name: '添加调用输入', exact: true }).click(); await assertLayout(pageGraphInputs(), '页面事件图右栏输入窄窗口-' + id); await screenshot('12-page-right-inspector-' + id);
       await pageGraphInputs().getByRole('form', { name: '创建调用输入', exact: true }).getByRole('button', { name: '取消', exact: true }).click();
       await unfold(pageVariables()); await pageVariables().getByLabel('状态列表作用域', { exact: true }).selectOption('page');
       await pageVariables().getByLabel('状态所属页面', { exact: true }).selectOption('member_page');
@@ -513,21 +512,21 @@ try {
       await assertLayout(pageVariables(), '页面事件图变量目录窄窗口-' + id); await assertLayout(pageDetails(), '页面事件图变量详情窄窗口-' + id);
       let drag = await realDrag('member_page_state', id === 'codexDark' ? 'name' : 'badge', pageVariables(), 'Control'); await expect(memberMenu()).toHaveCount(0);
       const node = await assertAdded(drag.before, 'member_page_graph', 'getVariable', 'variableId', 'member_page_state', 'number'); assert.equal(node.properties.pageId, 'member_page');
-      assert.equal((await read()).ui.pageVariables?.member_page[0].initial, 0); await assertPageInspectorLeft('页面左属性变量真实拖入-' + id);
+      assert.equal((await read()).ui.pageVariables?.member_page[0].initial, 0); await assertPageInspectorRight('页面事件图变量真实拖入-' + id);
       await pageDirection('inputs').getByRole('button', { name: '新增', exact: true }).click(); await assertLayout(pageInterface(), '页面接口目录窄窗口-' + id); await assertLayout(pageDetails(), '页面接口详情窄窗口-' + id); await screenshot('12-page-interface-narrow-' + id);
       await pageDetails().getByRole('form', { name: '创建页面参数', exact: true }).getByRole('button', { name: '取消', exact: true }).click();
       drag = await realDrag(pageInputIds.scene, id === 'codexDark' ? 'badge' : 'blank', pageDirection('inputs'), 'Control'); await expect(memberMenu()).toHaveCount(0);
-      await assertAdded(drag.before, 'member_page_graph', 'getPageInput', 'parameterId', pageInputIds.scene, 'scene'); await assertPageInspectorLeft('页面分类折叠调宽后真实拖入-' + id);
+      await assertAdded(drag.before, 'member_page_graph', 'getPageInput', 'parameterId', pageInputIds.scene, 'scene'); await assertPageInspectorRight('页面分类折叠调宽后真实拖入-' + id);
     }
-    retainedLayout = { normalInspectorWidth: 360, pageSidebarWidth: 280, pageDirectoryRatio: 32 }; evidence.retainedLayout = retainedLayout; await saveUi();
+    retainedLayout = { normalInspectorWidth: 360, pagePropertiesWidth: 199 }; evidence.retainedLayout = retainedLayout; await saveUi();
   });
   await check('保存重开保留变量接口实际对象、零值及生成节点引脚，浏览不改工程', async () => {
     const before = await read(); await close(); await launch(); await openGraph(); await openTab('变量');
     assert.ok(retainedLayout); await expect(page!.getByRole('separator', { name: '调整蓝图属性宽度', exact: true })).toHaveAttribute('aria-valuenow', String(retainedLayout.normalInspectorWidth));
     for (const id of Object.values(variableIds)) await expect(memberRow(id, variablePanel())).toBeVisible(); await openTab('输入与输出');
     for (const id of Object.values(inputIds)) await expect(memberRow(id, inputPanel())).toHaveCount(1);
-    await openPageGraph(); await expect(pageDock().getByRole('separator', { name: '调整事件图左栏宽度', exact: true })).toHaveAttribute('aria-valuenow', String(retainedLayout.pageSidebarWidth));
-    await expect(pageDock().getByRole('separator', { name: '调整目录与详情高度', exact: true })).toHaveAttribute('aria-valuenow', String(retainedLayout.pageDirectoryRatio));
+    await openPageGraph(); await expect(pageDock().getByRole('separator', { name: '调整事件图属性栏宽度', exact: true })).toHaveAttribute('aria-valuenow', String(retainedLayout.pagePropertiesWidth));
+    await expect(pageDock().getByRole('separator', { name: '调整事件图目录宽度', exact: true })).toHaveAttribute('aria-valuenow', '224');
     await expect(pageDock().getByRole('separator', { name: '调整右侧面板宽度', exact: true })).toHaveCount(0);
     await unfold(pageInterface()); for (const id of Object.values(pageInputIds)) await expect(memberRow(id, pageDirection('inputs'))).toHaveCount(1);
     const saved = await read(); assert.deepEqual(saved, before); assert.equal(graph(saved, 'member_graph').localVariables!.find(variable => variable.id === variableIds.false)?.initial, false);

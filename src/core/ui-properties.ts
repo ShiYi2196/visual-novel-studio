@@ -4,7 +4,7 @@ import { uiImageStatuses } from './ui-image';
 import { resolveUiLayout, uiLayoutObservation, isUiLayoutObservation, type UiLayoutGeometry } from './ui-layout';
 import { allUiComponents, effectiveUiComponents, type Asset, type Project, type UiComponent, type UiTheme, type VariableValue } from './model';
 import { uiComponentTheme, uiPageInteractionTheme } from './ui-page-settings';
-import { isUiPageMedia } from './ui-page-media';
+import { isUiPageMedia } from './ui-page-media-kind';
 import { uiButtonPropertyRemoved, uiButtonTooltipDefault } from './ui-button-behavior-state';
 import { uiControlDefinition, uiControlPropertyApplies, uiControlPropertyDefault, isUiControlValueProperty, isUiControlRangeProperty, type UiControlDefinition } from './ui-control-properties';
 import { uiTransformPropertyField } from './ui-transform-properties';

@@ -26,10 +26,15 @@ init python:
     def vn_bp_task_alive(task):
         if task is None:
             return True
-        if (task.get("componentLeases") or task.get("componentInstance") or task.get("buttonId")) and not vn_ui_component_task_alive(task):
+        if task.get("componentLease") and not vn_component_task_alive(task):
+            return False
+        stage_instance = bool(task.get("stageObject") and task.get("componentInstance"))
+        if stage_instance:
+            if not vn_component_stage_instance_alive(task): return False
+        elif (task.get("componentLeases") or task.get("componentInstance") or task.get("buttonId")) and not vn_ui_component_task_alive(task):
             return False
         if task.get("componentParent") and not vn_bp_task_alive(task["componentParent"]): return False
-        if task.get("componentInstance") and vn_script_instance_graphs.get((task.get("page"),) + tuple(task["componentInstance"])) != task.get("componentGraph"):
+        if not stage_instance and task.get("componentInstance") and vn_script_instance_graphs.get((task.get("page"),) + tuple(task["componentInstance"])) != task.get("componentGraph"):
             return False
         if task.get("async") and not vn_bp_async_active(vn_bp_async_tasks.get(task["async"], {})):
             return False
@@ -119,6 +124,8 @@ init python:
         vn_ui_video_poll()
         vn_ui_spine_poll()
         vn_bp_async_tick()
+        vn_component_poll()
+        if "vn_stage_object_view_update" in globals(): vn_stage_object_view_update()
         if vn_bp_wait is not None and not vn_bp_wait_owned(vn_bp_wait):
             # Resource maintenance still runs in menus, but the parent wait
             # must neither consume time nor end the menu's ui.interact().

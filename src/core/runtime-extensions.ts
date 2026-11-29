@@ -24,7 +24,7 @@ export function nativeBlueprintProblem(project: Pick<Project, 'runtimeExtensions
   if (!graph.native) return;
   const entry = nativeBlueprintEntry(project, graph);
   if (!entry) return '高级代码入口未安装或已被移除，请重新添加对应扩展。';
-  if (graph.kind !== 'function' || graph.script || graph.timeline || graph.uiPageId || graph.nodes.length || graph.links.length || graph.localVariables?.length) return '高级代码入口使用固定函数接口，不能同时包含节点、页面事件、局部状态、时间轴或文本行为。';
+  if (graph.kind !== 'function' || graph.script || graph.timeline || graph.uiPageId || graph.nodes.length || graph.links.length || graph.localVariables?.length) return '高级代码入口使用固定函数接口，不能同时包含节点、页面事件、局部状态、时间轴或受限脚本实现。';
   if (!samePins(graph.exposedInputs, pins(entry, 'input')) || !samePins(graph.exposedOutputs, pins(entry, 'output'))) return '高级代码入口的参数与已安装清单不一致，请更新入口。';
 }
 export function installRuntimeExtension(project: Project, rawManifest: RuntimeExtensionManifest): void {

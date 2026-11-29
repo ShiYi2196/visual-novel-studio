@@ -31,6 +31,7 @@ const provided = z.discriminatedUnion('kind', [
   // `scheme` picks one of the package project's interface schemes, so a package can offer several pages for one slot.
   z.strictObject({ kind: z.literal('page'), id: localExtensionId, name, slot, scheme: projectId.optional() }),
   z.strictObject({ kind: z.literal('blueprint'), id: projectId, name }),
+  z.strictObject({ kind: z.literal('component'), id: projectId, name }),
   z.strictObject({ kind: z.literal('prefab'), id: projectId, name }),
   z.strictObject({ kind: z.literal('flowStyle'), id: projectId, name }),
   z.strictObject({ kind: z.literal('gamePreset'), id: projectId, name }),
@@ -171,7 +172,8 @@ export const projectExtensionsSchema = z.strictObject({
     if (item.gameData && (!unique(item.gameData.added) || item.gameData.added.some(id => !Object.values(item.gameData!.parameters).includes(id)))) issue('扩展读取的游戏数据记录不一致。');
     for (const offered of item.manifest.provides) {
       const held = item.resources.find(resource => resource.id === offered.id);
-      if (held?.kind !== offered.kind || held.kind === 'theme' && offered.kind === 'theme' && held.slot !== offered.slot) issue('扩展提供的内容缺少对应的资源记录。');
+      const componentGraph = offered.kind === 'component' && held?.kind === 'blueprint' && !!held.baseline.componentDefinition;
+      if (!componentGraph && (held?.kind !== offered.kind || held.kind === 'theme' && offered.kind === 'theme' && held.slot !== offered.slot)) issue('扩展提供的内容缺少对应的资源记录。');
     }
     for (const resource of item.resources) {
       const presetPageId = resource.kind === 'gamePreset' ? resource.baseline.pageId : undefined;

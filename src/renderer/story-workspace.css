@@ -181,7 +181,7 @@
 .project-settings-dialog > header { border-bottom: 1px solid #40515f; }
 .project-settings-dialog h2 { font-size: 16px; }
 .project-settings-dialog > footer { border-top: 1px solid #40515f; }
-.project-settings-dialog > footer > span { color: #93aab9; font-size: 11px; }
+.project-settings-dialog > footer > span { color: var(--editor-panel-muted); font-size: 11px; }
 .project-settings-body { display: flex; flex: 1; min-height: 0; }
 .project-settings-body > nav { padding: 14px 8px; width: 160px; flex: none; border-right: 1px solid #40515f; background: #202731; }
 .project-settings-body > nav > button { display: flex; align-items: center; gap: 9px; padding: 11px 14px; width: 100%; border-radius: 4px; color: #9eb5c5; text-align: left; }

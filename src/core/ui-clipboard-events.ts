@@ -4,6 +4,7 @@ import { cloneData } from './project-mutation';
 import { projectGraphs } from './project-resources';
 import { uiEventInActiveInstance, uiGraphOnPage } from './ui-logic';
 import { isUiParameterBindingGraph, listUiParameterBindings, markUiParameterBindingGraph } from './ui-parameter-links';
+import { collectReferences, graphShape } from './project-references';
 
 export const componentEvents = new Set<BlueprintNode['type']>(['eventClick', 'eventButton', 'eventValueChanged', 'eventTextCommitted', 'eventImage', 'eventVideo', 'eventSpine']);
 
@@ -84,6 +85,13 @@ export function validateSharedCallbacks(project: Project, graphIds: Iterable<str
     const graph = allGraphs.get(id);
     if (!graph) throw new Error('引用的共用蓝图已不存在，请在原控件上重新选择。');
     if (otherPage && graph.uiPageId && graph.uiPageId !== pageId) throw new Error(`“${graph.name}”是原页面的回调。请改用共用蓝图后再跨页粘贴。`);
+    for (const reference of collectReferences(graph, graphShape)) {
+      if (reference.role !== 'use') continue;
+      if (reference.kind === 'graph') pending.add(reference.id);
+      if (reference.path[0] === 'nodes') continue;
+      if (reference.kind === 'component' && componentIds.has(reference.id) && !move) throw new Error(`共用组件“${graph.name}”固定引用了原控件。请改为组件字段，再复制对象。`);
+      if (otherPage && (reference.kind === 'component' && !componentIds.has(reference.id) || ['pageInput', 'pageOutput', 'pageVariable'].includes(reference.kind))) throw new Error(`共用组件“${graph.name}”依赖原页面。请先调整组件字段再跨页粘贴。`);
+    }
     const branch = eventBranch(graph, graph.nodes.filter(node => node.type === 'event'));
     for (const node of graph.nodes.filter(node => branch.has(node.id))) {
       const clip = project.ui.animations?.find(clip => clip.id === clipReference(node));

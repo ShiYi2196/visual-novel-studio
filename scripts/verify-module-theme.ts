@@ -34,14 +34,12 @@ try {
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1600, 1050));
   await openStoryMode(page, 'script');
   await page.evaluate('globalThis.__name = (value) => value');
-  for (const [id, label] of [['codexLight', '亮白'], ['codexDark', '黑白'], ['ue5', '石墨'], ['studio', '蓝灰'], ['custom', '自定义']] as const) {
+  for (const [id, label] of [['codexLight', '浅色'], ['codexDark', '深色']] as const) {
     phase = id;
     await page.getByRole('button', { name: '作品设置', exact: true }).click();
     await page.getByRole('button', { name: '编辑器外观', exact: true }).click();
     await page.getByRole('button', { name: new RegExp(`^${label}`) }).click();
-    if (id === 'custom') for (const [name, color] of Object.entries({ 工作区背景: '#ffffff', 面板: '#000000', 工具栏: '#ffffff', 输入框: '#ffffff', 按钮与悬浮层: '#ffffff', 文字: '#ffffff', 次要文字: '#ffffff', 重点色: '#ffffff', 选中背景: '#ffffff' })) {
-      await page.getByLabel(`自定义${name}`, { exact: true }).fill(color);
-    }
+    await expect(page.locator('html')).toHaveAttribute('data-editor-theme', id);
     await page.getByRole('button', { name: '关闭作品设置', exact: true }).click();
     await page.locator('#line-opening_line_1 .dialogue-input').focus();
     await page.locator('.text-source-panel .script-scroll').evaluate(el => { el.scrollTop = 150; });

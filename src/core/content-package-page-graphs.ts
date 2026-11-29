@@ -32,6 +32,6 @@ export function packagePageGraphs(record: InstalledExtension) {
 export const packageGraphKey = (packageId: string, graphId: string) => `package-graph:${packageId}:${graphId}`;
 
 export function packageGraphContent(packageId: string, { graph, pageNames }: PackageGraphPreview): ContentItem {
-  return { key: packageGraphKey(packageId, graph.id), id: graph.id, kind: isTimelineResource(graph) ? 'timeline' : 'blueprint', name: graph.name,
+  return { key: packageGraphKey(packageId, graph.id), id: graph.id, kind: isTimelineResource(graph) ? 'timeline' : graph.componentDefinition ? 'component' : 'blueprint', name: graph.name,
     detail: `${pageNames.join('、')} · ${graph.nodes.length} 节点 · 只读预览`, callName: blueprintCallName(graph), readOnly: true };
 }

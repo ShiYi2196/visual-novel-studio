@@ -280,16 +280,28 @@ init python:
         vn_ui_interface_store(record["key"], dict(record, closeRequest=dict(record["closeRequest"], prevented=True)))
         return True
 
-    def vn_ui_interface_end(record, completion):
+    def vn_ui_interface_end(record, completion, notify=True):
         global vn_ui_interface_records
         key = record["key"]
         record = vn_ui_interface_records.get(key)
         if record is None:
-            return
+            return completion
+        component_end = globals().get("vn_component_end_page")
+        if component_end and notify:
+            if key in getattr(component_end, "closing", ()):
+                return completion
+            completion = component_end(record, completion)
+            record = vn_ui_interface_records.get(key)
+            if record is None:
+                return completion
+        elif "vn_component_close_page" in globals():
+            vn_component_close_page(key)
         # Remove before notifying, so a nested prune cannot notify a second time.
         vn_ui_interface_records = {old_key: value for old_key, value in vn_ui_interface_records.items() if old_key != key}
         renpy.retain_after_load()
-        vn_ui_lifecycle_dispatch(record, "closed", completion)
+        if notify:
+            vn_ui_lifecycle_dispatch(record, "closed", completion)
+        return completion
 
     def vn_ui_interface_blur(record):
         current = vn_ui_interface_records.get(record["key"])
@@ -333,11 +345,18 @@ init python:
         vn_ui_lifecycle_tick.running = True
         try:
             for key, record in list(vn_ui_interface_records.items()):
+                if key in getattr(globals().get("vn_component_end_page"), "closing", ()):
+                    continue
                 native = record["task"].get("native")
                 if native and native.get("navigation") is not None:
                     continue
                 if not vn_bp_task_alive(record["task"]):
-                    vn_ui_interface_end(record, vn_ui_interface_completion(record["page"], "", "navigated", record=record))
+                    if native and "vn_ui_native_pages_prune" in globals():
+                        vn_ui_native_pages_prune()
+                        if native.get("navigation") is not None and not native.get("closed"): continue
+                    current = vn_ui_interface_records.get(key)
+                    if current:
+                        vn_ui_interface_end(current, vn_ui_interface_completion(current["page"], "", "navigated", record=current))
             focused = vn_ui_lifecycle_focus_key()
             for key, record in list(vn_ui_interface_records.items()):
                 if record.get("focused") and key != focused:
@@ -350,6 +369,8 @@ init python:
             vn_ui_lifecycle_tick.running = False
 
     def vn_ui_lifecycle_require_operation(node_type, scope=None):
+        if "vn_component_require_operation" in globals():
+            vn_component_require_operation(node_type)
         if (vn_ui_lifecycle_context or {}).get("phase") != "closed":
             return
         if node_type in ${pythonLiteral(uiPageClosedOperations)} or scope == "page" and node_type in ("getVariable", "setVariable", "doOnce", "gate", "throttle"):

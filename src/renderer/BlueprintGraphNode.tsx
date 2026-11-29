@@ -18,6 +18,7 @@ export const blueprintPinColors: Record<BlueprintDataType, string> = {
   asset: 'var(--blueprint-asset, #e8be7b)', scene: 'var(--blueprint-scene, #83bcea)',
   character: 'var(--blueprint-character, #e89ec1)', ui: 'var(--blueprint-ui, #91c9e9)',
   component: 'var(--blueprint-component, #9cdec8)', uiTransform: 'var(--blueprint-transform, #efad91)', any: 'var(--blueprint-any, #bac7db)',
+  list: 'var(--blueprint-list, #b8a3e8)', stageObject: 'var(--blueprint-stage-object, #e6b49a)',
 };
 // These short controls define the operation itself. Rich settings and help live
 // in the inspector; input editors still use the same semantic adapter as it does.

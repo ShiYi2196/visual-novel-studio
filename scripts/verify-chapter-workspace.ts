@@ -79,13 +79,10 @@ try {
   await page.evaluate('globalThis.__name = (value) => value');
   const contrasts: Record<string, unknown> = {};
   const paletteContrasts: Record<string, unknown> = {};
-  for (const [id, label] of [['codexDark', '黑白'], ['codexLight', '亮白'], ['ue5', '石墨'], ['studio', '蓝灰'], ['custom', '自定义']] as const) {
+  for (const [id, label] of [['codexDark', '深色'], ['codexLight', '浅色']] as const) {
     await page.getByRole('button', { name: '作品设置', exact: true }).click();
     await page.getByRole('button', { name: '编辑器外观', exact: true }).click();
     await page.getByRole('button', { name: new RegExp(`^${label}`) }).click();
-    if (id === 'custom') for (const [name, color] of Object.entries({ 工作区背景: '#ffffff', 面板: '#000000', 工具栏: '#000000', 输入框: '#ffffff', 文字: '#ffffff', 次要文字: '#ffffff', 重点色: '#ffffff', 选中背景: '#000000' })) {
-      await page.getByLabel(`自定义${name}`, { exact: true }).fill(color);
-    }
     await expect(page.locator('html')).toHaveAttribute('data-editor-theme', id);
     const paletteColors = await page.locator('.editor-theme-card').first().evaluate(element => ({ background: getComputedStyle(element).backgroundColor,
       title: getComputedStyle(element.querySelector('strong')!).color, description: getComputedStyle(element.querySelector(':scope > small')!).color }));
@@ -114,14 +111,14 @@ try {
   }
   metrics.contrasts = contrasts;
   metrics.paletteContrasts = paletteContrasts;
-  checks.push('四种内置外观与黑白混合的极端自定义配色均可使用，关键编辑控件文字对比度至少 4.5，分别保留设置页与长文本截图。');
+  checks.push('深色与浅色均可使用，关键编辑控件文字对比度至少 4.5，分别保留设置页与长文本截图。');
   phase = 'saved chapter preference after restart';
   await app.close(); app = await launch(); page = await app.firstWindow();
   await expect(page.locator('.project-title strong')).toHaveText(project.name);
   await openStoryMode(page, 'text');
   await expect(page.getByLabel('文本章节', { exact: true })).toHaveValue('chapter:chapter_1:0');
   await expect(page.getByRole('textbox', { name: '中文文本剧本', exact: true })).toHaveValue(/本章修改后的第2500句/);
-  await expect(page.locator('html')).toHaveAttribute('data-editor-theme', 'custom');
+  await expect(page.locator('html')).toHaveAttribute('data-editor-theme', 'codexLight');
   await page.getByRole('button', { name: '应用到项目', exact: true }).click();
   await page.getByRole('button', { name: '保存工程', exact: true }).click();
   await expect(page.locator('.dirty-dot')).toHaveCount(0);

@@ -3,6 +3,8 @@ import { type BlueprintGraph, type BlueprintNode, type Project, type UiComponent
 import { componentName } from './ui-names';
 import { uiPage } from './ui-pages';
 import { projectGraphs } from './project-resources';
+import { visitUiBehaviorComponentReferences } from './component-v2-references';
+import { collectReferences, graphShape } from './project-references';
 
 function exclusiveEventNodes(graph: BlueprintGraph, entries: BlueprintNode[]) {
   const candidates = eventBranch(graph, entries);
@@ -41,10 +43,12 @@ export function removeUiComponentBehaviors(project: Project, removed: ReadonlyMa
   for (const component of authored) {
     if (removed.has(component.id)) continue;
     for (const behavior of component.scriptBehaviors ?? []) {
-      const location = `控件“${componentName(component)}”的${behavior.definition ? '自定义组件' : '文本行为'}`;
-      checkReference(behavior.sourceId, location);
-      for (const input of Object.values(behavior.inputs)) if (input.source === 'component') checkReference(input.componentId, location);
+      const location = `控件“${componentName(component)}”的${behavior.builtin ? '内置组件' : behavior.definition ? '自定义组件' : '旧版脚本挂载'}`;
+      visitUiBehaviorComponentReferences(behavior, id => checkReference(id, location));
     }
+  }
+  for (const minigame of project.minigames) for (const object of minigame.stageObjects ?? []) for (const behavior of object.components) {
+    visitUiBehaviorComponentReferences(behavior, id => checkReference(id, `小游戏“${minigame.name}”的舞台组件`));
   }
   for (const [pageId, definition] of Object.entries(project.ui.pageInterfaces ?? {})) {
     for (const pin of [...definition.inputs, ...definition.outputs]) {
@@ -52,6 +56,9 @@ export function removeUiComponentBehaviors(project: Project, removed: ReadonlyMa
     }
   }
   for (const graph of projectGraphs(project)) {
+    for (const reference of collectReferences(graph, graphShape)) if (reference.role === 'use' && reference.kind === 'component' && reference.path[0] === 'componentDefinition') {
+      checkReference(reference.id, `组件定义“${graph.name}”`);
+    }
     for (const pin of [...graph.exposedInputs, ...graph.exposedOutputs]) {
       if (pin.dataType === 'component') checkReference(pin.defaultValue, `蓝图“${graph.name}”接口“${pin.name}”`);
     }

@@ -47,7 +47,7 @@ renpy = NS(context=lambda: current.info, context_nesting_level=lambda: depth,
 vn_bp_task = None
 vn_bp_task_alive = lambda task: True
 vn_bp_prune_task_resources = vn_ui_native_dispatch_navigation = vn_ui_image_poll = noop
-vn_ui_video_poll = vn_ui_spine_poll = vn_bp_async_tick = vn_bp_interrupt_wait = noop
+vn_ui_video_poll = vn_ui_spine_poll = vn_bp_async_tick = vn_component_poll = vn_bp_interrupt_wait = noop
 vn_game_flow_transition_active = vn_flow_transition_active = None
 ${functions}
 
@@ -316,7 +316,7 @@ vn_bp_task_alive = lambda task: alive
 vn_bp_protect_flow_skip = lambda task: True
 vn_bp_number = lambda value, *args: float(value)
 vn_bp_prune_task_resources = prune
-vn_ui_native_dispatch_navigation = vn_ui_image_poll = vn_ui_video_poll = vn_ui_spine_poll = vn_bp_async_tick = noop
+vn_ui_native_dispatch_navigation = vn_ui_image_poll = vn_ui_video_poll = vn_ui_spine_poll = vn_bp_async_tick = vn_component_poll = noop
 vn_bp_interrupt_wait = interrupt
 vn_game_flow_transition_active = vn_flow_transition_active = None
 vn_flow_transition_flush = vn_game_flow_source_extend = noop
@@ -545,7 +545,7 @@ config = NS(screen_width=960, screen_height=540)
 vn_bp_task = None
 vn_bp_task_alive = lambda task: task != 'cancelled'
 vn_bp_prune_task_resources = vn_ui_native_dispatch_navigation = vn_ui_image_poll = noop
-vn_ui_video_poll = vn_ui_spine_poll = vn_bp_async_tick = vn_bp_interrupt_wait = noop
+vn_ui_video_poll = vn_ui_spine_poll = vn_bp_async_tick = vn_component_poll = vn_bp_interrupt_wait = noop
 vn_stop_visual_media = lambda data: stopped.append(data['name'])
 vn_visual_holds_final = lambda data: False
 Fixed = lambda child=None, **kwargs: child

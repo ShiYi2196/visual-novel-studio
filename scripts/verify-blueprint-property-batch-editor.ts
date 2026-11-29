@@ -339,7 +339,7 @@ try {
     assert.deepEqual(storedGraph(saved), storedGraph(before));
   });
   await check('窄窗口两种主题下属性和值保持同行，无横向溢出', async () => {
-    for (const [name, theme] of [['黑白', 'codexDark'], ['亮白', 'codexLight']] as const) {
+    for (const [name, theme] of [['深色', 'codexDark'], ['浅色', 'codexLight']] as const) {
       await button('作品设置').click(); const dialog = page!.getByRole('dialog', { name: '作品设置', exact: true }); await dialog.getByRole('button', { name: '编辑器外观', exact: true }).click();
       await dialog.getByRole('group', { name: '编辑器配色', exact: true }).getByRole('button', { name: new RegExp('^' + name) }).click(); await expect(page!.locator('html')).toHaveAttribute('data-editor-theme', theme); await dialog.getByRole('button', { name: '完成', exact: true }).click();
       await app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1180, 850)); await select(ids.pageSet); await geometry(ids.pageSet); await screenshot('14-page-narrow-' + theme);

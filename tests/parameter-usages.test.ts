@@ -132,7 +132,7 @@ test('a text behavior parameter input is navigable and only typed parameter inpu
   const control = p.ui.instances![0].components[0];
   control.scriptBehaviors = [{ id: 'behavior', graphId: graph.id, event: 'show', inputs: { amount: { source: 'parameter', parameterId: 'score' }, caption: { source: 'constant', value: 'score' } } }];
   const use = parameterUsages(p, 'score').find(use => use.key.endsWith(':script:behavior:amount'));
-  assert.match(use?.label ?? '', /文本行为：状态测试/);
+  assert.match(use?.label ?? '', /旧版脚本挂载：状态测试/);
   assert.deepEqual(use?.location, { kind: 'ui', target: { page: 'preferences', instanceId: 'owner', componentId: control.id } });
   const next = mutateProject(p, draft => removeParameter(draft, 'score', 'replacement'));
   assert.deepEqual(next.ui.instances![0].components[0].scriptBehaviors![0].inputs, { amount: { source: 'parameter', parameterId: 'replacement' }, caption: { source: 'constant', value: 'score' } });

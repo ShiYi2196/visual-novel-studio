@@ -17,6 +17,7 @@ export interface ContentPackage {
   secondaryLocations: Map<string, string[]>;
   originalPaths: Map<string, string[]>;
   pages: number;
+  components: number;
   themes: number;
   flowStyles: number;
 }
@@ -51,7 +52,7 @@ function packageAssetFolders(asset: Project['assets'][number], paths: string[]) 
 }
 
 const graphTypeFolder = (graph: BlueprintGraph, item: ContentItem) =>
-  item.kind === 'timeline' || graph.kind === 'effect' ? '演出' : graph.script ? '脚本' : '蓝图';
+  item.kind === 'timeline' || graph.kind === 'effect' ? '演出' : graph.componentDefinition ? '组件' : graph.script ? '脚本' : '蓝图';
 
 export function contentPackageCatalog(project: Project, items = projectContent(project)): ContentPackageCatalog {
   const byKey = new Map(items.map(item => [item.key, item]));
@@ -115,6 +116,7 @@ export function contentPackageCatalog(project: Project, items = projectContent(p
       record,
       items: [...packageItems.values()], folders, locations, secondaryLocations, originalPaths,
       pages: record.resources.filter(resource => resource.kind === 'page').length,
+      components: record.resources.filter(resource => resource.kind === 'blueprint' && !!resource.baseline.componentDefinition).length,
       themes: record.resources.filter(resource => resource.kind === 'theme').length,
       flowStyles: record.resources.filter(resource => resource.kind === 'flowStyle').length,
     };

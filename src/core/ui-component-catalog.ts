@@ -1,4 +1,5 @@
 import type { BlueprintNode, Project, UiComponent } from './model';
+import type { ProjectFormatVersion } from './project-format';
 import { playerPreferenceOptions } from './preferences';
 import { silentUiSounds } from './ui-button-behavior-state';
 import { uiButtonEvents, uiClickEventDescription, type UiButtonEvent } from './ui-button-events';
@@ -18,7 +19,7 @@ interface DefaultContext { project: Project; page: UiComponent['page']; peers: r
 export interface UiComponentDefinition {
   name: string;
   version: 1;
-  minimumProjectFormat: 1;
+  minimumProjectFormat: ProjectFormatVersion;
   requiredPage?: UiComponent['page'];
   parameterOutsideSettings?: boolean;
   singleton: boolean;

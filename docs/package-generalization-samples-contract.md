@@ -26,7 +26,7 @@ corepack pnpm exec tsx scripts/verify-generalization-samples-runtime.ts
 
 - 历史界面样本：`tests/fixtures/retired-extensions/studio.wayfarer-kit/extension.vns.json`；当前玩法清单：`resources/extensions/studio.martial-growth/extension.vns.json`。
 - 当前模板入口：项目窗口 → 新建项目 → `松风手札 · 一日入门`（`builtin:studio-martial-growth`）。文件位于 `resources/templates/studio-martial-growth/project.vns.json`；行旅入门已移到历史测试样本中，不再是内置入口。
-- 音量预制体 `wayfarer_volume_row`，实例 `wayfarer_music_row`／`wayfarer_sound_row`。内部控件和挂载行为共用编号映射，定位时使用实例的 `ids` 或控件名称，不依赖编号后缀。音乐事件图 `wayfarer_music_changed` 调用 `wayfarer_volume_format`；音效直接挂载 `wayfarer_volume_changed`，show初始化共用 `wayfarer_volume_show`。
+- 音量预制体 `wayfarer_volume_row`，实例 `wayfarer_music_row`／`wayfarer_sound_row`。内部控件和旧版脚本挂载共用编号映射，定位时使用实例的 `ids` 或控件名称，不依赖编号后缀。音乐事件图 `wayfarer_music_changed` 调用 `wayfarer_volume_format`；音效直接挂载 `wayfarer_volume_changed`，显示时共用 `wayfarer_volume_show` 初始化。
 - 卡片预制体 `martial_attribute_card` 修订 2，三个实例 `martial_card_day`／`martial_card_courage`／`martial_card_skill`，各自绑定 `martial_day`／`martial_courage`／`martial_skill`。内部控件用实例 `ids` 定位，勿依赖编号后缀。文字属性直接跟随各自绑定的变量，创建与放置预制体会保留显示格式和独立的来源映射。
 - 换肤：界面 → 页面选项 → 展开“界面方案” → “选择界面实例”下拉选 `夜行墨蓝（同一玩法）`，值为 `martial_night_scheme`。保存后再运行并读取原存档；不会修改玩法函数或变量。测试脚本对同一作品身份和同一隔离存档执行纸色、墨蓝两次构建／重开。
 - 武侠试玩：标题“开始旅程” → 初到松风驿 → 选“守夜巡山（胆识＋2）”或“溪边练步（身法＋2）” → 日程2、对应属性＋2 → 山门检定（保存骰点1..6与总值） → 再次查看（difficulty99仍保留第一次结果） → 来日。函数 `martial_advance_day` 与 `martial_resolve_trial`；一次性状态 `martial_settled`、计数 `martial_settlements`，全部随剧情存档。
@@ -42,4 +42,4 @@ corepack pnpm exec tsx scripts/verify-generalization-samples-runtime.ts
 
 普通文字的 `parameterId` 不会自动显示数值。应在文字属性设置「单向跟随」并选择变量，数字、开关或文字均可直接显示；需要单位或百分比时设置显示格式。1.1.0 的松风数字卡片和检定总值已去掉显示定时蓝图，跟随当前数据更新。日程与检定仍由剧情显式调用，读档／回退不重放页面进入事件的规则保持有效。
 
-夜行方案使用对应的显示绑定并引用相同玩法函数。行旅设置行保留蓝图调用与文本行为的教学示例，恢复设置后的读数刷新发生在确认提交之后，取消仍保持玩家当前值。
+夜行方案使用对应的显示绑定并引用相同玩法函数。行旅设置行保留蓝图调用脚本函数及旧版脚本挂载两种示例；确认恢复设置后才刷新读数，取消则保持玩家当前值。

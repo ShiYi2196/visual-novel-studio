@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { ArrowDownToLine, ChevronLeft, X } from 'lucide-react';
 import type { Project } from '../core/model';
 import type { StudioBridge } from '../core/bridge';
-import { draftExtension, extensionIdFromProject, shareableBlueprints, shareableFlowStyles, shareablePages, shareablePrefabs, type ExtensionSelection } from '../core/extension-authoring';
+import { draftExtension, extensionIdFromProject, normalizeExtensionSelection, shareableBlueprints, shareableComponents, shareableFlowStyles, shareablePages, shareablePrefabs, type ExtensionSelection } from '../core/extension-authoring';
 import { logicSummary } from '../core/extension-pages';
 import { bindingAccessNames } from '../core/extension-bindings';
 import { extensionThemeNames, extensionThemeSlots, matchesThemeAsset, readThemeSetting, validThemeNumber } from '../core/extension-theme';
@@ -18,6 +18,7 @@ import { ExtensionSources } from './ExtensionSources';
 export function ExtensionAuthor({ project, studio, onClose, blockedReason = '' }: { project: Project; studio: StudioBridge; onClose: () => void; blockedReason?: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const pages = useMemo(() => shareablePages(project), [project]), blueprints = useMemo(() => shareableBlueprints(project), [project]);
+  const components = useMemo(() => shareableComponents(project), [project]);
   const flowStyles = useMemo(() => shareableFlowStyles(project), [project]);
   const prefabs = useMemo(() => shareablePrefabs(project), [project]);
   const [selection, setSelection] = useState<ExtensionSelection>({ pages: [], blueprints: [] });
@@ -39,7 +40,7 @@ export function ExtensionAuthor({ project, studio, onClose, blockedReason = '' }
     if (!studio.extensionDevelopmentSettings) return;
     void studio.extensionDevelopmentSettings(project).then(configuration => {
       if (!active || !configuration) return;
-      setSelection(configuration.selection);
+      setSelection(normalizeExtensionSelection(project, configuration.selection));
       setId(configuration.metadata.id); setName(configuration.metadata.name); setVersion(configuration.metadata.version);
       setAuthor(configuration.metadata.author); setLicense(configuration.metadata.license); setDescription(configuration.metadata.description ?? '');
       setConfigurationNotice('已读取此工程保存的制作配置。');
@@ -55,16 +56,17 @@ export function ExtensionAuthor({ project, studio, onClose, blockedReason = '' }
   const metadata = { id, name, version, author, license, description };
   const draft = useMemo(() => review ? draftExtension(project, selection, metadata) : undefined, [review, project, selection, id, name, version, author, license, description]);
   const carried = draft?.contents?.resources ?? [];
-  const count = (kind: 'page' | 'blueprint' | 'asset' | 'theme' | 'flowStyle' | 'prefab' | 'gamePreset' | 'gamePage') => carried.filter(resource => resource.kind === kind).length;
-  // Only what the package actually holds is named: "1 个页面和 2 项素材".
-  const held = ([['page', '个页面'], ['gamePreset', '个玩法预设'], ['gamePage', '个自定义游戏页'], ['blueprint', '张蓝图'], ['prefab', '个控件预制体'], ['theme', '项基础主题设置'], ['flowStyle', '个节点外观预设'], ['asset', '项素材']] as const).filter(([kind]) => count(kind)).map(([kind, unit]) => `${count(kind)} ${unit}`);
+  const count = (kind: 'page' | 'blueprint' | 'component' | 'asset' | 'theme' | 'flowStyle' | 'prefab' | 'gamePreset' | 'gamePage') => carried.filter(resource => kind === 'component'
+    ? resource.kind === 'blueprint' && !!resource.graph.componentDefinition : kind === 'blueprint'
+      ? resource.kind === 'blueprint' && !resource.graph.componentDefinition : resource.kind === kind).length;
+  const held = ([['page', '个页面'], ['gamePreset', '个玩法预设'], ['gamePage', '个自定义游戏页'], ['component', '个组件'], ['blueprint', '张蓝图'], ['prefab', '个控件预制体'], ['theme', '项基础主题设置'], ['flowStyle', '个节点外观预设'], ['asset', '项素材']] as const).filter(([kind]) => count(kind)).map(([kind, unit]) => `${count(kind)} ${unit}`);
   const holding = held.length > 1 ? `${held.slice(0, -1).join('、')}和 ${held.at(-1)}` : held[0];
   const gameValues = [...new Set(draft?.contents?.gameData.map(item => gameDataEntry(item.source).name))];
   const selectedThemes = selection.themes ?? [], selectedFlowStyles = selection.flowStyles ?? [], selectedPrefabs = selection.prefabs ?? [];
-  const selectedPresets = selection.gamePresets ?? [];
-  const offered = selection.pages.length + selection.blueprints.length + selectedThemes.length + selectedFlowStyles.length + selectedPrefabs.length + selectedPresets.length;
+  const selectedComponents = selection.components ?? [], selectedPresets = selection.gamePresets ?? [];
+  const offered = selection.pages.length + selection.blueprints.length + selectedComponents.length + selectedThemes.length + selectedFlowStyles.length + selectedPrefabs.length + selectedPresets.length;
   const edit = <T,>(set: (value: T) => void) => (value: T) => { set(value); setReview(false); setError(''); };
-  const toggle = (kind: 'pages' | 'blueprints', value: string, checked: boolean) => edit(setSelection)({ ...selection, [kind]: checked ? [...selection[kind], value] : selection[kind].filter(item => item !== value) } as ExtensionSelection);
+  const toggle = (kind: 'pages' | 'blueprints' | 'components', value: string, checked: boolean) => edit(setSelection)({ ...selection, [kind]: checked ? [...(selection[kind] ?? []), value] : (selection[kind] ?? []).filter(item => item !== value) } as ExtensionSelection);
 
   const close = () => { if (!busy) onClose(); };
   const save = async () => {
@@ -95,6 +97,11 @@ export function ExtensionAuthor({ project, studio, onClose, blockedReason = '' }
         {pages.length ? <div className="extension-author-items" role="group" aria-label="要分享的页面">{pages.map(page => <label key={page.slot}><input type="checkbox" checked={selection.pages.includes(page.slot)} onChange={event => toggle('pages', page.slot, event.target.checked)} />{page.name}<small>{[page.native ? '系统默认内容' : `${page.controls} 个控件`, page.stageViewport && '演出区域', page.pageInterface && '页面接口'].filter(Boolean).join(' · ')}</small></label>)}</div>
           : <p className="extension-author-count">当前界面方案还没有可分享的页面。可分享自制页面、有输入或返回结果的原生页面，以及自定了演出区域的原生对话页。</p>}
       </fieldset>
+      {!!components.length && <fieldset disabled={busy || review}>
+        <legend>要分享的组件</legend>
+        <div className="extension-author-items" role="group" aria-label="要分享的组件">{components.map(component => <label key={component.id}><input type="checkbox" checked={selectedComponents.includes(component.id)} onChange={event => toggle('components', component.id, event.target.checked)} />{component.name}<small>{component.implementation === 'script' ? '脚本实现' : '蓝图实现'}</small></label>)}</div>
+        <p className="extension-author-count">组件定义作为独立资源分享，挂载页面或其他蓝图用到的定义会自动随依赖带上；安装不会自动挂载到界面。</p>
+      </fieldset>}
       {!!blueprints.length && <fieldset disabled={busy || review}>
         <legend>要分享的蓝图</legend>
         <div className="extension-author-items" role="group" aria-label="要分享的蓝图">{blueprints.map(graph => <label key={graph.id}><input type="checkbox" checked={selection.blueprints.includes(graph.id)} onChange={event => toggle('blueprints', graph.id, event.target.checked)} />{graph.name}</label>)}</div>
@@ -132,6 +139,7 @@ export function ExtensionAuthor({ project, studio, onClose, blockedReason = '' }
         <h3>导出预览</h3><p>{name} · v{version}</p>
         {draft?.manifest && <>
           <p>包含 {holding}。不含剧情、角色和作品里的其他内容。</p>
+          {carried.map(resource => resource.kind === 'blueprint' && resource.graph.componentDefinition && <p key={resource.id}>组件“{resource.name}”由{resource.graph.script ? '脚本' : '蓝图'}实现，安装后可在界面对象的组件列表中挂载。</p>)}
           {carried.map(resource => resource.kind === 'page' && resource.content.logic && <p key={resource.id}>{resource.name}带有 {logicSummary(resource.content.logic)}。</p>)}
           {carried.map(resource => resource.kind === 'page' && <ExtensionPageContract key={resource.id} project={project} {...resource} />)}
           {carried.map(resource => resource.kind === 'prefab' && <p key={resource.id}>{resource.name}：{resource.content.components.length} 个控件、{resource.content.exposed.length} 个公开字段、{resource.content.bindings.length} 个变量接口。</p>)}

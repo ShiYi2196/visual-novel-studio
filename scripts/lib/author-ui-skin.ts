@@ -28,7 +28,7 @@ export async function prepareSkinUiFixture({ project, fixtureDirectory }: Author
 }
 
 async function setTheme(page: Page, id: string) {
-  const name = id === 'custom' ? '自定义' : editorThemes[id as keyof typeof editorThemes]?.name;
+  const name = editorThemes[id as keyof typeof editorThemes]?.name;
   assert.ok(name, `未知编辑器配色：${id}`);
   await page.bringToFront();
   await page.getByRole('button', { name: '作品设置', exact: true }).click();

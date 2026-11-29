@@ -90,7 +90,7 @@ function splitTarget(project: Project, pageId: string, id: string): SplitTarget 
   if (button.width <= 0 || button.height <= 0 || ancestors.some(parent => parent.width <= 0 || parent.height <= 0)) throw new Error('按钮或父对象没有有效的显示区域，请先调整尺寸。');
   if (button.visibleWhen || button.enabledWhen || button.selectedWhen || button.saveMode || button.style?.playerOpacity) throw new Error('此按钮使用条件、存读档用途或玩家不透明度，请选择只包装。');
   if (button.binding || button.parameterId || button.assetParameterId || Object.keys(button.propertyControls ?? {}).length) throw new Error('此按钮使用系统内容或属性绑定，请先解除关联。');
-  if (button.controller || button.scriptBehaviors?.length) throw new Error('此按钮带有控制器或脚本行为，请选择只包装。');
+  if (button.controller || button.scriptBehaviors?.length) throw new Error('此按钮已挂载页面逻辑、组件或旧版脚本，请选择只包装。');
   if (button.assetId || button.imageEffects || Object.entries(button.skin ?? {}).some(([key, value]) => key !== 'hideText' && value !== undefined)) throw new Error('此按钮使用底图、皮肤或图片效果，请选择只包装。');
   if (button.skin?.hideText || !button.text.trim()) throw new Error('此按钮没有显示中的文字，不需要拆分文字组件。');
   if (Object.entries(button.style ?? {}).some(([key, value]) => !supportedStyle.has(key) && value !== undefined)) throw new Error('此按钮使用不能无损转移的文字或外观设置，请选择只包装。');

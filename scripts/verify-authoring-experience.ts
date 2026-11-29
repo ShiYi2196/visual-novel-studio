@@ -131,17 +131,17 @@ try {
   await page.getByRole('button', { name: '作品设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '作品设置', exact: true });
   await settings.getByRole('button', { name: '编辑器外观', exact: true }).click();
-  await expect(settings.getByRole('button', { name: /^黑白/ })).toHaveAttribute('aria-pressed', 'true');
-  expect(await settings.locator('.editor-theme-card strong').allTextContents()).toEqual(['黑白', '亮白', '石墨', '蓝灰', '自定义']);
-  await settings.locator('input[aria-label="自定义重点色"]').evaluate(element => {
-    const field = element as HTMLInputElement; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, '#dc9d61'); field.dispatchEvent(new Event('input', { bubbles: true }));
-  });
-  await expect.poll(() => page!.evaluate(() => document.documentElement.style.getPropertyValue('--editor-accent'))).toBe('#dc9d61');
+  const picker = settings.getByRole('group', { name: '编辑器配色', exact: true });
+  await expect(picker.getByRole('button', { name: /^深色/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(picker.locator('.editor-theme-card strong')).toHaveText(['深色', '浅色']);
+  const lightTheme = picker.getByRole('button', { name: /^浅色/ });
+  await lightTheme.click();
+  await expect(lightTheme).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('html')).toHaveAttribute('data-editor-theme', 'codexLight');
   await settings.getByRole('button', { name: '关闭作品设置', exact: true }).click();
   await save(); await page.reload(); await expect(page.locator('.project-title strong')).toHaveText(project.name, { timeout: 30000 });
-  await expect(page.locator('html')).toHaveAttribute('data-editor-theme', 'custom');
-  expect(await page.evaluate(() => document.documentElement.style.getPropertyValue('--editor-accent'))).toBe('#dc9d61');
-  checks.push('五种配色、黑白默认值和自定义颜色保存重开通过。');
+  await expect(page.locator('html')).toHaveAttribute('data-editor-theme', 'codexLight');
+  checks.push('仅有深色和浅色两套配色；默认深色，切换浅色后重新加载仍保留。');
 
   phase = 'timeline edits and undo';
   await view('蓝图'); await page.getByRole('button', { name: '新建时间轴预设', exact: true }).click();

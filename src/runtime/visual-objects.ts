@@ -672,6 +672,8 @@ init python:
                 data["_vn_hold_final_frame"] = True
             st = max(0.0, data["duration"] - 0.00001)
         pose = vn_visual_pose(data, st)
+        if "vn_stage_object_visual_pose" in globals():
+            pose = vn_stage_object_visual_pose(data, pose)
         duration = float("inf") if data.get("persistent") else data["duration"]
         enter, leave = vn_visual_rule(data, "enter"), vn_visual_rule(data, "exit")
         enter_seconds, leave_seconds = min(duration, vn_visual_seconds(enter)), min(duration, vn_visual_seconds(leave))

@@ -266,7 +266,7 @@ try {
   phase = 'light theme';
   await button('作品设置').click(); const settings = page.getByRole('dialog', { name: '作品设置', exact: true });
   await settings.getByRole('button', { name: '编辑器外观', exact: true }).click();
-  await settings.locator('.editor-theme-card').filter({ has: page.locator('strong', { hasText: '亮白' }) }).click();
+  await settings.locator('.editor-theme-card').filter({ has: page.locator('strong', { hasText: '浅色' }) }).click();
   await settings.getByRole('button', { name: '完成', exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('data-editor-theme', 'codexLight');
   await size(1280); await capture('design-light-1280', true);

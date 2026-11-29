@@ -185,8 +185,8 @@ const readProject = async (file = currentProjectFile) => projectSchema.parse(JSO
 const button = (name: string) => page!.getByRole('button', { name, exact: true });
 const settle = () => page!.evaluate(async () => { await document.fonts.ready; await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))); });
 const eventWorkspace = () => page!.locator('.ui-event-workspace:visible');
-const sidebar = () => eventWorkspace().locator('.ui-event-sidebar:visible');
-const directory = () => sidebar().locator('.ui-event-directory-scroll');
+const sidebar = () => eventWorkspace().locator('.ui-event-details:visible');
+const directory = () => eventWorkspace().locator('.ui-event-directory-scroll:visible');
 const details = () => sidebar().locator('.ui-event-detail:visible');
 const variables = () => directory().getByRole('region', { name: '蓝图变量', exact: true });
 const canvas = () => page!.locator('.react-flow:visible');
@@ -276,8 +276,7 @@ async function openEvents() {
   await page!.getByLabel('界面编辑模式', { exact: true }).getByRole('button', { name: '事件图', exact: true }).click();
   await page!.getByLabel('事件图页面', { exact: true }).selectOption(ids.page);
   await expect(eventWorkspace()).toHaveCount(1);
-  if (await button('展开事件图左栏').isVisible()) await button('展开事件图左栏').click();
-  const toggle = sidebar().locator('.ui-event-directory-toggle'); if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
+  for (const name of ['展开事件图目录', '展开事件图属性栏']) if (await button(name).isVisible()) await button(name).click();
 }
 async function chooseGraph(graphId: string) { await page!.getByLabel('当前页面事件图', { exact: true }).selectOption(graphId); await settle(); }
 async function expectDetail(id: string) {

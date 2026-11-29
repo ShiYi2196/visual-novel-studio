@@ -40,6 +40,7 @@ import { extensionThemeAssetKinds } from './extension-theme';
 import { stageViewportProblems } from './stage-viewport';
 import { confirmationCallProblem, dialogMotionWindowProblem, systemConfirmationProblems, uiTransformInputProblem } from './ui-confirmation-validation';
 import { defaultConfirmationPageId } from './ui-confirmation-schema';
+import { stageObjectProblems } from './stage-object-validation';
 
 /** The named things a reference sits inside, outermost first, and the story or blueprint node holding it. */
 function referencePlace(project: unknown, path: ReferencePath): { names: string; nodeId?: string } {
@@ -534,7 +535,7 @@ export function validatePlaybackProject(project: Project): Diagnostic[] {
       subject = `对象“${names.get(component.page + ':' + component.objectId) ?? component.objectId}”的组件“${component.name || '点击交互'}”`;
     }
     out.push({ severity: 'warning', code: 'ui.button.unbound', message: `${subject}尚未绑定点击行为。`, ui: { page: component.page, componentId: component.id, ...owner },
-      help: '点击“定位控件”，在“点击行为”中选择操作或指定“点击事件蓝图”。也可使用“点击控件时”节点，或在同页的脚本或蓝图组件实例中把此处设为“点击”的事件来源。仅需悬停或按下反馈时可以保留现状，这条提示不阻止试玩。' });
+      help: '点击“定位控件”，选择“点击动作”或指定“点击事件蓝图”。也可使用“点击控件时”节点，或在同页自定义组件实例的“定义与触发设置”中把此控件设为“点击”的事件来源。仅需悬停或按下反馈时可以保留现状，这条提示不阻止试玩。' });
   };
   const uiComponent = (c: UiComponent, owner: UiOwner, components: UiComponent[], unbound: ReadonlySet<UiComponent>) => {
     const firstIssue = out.length;
@@ -684,6 +685,7 @@ export function validatePlaybackProject(project: Project): Diagnostic[] {
       if (!game.script?.entry) add(`小游戏“${game.name}”尚未填写脚本入口 Label。`);
     }
   }
+  out.push(...stageObjectProblems(project));
   if (project.ui.activeInstanceId && !project.ui.instances?.some(instance => instance.id === project.ui.activeInstanceId)) add('当前界面实例不存在。');
   for (const instanceId of [undefined, ...(project.ui.instances ?? []).map(instance => instance.id)]) {
     const scoped = { ...project, ui: { ...project.ui, activeInstanceId: instanceId } };

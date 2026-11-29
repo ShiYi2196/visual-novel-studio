@@ -48,7 +48,7 @@ const saveUi = async () => { await button('保存界面').click(); await expect(
 const settings = () => page.getByRole('dialog', { name: '作品设置', exact: true });
 const theme = async (light: boolean) => {
   await button('作品设置').click(); await settings().getByRole('button', { name: '编辑器外观', exact: true }).click();
-  await settings().locator('.editor-theme-card').filter({ hasText: light ? '亮白' : '黑白' }).click();
+  await settings().locator('.editor-theme-card').filter({ hasText: light ? '浅色' : '深色' }).click();
   await settings().getByRole('button', { name: '完成', exact: true }).click();
 };
 const inspect = process.argv.includes('--inspect');

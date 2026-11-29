@@ -20,9 +20,11 @@ test('current text survives repeated draft edits, autosave, save and reopen with
     for (let round = 0; round < 4; round++) {
       const content = '// 编辑 ' + round + '\n' + modern;
       project = { ...project, scriptText: currentScriptText(content, '剧本.docx') };
-      await autosaveProject(file, project);
+      if (round > 0) await fs.utimes(file, new Date(0), new Date(0));
+      const recovery = await autosaveProject(file, project);
       const recovered = await loadProject(file);
-      assert.equal(recovered.recovered, true);
+      const savedMtime = await fs.stat(file).then(stat => stat.mtimeMs, () => 0);
+      assert.equal(recovered.recovered, true, JSON.stringify({ round, savedAt: recovery.savedAt, savedMtime }));
       assert.deepEqual(recovered.project.scriptText, project.scriptText);
       await saveProject(file, recovered.project);
       project = (await loadProject(file)).project;

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { ExportSettings } from './export-settings';
 import type { ProjectExtensions } from './extension-state';
-import type { BlueprintGraph, BlueprintNode, Character, EffectDefinition, Scene, StageAction, StoryNode, UiAnimationClip, UiComponent, UiPageInterface, UiPageSettings, UiPrefab, UiPrefabInstance, UiTheme, Variable } from './model';
+import type { BlueprintGraph, BlueprintNode, Character, EffectDefinition, MinigameDefinition, Scene, StageAction, StoryNode, UiAnimationClip, UiComponent, UiPageInterface, UiPageSettings, UiPrefab, UiPrefabInstance, UiTheme, Variable } from './model';
 import type { GameFlow } from './game-flow-schema';
 import { defaultConfirmationPageId } from './ui-confirmation-schema';
 import { actionHasActorMotion, characterHasActorMotion, nodeHasActorMotion } from './actor-motion-format';
@@ -21,9 +21,10 @@ export const authorWorkflowProjectFormat = 19;
 export const uiPageMediaProjectFormat = 20;
 export const uiPolishProjectFormat = 21;
 export const uiConfirmationProjectFormat = 22;
-export const latestProjectFormat = uiConfirmationProjectFormat;
-export const projectFormatVersion = z.literal([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, uiControllerProjectFormat, uiControllerReuseProjectFormat, uiStageDisplayProjectFormat, uiCaptionProjectFormat, uiBehaviorProjectFormat, authorWorkflowProjectFormat, uiPageMediaProjectFormat, uiPolishProjectFormat, uiConfirmationProjectFormat]);
-type ProjectFormatVersion = z.infer<typeof projectFormatVersion>;
+export const componentV2ProjectFormat = 23;
+export const latestProjectFormat = componentV2ProjectFormat;
+export const projectFormatVersion = z.literal([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, uiControllerProjectFormat, uiControllerReuseProjectFormat, uiStageDisplayProjectFormat, uiCaptionProjectFormat, uiBehaviorProjectFormat, authorWorkflowProjectFormat, uiPageMediaProjectFormat, uiPolishProjectFormat, uiConfirmationProjectFormat, componentV2ProjectFormat]);
+export type ProjectFormatVersion = z.infer<typeof projectFormatVersion>;
 export const uiTemplateVersionMessage = '此工程使用了控件模板或可装卸组件，需要工程格式 2。请在支持该格式的编辑器中保存。';
 export const iconScaleVersionMessage = '此工程的游戏图标缩放超出 10%～200%，需要工程格式 3。请在支持该格式的编辑器中保存。';
 export const stageBindingVersionMessage = '此作品使用了演出区域或新版扩展参数绑定，需要工程格式 5。请使用支持该格式的编辑器。';
@@ -47,6 +48,7 @@ type ProjectContent = {
   nodes?: readonly StoryNode[];
   scenes?: readonly Scene[];
   effects?: readonly EffectDefinition[];
+  minigames?: readonly MinigameDefinition[];
 };
 
 export function usesLocalGeneralization(project: ProjectContent): boolean {
@@ -88,7 +90,7 @@ export function uiContentMatches(project: ProjectContent, matches: (component: U
   return graphsMatch(project.blueprints) || graphsMatch(project.timelinePresets) || componentsMatch(ui.components) || !!ui.instances?.some(instance => componentsMatch(instance.components))
     || !!ui.customPages?.some(pageMatches) || !!ui.prefabs?.some(prefabMatches)
     || !!ui.prefabInstances?.some(instance => prefabMatches(instance.baseline))
-    || !!extensions?.installed.some(item => item.resources.some(resource => resource.kind === 'page' && [resource.baseline, resource.local].some(pageMatches) || resource.kind === 'prefab' && prefabMatches(resource.baseline) || resource.kind === 'blueprint' && options?.graph?.(resource.baseline)))
+    || !!extensions?.installed.some(item => item.resources.some(resource => resource.kind === 'page' && [resource.baseline, resource.local].some(pageMatches) || resource.kind === 'gamePage' && (pageMatches(resource.baseline.page) || graphsMatch(resource.baseline.logic?.graphs) || resource.baseline.prefabInstances?.some(instance => prefabMatches(instance.baseline))) || resource.kind === 'prefab' && prefabMatches(resource.baseline) || resource.kind === 'blueprint' && options?.graph?.(resource.baseline)))
     || !!extensions?.adoptions.some(item => pageMatches(item.previous) || pageMatches(item.previous.effective));
 }
 
@@ -106,6 +108,7 @@ export function usesAuthorWorkflows(project: ProjectContent, before?: ProjectCon
 }
 
 export function withAuthorWorkflowFormat<T extends ProjectContent & { schemaVersion: ProjectFormatVersion }>(project: T, before?: T): T {
+  if (project.schemaVersion < componentV2ProjectFormat && project !== before && usesComponentV2Features(project)) return { ...project, schemaVersion: componentV2ProjectFormat };
   if (project.schemaVersion < uiConfirmationProjectFormat && project !== before) {
     const changed = <Key extends keyof ProjectContent>(key: Key): ProjectContent[Key] | undefined => project[key] !== before?.[key] ? project[key] : undefined;
     if (usesUiConfirmationFeatures({ ui: changed('ui') ?? {}, blueprints: changed('blueprints'), timelinePresets: changed('timelinePresets'), extensions: changed('extensions'), gameFlow: changed('gameFlow'),
@@ -205,7 +208,21 @@ export function usesUiConfirmationFeatures(project: ProjectContent, pageInterfac
     || project.characters?.some(character => character.features?.some(feature => feature.actions?.some(newStoryAction))));
 }
 
+export function usesComponentV2Features(project: ProjectContent): boolean {
+  if (project.minigames?.some(minigame => minigame.stageObjects?.length)) return true;
+  const graphUses = (graph: BlueprintGraph) => graph.componentDefinition?.version === 2 || graph.script?.version === 2
+    || graph.exposedInputs.some(pin => pin.dataType === 'list' || pin.dataType === 'stageObject')
+    || graph.exposedOutputs.some(pin => pin.dataType === 'list' || pin.dataType === 'stageObject')
+    || graph.nodes.some(node => ['getComponentState', 'setComponentState', 'getComponentEventValue', 'sendComponentMessage', 'eventComponentMessage', 'getComponentVariable', 'setComponentVariable', 'getStageObject', 'getCurrentStageObject', 'getStageObjectProperty', 'setStageObjectProperty', 'animateStageObject', 'hideStageObject'].includes(node.type)
+      || node.pins.some(pin => pin.dataType === 'list' || pin.dataType === 'stageObject'));
+  return uiContentMatches(project, component => !!component.scriptBehaviors?.some(behavior => behavior.version === 2 || behavior.builtin !== undefined || behavior.eventSources !== undefined
+    || ['hide', 'timer', 'message'].includes(behavior.event)
+    || Object.values(behavior.inputs).some(input => !['constant', 'component', 'parameter', 'value', 'previous', 'self'].includes(input.source)
+      || input.source === 'constant' && typeof input.value === 'object')), { graph: graphUses });
+}
+
 export function pageAndBindingFormat(project: ProjectContent): ProjectFormatVersion {
+  if (usesComponentV2Features(project)) return componentV2ProjectFormat;
   if (usesUiConfirmationFeatures(project)) return uiConfirmationProjectFormat;
   if (usesUiPolishFeatures(project)) return uiPolishProjectFormat;
   if (uiContentMatches(project, component => component.pageAudio !== undefined || component.dialogueIndicator !== undefined)) return uiPageMediaProjectFormat;
@@ -249,18 +266,19 @@ export function pageAndBindingFormat(project: ProjectContent): ProjectFormatVers
 export function projectContentVersionProblem(project: ProjectContent & { schemaVersion: ProjectFormatVersion }): string | undefined {
   const minimum = pageAndBindingFormat(project);
   if (project.schemaVersion >= minimum) return;
+  if (minimum === componentV2ProjectFormat) return '此作品使用了第二版组件、多事件、实例状态或舞台对象试点，需要工程格式 23。请使用支持该格式的编辑器。';
   if (minimum === uiConfirmationProjectFormat) return '此作品使用了自定义确认框、界面变换或组件显隐与启停，需要工程格式 22。请使用支持该格式的编辑器。';
   if (minimum === uiPolishProjectFormat) return '此作品使用了页面交互音效、可视化页面接线节点或扩展玩法填写页，需要工程格式 21。请使用支持该格式的编辑器。';
   if (minimum === uiPageMediaProjectFormat) return '此作品使用了页面音乐或对白继续提示组件，需要工程格式 20。请使用支持该格式的编辑器。';
   if (minimum === authorWorkflowProjectFormat) return '此作品使用了玩法预设、角色动画或独立音乐轨，需要工程格式 19。请使用支持该格式的编辑器。';
-  if (minimum === uiBehaviorProjectFormat) return '此作品使用了可挂载的脚本或蓝图组件，需要工程格式 18。请使用支持该格式的编辑器。';
+  if (minimum === uiBehaviorProjectFormat) return '此作品使用了可挂载的组件（脚本实现或蓝图实现），需要工程格式 18。请使用支持该格式的编辑器。';
   if (minimum === uiCaptionProjectFormat) return '此作品使用了文字组件的标题排版，需要工程格式 17。请使用支持该格式的编辑器。';
   if (minimum === uiStageDisplayProjectFormat) return uiStageDisplayVersionMessage;
   if (minimum === uiControllerReuseProjectFormat) return uiControllerReuseVersionMessage;
   if (minimum === uiControllerProjectFormat) return uiControllerVersionMessage;
   if (minimum === 13) return '此作品使用了空对象与同对象组件，需要工程格式 13。请使用支持该格式的编辑器。';
   if (minimum === 12) return localGeneralizationVersionMessage;
-  if (minimum === 11) return '此作品使用了通用预制体、行为脚本或开发包，需要工程格式 11。请使用支持该格式的编辑器。';
+  if (minimum === 11) return '此作品使用了通用预制体、组件的脚本实现或开发包，需要工程格式 11。请使用支持该格式的编辑器。';
   if (minimum === 9) return extensionProvenanceVersionMessage;
   if (minimum === 8) return '此作品保存了扩展的对白框外观或节点外观预设，需要工程格式 8。请使用支持该格式的编辑器。';
   if (minimum === 7) return '此作品保存了扩展主题的音乐或图标设置，需要工程格式 7。请使用支持该格式的编辑器。';
@@ -312,7 +330,7 @@ export function checkProjectFormatError(error: unknown) {
     if (path.includes('runtimeExtensions') || path.includes('native') || path.includes('recordAction') || path.includes('recordImage') || path.includes('propertyControls')
       || path.includes('repeat') && (path.at(-1) === 'source' || path.at(-1) === 'pageSize')
       || path.includes('variables') && path.at(-1) === 'source') throw new UnsupportedProjectFormatError(`本地扩展、显示绑定或列表配置无效或暂不支持（${path.join('.')}），原文件和备份保持不变。`);
-    if (path.includes('prefabs') || path.includes('prefabInstances') || path.includes('script') || path.includes('scriptBehaviors')) throw new UnsupportedProjectFormatError(`预制体或行为脚本记录无效或版本暂不支持（${path.join('.')}），原文件和备份保持不变。`);
+    if (path.includes('prefabs') || path.includes('prefabInstances') || path.includes('script') || path.includes('scriptBehaviors')) throw new UnsupportedProjectFormatError(`预制体或组件的脚本实现记录无效或版本暂不支持（${path.join('.')}），原文件和备份保持不变。`);
     if (path[0] === 'extensions' || path[0] === 'uiDraft' && path[1] === 'extensions') throw new UnsupportedProjectFormatError(`项目扩展记录不完整或暂不支持（${path.join('.')}），原文件保持不变，不会自动用旧备份替换。`);
     if (path.includes('stageViewport')) throw new UnsupportedProjectFormatError(`此演出区域配置无效或暂不支持（${path.join('.')}），原文件和备份保持不变。`);
     if (path.at(-1) === 'schemaVersion' && (path.length === 1 || path.length === 2 && path[0] === 'uiDraft')) {

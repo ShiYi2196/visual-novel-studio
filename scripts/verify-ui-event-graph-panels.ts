@@ -109,13 +109,13 @@ try {
   await button('作品设置').click();
   const appearance = page.getByRole('dialog', { name: '作品设置', exact: true });
   await appearance.getByRole('button', { name: '编辑器外观', exact: true }).click();
-  await appearance.locator('.editor-theme-card').filter({ has: page.locator('strong', { hasText: '亮白' }) }).click();
+  await appearance.locator('.editor-theme-card').filter({ has: page.locator('strong', { hasText: '浅色' }) }).click();
   await appearance.getByRole('button', { name: '完成', exact: true }).click();
   await expect(library.getByRole('button', { name: '编辑变量 字幕字号', exact: true })).toBeVisible();
   await expect.poll(() => library.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
   await page.screenshot({ path: path.join(shots, 'variable-members-light.png') });
   await expect(button('保存界面')).toBeDisabled(); assert.equal(await fs.readFile(projectFile, 'utf8'), beforeBrowsing);
-  checks.push('1024宽窗口的新项与成员详情可操作、无横向溢出；亮白主题成员类型和选中项有完整截图证据');
+  checks.push('1024宽窗口的新项与成员详情可操作、无横向溢出；浅色主题成员类型和选中项有完整截图证据');
   assert.deepEqual(errors, []);
   report.status = 'passed';
 } catch (error) { report.status = 'failed'; report.failure = error instanceof Error ? error.stack : String(error); process.exitCode = 1; await page.screenshot({ path: path.join(output, 'failure.png') }).catch(() => undefined); }

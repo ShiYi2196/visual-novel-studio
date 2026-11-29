@@ -64,6 +64,8 @@ init python:
         return task, ("page", page_id, task.get("pageToken"))
 
     def vn_ui_state_get(page_id, variable_id, expected_type=None):
+        if (vn_bp_task or {}).get("componentLease") or (vn_bp_task or {}).get("componentGraph") in globals().get("vn_component_definitions", {}):
+            raise Exception("第二版组件不能访问共享页面变量；请使用实例私有状态或声明的作品变量。")
         definition = vn_state_definition(vn_ui_state_definitions, page_id, variable_id, expected_type)
         task, key = vn_ui_state_owner(page_id)
         value = vn_ui_state_records.get(key, {}).get("values", {}).get(variable_id, definition["initial"])
@@ -71,6 +73,8 @@ init python:
 
     def vn_ui_state_set(page_id, variable_id, value, expected_type=None):
         global vn_ui_state_records
+        if (vn_bp_task or {}).get("componentLease") or (vn_bp_task or {}).get("componentGraph") in globals().get("vn_component_definitions", {}):
+            raise Exception("第二版组件不能访问共享页面变量；请使用实例私有状态或声明的作品变量。")
         definition = vn_state_definition(vn_ui_state_definitions, page_id, variable_id, expected_type)
         if not vn_state_valid(definition, value):
             raise Exception("页面实例状态的值与声明类型不匹配。")

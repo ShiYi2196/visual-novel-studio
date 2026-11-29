@@ -119,6 +119,7 @@ test('attaching a text writer never silently binds the first text and renders a 
     }
     const behavior = button.scriptBehaviors![0];
     assert.equal(behavior.definition, existing ? undefined : true); assert.equal(behavior.event, 'click');
+    assert.equal(graph.componentDefinition?.version, existing ? undefined : 1);
     assert.equal(Object.hasOwn(behavior.inputs, 'target'), false);
     assert.equal(uiScriptBehaviorSchema.safeParse(behavior).success, true);
     const picker = () => {
@@ -126,6 +127,11 @@ test('attaching a text writer never silently binds the first text and renders a 
       const field = html.match(/<select[^>]*aria-label="target 组件"[^>]*>[\s\S]*?<\/select>/)?.[0];
       assert.ok(field); assert.doesNotMatch(field.slice(0, field.indexOf('>')), /disabled/); return field;
     };
+    if (existing) {
+      const legacy = renderToStaticMarkup(createElement(UiScriptBehaviors, { project, component: button, peers: components, pageId: 'ui:main', commit: () => assert.fail('render must not write') }));
+      assert.doesNotMatch(legacy, /aria-label="target 组件"/);
+      continue;
+    }
     const blank = picker();
     assert.match(blank, /value="" selected="">请选择可写文字组件/);
     assert.match(blank, /value="first">信息卡 \/ 标题[^<]* #1/); assert.match(blank, /value="second">信息卡 \/ 标题[^<]* #2/);

@@ -181,7 +181,7 @@ async function noOverflow(id: string, description: string) {
   assert.equal(await page!.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true, description + ': document has no horizontal overflow');
   (report.geometry as unknown[]).push({ description, id, ...result }); return result;
 }
-async function theme(name: '黑白' | '亮白', id: 'codexDark' | 'codexLight') {
+async function theme(name: '深色' | '浅色', id: 'codexDark' | 'codexLight') {
   await button('作品设置').click(); const dialog = page!.getByRole('dialog', { name: '作品设置', exact: true });
   await dialog.getByRole('button', { name: '编辑器外观', exact: true }).click();
   await dialog.getByRole('group', { name: '编辑器配色', exact: true }).getByRole('button', { name: new RegExp('^' + name) }).click();
@@ -252,7 +252,7 @@ try {
     await screenshot('04-any-values');
   });
   await check('窄窗口深浅主题保留素材操作与完整表单边界', async () => {
-    for (const [name, id] of [['黑白', 'codexDark'], ['亮白', 'codexLight']] as const) {
+    for (const [name, id] of [['深色', 'codexDark'], ['浅色', 'codexLight']] as const) {
       await theme(name, id); await app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1180, 850));
       for (const nodeId of [ids.background, ids.call, ids.literal, ids.any]) {
         await select(nodeId); await noOverflow(nodeId, '窄窗口-' + id);

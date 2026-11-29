@@ -15,6 +15,7 @@ import { createUiComponent, uiAttachedPartCatalog, uiPartKinds } from './ui-comp
 import { uiComponentEvents } from './ui-component-registry';
 import { componentName } from './ui-names';
 import { uiPageMediaChangeProblems } from './ui-page-media-transfer';
+import { uiBehaviorReferencesComponents } from './component-v2-references';
 
 export { uiPartNames, type UiPartKind } from './ui-component-templates';
 export interface UiPartOption { kind: UiPartKind; name: string; component?: UiComponent; removable: boolean; problem?: string; restoring?: boolean }
@@ -141,8 +142,8 @@ function setRootCapability(project: Project, page: TemplatePage, root: UiCompone
     if (!on) {
       const allowedEvents = new Set(uiComponentEvents(project, next).map(event => event.type));
       const authored = page.page === 'custom' ? page.components : [...project.ui.components, ...(project.ui.instances ?? []).flatMap(instance => instance.components)];
-      const scriptOwner = authored.find(component => component.scriptBehaviors?.some(behavior => (behavior.sourceId ?? component.id) === root.id || Object.values(behavior.inputs).some(input => input.source === 'component' && input.componentId === root.id)));
-      if (scriptOwner) throw new Error(`“${componentName(scriptOwner)}”的行为组件仍使用“${componentName(root)}”的${uiPartNames[kind]}，请先更换目标或移除引用。`);
+      const scriptOwner = authored.find(component => component.scriptBehaviors?.some(behavior => (behavior.sourceId ?? component.id) === root.id || uiBehaviorReferencesComponents(behavior, new Set([root.id]))));
+      if (scriptOwner) throw new Error(`“${componentName(scriptOwner)}”上的挂载项仍使用“${componentName(root)}”的${uiPartNames[kind]}，请先在组件或旧版脚本挂载中更换目标。`);
       for (const graph of projectGraphs(project)) {
         const reference = graph.nodes.find(node => {
           const link = graph.links.find(link => link.toNodeId === node.id && link.toPinId === 'componentId');

@@ -331,7 +331,7 @@ function registerHandlers() {
     if (trusted) {
       const before = await writes.run(() => runtimeExtensions.snapshot(manifest, session.path ? path.dirname(session.path) : undefined));
       const answer = await dialog.showMessageBox(extensionWindow.actionDialogOwner(), { type: 'warning', title: '信任此版本的高级代码', message: `${manifest.name} · ${manifest.version}`,
-        detail: `作者：${manifest.author}\n内容指纹：${before.fingerprint}\n\n此扩展会在 Windows 真实试玩和导出游戏中运行 Python / 原生代码，可以使用运行游戏的账户权限。它不受文本行为的限制。仅在确认来源可信时继续。换版或改动文件需要重新核对。`,
+        detail: `作者：${manifest.author}\n内容指纹：${before.fingerprint}\n\n此扩展会在 Windows 真实试玩和导出游戏中运行 Python / 原生代码，可以使用运行游戏的账户权限。普通组件的脚本沙盒不适用于这种扩展。仅在确认来源可信时继续。换版或改动文件需要重新核对。`,
         buttons: ['信任此版本', '取消'], defaultId: 1, cancelId: 1, noLink: true });
       if (answer.response !== 0) return runtimeExtensions.info(before);
     }

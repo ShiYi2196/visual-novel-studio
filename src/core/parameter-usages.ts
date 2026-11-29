@@ -6,7 +6,7 @@ import { parameterTextReferences, rewriteParameterReferences } from './parameter
 import { uiPageNames, componentName } from './ui-names';
 import { uiProperties, type UiProperty } from './ui-properties';
 import { pageUsesParameter } from './extension-bindings';
-import { projectReferences } from './project-references';
+import { builtinComponentShape, graphShape, projectReferences, visitReferences } from './project-references';
 import { pageAndBindingFormat, requireProjectFormat } from './project-format';
 
 export type ParameterUsageLocation =
@@ -49,6 +49,10 @@ function visit(project: Project, id: string, found: (usage: ParameterUsage, repl
       if (node.type !== 'branch' && ['project', 'player'].includes(String(node.properties.scope))) node.properties.scope = variable.persistent ? 'player' : 'project';
     });
   }
+  for (const graph of projectGraphs(project)) if (graph.componentDefinition) visitReferences(graph, graphShape, reference => {
+    if (reference.path[0] !== 'componentDefinition' || reference.role !== 'use' || reference.kind !== 'variable' || reference.id !== id) return;
+    found({ key: `component-definition:${graph.id}:${reference.path.join('.')}`, label: `${graph.name} / 组件字段与页面逻辑`, location: { kind: 'blueprint', graphId: graph.id, nodeId: graph.nodes[0]?.id ?? '' } }, variable => reference.replace(variable.id));
+  });
   const component = (value: UiComponent, label: string, target: NonNullable<Diagnostic['ui']>) => {
     const usage: ParameterUsage = { key: 'ui:' + (target.instanceId ?? target.customPageId ?? 'base') + ':' + value.id,
       label: label + ' / ' + componentName(value), location: { kind: 'ui', target: { ...target, componentId: value.id } } };
@@ -62,11 +66,16 @@ function visit(project: Project, id: string, found: (usage: ParameterUsage, repl
       found({ ...usage, key: usage.key + ':property:' + property, label: usage.label + ' / 属性关联：' + name }, variable => { control.parameterId = variable.id; });
     }
     for (const behavior of value.scriptBehaviors ?? []) for (const [pinId, input] of Object.entries(behavior.inputs)) {
-      if (input.source !== 'parameter' || input.parameterId !== id) continue;
       const graph = projectGraphs(project).find(graph => graph.id === behavior.graphId);
       const pin = graph?.exposedInputs.find(pin => pin.id === pinId);
-      found({ ...usage, key: `${usage.key}:script:${behavior.id}:${pinId}`, label: `${usage.label} / 文本行为：${graph?.name ?? behavior.graphId} · ${pin?.name ?? pinId}` }, variable => { input.parameterId = variable.id; });
+      const location = { ...usage, key: `${usage.key}:script:${behavior.id}:${pinId}`, label: `${usage.label} / ${behavior.definition || behavior.builtin ? '组件' : '旧版脚本挂载'}：${graph?.name ?? behavior.graphId} · ${pin?.name ?? pinId}` };
+      if (input.source === 'parameter' && input.parameterId === id) found(location, variable => { input.parameterId = variable.id; });
+      if (input.source === 'variable' && input.variableId === id) found(location, variable => { input.variableId = variable.id; });
+      if (input.source === 'list' && input.itemType === 'variable') for (const [index, item] of input.values.entries()) if (item === id) found({ ...location, key: location.key + ':' + index }, variable => { input.values[index] = variable.id; });
     }
+    for (const behavior of value.scriptBehaviors ?? []) if (behavior.builtin) visitReferences(behavior.builtin, builtinComponentShape, reference => {
+      if (reference.role === 'use' && reference.kind === 'variable' && reference.id === id) found({ ...usage, key: `${usage.key}:builtin:${behavior.id}:${reference.path.join('.')}`, label: `${usage.label} / 内置组件：${behavior.name || behavior.builtin!.type}` }, variable => reference.replace(variable.id));
+    });
     condition(value.visibleWhen, usage); condition(value.enabledWhen, usage); condition(value.selectedWhen, usage);
     Object.values(value.list?.galleryUnlockWhen ?? {}).forEach(item => condition(item, usage));
     for (const group of value.list?.galleryGroups ?? []) {
@@ -79,6 +88,14 @@ function visit(project: Project, id: string, found: (usage: ParameterUsage, repl
   project.ui.components.forEach(value => component(value, '基础界面 / ' + uiPageNames[value.page], { page: value.page }));
   for (const scheme of project.ui.instances ?? []) scheme.components.forEach(value => component(value, scheme.name + ' / ' + uiPageNames[value.page], { page: value.page, instanceId: scheme.id }));
   for (const page of project.ui.customPages) page.components.forEach(value => component(value, page.name, { page: 'custom', customPageId: page.id }));
+  for (const minigame of project.minigames) for (const [objectIndex, object] of (minigame.stageObjects ?? []).entries()) for (const behavior of object.components) {
+    for (const [inputId, input] of Object.entries(behavior.inputs)) {
+      const usage: ParameterUsage = { key: `stage:${minigame.id}:${objectIndex}:${behavior.id}:${inputId}`, label: `${minigame.name} / 舞台组件：${behavior.name || behavior.graphId} / ${inputId}`, location: { kind: 'ui', target: { page: 'custom', customPageId: minigame.uiPageId } } };
+      if (input.source === 'parameter' && input.parameterId === id) found(usage, variable => { input.parameterId = variable.id; });
+      if (input.source === 'variable' && input.variableId === id) found(usage, variable => { input.variableId = variable.id; });
+      if (input.source === 'list' && input.itemType === 'variable') for (const [index, item] of input.values.entries()) if (item === id) found({ ...usage, key: usage.key + ':' + index }, variable => { input.values[index] = variable.id; });
+    }
+  }
 }
 
 function prefabParameterReferences(project: Project, id: string) {

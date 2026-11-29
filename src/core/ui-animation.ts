@@ -1,4 +1,4 @@
-import { uiProperties, type UiProperty } from './ui';
+import { uiProperties, type UiProperty } from './ui-properties';
 
 export const uiAnimationProperties = ['x', 'y', 'width', 'height', 'opacity', 'value', 'scaleX', 'scaleY', 'layoutRotation'] as const;
 export type UiAnimationProperty = (typeof uiAnimationProperties)[number];

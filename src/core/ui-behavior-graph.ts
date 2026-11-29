@@ -103,7 +103,7 @@ export function uiComponentRouteNodeProblems(graph: BlueprintGraph): { nodeId: s
   const connections = routeConnections(graph);
   for (const { node, inputId, valid, targetValid, route } of connections) {
     const issue = (message: string) => problems.push({ nodeId: node.id, message });
-    if (!editableDefinition(graph)) issue('页面功能接线只能放在已开启界面组件定义的函数蓝图中。');
+    if (!editableDefinition(graph)) issue('页面功能接线只能放在已声明为组件的函数蓝图中。');
     if (!route) issue('页面功能配置无效，请重新选择功能。');
     if (!targetValid) issue('页面功能接线只接受一个“目标组件”输入。');
     if (!valid || !inputId) issue('请从一个公开组件输入的“读取输入”节点连接到目标组件。');

@@ -11,6 +11,8 @@ export const blueprintMemberTypes: Record<BlueprintDataType, {
   number: { name: '数值', group: '基础值', description: '可以计算和比较的数值，也可填写小数。', example: '例如：好感度、音量、等待秒数。' },
   string: { name: '文字', group: '基础值', description: '一段文字，用于显示内容或比较文字是否相同。', example: '例如：玩家姓名、提示内容。' },
   uiTransform: { name: '界面变换', group: '基础值', description: '按需传入位置、大小、旋转等变换；未填写的维度沿用设计值。', example: '组合界面变换 → 显示确认框 · 窗口变换。' },
+  list: { name: '列表', group: '高级', description: '组件传递的一组同类型数据，列表项类型由组件定义声明。', example: '组件字段 → 读取组件状态。' },
+  stageObject: { name: '舞台对象引用', group: '对象引用', description: '独立小游戏中配置的角色或视觉对象，用于读取属性和播放动画。', example: '获取舞台对象 → 播放舞台对象动画。' },
   asset: { name: '素材引用', group: '对象引用', description: '选择工程中的素材，使用时需符合目标所需的素材种类。', example: '读取输入 → 切换背景 · 背景素材。' },
   scene: { name: '场景引用', group: '对象引用', description: '选择剧情目录中的场景／小章节，用于决定跳到哪段剧情。', example: '读取输入 → 切换场景 · 目标场景。' },
   character: { name: '角色引用', group: '对象引用', description: '选择工程中定义的角色，用于指定显示哪个角色。', example: '读取输入 → 显示角色 · 角色。' },

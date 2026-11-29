@@ -1,5 +1,5 @@
-import { useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowUpRight, Code2, Film, Gauge, Image, Keyboard, MessageSquare, MousePointer2, Plus, Search, SlidersHorizontal, Type, Variable, Waypoints, X } from 'lucide-react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { ArrowUpRight, Film, Gauge, Image, Keyboard, MessageSquare, MousePointer2, SlidersHorizontal, Type, Variable, Waypoints, X } from 'lucide-react';
 import type { BlueprintGraph, Project, UiButtonState, UiComponent } from '../core/model';
 import { uiAssetBinding } from '../core/ui-asset-binding';
 import { uiControlBindingName } from '../core/ui-control-authoring';
@@ -15,7 +15,8 @@ import { assertUnlocked, editTarget, intrinsicUiPart, templatePage } from '../co
 import { setUiButtonBehavior, uiButtonBehaviorInstalled, uiButtonBehaviorNames, uiButtonBehaviorProblem, type UiButtonBehavior } from '../core/ui-button-behaviors';
 import { componentName } from './UiNames';
 import { UiButtonBehaviorFields } from './UiButtonBehaviorFields';
-import { behaviorImplementation } from './ui-behavior-authoring';
+import { UiComponentMenu, type UiBuiltinMenuItem } from './UiComponentMenu';
+import { uiBuiltinMenuItemsForHost } from './ui-builtin-authoring';
 import { UiInspectorContent } from './UiInspectorContent';
 import { UiInspectorInteraction } from './UiInspectorInteraction';
 import { UiPropertyControlProvider } from './UiPropertyControl';
@@ -104,19 +105,18 @@ interface Props {
   onSelect?: (id: string) => void; onParameter?: (id: string) => void; onOpenGraph?: (id: string, nodeId?: string) => void;
   onReveal: (groupId: string, inputLabel?: string) => void;
   interactionIconLink?: ReactNode;
-  scriptOptions?: BlueprintGraph[]; onAddScript?: (id: string) => string | undefined;
+  describedBuiltins?: readonly UiBuiltinMenuItem[];
+  scriptOptions?: BlueprintGraph[]; onAddScript?: (id: string) => string | undefined; onCreateScript?: (kind: 'script' | 'blueprint') => string | undefined;
 }
 
-export function UiComponentShelf({ project, component, peers, pageId, commit, assetUrl, disabled, actualKind, state, onStateChange, onSelect, onParameter, onOpenGraph, onReveal, interactionIconLink, scriptOptions = [], onAddScript }: Props) {
+export function UiComponentShelf({ project, component, peers, pageId, commit, assetUrl, disabled, actualKind, state, onStateChange, onSelect, onParameter, onOpenGraph, onReveal, interactionIconLink, scriptOptions, describedBuiltins, onAddScript, onCreateScript }: Props) {
   const parts = useMemo(() => uiPartOptions(project, pageId, component.id), [project, pageId, component.id]);
   const projection = useMemo(() => peers.some(item => item.controller) || hasUiBehaviorRoutes(project, peers) ? resolveUiControllerPage(project, peers, pageId) : undefined, [project, peers, pageId]);
   const button = component.kind === 'button' ? component : parts.find(part => part.kind === 'button')?.component;
   const context = useUiInspectorContext();
   const active = useUiInspectorGroupActive();
-  const menuId = useId();
-  const menu = useRef<HTMLDivElement>(null), trigger = useRef<HTMLButtonElement>(null);
-  const [menuOpen, setMenuOpen] = useState(false), [query, setQuery] = useState('');
-  const [choosingParameter, setChoosingParameter] = useState(false), [parameterId, setParameterId] = useState('');
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [editing, setEditing] = useState<AttachedKind>(), [problem, setProblem] = useState('');
   const entries = useMemo(() => {
     const result: Entry[] = parts.map(part => ({ ...part, target: part.component }));
@@ -128,8 +128,6 @@ export function UiComponentShelf({ project, component, peers, pageId, commit, as
     return result;
   }, [project, parts, button, menuOpen]);
   const available = entries.filter(entry => !entry.target);
-  const visible = available.filter(entry => uiInspectorSearchMatches(query, [entry.name, keywords[entry.kind]]));
-  const visibleScripts = scriptOptions.filter(script => uiInspectorSearchMatches(query, [script.name, '自定义组件', behaviorImplementation(script)]));
   const inspectorSearch = context?.query.trim() ?? '';
   const allMatched = !!inspectorSearch && uiInspectorSearchMatches(inspectorSearch, ['添加组件 已装组件 卸载 移除']);
   const canExpand = (entry: Entry) => !!entry.target && (isBehavior(entry.kind) || !dedicatedPartSettings(component, entry.kind, entry.target.id));
@@ -160,9 +158,10 @@ export function UiComponentShelf({ project, component, peers, pageId, commit, as
   };
   const run = (label: string, change: (draft: Project) => void, separate = true) => {
     let changed = false;
-    try { commit(label, draft => { change(draft); changed = true; }, { separate }); setProblem(''); }
-    catch (error) { setProblem(error instanceof Error ? error.message : String(error)); }
-    return changed;
+    try {
+      if (commit(label, draft => { change(draft); changed = true; }, { separate }) === false || !changed) return '控件已变化，请重新选择。';
+      setProblem('');
+    } catch (error) { const issue = error instanceof Error ? error.message : String(error); setProblem(issue); return issue; }
   };
   const configure = (kind: AttachedKind, targetId?: string, open = false) => {
     setProblem('');
@@ -175,7 +174,7 @@ export function UiComponentShelf({ project, component, peers, pageId, commit, as
   const toggleComponent = (entry: Entry, install: boolean, sourceParameter?: string) => {
     const label = `${install ? '添加' : '移除'}${entry.name}组件`;
     let targetId = entry.target?.id;
-    const succeeded = run(label, draft => {
+    const issue = run(label, draft => {
       if (isBehavior(entry.kind)) {
         if (!button) throw new Error('请先添加交互组件。');
         const current = editCurrent(draft, button);
@@ -184,11 +183,9 @@ export function UiComponentShelf({ project, component, peers, pageId, commit, as
       } else if (install) targetId = addUiPart(draft, pageId, component.id, entry.kind, sourceParameter).id;
       else removeUiPart(draft, pageId, component.id, entry.kind);
     });
-    menu.current?.hidePopover();
-    if (succeeded) {
-      if (install) configure(entry.kind, targetId, true);
-      else { setEditing(undefined); trigger.current?.focus({ preventScroll: true }); }
-    }
+    if (issue) return issue;
+    if (install) configure(entry.kind, targetId, true);
+    else { setEditing(undefined); trigger.current?.focus({ preventScroll: true }); }
   };
   const fields = (entry: Entry) => {
     const target = entry.target!;
@@ -215,14 +212,14 @@ export function UiComponentShelf({ project, component, peers, pageId, commit, as
         <UiPropertyGroup id="attached-button-surface" title="按钮底图与边框" searchKeywords={inspectorSearch ? uiInspectorSearchLabels(project, target, 'appearance') : []}>
           <UiCommonAppearance project={project} component={target} edit={edit} assetUrl={assetUrl} state={state} onStateChange={onStateChange} includeVisibility={false} />
         </UiPropertyGroup>
-        <UiInspectorInteraction project={project} component={target} pageId={pageId} edit={edit} commit={targetCommit} assetUrl={assetUrl} onOpenGraph={onOpenGraph} onParameter={onParameter} includeVisibility={false} controllerLinks={links} />
+        <UiInspectorInteraction project={project} component={target} pageId={pageId} edit={edit} commit={targetCommit} assetUrl={assetUrl} onOpenGraph={onOpenGraph} onSelectComponent={onSelect} onParameter={onParameter} includeVisibility={false} controllerLinks={links} />
       </>
       : <>
         <UiInspectorContent project={project} component={target} peers={peers} pageId={pageId} edit={edit} commit={targetCommit} assetUrl={assetUrl} onOpenGraph={onOpenGraph} onParameter={onParameter} includeBindings={false} controllerLinks={links} controlledInput={controlledInput} />
         {entry.kind === 'title' && <UiTextStyleFields project={project} component={target} edit={edit} assetUrl={assetUrl} state={state} onStateChange={onStateChange} />}
         {entry.kind === 'parameterControl' && <UiPreferenceFields project={project} component={controlledInput ?? target} edit={edit} assetUrl={assetUrl} section="appearance" onParameter={onParameter} />}
         {['progress', 'video', 'spine'].includes(entry.kind) && <UiCommonAppearance project={project} component={target} edit={edit} assetUrl={assetUrl} state={state} onStateChange={onStateChange} includeVisibility={false} />}
-        {['video', 'spine', 'parameterControl'].includes(entry.kind) && <UiInspectorInteraction project={project} component={target} pageId={pageId} edit={edit} commit={targetCommit} assetUrl={assetUrl} onOpenGraph={onOpenGraph} onParameter={onParameter} includeVisibility={false} controllerLinks={links} controlledInput={controlledInput} />}
+        {['video', 'spine', 'parameterControl'].includes(entry.kind) && <UiInspectorInteraction project={project} component={target} pageId={pageId} edit={edit} commit={targetCommit} assetUrl={assetUrl} onOpenGraph={onOpenGraph} onSelectComponent={onSelect} onParameter={onParameter} includeVisibility={false} controllerLinks={links} controlledInput={controlledInput} />}
       </>;
     const matchesNested = !!inspectorSearch && !allMatched && (search.get(entry.kind)?.openNested || uiInspectorSearchMatches(inspectorSearch, [entry.name]));
     return <div className="ui-installed-fields" data-ui-installed-settings={entry.kind} key={target.id + ':' + entry.kind}>
@@ -234,41 +231,19 @@ export function UiComponentShelf({ project, component, peers, pageId, commit, as
       {target.id !== component.id && onSelect && <button type="button" className="text-button" onClick={() => onSelect(target.id)}><ArrowUpRight size={12} aria-hidden="true" />编辑{componentName(target)}的全部属性</button>}
     </div>;
   };
+  const builtins: UiBuiltinMenuItem[] = available.map(entry => {
+    const description = isBehavior(entry.kind) ? entry.kind === 'tooltip' ? '鼠标悬停或键盘聚焦时显示按钮提示。' : '使用指定按键触发按钮。' : uiAttachedPartCatalog[entry.kind].description;
+    return { id: entry.kind, name: entry.name, description, detail: entry.restoring ? '恢复继承部件及其原有配置' : undefined, keywords: keywords[entry.kind],
+      ariaLabel: `添加${entry.name}组件`, icon: icons[entry.kind], problem: entry.problem,
+      picker: entry.kind === 'parameterControl' && !entry.restoring ? { label: '选择变量输入来源', selectLabel: '变量输入来源', submitLabel: '确认添加变量输入', placeholder: '请选择变量…',
+        choices: uiPartParameterCandidates(project).map(variable => ({ id: variable.id, name: `${variable.name} · ${variable.type === 'number' ? '滑条' : variable.type === 'boolean' ? '开关' : variable.setting?.options?.length ? '选项组' : '文字输入'}` })) } : undefined,
+      select: value => toggleComponent(entry, true, value || undefined) };
+  });
+  const describedItems = new Map([...uiBuiltinMenuItemsForHost(project, component, pageId, commit), ...(describedBuiltins ?? [])].map(item => [item.id, item]));
   const showShelf = !inspectorSearch || allMatched || installed.length > 0;
   return <div className="ui-component-shelf" data-ui-inspector-group="attached-components" data-search-match={inspectorSearch ? String(showShelf) : undefined} hidden={!showShelf}>
     <div className="ui-shelf-heading"><h3 className="ui-inspector-region-title"><span>控件功能</span><strong data-ui-inspector-function-title>{actualKind}</strong></h3>
-      <button ref={trigger} type="button" className="small-button ui-shelf-add" aria-label="为当前控件添加组件" aria-expanded={menuOpen} popoverTarget={menuId} onClick={event => {
-        if (!menu.current || menuOpen) return;
-        const rect = event.currentTarget.getBoundingClientRect(), width = Math.min(270, window.innerWidth - 16);
-        Object.assign(menu.current.style, { width: `${width}px`, left: `${Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8))}px`, top: `${Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - Math.min(335, window.innerHeight - 16) - 8))}px` });
-        setQuery(''); setChoosingParameter(false); setParameterId('');
-      }}><Plus size={13} aria-hidden="true" />添加组件</button>
-    </div>
-    <div ref={menu} id={menuId} popover="auto" className="ui-shelf-menu" role="group" aria-label="可添加的组件" onKeyDown={event => {
-      if (event.target instanceof HTMLSelectElement) return;
-      if (!['ArrowUp', 'ArrowDown'].includes(event.key) || event.nativeEvent.isComposing) return;
-      const inputs = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('input, select:not(:disabled), button:not(:disabled)'));
-      const index = inputs.indexOf(document.activeElement as HTMLElement);
-      if (index < 0 || !inputs.length) return;
-      event.preventDefault(); inputs[(index + (event.key === 'ArrowDown' ? 1 : inputs.length - 1)) % inputs.length]?.focus();
-    }} onToggle={event => {
-      const open = event.currentTarget.matches(':popover-open'); setMenuOpen(open);
-      if (open) event.currentTarget.querySelector('input')?.focus({ preventScroll: true });
-    }}>
-      <label className="ui-shelf-search"><Search size={14} aria-hidden="true" /><input aria-label="搜索可添加组件" placeholder="搜索组件…" value={query} onChange={event => setQuery(event.currentTarget.value)} /></label>
-      {visible.map(entry => { const Icon = icons[entry.kind]; return <button type="button" key={entry.kind} aria-label={`添加${entry.name}组件`} disabled={!!entry.problem} title={entry.problem ?? (entry.restoring ? '恢复继承部件及其原有配置' : !isBehavior(entry.kind) ? uiAttachedPartCatalog[entry.kind].description : undefined)} onClick={() => entry.kind === 'parameterControl' && !entry.restoring ? setChoosingParameter(true) : toggleComponent(entry, true)}>
-        <Icon size={14} aria-hidden="true" /><span>{entry.name}{entry.problem ? <small>{entry.problem}</small> : entry.restoring && <small>恢复原有配置</small>}</span>
-      </button>; })}
-      {visibleScripts.map(script => <button type="button" key={script.id} aria-label={`添加自定义组件：${script.name}`} disabled={disabled || !onAddScript} onClick={() => {
-        const issue = onAddScript?.(script.id); setProblem(issue ?? ''); if (!issue) menu.current?.hidePopover();
-      }}><Code2 size={14} aria-hidden="true" /><span>{script.name}<small>{behaviorImplementation(script)}</small></span></button>)}
-      {choosingParameter && <div className="ui-shelf-parameter-picker" role="group" aria-label="选择变量输入来源">
-        <label>控制哪个变量<select aria-label="变量输入来源" value={parameterId} onChange={event => setParameterId(event.currentTarget.value)}>
-          <option value="">请选择变量…</option>{uiPartParameterCandidates(project).map(variable => <option key={variable.id} value={variable.id}>{variable.name} · {variable.type === 'number' ? '滑条' : variable.type === 'boolean' ? '开关' : variable.setting?.options?.length ? '选项组' : '文字输入'}</option>)}
-        </select></label>
-        <button type="button" disabled={!parameterId} onClick={() => { const entry = available.find(item => item.kind === 'parameterControl'); if (entry) toggleComponent(entry, true, parameterId); }}>确认添加变量输入</button>
-      </div>}
-      {!visible.length && !visibleScripts.length && <p>{available.length || scriptOptions.length ? '没有匹配的组件' : '可用组件已全部添加'}</p>}
+      <UiComponentMenu key={component.id} project={project} context="control" builtins={[...describedItems.values(), ...builtins]} options={scriptOptions} onAdd={onAddScript} onCreate={onCreateScript} disabled={disabled} triggerRef={trigger} onOpenChange={setMenuOpen} />
     </div>
     {installed.length > 0 && <div className="ui-shelf-installed" aria-label="已安装组件">{installed.map(entry => {
       const Icon = icons[entry.kind];

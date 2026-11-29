@@ -216,6 +216,8 @@ ${uiControlOptionsRuntime}
 
     def vn_ui_control_assign(component_id, property, value, write_mode="override"):
         info = vn_ui_controls[component_id]
+        if "vn_component_require_property_write" in globals():
+            vn_component_require_property_write(component_id, property)
         if write_mode not in ("source", "override"): raise Exception("请选择临时覆盖或修改绑定源。")
         control = vn_ui_property_control(component_id, property)
         if control is not None and control["mode"] == "follow":
@@ -239,7 +241,10 @@ ${uiControlOptionsRuntime}
                 if vn_ui_controller_page_task(output["pageId"]) is None:
                     raise Exception("页面结果只能由该页面的有效实例写入。")
                 vn_ui_interface_set_output(output["pageId"], output["parameterId"], value, output["type"])
-            elif info.get("parameterId"): vn_parameter_set(info["parameterId"], value, False)
+            elif info.get("parameterId"):
+                if (vn_bp_task or {}).get("componentLease"):
+                    vn_component_guard_variable(info["parameterId"], "write")
+                vn_parameter_set(info["parameterId"], value, False)
             else: vn_preference_set(info["preference"], value, info.get("characterId"), False)
             override.pop(info["primary"], None)
         elif write_mode == "override": override[info["primary"]] = value
@@ -252,12 +257,18 @@ ${uiControlOptionsRuntime}
         _vn_ui_control_set_checked(component_id, value)
 
     def _vn_ui_control_set_checked(component_id, value):
-        previous = vn_ui_control_get(component_id)
-        vn_ui_control_assign(component_id, vn_ui_controls[component_id]["primary"], value, "source")
-        current = vn_ui_control_get(component_id)
-        renpy.restart_interaction()
-        if not vn_preference_equal(previous, current):
-            vn_ui_control_emit(component_id, "handlers", {"value": current, "previous": previous})
+        global vn_bp_task
+        previous_task = vn_bp_task
+        try:
+            vn_bp_task = vn_bp_task_create(vn_ui_controls[component_id]["pageId"])
+            previous = vn_ui_control_get(component_id)
+            vn_ui_control_assign(component_id, vn_ui_controls[component_id]["primary"], value, "source")
+            current = vn_ui_control_get(component_id)
+            renpy.restart_interaction()
+            if not vn_preference_equal(previous, current):
+                vn_ui_control_emit(component_id, "handlers", {"value": current, "previous": previous})
+        finally:
+            vn_bp_task = previous_task
 
     def vn_ui_slider_options(component_id, authored):
         if component_id is None: return authored

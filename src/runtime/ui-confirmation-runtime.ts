@@ -194,8 +194,12 @@ export function createUiConfirmationRuntime(project: Project, components: readon
         if renpy.display.core.get_time() < pending["deadline"]:
             return
         completion = pending["completion"]
-        action = session["yes"] if completion["confirmed"] else session["no"]
         record = vn_ui_interface_records.get(("native", session["page"], session["token"]))
+        if record is not None and "vn_component_end_page" in globals():
+            completion = vn_component_end_page(record, completion)
+        if "confirmed" in completion.get("outputs", {}):
+            completion["outputs"]["confirmed"] = completion["confirmed"]
+        action = session["yes"] if completion["confirmed"] else session["no"]
         session["closed"] = True
         renpy.hide_screen("confirm", layer=session["layer"])
         vn_ui_page_audio_end(session["page"], ("native", session["token"]))

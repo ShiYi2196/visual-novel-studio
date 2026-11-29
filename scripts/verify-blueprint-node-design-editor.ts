@@ -205,7 +205,11 @@ async function select(id: string, focus = false) {
   await settle();
 }
 async function fill(control: Locator, value: string) { await expect(control).toHaveCount(1); await openDisclosureAncestors(control); await control.fill(value); await control.press('Tab'); await settle(); }
-async function theme(name: '黑白' | '亮白', id: 'codexDark' | 'codexLight') {
+async function theme(name: '深色' | '浅色', id: 'codexDark' | 'codexLight') {
+  if (baseline) {
+    await page!.evaluate(value => { localStorage.setItem('vns:editor-theme', value); window.dispatchEvent(new StorageEvent('storage', { key: 'vns:editor-theme' })); }, id);
+    await expect(page!.locator('html')).toHaveAttribute('data-editor-theme', id); await settle(); return;
+  }
   await button('作品设置').click(); const dialog = page!.getByRole('dialog', { name: '作品设置', exact: true });
   await dialog.getByRole('button', { name: '编辑器外观', exact: true }).click();
   await dialog.getByRole('group', { name: '编辑器配色', exact: true }).getByRole('button', { name: new RegExp('^' + name) }).click();
@@ -318,7 +322,7 @@ async function inspectorField(labels: readonly string[]) {
 async function baselineChecks() {
   const before = await read();
   await check('旧编译构建普通蓝图双主题几何与截图', async () => {
-    for (const [name, id] of [['黑白', 'codexDark'], ['亮白', 'codexLight']] as const) {
+    for (const [name, id] of [['深色', 'codexDark'], ['浅色', 'codexLight']] as const) {
       await theme(name, id); await openGraph(); await geometry('baseline-normal-' + id); await screenshot('baseline-normal-' + id);
       await select(ids.actor, true); await screenshot('baseline-actor-' + id); await select(ids.math, true); await screenshot('baseline-math-' + id);
     }
@@ -481,7 +485,7 @@ try {
     });
     await check('暗亮主题与窄窗口维持紧凑卡片、左侧配置及无水平溢出', async () => {
       const before = await save();
-      for (const [name, id] of [['黑白', 'codexDark'], ['亮白', 'codexLight']] as const) {
+      for (const [name, id] of [['深色', 'codexDark'], ['浅色', 'codexLight']] as const) {
         await theme(name, id); await app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1600, 1000)); await fitBlueprintCanvas(page!);
         await geometry('normal-' + id); await screenshot('17-normal-' + id); await assertLeft('普通蓝图-' + id);
         await app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1180, 850)); await select(ids.actor, true);
@@ -513,7 +517,7 @@ try {
       await assertWire(data.id, ids.pageInput, 'value', ids.pageOutput, 'value', '页面数据端点'); await sameRow(slot(ids.pageOutput, 'value'), '页面参数来源', true);
       await select(ids.pageProperty, true); await assertNoOverflow(nodeCard(ids.pageProperty), '页面卡片'); await screenshot('19-page-left-details');
       await geometry('page-design'); await screenshot('19-page-overview'); assert.deepEqual(graph(saved), graph(before));
-      for (const [name, id] of [['黑白', 'codexDark'], ['亮白', 'codexLight']] as const) {
+      for (const [name, id] of [['深色', 'codexDark'], ['浅色', 'codexLight']] as const) {
         await theme(name, id); await app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1180, 850));
         await fitBlueprintCanvas(page!); await assertLeft('窄页面事件图-' + id); await select(ids.pageProperty, true);
         await assertNoOverflow(properties(), '窄页面左属性-' + id); await assertNoOverflow(nodeCard(ids.pageProperty), '窄页面卡片-' + id);

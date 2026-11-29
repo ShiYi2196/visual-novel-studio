@@ -9,6 +9,8 @@ import { isBlueprintModuleReference } from './blueprint-tasks';
 import { characterDisplayPreset } from './character-presets';
 import { declaredUiComponents, effectiveCharacter, type BlueprintGraph, type BlueprintLink, type BlueprintNode, type BlueprintPin, type Project, type UiComponent } from './model';
 import { isTimelineResource, projectGraphs } from './project-resources';
+import { projectStageObjects } from './stage-object-projection';
+import { stageObjectId, stageObjectNodeTypes } from './stage-object-schema';
 import { uiPageComponents } from './ui-logic';
 import { isUiPageInterfaceNode, uiPageInterface, uiPageNodeContractId, uiPageNodePins } from './ui-page-interface';
 import { uiPages } from './ui-pages';
@@ -18,6 +20,12 @@ import { confirmationPageProblem, defaultConfirmationPageId } from './ui-confirm
 const byId = <Item extends { id: string }>(items: readonly Item[]) => new Map(items.map(item => [item.id, item]));
 const scopeNames = { project: '作品变量', player: '本机变量', call: '调用局部变量', page: '页面变量' } as const;
 const short = (text: string) => text.replace(/\s+/g, ' ').trim().slice(0, 120);
+const minigameNodes = new Set<BlueprintNode['type']>(['finishMinigame', 'getMinigameValue', 'setMinigameValue', ...stageObjectNodeTypes]);
+
+function minigameContexts(project: Project, graph: BlueprintGraph) {
+  return project.minigames.filter(game => game.blueprintId === graph.id || !!graph.uiPageId && game.uiPageId === graph.uiPageId
+    || !!graph.componentDefinition && game.stageObjects?.some(mount => mount.components.some(component => component.graphId === graph.id)));
+}
 
 function eventKey(node: BlueprintNode, graph: BlueprintGraph) {
   if (!node.type.startsWith('event') || node.type === 'event') return;
@@ -41,6 +49,14 @@ function inspectReferences(project: Project, graph: BlueprintGraph, nodes: reado
   const wired = new Set(links.map(link => link.toNodeId + ':' + link.toPinId));
   const events = new Set(fragment ? graph.nodes.map(node => eventKey(node, graph)).filter(Boolean) : []);
   let components: Map<string, UiComponent> | undefined, allComponents: Map<string, UiComponent> | undefined;
+  let stageObjects: Map<string, { name: string }> | undefined, targetGames: Project['minigames'] | undefined, differentGames: boolean | undefined;
+  const games = () => targetGames ??= minigameContexts(project, graph);
+  const gameContextChanged = () => {
+    if (!otherGraph || foreign) return foreign || changedContext;
+    if (differentGames !== undefined) return differentGames;
+    const previous = source ? minigameContexts(project, source) : [], next = games();
+    return differentGames = !previous.length || previous.length !== next.length || previous.some(game => !next.includes(game));
+  };
   const graphComponents = () => {
     if (!components) {
       const scoped = graph.uiInstanceId ? { ...project, ui: { ...project.ui, activeInstanceId: graph.uiInstanceId === 'base' ? undefined : graph.uiInstanceId } } : project;
@@ -71,6 +87,15 @@ function inspectReferences(project: Project, graph: BlueprintGraph, nodes: reado
       const item = assets.get(id);
       reference(field, kind ? blueprintAssetKindNames[kind] : '素材', id, item);
       if (kind && item && item.kind !== kind) warn(`素材「${short(item.name)}」不是所需的${blueprintAssetKindNames[kind]}，请更换。`);
+    };
+    const stageObject = (field: string, id: unknown) => {
+      if (typeof id !== 'string' || !id) return;
+      stageObjects ??= new Map(projectStageObjects(project).map(object => [object.id, { name: object.label }]));
+      const object = stageObjects.get(id);
+      reference(field, '舞台对象', id, object);
+      if (!fragment || !object) return;
+      const missing = games().filter(game => !game.stageObjects?.some(mount => stageObjectId(mount.target) === id));
+      if (missing.length) warn(`目标小游戏「${short(missing[0].name)}」${missing.length > 1 ? `等 ${missing.length} 项` : ''}未配置舞台对象「${short(object.name)}」(${short(id)})，请先添加对象或重新指定。`);
     };
     const page = (field: string, id: unknown, usage: 'page' | 'menu' | 'value' = 'page') => {
       if (typeof id !== 'string' || !id) return;
@@ -106,6 +131,7 @@ function inspectReferences(project: Project, graph: BlueprintGraph, nodes: reado
         asset(field, id, kind);
       } else if (pin.dataType === 'character') reference(field, '角色', id, characters.get(id));
       else if (pin.dataType === 'scene') reference(field, '场景', id, scenes.get(id));
+      else if (pin.dataType === 'stageObject') stageObject(field, id);
       else if (pin.dataType === 'ui') { if (pin.id !== 'pageId' || !reviewed?.mappedPages.has(node.id)) page(field, id, node.type === 'uiAction' && pin.id === 'screen' ? 'menu' : pin.id === 'pageId' ? 'page' : 'value'); }
       else if (pin.dataType === 'component') {
         const confirmationArgument = node.type === 'confirmMessage' && pin.id.startsWith('arg_');
@@ -117,6 +143,7 @@ function inspectReferences(project: Project, graph: BlueprintGraph, nodes: reado
     for (const pin of sourcePins) {
       if (pin.direction === 'input' && !wiredTo(pin.id) || node.type === 'literal' && pin.direction === 'output') typed(pin, properties[pin.id] ?? pin.defaultValue);
     }
+    if (node.type === 'getStageObject') stageObject('stageObjectId', properties.stageObjectId);
     if (typeof properties.componentId === 'string' && !node.pins.some(pin => pin.id === 'componentId')) {
       reference('component', graph.uiPageId ? '当前页面和方案中的控件' : '控件', properties.componentId, graphComponents().get(properties.componentId), foreign || otherPage || otherScheme);
     }
@@ -207,7 +234,9 @@ function inspectReferences(project: Project, graph: BlueprintGraph, nodes: reado
         if (otherPage || otherScheme) warn('事件仍按原节点的触发条件工作，请核对所属页面、方案与控件。');
       }
       if (changedContext && (node.type === 'startDialogue' || node.type === 'showCharacter' && !properties.characterId && !wiredTo('characterId'))) warn('此节点依赖当前台词，须在提供台词的上下文中运行。');
-      if (changedContext && ['finishMinigame', 'getMinigameValue', 'setMinigameValue'].includes(node.type)) warn('此节点依赖小游戏会话，请在小游戏运行环境中使用。');
+      if (minigameNodes.has(node.type) && (gameContextChanged() || otherGraph && node.type === 'getCurrentStageObject')) warn(node.type === 'getCurrentStageObject'
+        ? '此节点依赖小游戏会话中的舞台组件回调，请核对触发本次回调的对象。'
+        : '此节点依赖小游戏会话，请在小游戏运行环境中使用。');
     }
   }
   return { names, warnings: [...warnings] };

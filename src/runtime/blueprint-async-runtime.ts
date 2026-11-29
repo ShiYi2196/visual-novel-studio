@@ -192,9 +192,11 @@ init python:
             return not isinstance(value, bool) and isinstance(value, (int, float)) and __import__("math").isfinite(value)
         if kind == "uiTransform" or kind == "any" and isinstance(value, dict):
             return vn_ui_interface_valid("uiTransform", value)
+        if kind == "list":
+            return isinstance(value, (list, tuple)) and len(value) <= 1024 and all(vn_component_typed_value("uiTransform", item) if isinstance(item, dict) else vn_bp_async_valid_value("any", item) for item in value)
         if kind == "any":
             return isinstance(value, (str, bool)) or isinstance(value, (int, float)) and __import__("math").isfinite(value)
-        return kind in ("string", "asset", "scene", "character", "ui", "component") and isinstance(value, str)
+        return kind in ("string", "asset", "scene", "character", "ui", "component", "stageObject") and isinstance(value, str)
 
     def vn_bp_async_inputs(graph, arguments):
         definitions = vn_bp_async_graphs[graph]["inputs"]
@@ -224,6 +226,8 @@ init python:
             owner_frame = None
             if (vn_bp_task or {}).get("componentLeases") and task is not vn_bp_task:
                 task = dict(task, componentParent={key: value for key, value in vn_bp_task.items() if key != "async"}, componentLeases=vn_bp_task["componentLeases"])
+            if (vn_bp_task or {}).get("componentInstance"):
+                task = dict(task, **{key: vn_bp_task[key] for key in ("componentInstance", "componentGraph", "componentLease", "componentEvent", "componentEventId", "componentFunction", "componentInputs", "stageObject") if key in vn_bp_task})
         else:
             vn_bp_require_frame(source_graph)
             task, owner_frame = vn_bp_task or vn_bp_task_create(), vn_bp_frame["id"]

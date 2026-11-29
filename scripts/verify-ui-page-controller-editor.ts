@@ -348,7 +348,7 @@ async function checkTextInspector(baseline: Project, customId: string) {
     evidence.scriptReceiver = { screenshot: await capture('08-script-text-receiver', window), componentId: receiver };
     await closePreview();
     await behavior.getByRole('button', { name: '打开定义', exact: true }).click();
-    const definition = editor().getByRole('region', { name: '脚本编辑器', exact: true });
+    const definition = editor().getByRole('region', { name: '脚本实现', exact: true });
     await expect(definition.getByRole('textbox', { name: '组件定义名称', exact: true })).toHaveValue(graphName);
     await expect(definition.locator(`[data-ui-behavior-definition="${graph}"]`).getByLabel('作为界面组件', { exact: true })).toBeChecked();
     await editor().locator('[data-workspace-tab="ui"]').click();

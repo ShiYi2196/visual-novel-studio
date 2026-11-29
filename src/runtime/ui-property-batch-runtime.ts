@@ -113,7 +113,7 @@ export const uiPropertyBatchRuntime = `    def vn_ui_property_batch_put(values, 
                 effects["spines"][identity] = vns_spine.snapshot(identity, task, layout_rows, strict=True, get=get, assigned=set(candidates) | targets)
         return effects
 
-    def vn_ui_property_groups_prepare(groups):
+    def vn_ui_property_groups_prepare(groups, parameter_inputs=None):
         import builtins
         rows, keys = [], set()
         for component_id, writes in groups:
@@ -130,6 +130,8 @@ export const uiPropertyBatchRuntime = `    def vn_ui_property_batch_put(values, 
                 if write_mode not in ("override", "source"):
                     raise Exception("请选择临时覆盖或修改绑定源。")
                 canonical = info["primary"] if info and property in vn_ui_control_value_properties else property
+                if "vn_component_require_property_write" in globals():
+                    vn_component_require_property_write(component_id, canonical)
                 key = (component_id, canonical)
                 if key in keys:
                     raise Exception("同一次设置不能重复写入同一属性；当前值、比例和选项索引属于同一项。")
@@ -145,7 +147,7 @@ export const uiPropertyBatchRuntime = `    def vn_ui_property_batch_put(values, 
                     raise Exception("请通过设置页面结果节点写入此接口。")
                 rows.append((component_id, property, canonical, value, write_mode, control))
 
-        parameter_values, local_values, source_values, preference_values = {}, {}, {}, {}
+        parameter_values, local_values, source_values, preference_values = dict(parameter_inputs or {}), {}, {}, {}
         clear_overrides = set()
         def prepare_value(row, value):
             component_id, property, canonical, original, write_mode, control = row
@@ -185,6 +187,8 @@ export const uiPropertyBatchRuntime = `    def vn_ui_property_batch_put(values, 
             component_id, property, canonical, value, write_mode, control = row
             prepare_value(row, vn_ui_range_from_ratio(ratio_ranges[component_id, canonical], value, vn_ui_controls[component_id].get("instantAtEnd", False)))
 
+        if (vn_bp_task or {}).get("componentLease"):
+            for parameter_id in parameter_values: vn_component_guard_variable(parameter_id, "write")
         vn_parameter_validate_values(parameter_values)
         preferences = [vn_preference_validate(key, value, character_id, require_available=True) for (key, character_id), value in preference_values.items()]
         vn_ui_property_prepare_local_values(local_values)
