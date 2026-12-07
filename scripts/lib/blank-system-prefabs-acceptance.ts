@@ -4,7 +4,7 @@ import { createAuthoringProject, type Project, type UiComponent } from '../../sr
 import { resolveUiControllerPage } from '../../src/core/ui-controller-routes';
 import { builtinUiPages, uiQuickButtons } from '../../src/core/ui-page-catalog';
 import { systemPrefabSourceId } from '../../src/core/ui-system-prefabs';
-import { createUiDesignObject } from './ui-design-controls';
+import { createUiDesignObject, openUiPrefabLibrary } from './ui-design-controls';
 
 export const blankSystemPrefabsFixture = () => createAuthoringProject('空白系统界面验收');
 
@@ -33,7 +33,7 @@ export async function verifyBlankSystemPrefabsEditor(page: Page, save: () => Pro
   const choose = page.getByLabel('设计页面', { exact: true }), canvas = page.locator('.ui-canvas:visible');
   const button = (label: string) => page.getByRole('button', { name: label, exact: true });
   const library = page.getByRole('dialog', { name: '预制体库', exact: true });
-  const open = async (id: string) => { await button('预制体库…').click(); await library.locator(`[data-system-prefab-id="${id}"]`).click(); };
+  const open = async (id: string) => { await openUiPrefabLibrary(page); await library.locator(`[data-system-prefab-id="${id}"]`).click(); };
   for (const screen of ['main', 'say', 'save', 'preferences', 'messageBox'] as const) {
     await choose.selectOption(screen);
     const part = source.ui.components.find(component => component.page === screen && component.objectId && component.kind === 'button'); assert.ok(part);

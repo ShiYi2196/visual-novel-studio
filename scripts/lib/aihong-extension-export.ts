@@ -7,10 +7,14 @@ import type { ExtensionManifest } from '../../src/core/extension-state';
 import { assetFiles, projectSchema, type Project } from '../../src/core/model';
 import { exportExtension } from '../../src/desktop/extension-export';
 import { extensionManifestFile, mediaContentProblem, readExtensionFolder } from '../../src/desktop/extension-library';
+import { MAX_PROJECT_BYTES } from '../../src/desktop/project-disk-revision';
 import { assetSourcePath, atomicWrite, parseProject, PROJECT_FILENAME, saveProject } from '../../src/desktop/project-store';
+import { readPublishedProjectSource } from '../../src/desktop/published-project-source';
 import { createAihongCompatibilityProject, planAihongExtensions, type AihongExtensionMetadata, type AihongExtensionPlan } from './aihong-extension-packages';
 import { migrateBundledUiObjects } from './bundled-ui-objects';
 import { refreshBundledUiPackage } from './bundled-ui-editions';
+import { readPlain } from './game-template-files';
+import { renameAihongInterfaceExport } from './aihong-ui-preset-names';
 
 export interface AihongExtensionExportOptions extends AihongExtensionMetadata {
   source: string;
@@ -25,9 +29,8 @@ export interface AihongExtensionExportResult {
   compatibilityDirectory?: string;
 }
 
-interface SourceProject { file: string; root: string; bytes: Buffer; identity: Stats; project: Project }
+interface SourceProject { file: string; root: string; identity: Stats; project: Project; unchanged: () => Promise<boolean> }
 interface OwnedDirectory { directory: string; parent: string; identity: Stats }
-const sourceLimit = 32 * 1024 * 1024;
 const missing = (error: unknown) => (error as NodeJS.ErrnoException)?.code === 'ENOENT';
 const within = (parent: string, child: string) => { const relative = path.relative(parent, child); return relative === '' || relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative); };
 const sameIdentity = (left: Stats, right: Stats) => left.dev === right.dev && left.ino === right.ino;
@@ -54,20 +57,25 @@ async function readSource(source: string): Promise<SourceProject> {
   const file = info.isDirectory() ? path.join(chosen, PROJECT_FILENAME) : chosen;
   await ordinaryPath(file).catch(error => { if (missing(error)) throw new Error(`源工程不存在：${file}`); throw error; });
   const identity = await fs.lstat(file);
-  if (!identity.isFile() || identity.isSymbolicLink() || identity.size <= 0 || identity.size > sourceLimit) throw new Error('源工程必须是非空、大小不超过 32 MiB 的普通工程 JSON 文件。');
-  const bytes = await fs.readFile(file);
+  if (!identity.isFile() || identity.isSymbolicLink() || identity.size <= 0 || identity.size > MAX_PROJECT_BYTES) throw new Error('源工程必须是非空、大小不超过 32 MiB 的普通工程 JSON 文件。');
+  const root = await fs.realpath(path.dirname(file));
+  const published = await readPublishedProjectSource(file, candidate => readPlain(root, path.relative(root, candidate), MAX_PROJECT_BYTES)).catch(error => {
+    if (error instanceof SyntaxError || (error as NodeJS.ErrnoException).code === 'ERR_ENCODING_INVALID_ENCODED_DATA') throw new Error('源工程不是有效的 UTF-8 JSON 文件，请选择已保存的普通工程。', { cause: error });
+    throw error;
+  });
   const after = await fs.lstat(file);
   if (!sameIdentity(identity, after) || identity.size !== after.size || identity.mtimeMs !== after.mtimeMs || identity.ctimeMs !== after.ctimeMs) throw new Error('读取源工程时文件发生变化，请保存源工程后重新制作。');
-  let raw: unknown;
-  try { raw = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); }
-  catch { throw new Error('源工程不是有效的 UTF-8 JSON 文件，请选择已保存的普通工程。'); }
-  return { file, root: await fs.realpath(path.dirname(file)), bytes, identity, project: parseProject(raw).project };
+  return { file, root, identity, project: parseProject(published.value).project, unchanged: published.unchanged };
 }
 
 async function checkSource(source: SourceProject) {
-  await ordinaryPath(source.file);
-  const identity = await fs.lstat(source.file);
-  if (!sameIdentity(source.identity, identity) || !(await fs.readFile(source.file)).equals(source.bytes)) throw new Error('制作期间源工程发生变化，尚未发布输出；请保存源工程后重新制作。');
+  try {
+    await ordinaryPath(source.file);
+    if (sameIdentity(source.identity, await fs.lstat(source.file)) && await source.unchanged()) return;
+  } catch (error) {
+    throw new Error(`制作期间源工程发生变化，尚未发布输出；${error instanceof Error ? error.message : '请重新核对源工程。'}`, { cause: error });
+  }
+  throw new Error('制作期间源工程发生变化，尚未发布输出；请保存源工程后重新制作。');
 }
 
 async function ownDirectory(directory: string, parent: string): Promise<OwnedDirectory> {
@@ -117,7 +125,10 @@ export async function createAihongExtensions(options: AihongExtensionExportOptio
       const directory = await exportExtension(source.project, source.root, stage.directory, plan.selection, plan.metadata);
       if (plan.kind === 'interface') {
         const contents = await readExtensionFolder(directory), migrated = migrateBundledUiObjects(contents.project);
-        if (!isDeepStrictEqual(migrated, contents.project)) {
+        const renamed = renameAihongInterfaceExport({ project: migrated, manifest: contents.manifest });
+        if (!isDeepStrictEqual(renamed.project, contents.project) || !isDeepStrictEqual(renamed.manifest, contents.manifest)) {
+          Object.assign(contents.manifest, renamed.manifest);
+          Object.assign(migrated, renamed.project);
           refreshBundledUiPackage(migrated, contents.manifest, contents.manifest.version);
           const text = JSON.stringify(projectSchema.parse(migrated), null, 2) + '\n';
           await atomicWrite(path.join(directory, PROJECT_FILENAME), text, false);

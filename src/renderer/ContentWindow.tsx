@@ -2,11 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { ContentBrowser } from './ContentBrowser';
 import { IconButton } from './components';
-import { deletedContentWindowKeys, isContentWindowShortcut, prepareContentWindowEdit, type ContentWindowContext, type ContentWindowOperation } from '../core/content-window';
+import { deletedContentWindowKeys, isContentWindowShortcut, prepareContentWindowEdit, type ContentWindowContext, type ContentWindowOperation, type ContentWindowResult } from '../core/content-window';
 import type { Commit } from './editor';
 import { historyShortcut } from './history-shortcut';
 import { StoryAssetSessionContext, resourceProjectSession } from './story-asset-transfer';
 import { useResourceDragBoundary } from './resource-drag-session';
+import { OfficialBaseContext, type OfficialBaseFocus } from './OfficialBaseContext';
 import './content-window.css';
 
 export function ContentWindow() {
@@ -14,6 +15,7 @@ export function ContentWindow() {
   const [context, setContext] = useState<ContentWindowContext>();
   const [error, setError] = useState(''), [pending, setPending] = useState(false), [reset, setReset] = useState(0);
   const [connectAttempt, setConnectAttempt] = useState(0);
+  const [officialFocus, setOfficialFocus] = useState<OfficialBaseFocus>();
   const assets = useMemo(() => new Map(context?.project.assets.map(asset => [asset.id, asset])), [context?.project.assets]);
   const working = useRef(false), active = useRef(false), latest = useRef(context); latest.current = context;
   const scope = context && resourceProjectSession(context.session, context.project.id);
@@ -42,20 +44,26 @@ export function ContentWindow() {
     void load().catch(reason => { if (live && !received) setError(reason instanceof Error ? reason.message : String(reason)); });
     return () => { live = false; active.current = false; off?.(); };
   }, [studio, connectAttempt]);
-  const run = async (operation: ContentWindowOperation) => {
-    if (!context || !studio?.requestContentWindowAction || working.current) return false;
+  const request = async (operation: ContentWindowOperation): Promise<ContentWindowResult> => {
+    if (!context || !studio?.requestContentWindowAction || working.current) return { ok: false, message: '资源窗口正在处理其他操作。' };
     working.current = true; setPending(true); setError('');
     try {
       const result = await studio.requestContentWindowAction({ session: context.session, revision: context.revision, operation });
       if (!result.ok) throw new Error(result.message || '资源操作未完成。');
-      return true;
+      return result;
     } catch (reason) {
       if (active.current && latest.current?.session === context.session) {
         setError(reason instanceof Error ? reason.message : String(reason));
         if (operation.kind === 'edit' || operation.kind === 'remove') setReset(previous => previous + 1);
       }
-      return false;
+      return { ok: false, message: reason instanceof Error ? reason.message : String(reason) };
     } finally { working.current = false; if (active.current) setPending(false); }
+  };
+  const run = async (operation: ContentWindowOperation) => (await request(operation)).ok;
+  const required = async (operation: ContentWindowOperation) => {
+    const result = await request(operation);
+    if (!result.ok) throw new Error(result.message || '资源操作未完成。');
+    return result;
   };
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
@@ -94,12 +102,20 @@ export function ContentWindow() {
     {error && <div className="content-window-feedback" role="alert"><span>{error}</span><IconButton title="关闭操作提示" onClick={() => setError('')}><X size={14}/></IconButton></div>}
     <div className="content-window-panel" inert={pending || context.busy} aria-busy={pending || context.busy}>
       <StoryAssetSessionContext.Provider value={context.session}>
+      <OfficialBaseContext.Provider value={request => setOfficialFocus(previous => ({ ...request, request: (previous?.request ?? 0) + 1 }))}>
         <ContentBrowser key={`${context.session}:${reset}`} project={project} contextRevision={context.revision} commit={commit} onActiveSelection={updateSelection} open variant="window" busy={pending || context.busy} onClose={() => void studio?.closeContentWindow?.()} assetUrl={assetUrl}
-          onOpen={item => void run({ kind: 'open', key: item.key })} onImport={(options, spine) => void run({ kind: 'import', options, spine })}
+          officialFocus={officialFocus} onCopyOfficialResource={async (key, destinationFolderId) => { await required({ kind: 'copyOfficialResource', key, destinationFolderId }); }}
+          onRenameUiPage={(pageId, name) => run({ kind: 'renameUiPage', pageId, name })}
+          onOpen={(item, pageView) => void run({ kind: 'open', key: item.key, pageView })} onDuplicateUiPage={pageId => void run({ kind: 'duplicateUiPage', pageId })} onImport={(options, spine) => void run({ kind: 'import', options, spine })}
           onCreateBlueprint={(kind, folderId) => { if (kind === 'timeline' || kind === 'effect' || kind === 'function' || kind === 'macro') void run({ kind: 'create', graphKind: kind, folderId }); }}
           onDropFiles={(transfer, options) => { const paths = [...transfer.files].map(file => studio?.pathForFile?.(file) ?? '').filter(Boolean); if (paths.length) void run({ kind: 'import', options: { ...options, paths } }); else setError('未取得本地文件路径，请使用导入按钮。'); }}
           onOpenExtension={packageId => void run({ kind: 'extension', packageId })} onRevealAsset={async assetId => { await run({ kind: 'reveal', assetId }); }}
+          onLocateContent={async (key, reveal) => (await required({ kind: 'locateContent', key, reveal })).location ?? null}
+          onExportResources={async (keys, includeAssets) => (await required({ kind: 'exportResources', keys, includeAssets })).file ?? null}
+          onInspectResourceShare={async () => (await required({ kind: 'inspectResourceShare' })).inspection ?? null}
+          onImportResourceShare={async (ticket, options) => (await required({ kind: 'importResourceShare', ticket, options })).ok}
           onDock={() => void run({ kind: 'dock' })} />
+      </OfficialBaseContext.Provider>
       </StoryAssetSessionContext.Provider>
     </div>
   </main>;

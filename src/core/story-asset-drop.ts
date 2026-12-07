@@ -132,8 +132,8 @@ function storyAssetEdit(project: Project, selection: PreviewSelection, assetId: 
       const authored = origin?.direct && !origin.sceneId && origin.nodeId === selection.nodeId && origin.lineId === selection.lineId ? actions[origin.actionIndex] : undefined;
       const resolved = authored?.kind === 'show' && resolveShowTarget(project, authored, line.speakerId);
       if (authored?.kind === 'show' && resolved && actorKey(resolved) === actorId && canReplace(origin!.actionIndex)) return replace(origin!.actionIndex, { ...authored, expressionId });
-      return insert(defaultShowCharacter({ characterId, expressionId, instanceId: actor.instanceId, lifetime: actor.lifetime, presetId: actor.presetId,
-        ...(actor.presetId ? {} : { x: actor.x, y: actor.y, scale: actor.scale }), layer: actor.layer }));
+      return insert(defaultShowCharacter({ characterId, expressionId, instanceId: actor.instanceId, lifetime: actor.lifetime, presetId: actor.presetId, framingId: actor.framingId,
+        ...(actor.presetId ? {} : { x: actor.x, y: actor.y, scale: actor.scale }), ...(actor.rotation ? { rotation: actor.rotation } : {}), layer: actor.layer }));
     }
   }
 }

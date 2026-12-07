@@ -3,11 +3,13 @@ import { blueprintInputValue, blueprintScreens, blueprintTypeNames } from './blu
 import { actorMotionPhaseLabels, parseActorMotionSelection, type ActorMotionPhase } from './actor-motion';
 import { blueprintActorExpression } from './blueprint-actor-inputs';
 import { blueprintAssetKindNames, blueprintAssetNodeKind } from './blueprint-asset-node';
+import { isUiObjectBlueprintNode } from './blueprint-ui-object-nodes';
+import { uiBlueprintObjectProblems } from './ui-blueprint-object-reference';
 import { rawSavedBlueprintAction } from './blueprint-authoring';
 import { reviewBlueprintComponentReferences } from './blueprint-clipboard-component-references';
 import { blueprintStatePageId, blueprintStateScope, blueprintStateVariable } from './blueprint-state';
 import { isBlueprintModuleReference } from './blueprint-tasks';
-import { characterDisplayPreset } from './character-presets';
+import { characterDisplayPreset, characterFramingPreset } from './character-presets';
 import { declaredUiComponents, effectiveCharacter, type BlueprintGraph, type BlueprintLink, type BlueprintNode, type BlueprintPin, type Project, type UiComponent } from './model';
 import { isTimelineResource, projectGraphs } from './project-resources';
 import { projectStageObjects } from './stage-object-projection';
@@ -18,6 +20,9 @@ import { uiPages } from './ui-pages';
 import { builtinUiPageId } from './ui-page-catalog';
 import { confirmationPageProblem, defaultConfirmationPageId } from './ui-confirmation';
 import { builtinUiAnimationPresets, findUiAnimationPreset } from './ui-animation-presets';
+import { uiStoryPlaybackProblems, uiStoryPlaybackTarget } from './ui-story-playback-target';
+import { newGameNodeOptions, newGameProblems } from './new-game';
+import { storyEntryTarget } from './story-entry';
 
 const byId = <Item extends { id: string }>(items: readonly Item[]) => new Map(items.map(item => [item.id, item]));
 const scopeNames = { project: '作品变量', player: '本机变量', call: '调用局部变量', page: '页面变量' } as const;
@@ -49,6 +54,7 @@ function inspectReferences(project: Project, graph: BlueprintGraph, nodes: reado
   const changedContext = foreign || otherPage || otherScheme || !!source && source.kind !== graph.kind;
   const characters = byId(project.characters), scenes = byId(project.scenes), effects = byId(project.effects);
   const wired = new Set(links.map(link => link.toNodeId + ':' + link.toPinId));
+  const importedGraph = fragment ? { ...graph, nodes: fragment.nodes, links: fragment.links } : undefined;
   const events = new Set(fragment ? graph.nodes.map(node => eventKey(node, graph)).filter(Boolean) : []);
   let components: Map<string, UiComponent> | undefined, allComponents: Map<string, UiComponent> | undefined;
   let stageObjects: Map<string, { name: string }> | undefined, targetGames: Project['minigames'] | undefined, differentGames: boolean | undefined;
@@ -112,17 +118,29 @@ function inspectReferences(project: Project, graph: BlueprintGraph, nodes: reado
       reference(field, item ? isTimelineResource(item) ? '时间轴' : '蓝图' : '蓝图或时间轴', id, item);
       if (id === graph.id) warn('粘贴后将调用当前蓝图自身，请更换调用目标。');
     };
-    const actorMotion = (field: string, phase: ActorMotionPhase, id: unknown, characterId: unknown) => {
+    const actorMotion = (field: string, phase: ActorMotionPhase | undefined, id: unknown, characterId: unknown) => {
+      const label = phase ? actorMotionPhaseLabels[phase] : '角色动画';
       try {
         const call = parseActorMotionSelection(id);
         if (!call) return;
         const character = typeof characterId === 'string' && characterId ? effectiveCharacter(project, characterId) : undefined;
         if (!character && !characterId) {
-          if (changedContext) warn(`${actorMotionPhaseLabels[phase]}「${call.id}」取决于实际角色，请核对目标中的动画。`);
+          if (changedContext) warn(`${label}「${call.id}」取决于实际角色，请核对目标中的动画。`);
           return;
         }
-        reference(field, actorMotionPhaseLabels[phase], call.id, character?.actorMotions?.find(motion => motion.id === call.id && motion.phase === phase));
-      } catch { warn(`${actorMotionPhaseLabels[phase]}配置无法读取，请重新选择。`); }
+        const definition = character?.actorMotions?.find(motion => motion.id === call.id);
+        // Unqualified legacy references always came from the requested phase. Qualify
+        // only new cross-phase or universal references; send a display name, never curves.
+        const sourcePhase = fragment && phase ? (['enter', 'exit', 'any'] as const).find(origin => Object.hasOwn(fragment.referenceNames ?? {}, `${node.id}:${field}:${origin}`)) ?? phase : definition?.phase;
+        const nameField = phase && sourcePhase && phase !== sourcePhase ? `${field}:${sourcePhase}` : field;
+        if (foreign && phase && definition && sourcePhase !== definition.phase && !call.blend && (sourcePhase === phase || definition.phase === phase)) {
+          const sourceName = fragment.referenceNames?.[`${node.id}:${nameField}`] ?? call.id;
+          warn(`${label}「${short(sourceName)}」(${short(call.id)}) 在目标角色中不存在相同用途声明的预设；同标识的「${short(definition.name)}」仍可选用，${phase === 'enter' ? '但角色已在场时是否重播会改变' : '请确认用于本次离场'}。`);
+        } else {
+          reference(nameField, label, call.id, definition);
+          if (!fragment && nameField !== field && definition) names[`${node.id}:${nameField}`] ??= call.id;
+        }
+      } catch { warn(`${label}配置无法读取，请重新选择。`); }
     };
     const typed = (pin: BlueprintPin, id: unknown) => {
       if (typeof id !== 'string' || !id) return;
@@ -133,6 +151,7 @@ function inspectReferences(project: Project, graph: BlueprintGraph, nodes: reado
         asset(field, id, kind);
       } else if (pin.dataType === 'character') reference(field, '角色', id, characters.get(id));
       else if (pin.dataType === 'scene') reference(field, '场景', id, scenes.get(id));
+      else if (pin.dataType === 'story' && node.type !== 'playStory') reference(field, '剧情位置', id, uiStoryPlaybackTarget(project, id));
       else if (pin.dataType === 'stageObject') stageObject(field, id);
       else if (pin.dataType === 'ui') { if (pin.id !== 'pageId' || !reviewed?.mappedPages?.has(node.id)) page(field, id, node.type === 'uiAction' && pin.id === 'screen' ? 'menu' : pin.id === 'pageId' ? 'page' : 'value'); }
       else if (pin.dataType === 'component') {
@@ -146,6 +165,28 @@ function inspectReferences(project: Project, graph: BlueprintGraph, nodes: reado
       if (pin.direction === 'input' && !wiredTo(pin.id) || node.type === 'literal' && pin.direction === 'output') typed(pin, properties[pin.id] ?? pin.defaultValue);
     }
     if (node.type === 'getStageObject') stageObject('stageObjectId', properties.stageObjectId);
+    if (node.type === 'playStory') {
+      const entry = storyEntryTarget(properties);
+      if (entry?.kind === 'chapter') reference('chapterId', '剧情章节', entry.id, project.chapters.find(chapter => chapter.id === entry.id));
+      else if (entry?.kind === 'scene') reference('sceneId', '剧情小章节', entry.id, scenes.get(entry.id));
+      else if (!wiredTo('nodeId')) reference('storyPassage', '剧情段落', properties.nodeId, uiStoryPlaybackTarget(project, properties.nodeId));
+      if (properties.dialoguePageId !== undefined) page('storyDialogue', properties.dialoguePageId);
+      if (fragment) {
+        for (const issue of uiStoryPlaybackProblems(project, properties, wiredTo('nodeId'))) warn(issue.message);
+        if (foreign) warn('剧情正文和对白页面不会随蓝图片段复制；请核对目标作品中的段落引用与对白页面。');
+      }
+    }
+    if (node.type === 'startGame') {
+      const options = newGameNodeOptions(node), entry = options.target;
+      module('initializer', options.graphId);
+      if (entry) reference('startTarget', '新游戏剧情入口', entry.id, entry.kind === 'chapter' ? project.chapters.find(chapter => chapter.id === entry.id) : entry.kind === 'scene' ? scenes.get(entry.id) : uiStoryPlaybackTarget(project, entry.id));
+      if (fragment) for (const issue of newGameProblems(project, options, new Set(node.pins.filter(pin => wiredTo(pin.id) && pin.id.startsWith('arg_')).map(pin => pin.id.slice(4))))) warn(issue);
+    }
+    if (isUiObjectBlueprintNode(node.type)) {
+      const root = node.type === 'getUiObject', field = root ? 'objectId' : 'memberId', id = properties[field];
+      reference(field, root ? '界面对象' : '实挂组件', id, graphComponents().get(String(id)), changedContext);
+      if (importedGraph) for (const issue of uiBlueprintObjectProblems(project, importedGraph, node)) warn(issue);
+    }
     if (typeof properties.componentId === 'string' && !node.pins.some(pin => pin.id === 'componentId')) {
       reference('component', graph.uiPageId ? '当前页面和方案中的控件' : '控件', properties.componentId, graphComponents().get(properties.componentId), foreign || otherPage || otherScheme);
     }
@@ -215,6 +256,8 @@ function inspectReferences(project: Project, graph: BlueprintGraph, nodes: reado
       const expression = blueprintInputValue(node, 'expressionId'), preset = blueprintInputValue(node, 'presetId');
       if (character && typeof expression === 'string' && expression && !wiredTo('expressionId')) reference('expression', '角色表情', expression, blueprintActorExpression(character, expression));
       if (character && typeof preset === 'string' && preset && !wiredTo('presetId')) reference('preset', '站位预设', preset, characterDisplayPreset(project, character.id, preset), foreign && !['default', 'left', 'center', 'right'].includes(preset));
+      const frame = blueprintInputValue(node, 'framingId');
+      if (character && typeof frame === 'string' && frame && !wiredTo('framingId')) reference('framing', '立绘构图', frame, characterFramingPreset(project, character.id, frame), foreign && !['default', 'half', 'full'].includes(frame));
     }
     if (node.type === 'showCharacter' || node.type === 'hideCharacter') {
       const characterId = wiredTo('characterId') ? undefined : blueprintInputValue(node, 'characterId');
@@ -231,6 +274,7 @@ function inspectReferences(project: Project, graph: BlueprintGraph, nodes: reado
         if (action.kind === 'blueprint') module('actionModule', action.blueprintId);
         if (action.kind === 'show' || action.kind === 'hide') actorMotion('savedActorMotion', action.kind === 'show' ? 'enter' : 'exit', action.actorMotion, action.characterId);
         if (action.kind === 'show') actorMotion('savedActorExitMotion', 'exit', action.actorExitMotion, action.characterId);
+        if (action.kind === 'playActorMotion' && action.motion.source === 'preset') actorMotion('savedActorMotion', undefined, action.motion, action.characterId);
         if (action.kind === 'visual' && action.compositionId) module('composition', action.compositionId);
         if (changedContext && (action.kind === 'visual' || action.kind === 'blueprint' && action.inputs || action.kind === 'characterFeature' || action.kind === 'chapter')) warn('保存的演出可包含子对象、素材或调用参数，请核对内部引用。');
       }

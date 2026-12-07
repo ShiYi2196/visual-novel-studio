@@ -26,7 +26,7 @@ const scratch = path.join(output, 'scratch');
 const layoutPackage = 'studio.wayfarer';
 const checkPackage = 'studio.attribute-check';
 const layoutFolder = retiredExtensionFixtureDirectory(root, layoutPackage);
-const checkFolder = path.join(root, 'resources', 'extensions', checkPackage);
+const checkFolder = retiredExtensionFixtureDirectory(root, checkPackage);
 const checks: string[] = [];
 const report: Record<string, unknown> = { status: 'running', sourceProject, sdk, output, layouts: [] };
 

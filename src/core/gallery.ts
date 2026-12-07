@@ -1,10 +1,19 @@
 import type { Condition, GalleryGroup, Project, UiComponent, VariableValue } from './model';
 import { matches } from './preview-route';
+import { managedCollectionItems } from './ui-managed-collection-data';
 
 /** An explicit empty group list stays empty; absent groups retain flat gallery behavior. */
-export function galleryEntries(project: Pick<Project, 'assets'>, component: UiComponent): GalleryGroup[] {
+export function galleryEntries(project: Pick<Project, 'assets'> & Partial<Pick<Project, 'ui'>>, component: UiComponent, pageComponents?: readonly UiComponent[]): GalleryGroup[] {
   const images = project.assets.filter(asset => asset.kind === 'image');
   const imageMap = new Map(images.map(asset => [asset.id, asset]));
+  const items = managedCollectionItems(project, component, pageComponents);
+  if (items) return items.map(item => {
+    const oldGroup = component.list?.galleryGroups?.find(group => group.id === item.id);
+    const assetIds = (item.variants ?? []).filter(id => imageMap.has(id));
+    const name = item.label ?? imageMap.get(assetIds[0])?.name ?? '图片';
+    const thumbnailAssetId = imageMap.has(item.thumbnailAssetId ?? '') ? item.thumbnailAssetId : assetIds[0];
+    return { ...oldGroup, id: item.id, name, assetIds, thumbnailAssetId };
+  });
   if (component.list?.galleryGroups) return component.list.galleryGroups.map(group => ({
     ...group, assetIds: group.assetIds.filter(id => imageMap.has(id)),
     thumbnailAssetId: imageMap.has(group.thumbnailAssetId ?? '') ? group.thumbnailAssetId : group.assetIds.find(id => imageMap.has(id)),
@@ -16,9 +25,9 @@ export function galleryEntries(project: Pick<Project, 'assets'>, component: UiCo
   });
 }
 
-export function galleryRuntimeEntries(project: Pick<Project, 'assets'>, component: UiComponent) {
+export function galleryRuntimeEntries(project: Pick<Project, 'assets'> & Partial<Pick<Project, 'ui'>>, component: UiComponent, pageComponents?: readonly UiComponent[]) {
   const paths = new Map(project.assets.map(asset => [asset.id, asset.path.replaceAll('\\', '/')]));
-  return galleryEntries(project, component).map(group => ({
+  return galleryEntries(project, component, pageComponents).map(group => ({
     id: group.id, name: group.name, thumbnailPath: paths.get(group.thumbnailAssetId ?? ''),
     variants: group.assetIds.map(id => ({ id, path: paths.get(id)!, ...(galleryUnlockCondition(component, group, id) ? { unlockWhen: galleryUnlockCondition(component, group, id) } : {}) })),
   }));

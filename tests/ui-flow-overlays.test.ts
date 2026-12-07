@@ -11,7 +11,6 @@ import { nativeMainButtons } from '../src/core/ui-native-main';
 import { gameFlowCanvasEdges, pageFlowCanvas } from '../src/renderer/game-flow-view';
 import { applyTextScript, projectToText } from '../src/core/text-script';
 import { mutateProject } from '../src/core/project-mutation';
-import { applyUiDraft } from '../src/core/ui-draft';
 import { previewUiLogic, type UiPreviewEvent } from '../src/core/ui-logic-preview';
 import { uiFlowOverlayFixture } from '../scripts/lib/ui-flow-overlay-fixture';
 import { compileProject } from '../src/runtime/compiler';
@@ -163,17 +162,6 @@ test('legacy flow settings retain behavior; explicit inheritance and individual 
   setFlowPageOpening(step, { lifetime: 'scene' }); assert.equal(flowPageOpening(p, step).presentation, 'overlay'); assert.equal(flowPageOpening(p, step).lifetime, 'scene');
   assert.match(uiPageOpeningProblem(p, page.id, { wait: true, lifetime: 'game' })!, /跟随/);
   assert.match(uiPageOpeningProblem(p, 'ui:save', uiPageOpeningPresets.hud.value)!, /系统/);
-});
-
-test('flow buttons, native origins and overrides survive schema, UI draft merge and text roundtrip', () => {
-  const p = createProject(), page = createCustomUiPage(p, '提示'), base = structuredClone(p);
-  const event = uiPageFlowEvents(p, 'ui:main').find(e => e.nativeSlot === 'main:preferences')!;
-  const edited = mutateProject(p, draft => { setUiFlowTarget(draft, 'ui:main', event.id, { kind: 'page', pageId: page.id }, uiPageOpeningPresets.notice.value); });
-  const concurrent = mutateProject(p, draft => { draft.version = '2.0.0'; });
-  const loaded = projectSchema.parse(applyUiDraft(concurrent, { base, value: edited }));
-  assert.equal(loaded.version, '2.0.0'); assert.equal(uiPageFlowEvents(loaded, 'ui:main').find(e => e.id === event.id)?.routes[0].opening?.input, 'none');
-  const text = applyTextScript(loaded, projectToText(loaded)); assert.deepEqual(text.issues, []);
-  assert.deepEqual(text.project.ui, loaded.ui); assert.deepEqual(text.project.blueprints, loaded.blueprints);
 });
 
 test('a derived scheme gets its own button override and never rewrites the base action', () => {

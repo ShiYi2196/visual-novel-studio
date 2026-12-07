@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { SharedColorInput } from './SharedColorPicker';
 import type { ExportSettings } from '../core/export-settings';
 import { Field } from './components';
 import { GameIconPreview } from './GameIconPreview';
@@ -53,7 +54,7 @@ export function ExportIconAppearance({ settings, source, onChange }: {
       </NumericEditContext.Provider>
       <div className="field-row">
         <Field label="图标背景"><select value={appearance.iconBackgroundMode} onChange={event => onChange('图标背景', { iconBackgroundMode: event.target.value as 'transparent' | 'solid' })}><option value="transparent">透明</option><option value="solid">纯色</option></select></Field>
-        {appearance.iconBackgroundMode === 'solid' && <Field label="图标背景颜色"><input type="color" value={appearance.iconBackground} onChange={event => onChange('图标背景颜色', { iconBackground: event.target.value })} /></Field>}
+        {appearance.iconBackgroundMode === 'solid' && <Field label="图标背景颜色"><SharedColorInput label="图标背景颜色" hexLabel="图标背景颜色" value={appearance.iconBackground} allowAlpha={false} onChange={color => onChange('图标背景颜色', { iconBackground: color }, true)} /></Field>}
         <button type="button" className="small-button" onClick={() => onChange('重置图标位置和大小', { iconScale: 1, iconX: 0, iconY: 0 })}>重置大小与位置</button>
       </div>
       {platform === 'android' && <p className="muted">虚线表示图案安全区域。超出后可能被桌面裁切；透明背景的最终显示由手机桌面决定。</p>}

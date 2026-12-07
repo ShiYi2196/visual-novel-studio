@@ -2,18 +2,27 @@ import { effectiveUiComponents, inheritanceReaches, uiComponentLimit, uiPrefabIn
 import { mutateProject, projectReadSnapshot } from './project-mutation';
 import { pageAndBindingFormat, requireProjectFormat } from './project-format';
 import { uiActionAvailable } from './ui-availability';
+import { withDialogueDisplayDefinition } from './ui-dialogue-display';
 import { assertUnlocked, templatePage } from './ui-component-templates';
-import { confirmationPageInterface, confirmationPageProblem } from './ui-confirmation';
+import { confirmationPageInterface, confirmationPageProblem, isConfirmationPage } from './ui-confirmation';
+import { editableConfirmationInterface } from './ui-dialog-contract';
 import { resolveUiControllerPage } from './ui-controller-routes';
 import { uiAncestors, uiHierarchyProblems, uiSubtreeIds } from './ui-hierarchy';
 import { resolveUiLayout } from './ui-layout';
-import { builtinUiPages } from './ui-page-catalog';
 import { uiPageTheme } from './ui-page-settings';
 import { detachUiPrefabInstance, instantiateUiPrefab, materializeUiPrefab, uiPrefabInstanceFor } from './ui-prefab';
 import { systemLibraryPrefab, systemPrefabParts, systemPrefabSourceId, systemUiPrefabs, systemUiPrefabSource, type SystemPrefabId } from './ui-system-prefabs';
 
 const compact = (id: SystemPrefabId) => id === 'quickMenu' || id === 'navigationButton';
 export const isOfficialSystemPrefab = (id: string) => !!systemLibraryPrefab(id);
+
+function systemBindings(project: Project, source: ReturnType<typeof systemUiPrefabSource>) {
+  return Object.fromEntries(source.bindings.map(binding => {
+    const variable = project.variables.find(variable => variable.id === binding.id);
+    if (!variable || variable.source || variable.type !== binding.type) throw new Error('来源的参数不在当前作品，请在「我的预制体」中选择并填写绑定。');
+    return [binding.id, binding.id];
+  }));
+}
 
 function placeRoots(components: UiComponent[], parentId: string | undefined, fit: boolean) {
   if (!parentId) return;
@@ -60,18 +69,17 @@ export function systemPrefabPlacementProblem(project: Project, id: SystemPrefabI
   const page = templatePage(project, pageId), definition = systemUiPrefabs.find(item => item.id === id);
   if (!page || !definition) return '页面、界面方案或官方预制体已不存在。';
   if (page.page !== 'custom' && project.ui.disabledPages?.includes(page.page)) return '请先启用目标页面。';
-  if (id === 'messageBox') { const problem = confirmationPageProblem(project, pageId); if (problem) return problem; }
-  else if (definition.page && page.page !== definition.page) return `此预制体需要“${builtinUiPages[definition.page].name}”页面的运行时上下文。`;
+  if (id === 'messageBox' && isConfirmationPage(project, pageId)) { const problem = confirmationPageProblem(project, pageId); if (problem) return problem; }
   const used = new Set(page.components.map(component => component.id));
   let index = 0;
   const probe = () => { let id: string; do { id = `system_prefab_probe_${++index}`; } while (used.has(id)); return id; };
   let incoming: UiComponent[];
   try {
+    if (id === 'say' && !project.ui.prefabs?.some(source => source.id === systemPrefabSourceId('say'))) project = withDialogueDisplayDefinition(project);
     incoming = systemPrefabParts(id).flatMap(part => {
       const source = project.ui.prefabs?.find(item => item.id === systemPrefabSourceId(part)) ?? systemUiPrefabSource(project, part, pageId);
-      if (source.bindings.length) throw new Error('该作品已为来源添加变量绑定，请在「我的预制体」中选择来源并填写绑定。');
       const ids = Object.fromEntries(uiPrefabInternalIds(source).map(id => [id, probe()]));
-      const rows = materializeUiPrefab(project, source, { pageId, ids, bindings: {} }).components;
+      const rows = materializeUiPrefab(project, source, { pageId, ids, bindings: systemBindings(project, source) }).components;
       placeRoots(rows, parentId, compact(id)); return rows;
     });
   } catch (error) { return error instanceof Error ? error.message : String(error); }
@@ -96,15 +104,16 @@ export function placeSystemUiPrefab(project: Project, id: SystemPrefabId, pageId
   const updated = mutateProject(projectReadSnapshot(project), draft => {
     const page = templatePage(draft, pageId)!;
     const theme = uiPageTheme(draft, pageId);
-    if (id === 'messageBox') (draft.ui.pageInterfaces ??= {})[pageId] = confirmationPageInterface(draft, pageId);
+    if (id === 'messageBox' && isConfirmationPage(draft, pageId)) (draft.ui.pageInterfaces ??= {})[pageId] = draft.ui.pageInterfaces?.[pageId] ? confirmationPageInterface(draft, pageId) : editableConfirmationInterface();
     for (const part of systemPrefabParts(id)) {
       const stored = draft.ui.prefabs?.find(source => source.id === systemPrefabSourceId(part));
+      if (part === 'say' && !stored) draft.blueprints = withDialogueDisplayDefinition(draft).blueprints;
       const source = stored ?? systemUiPrefabSource(draft, part, pageId, theme);
       if (!stored) {
         if ((draft.ui.prefabs?.length ?? 0) >= 256) throw new Error('预制体数量已达到 256 个。');
         (draft.ui.prefabs ??= []).push(source);
       }
-      const rootId = instantiateUiPrefab(draft, source.id, pageId, {});
+      const rootId = instantiateUiPrefab(draft, source.id, pageId, systemBindings(draft, source));
       const root = page.local.find(component => component.id === rootId)!;
       const origin = source.components.find(component => component.id === source.rootId)!; Object.assign(root, { x: origin.x, y: origin.y });
       placeRoots([root], options.parentId, compact(id));

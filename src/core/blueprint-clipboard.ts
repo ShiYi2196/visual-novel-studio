@@ -1,6 +1,7 @@
 import { z } from 'zod';
-import { nodeHasActorMotion } from './actor-motion-format';
+import { nodeHasActorMotion, nodeUsesUniversalMotion } from './actor-motion-format';
 import { blueprintPinsCompatible } from './blueprint';
+import { uiObjectBlueprintShapeProblem, uiObjectBlueprintWireProblem } from './blueprint-ui-object-nodes';
 import { rawSavedBlueprintAction } from './blueprint-authoring';
 import { blueprintAnimationPresetsMatchNodes, captureBlueprintAnimationPresets } from './blueprint-clipboard-animation-presets';
 import { blueprintComponentReferencesSchema, captureBlueprintComponentReferences, componentReferencesMatchNodes } from './blueprint-clipboard-component-references';
@@ -43,7 +44,7 @@ const fragmentSchema = z.discriminatedUnion('version', [fragmentV1Schema,
 export type BlueprintFragment = z.infer<typeof fragmentSchema>;
 
 function requiresModernFragment(node: BlueprintNode) {
-  try { return usesExtendedMusicNode(node) || nodeHasActorMotion(node); }
+  try { return usesExtendedMusicNode(node) || nodeHasActorMotion(node) || nodeUsesUniversalMotion(node); }
   catch { return false; }
 }
 
@@ -74,11 +75,14 @@ function checkKeys(value: unknown, limit: number, depth = 0): void {
 
 function validateWires({ nodes, links, source }: BlueprintFragment): void {
   const pins = new Map<string, Map<string, BlueprintPin>>();
+  const nodesById = new Map(nodes.map(node => [node.id, node]));
   for (const node of nodes) {
     if (node.type === 'event') throw new Error('蓝图片段不能包含原图的“事件开始”入口。');
     if (pins.has(node.id)) throw new Error('蓝图片段中的节点标识重复。');
     const local = new Map(node.pins.map(pin => [pin.id, pin]));
     if (local.size !== node.pins.length) throw new Error(`“${node.name}”中存在重复的引脚。`);
+    const shapeProblem = uiObjectBlueprintShapeProblem(node);
+    if (shapeProblem) throw new Error('蓝图片段中的对象引用无效：' + shapeProblem);
     pins.set(node.id, local);
   }
   const linkIds = new Set<string>(), occupied = new Set<string>(), dataRoutes = new Map<string, string[]>();
@@ -89,6 +93,8 @@ function validateWires({ nodes, links, source }: BlueprintFragment): void {
     const from = pins.get(link.fromNodeId)?.get(link.fromPinId), to = pins.get(link.toNodeId)?.get(link.toPinId);
     if (!from || !to) throw new Error('蓝图片段中有连线找不到对应的节点或引脚。');
     if (!blueprintPinsCompatible(from, to)) throw new Error('蓝图片段中有方向或类型不匹配的连线。');
+    const objectProblem = uiObjectBlueprintWireProblem(nodesById.get(link.fromNodeId)!, from, nodesById.get(link.toNodeId)!, to);
+    if (objectProblem) throw new Error('蓝图片段中有无效的对象引用连线：' + objectProblem);
     const key = from.dataType === 'exec' ? `${link.fromNodeId}:${from.id}` : `${link.toNodeId}:${to.id}`;
     if (occupied.has(key)) throw new Error('蓝图片段中的一个执行出口或数据输入连接了多条线。');
     occupied.add(key);

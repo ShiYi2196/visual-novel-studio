@@ -1,18 +1,20 @@
 import type { TimelineVisit } from '../core/timeline-navigation';
 import type { BlueprintFocus } from './BlueprintGraphEditor';
 import type { BlueprintCanvasLocation } from './blueprint-navigation';
-import type { UiAnimationFocus } from './ui-animation-editor-focus';
 import type { UiPageSectionFocus } from './UiEventSidebar';
+import type { UiFocus } from './UiEditor';
+import type { BlueprintGraph } from '../core/model';
 
 export interface UiAuthoringSession {
+  eventGraphDraft?: BlueprintGraph;
   graphId?: string;
-  animationId?: string;
   timelineVisits: TimelineVisit[];
   graphs: Map<string, BlueprintCanvasLocation>;
   query: string;
   moduleLibrary: { expanded: boolean; query: string };
   sidebar: {
     active?: string;
+    selectedComponentId?: string;
     directoryScroll: { current: number };
     detailScroll: Map<string, number>;
     drafts: Map<string, unknown>;
@@ -20,8 +22,8 @@ export interface UiAuthoringSession {
   };
   preferences: { autoConnect: boolean; environmentOnly: boolean };
   handledFocus?: BlueprintFocus;
-  handledAnimationFocus?: UiAnimationFocus;
   handledPageSectionRequest?: UiPageSectionFocus;
+  handledComponentFocus?: UiFocus;
 }
 export function createUiAuthoringSession(): UiAuthoringSession {
   return { timelineVisits: [], graphs: new Map(), query: '', moduleLibrary: { expanded: false, query: '' }, sidebar: { directoryScroll: { current: 0 }, detailScroll: new Map(), drafts: new Map(), graphDetails: new Map() }, preferences: { autoConnect: true, environmentOnly: true } };

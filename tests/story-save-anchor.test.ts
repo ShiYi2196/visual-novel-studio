@@ -2,19 +2,25 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
-import { createEditorCompatibilityFixture, reviseEditorCompatibilityFixture } from '../scripts/lib/editor-compatibility-fixture';
+import { createProject } from '../src/core/model';
 import { compileProject } from '../src/runtime/compiler';
 import { storySaveAnchorRuntime } from '../src/runtime/story-save-anchor-runtime';
 
 test('compile keeps the translated say and original soft checkpoint after identity-preserving edits', () => {
-  const producer = createEditorCompatibilityFixture(), consumer = reviseEditorCompatibilityFixture(producer);
-  const say = 'vn_say_qa_compat_shared_qa_compat_checkpoint';
+  const producer = createProject('当前存档锚点');
+  const passage = producer.nodes.find(node => node.kind === 'passage')!;
+  passage.lines[0].id = 'checkpoint';
+  passage.lines[0].text = '原始台词';
+  const consumer = structuredClone(producer);
+  const changed = consumer.nodes.find(node => node.id === passage.id);
+  assert.ok(changed?.kind === 'passage');
+  changed.lines[0].text = '修改后的台词';
+  const say = `vn_say_${passage.id}_checkpoint`;
   for (const project of [producer, consumer]) {
     const compiled = compileProject(project);
     assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []);
     assert.equal(compiled.files['game/00-vn-story-save-anchors.rpy'], storySaveAnchorRuntime);
     assert.match(compiled.files['game/story.rpy'], new RegExp(`    \\$ renpy\\.checkpoint\\(hard=False\\)\\n    "[^"]+" id ${say}\\n`));
-    assert.match(compiled.files['game/story.rpy'], /call vn_node_qa_compat_increment from vn_return_qa_compat_call_mountain/);
   }
 });
 

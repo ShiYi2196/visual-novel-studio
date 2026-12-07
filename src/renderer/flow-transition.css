@@ -14,8 +14,7 @@
 .flow-transition-warning { color: var(--danger, #b66e3c); }
 .flow-transition-details { border-top: 1px solid var(--editor-border, #ceddd0); margin: 2px 0 12px; font-size: 11px; }
 .flow-transition-details > summary { cursor: pointer; padding: 9px 0; color: var(--editor-muted, #728778); }
-.flow-transition-details input[type="color"] { height: 29px; width: 100%; padding: 2px; cursor: pointer; }
-.flow-transition-details .field:has(input[type="color"]) .field-control { display: grid; grid-template-columns: minmax(0, 1fr) 82px; align-items: center; gap: 8px; }
+.flow-transition-details .shared-color-input { display: flex; }
 .flow-transition-original { display: flex; flex-direction: column; gap: 4px; padding: 9px 10px; margin: 6px 0 14px; background: var(--editor-raised, #e8efea); border-radius: 5px; font-size: 11px; line-height: 1.6; }
 .flow-transition-original > span, .flow-transition-original small { color: var(--editor-muted, #728778); }
 .flow-transition-original strong { font-size: 11px; font-weight: 500; }

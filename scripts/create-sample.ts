@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createProject, type Project, type StoryLine, type StageAction, type StoryNode } from '../src/core/model';
 import { importAsset, saveProject, PROJECT_FILENAME } from '../src/desktop/project-store';
-import { endingPerformanceNodes } from '../src/core/ending-migration';
+import { endingPerformanceNodes } from '../src/core/ending-performance';
 
 const studio = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sdk = path.resolve(studio, '..');

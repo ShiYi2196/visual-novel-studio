@@ -170,9 +170,10 @@ test('empty and multiline standalone chapter titles round trip without breaking 
     assert.deepEqual(parsed.issues.filter(issue => issue.severity === 'error'), []);
     const parsedAgain = applyTextScript(parsed.project, projectToText(parsed.project));
     assert.deepEqual(parsedAgain.issues.filter(issue => issue.severity === 'error'), []);
-    const graph = parsedAgain.project.blueprints.find(graph => graph.chapterVariant === 'text')!;
-    assert.equal(graph.exposedInputs.find(pin => pin.id === 'title')?.defaultValue, title);
-    assert.equal(graph.exposedInputs.find(pin => pin.id === 'right_text')?.defaultValue, '副标题\n第二行｜内容');
+    const actions = parsedAgain.project.nodes.flatMap(node => node.kind === 'passage' ? node.lines.flatMap(line => line.actions ?? []) : []);
+    const chapter = actions.find(action => action.kind === 'chapter');
+    assert.equal(chapter?.title, title);
+    assert.equal(chapter?.subtitle, '副标题\n第二行｜内容');
   }
 });
 

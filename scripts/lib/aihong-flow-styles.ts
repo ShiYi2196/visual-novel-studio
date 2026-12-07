@@ -1,5 +1,6 @@
 import type { Project } from '../../src/core/model';
 import { availableFlowStyleName } from '../../src/core/flow-style';
+import { aihongPresetName } from './aihong-ui-preset-names';
 
 /** Make the existing template artwork available as named, editable presets. */
 export function addAihongFlowStyles(project: Project): void {
@@ -12,6 +13,6 @@ export function addAihongFlowStyles(project: Project): void {
     ['ai_flow_ending', '结局框', flow.list?.flowEndSkin],
   ] as const) {
     if (styles.some(style => style.id === id) || !skin || styles.length >= 128) continue;
-    styles.push({ id, name: availableFlowStyleName(styles, name), skin: structuredClone(skin), style: structuredClone(flow.style) });
+    styles.push({ id, name: availableFlowStyleName(styles, aihongPresetName(name)), skin: structuredClone(skin), style: structuredClone(flow.style) });
   }
 }

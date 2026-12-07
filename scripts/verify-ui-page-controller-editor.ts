@@ -416,8 +416,7 @@ async function checkPageControllers(baseline: Project, customId: string) {
     expectRoutes(await save(), ids.title, { kind: 'action', action: 'start', targetId: ids.spare });
     await row(ids.title, 'action:start').getByRole('button', { name: '定位目标', exact: true }).click();
     await expect(hierarchy(ids.spare)).toHaveAttribute('aria-selected', 'true');
-    await expect(notice()).toContainText('「开始游戏」由标题控制器驱动');
-    await notice().getByRole('button', { name: '定位标题路由对象', exact: true }).click();
+    await inspector().getByRole('button', { name: '查看开始游戏的来源', exact: true }).click();
     await expect(hierarchy(ids.title)).toHaveAttribute('aria-selected', 'true');
     await row(ids.title, 'action:start').getByRole('button', { name: '解除关联', exact: true }).click();
     await expect(target(ids.title, 'action:start')).toHaveValue('');

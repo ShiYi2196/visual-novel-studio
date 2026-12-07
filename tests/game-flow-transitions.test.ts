@@ -8,7 +8,6 @@ import { gameFlowTransition, gameFlowTransitionDiagnostics, gameFlowTransitionSu
 import type { FlowTransition } from '../src/core/flow-transition-schema';
 import { cloneData, mutateProject } from '../src/core/project-mutation';
 import { diagnosticLocation } from '../src/core/diagnostic-location';
-import { applyUiDraft } from '../src/core/ui-draft';
 import { applyTextScript, projectToText } from '../src/core/text-script';
 
 const dissolve: FlowTransition = { mode: 'dissolve', duration: 0.8 };
@@ -268,27 +267,6 @@ test('共享同一资源的两次调用有独立出口设置，库存顺序和�
   assert.deepEqual(gameFlowRoute(project, 'beforeTitle').steps.map(step => step.id), route);
   assert.deepEqual(gameFlowTransition(project, a), color);
   assert.deepEqual(gameFlowTransition(project, duplicate), dissolve);
-});
-
-test('JSON、文本同步和界面草稿合并保留顶层过渡，副本独立可编辑', () => {
-  const { project, a, b } = fixture();
-  setGameFlowTransition(project, a, dissolve);
-  const edited = mutateProject(project, draft => {
-    setGameFlowTransition(draft, b, color);
-    draft.gameFlow!.positions = { [a]: { x: 25, y: -50 } };
-  });
-  const concurrent = mutateProject(project, draft => { draft.version = '2.0.0'; });
-  const merged = applyUiDraft(concurrent, { base: project, value: edited });
-  const loaded = projectSchema.parse(JSON.parse(JSON.stringify(merged)));
-  assert.equal(loaded.version, '2.0.0');
-  assert.deepEqual(loaded.gameFlow!.transitions, { [a]: dissolve, [b]: color });
-  const text = applyTextScript(loaded, projectToText(loaded));
-  assert.deepEqual(text.issues.filter(issue => issue.severity === 'error'), []);
-  assert.deepEqual(text.project.gameFlow, loaded.gameFlow);
-  const copy = cloneData(loaded);
-  setGameFlowTransition(copy, a, { mode: 'none' });
-  assert.deepEqual(gameFlowTransition(loaded, a), dissolve);
-  assert.equal(gameFlowTransition(project, b), undefined);
 });
 
 test('顶层过渡复用有限时长与颜色校验，非法内存值有明确来源诊断', () => {

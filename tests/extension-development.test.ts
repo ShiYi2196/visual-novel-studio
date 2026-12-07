@@ -249,7 +249,7 @@ for (const storage of ['cached', 'bundled'] as const) test(`${storage === 'cache
   assert.equal(reopened.project.ui.components.find(component => component.id === 'note')!.text, '正文');
   assert.ok(reopened.project.ui.components.some(component => component.id === 'unoffered_title'));
   expectOrigins(shippedExtensionOrigins(reopened.project), [ancestor, originOf(metadata)]);
-  assert.deepEqual((await fs.readdir(result.directory)).sort(), ['assets', 'project.vns.json', '开发说明.md'].sort());
+  assert.deepEqual((await fs.readdir(result.directory)).sort(), ['assets', 'project.vns.json', '开发说明.md', '界面蓝图'].sort());
   await assert.rejects(fs.access(path.join(result.directory, 'extension.vns.json')), { code: 'ENOENT' });
   const notes = await fs.readFile(path.join(result.directory, '开发说明.md'), 'utf8');
   for (const text of [metadata.id, metadata.version, metadata.author, metadata.license, '完整普通工程', '版本提高', '制作扩展', '不含发行清单', '另存为']) assert.ok(notes.includes(text), text);

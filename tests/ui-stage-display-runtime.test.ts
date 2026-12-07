@@ -1,3 +1,4 @@
+import { systemPresenterScreens } from '../src/runtime/ui-system-presenter-runtime';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
@@ -100,6 +101,7 @@ def host(name, **fields): return SimpleNamespace(screen_name=[name], scope={'_kw
 say, upper, wait, title = host('say', what='dialogue'), host('vn_blueprint_pages'), host('vn_custom_page_window_page', _vn_waiting=True), host('main_menu')
 pages, screens, current = ['window_page'], [say, upper, wait], upper
 vn_input_screens, vn_ui_visible_page_order = lambda: screens, lambda: pages
+exec(textwrap.dedent(${JSON.stringify(systemPresenterScreens(project).runtime.split('init python:\n')[1].split('\nscreen ')[0])}))
 exec(textwrap.dedent(${JSON.stringify(matrices)}))
 exec(textwrap.dedent(${JSON.stringify(source)}))
 assert vn_stage_display_target() == 'upper_display' and vn_stage_display_receiving('upper_display')

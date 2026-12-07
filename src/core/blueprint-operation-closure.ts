@@ -52,7 +52,7 @@ export function visitBlueprintOperationClosure(project: Project, rootGraph: Blue
           enter(target, target.nodes.find(node => node.type === 'event'), arguments_, [...stack, graph.id]);
         }
       }
-      if (['return', 'finishMinigame', 'switchScene'].includes(node.type)) return done(false);
+      if (['return', 'finishMinigame', 'switchScene', 'startGame'].includes(node.type) || node.type === 'playStory' && node.properties.mode === 'jump') return done(false);
       const follow = (pin: string) => {
         const link = graph.links.find(link => link.fromNodeId === node.id && link.fromPinId === pin);
         const next = link && nodes.get(link.toNodeId);

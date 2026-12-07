@@ -14,7 +14,8 @@ import { behaviorScriptPins, compileBehaviorScript, defaultUiBehaviorScript } fr
 import { keepPageVariation, visiblePage } from '../src/core/extension-pages';
 import { parameterUsages } from '../src/core/parameter-usages';
 import { addUiObjectPageMedia, insertUiObject } from '../src/core/ui-objects';
-import { dialogueIndicatorSetting, pageAudioSetting } from '../src/core/ui-page-media';
+import { dialogueIndicatorSetting } from '../src/core/ui-page-media';
+import { addUiAudioSource } from '../src/core/ui-audio-source';
 import { createUiPageParameter } from '../src/core/ui-page-interface';
 
 function fixture() {
@@ -50,23 +51,22 @@ function copyInstancePage(project: Project, instance: UiPrefabInstance) {
   return keepPageVariation(project, '独立页面', 'kept_page', 'base', 'main', content, () => `copied_${++nextId}`);
 }
 
-test('placing a music prefab checks same-page and descendant scheme conflicts before creating an instance', () => {
+test('audio prefabs support independent sources in the same page and descendant schemes', () => {
   const project = createProject('预制体页面音乐'), sourcePage = 'ui:main', targetPage = 'ui:preferences';
   const source = insertUiObject(project, sourcePage, undefined, { name: '音乐来源' });
-  addUiObjectPageMedia(project, sourcePage, source.id, 'audio');
+  addUiAudioSource(project, sourcePage, source.id);
   const prefab = createUiPrefab(project, sourcePage, [source.id], '音乐预制体');
   project.ui.instances = [{ id: 'child_scheme', name: '派生方案', components: [] }];
   project.ui.activeInstanceId = 'child_scheme';
   const rootId = instantiateUiPrefab(project, prefab.id, targetPage, {});
   const placed = project.ui.instances[0].components.find(component => component.objectId === rootId)!;
-  assert.equal(pageAudioSetting(project, targetPage)?.componentId, placed.id);
-  const inChild = structuredClone(project);
-  assert.throws(() => instantiateUiPrefab(project, prefab.id, targetPage, {}), /同一页面只能有一个页面音乐组件/);
-  assert.deepEqual(project, inChild);
+  assert.ok(placed.audioSource);
+  const second = instantiateUiPrefab(project, prefab.id, targetPage, {});
+  assert.notEqual(second, rootId);
   project.ui.activeInstanceId = undefined;
-  const inBase = structuredClone(project);
-  assert.throws(() => instantiateUiPrefab(project, prefab.id, targetPage, {}), /派生方案.*同一页面只能有一个页面音乐组件/);
-  assert.deepEqual(project, inBase);
+  const baseRoot = instantiateUiPrefab(project, prefab.id, targetPage, {});
+  assert.notEqual(baseRoot, second);
+  assert.equal(project.ui.prefabInstances?.length, 3);
 });
 
 test('creating a cue prefab requires its target and placing it remaps the internal text and controller connections', () => {
@@ -89,9 +89,9 @@ test('creating a cue prefab requires its target and placing it remaps the intern
   const cueTemplate = prefab.components.find(component => component.dialogueIndicator)!;
   assert.equal(cueTemplate.dialogueIndicator!.targetId, textTemplate.id);
   assert.notEqual(textTemplate.id, text.id);
-  const before = structuredClone(project);
-  assert.throws(() => instantiateUiPrefab(project, prefab.id, 'ui:main', {}), /对白继续提示只能用于对话页面/);
-  assert.deepEqual(project, before);
+  const ordinary = instantiateUiPrefab(project, prefab.id, 'ui:main', {});
+  const ordinaryInstance = project.ui.prefabInstances!.find(instance => instance.rootId === ordinary)!;
+  assert.equal(project.ui.instances[0].components.find(component => component.id === ordinaryInstance.ids[cueTemplate.id])?.dialogueIndicator?.targetId, ordinaryInstance.ids[textTemplate.id]);
   project.ui.activeInstanceId = 'target_scheme';
   const placed = instantiateUiPrefab(project, prefab.id, page, {});
   const instance = project.ui.prefabInstances!.find(item => item.rootId === placed)!;
@@ -116,7 +116,7 @@ test('creating a cue prefab requires its target and placing it remaps the intern
   assert.equal(dialogueIndicatorSetting(project, nextTarget).assetId, 'cue');
 });
 
-test('writing back and updating a music prefab cannot create two sources in an affected descendant scheme', () => {
+test('audio prefab updates preserve independent local sources in descendant schemes', () => {
   const project = createProject('更新预制体页面音乐'), sourcePage = 'ui:main', targetPage = 'ui:preferences';
   const source = insertUiObject(project, sourcePage, undefined, { name: '空的来源对象' });
   const prefab = createUiPrefab(project, sourcePage, [source.id], '待添加音乐的预制体');
@@ -124,41 +124,35 @@ test('writing back and updating a music prefab cannot create two sources in an a
   const targetRoot = instantiateUiPrefab(project, prefab.id, targetPage, {});
   const writing = project.ui.prefabInstances!.find(instance => instance.rootId === libraryRoot)!;
   const target = project.ui.prefabInstances!.find(instance => instance.rootId === targetRoot)!;
-  const music = addUiObjectPageMedia(project, sourcePage, libraryRoot, 'audio');
-  music.pageAudio!.volume = .4;
+  const music = addUiAudioSource(project, sourcePage, libraryRoot);
+  music.audioSource!.volume = .4;
   project.ui.instances = [{ id: 'child_scheme', name: '有本地音乐的方案', components: [] }];
   project.ui.activeInstanceId = 'child_scheme';
   const local = insertUiObject(project, targetPage, undefined, { name: '派生方案音乐' });
-  const localMedia = addUiObjectPageMedia(project, targetPage, local.id, 'audio');
-  const before = structuredClone(project);
-  assert.throws(() => updateUiPrefabFromInstance(project, writing.id), /有本地音乐的方案.*同一页面只能有一个页面音乐组件/);
-  assert.deepEqual(project, before);
-  project.ui.instances[0].components = project.ui.instances[0].components.filter(component => component.id !== localMedia.id);
+  const localMedia = addUiAudioSource(project, targetPage, local.id);
+  const before = structuredClone(localMedia);
   updateUiPrefabFromInstance(project, writing.id);
-  const conflict = addUiObjectPageMedia(project, targetPage, local.id, 'audio');
-  const beforeUpdate = structuredClone(project);
-  assert.match(planUiPrefabUpdate(project, target.id).problems.join('\n'), /有本地音乐的方案.*同一页面只能有一个页面音乐组件/);
-  assert.throws(() => updateUiPrefabInstance(project, target.id), /同一页面只能有一个页面音乐组件/);
-  assert.deepEqual(project, beforeUpdate);
-  project.ui.instances[0].components = project.ui.instances[0].components.filter(component => component.id !== conflict.id);
+  assert.deepEqual(planUiPrefabUpdate(project, target.id).problems, []);
   updateUiPrefabInstance(project, target.id);
-  assert.equal(pageAudioSetting(project, targetPage)?.setting.volume, .4);
+  assert.deepEqual(project.ui.instances[0].components.find(component => component.id === localMedia.id), before);
+  assert.equal(project.ui.components.find(component => component.objectId === targetRoot && component.audioSource)?.audioSource?.volume, .4);
 });
 
-test('restoring a prefab media field rejects a second source without overwriting local edits', () => {
+test('restoring an audio prefab field preserves another source without overwriting its settings', () => {
   const project = createProject('恢复预制体页面音乐'), sourcePage = 'ui:main', targetPage = 'ui:preferences';
   const source = insertUiObject(project, sourcePage, undefined, { name: '声音对象' });
-  addUiObjectPageMedia(project, sourcePage, source.id, 'audio');
+  addUiAudioSource(project, sourcePage, source.id);
   const prefab = createUiPrefab(project, sourcePage, [source.id], '声音预制体');
   const rootId = instantiateUiPrefab(project, prefab.id, targetPage, {});
   const instance = project.ui.prefabInstances!.find(item => item.rootId === rootId)!;
   const placed = project.ui.components.find(component => component.objectId === rootId)!;
-  delete placed.pageAudio;
+  delete placed.audioSource;
   const other = insertUiObject(project, targetPage, undefined, { name: '新音乐对象' });
-  addUiObjectPageMedia(project, targetPage, other.id, 'audio');
-  const before = structuredClone(project);
-  assert.throws(() => restoreUiPrefabField(project, instance.id, placed.id, 'pageAudio'), /同一页面只能有一个页面音乐组件/);
-  assert.deepEqual(project, before);
+  const independent = addUiAudioSource(project, targetPage, other.id);
+  independent.audioSource!.volume = .25;
+  restoreUiPrefabField(project, instance.id, placed.id, 'audioSource');
+  assert.ok(project.ui.components.find(component => component.id === placed.id)?.audioSource);
+  assert.equal(project.ui.components.find(component => component.id === independent.id)?.audioSource?.volume, .25);
 });
 
 test('prefab writeback tries both same-page siblings together without publishing their updates', () => {
@@ -170,18 +164,15 @@ test('prefab writeback tries both same-page siblings together without publishing
   const secondRoot = instantiateUiPrefab(project, prefab.id, targetPage, {});
   const [writing, first, second] = project.ui.prefabInstances!;
   assert.deepEqual([writing.rootId, first.rootId, second.rootId], [writingRoot, firstRoot, secondRoot]);
-  const music = addUiObjectPageMedia(project, sourcePage, writingRoot, 'audio');
-  music.pageAudio!.volume = .65;
+  const music = addUiAudioSource(project, sourcePage, writingRoot);
+  music.audioSource!.volume = .65;
   const before = structuredClone(project);
-  assert.throws(() => updateUiPrefabFromInstance(project, writing.id), error => error instanceof Error
-    && error.message.includes(secondRoot) && /同一页面只能有一个页面音乐组件/.test(error.message));
-  assert.deepEqual(project, before);
-  detachUiPrefabInstance(project, second.id);
   updateUiPrefabFromInstance(project, writing.id);
-  assert.equal(pageAudioSetting(project, targetPage), undefined);
+  assert.ok(!project.ui.components.some(component => component.page === 'preferences' && component.audioSource));
   assert.equal(project.ui.prefabInstances!.find(instance => instance.id === first.id)?.baseline.revision, before.ui.prefabInstances![1].baseline.revision);
   updateUiPrefabInstance(project, first.id);
-  assert.equal(pageAudioSetting(project, targetPage)?.setting.volume, .65);
+  assert.equal(project.ui.components.find(component => component.objectId === firstRoot && component.audioSource)?.audioSource?.volume, .65);
+  assert.ok(!project.ui.components.some(component => component.objectId === secondRoot && component.audioSource));
 });
 
 test('prefab instances have independent controls, event nodes, animations and explicit variable bindings', () => {
@@ -482,9 +473,10 @@ test('copying an outer container retains its nested prefab metadata', () => {
 test('script behaviors inside prefabs keep independent identifiers and component targets', () => {
   const { project } = fixture();
   const graph = createBlueprintGraph('function', '文字函数');
-  graph.nodes = []; graph.links = []; graph.script = { language: 'vns-ts', version: 1, source: defaultUiBehaviorScript };
-  Object.assign(graph, behaviorScriptPins(compileBehaviorScript(defaultUiBehaviorScript))); project.blueprints.push(graph);
-  project.ui.components.find(component => component.id === 'button')!.scriptBehaviors = [{ id: 'card_behavior', graphId: graph.id, event: 'click', inputs: {
+  graph.nodes = []; graph.links = []; graph.script = { language: 'vns-ts', version: 2, source: defaultUiBehaviorScript };
+  graph.componentDefinition = { version: 2, fields: { target: { type: 'component', targetKind: 'text' } }, capabilities: { objects: [{ fieldId: 'target', access: 'write' }] } };
+  Object.assign(graph, behaviorScriptPins(compileBehaviorScript(defaultUiBehaviorScript, { version: 2 }))); project.blueprints.push(graph);
+  project.ui.components.find(component => component.id === 'button')!.scriptBehaviors = [{ id: 'card_behavior', graphId: graph.id, definition: true, version: 2, event: 'click', inputs: {
     value: { source: 'constant', value: .5 }, target: { source: 'component', componentId: 'title' },
   } }];
   const prefab = createUiPrefab(project, 'ui:main', ['card'], '带文本行为卡片');
@@ -494,7 +486,8 @@ test('script behaviors inside prefabs keep independent identifiers and component
   const behavior = project.ui.components.find(component => component.id === instance.ids[original.id])!.scriptBehaviors![0];
   assert.notEqual(behavior.id, original.scriptBehaviors![0].id);
   assert.equal(behavior.id, instance.ids[original.scriptBehaviors![0].id]);
-  assert.equal(behavior.graphId, instance.ids[original.scriptBehaviors![0].graphId]);
+  assert.equal(behavior.graphId, original.scriptBehaviors![0].graphId);
+  assert.equal(project.blueprints.filter(item => item.id === behavior.graphId).length, 1);
   const target = original.scriptBehaviors![0].inputs.target;
   assert.ok(target.source === 'component');
   assert.deepEqual(behavior.inputs.target, { source: 'component', componentId: instance.ids[target.componentId] });

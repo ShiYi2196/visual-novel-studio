@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useContext, useMemo, useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import { variableAssetKind, type Project, type Variable } from '../core/model';
 import { parameterKindNames, parameterNameProblem, parameterRange, parameterResetsWithSettings, parameterSets, parameterSetFor, type ParameterKind } from '../core/parameter-sets';
@@ -6,13 +6,14 @@ import { createParameterControl, parameterControlPageProblem, parameterControlPl
 import { changeParameterStorage, parameterExtensionProtection, parameterUsages, type ParameterUsage } from '../core/parameter-usages';
 import { gameDataEntry, gameListEntry } from '../core/game-data';
 import { displayScale } from '../core/preferences';
-import { uiPages } from '../core/ui-pages';
+import { uiAuthoringPages as uiPages } from '../core/ui-page-authoring-visibility';
 import type { Commit } from './editor';
 import { Field, ParameterKindSelect, ValueInput } from './components';
 import { NumberInput } from './NumberInput';
 import { ParameterNameInput } from './ParameterNameInput';
 import { ParameterUsageList } from './ParameterUsageList';
 import { ParameterBehaviorFields } from './ParameterBehaviorFields';
+import { RuntimeParameterObservation } from './ParameterNavigation';
 
 type EditParameter = (change: (variable: Variable) => void) => void;
 
@@ -89,6 +90,10 @@ export function ParameterDetails({ project, variable, edit, commit, onRename, mo
   openUi?: (id: string, pageId?: string) => void; locate?: (usage: ParameterUsage) => void; copyReference: () => void;
 }) {
   const usages = useMemo(() => parameterUsages(project, variable.id), [project, variable.id]);
+  const observed = useContext(RuntimeParameterObservation);
+  const observation = observed?.projectId === project.id ? observed : undefined;
+  const runtimeValue = observation?.values && Object.hasOwn(observation.values, variable.id) ? observation.values[variable.id] : undefined;
+  const valueText = (value: typeof variable.initial | undefined) => value === undefined ? '尚无采样' : variable.type === 'asset' ? project.assets.find(asset => asset.id === value)?.name ?? (value || '无') : value === true ? '开启' : value === false ? '关闭' : value === '' ? '空文字' : String(value);
   const sets = parameterSets(project), set = parameterSetFor(project, variable);
   const asset = variableAssetKind(variable);
   // The game supplies this value: only its name, group and design-time sample are the author's.
@@ -98,6 +103,8 @@ export function ParameterDetails({ project, variable, edit, commit, onRename, mo
   const scale = displayScale(variable.setting ?? {}), unit = variable.setting?.display === 'percent' ? '%' : variable.setting?.unit;
   return <aside className="parameter-detail parameter-variable-detail" aria-label="参数设置" data-game-data={game?.key}>
     <header><div><small>{game ? '游戏数据' : '参数'}</small><h2>{variable.name || '未命名参数'}</h2></div></header>
+    <details className="ui-property-group parameter-advanced"><summary>使用位置 · {usages.length} 处</summary><ParameterUsageList usages={usages} locate={locate} /></details>
+    {!game && <details className="ui-property-group parameter-advanced"><summary>运行值{observation?.active ? ' · 试玩中' : ''}</summary><dl className="parameter-runtime-values"><dt>设计初始值</dt><dd>{valueText(variable.initial)}</dd><dt>{variable.persistent ? '本机值采样' : '试玩值采样'}</dt><dd>{valueText(runtimeValue)}</dd></dl><p className="parameter-help">{runtimeValue === undefined ? '启动试玩并运行到剧情位置后可查看。' : `最近采样${observation?.receivedAt ? '：' + new Date(observation.receivedAt).toLocaleTimeString() : ''}。${observation?.active ? '显示游戏上次回报的值。' : '试玩已停止，保留上次采样。'}`} 此处只读，不写回初始值。</p></details>}
     <section className="parameter-detail-section parameter-common-fields" aria-label="通用属性">
       {game && <p className="parameter-help parameter-game-data-note">由游戏提供：{game.description}只能读取，剧情、蓝图和控件都不能修改它。</p>}
       <Field label="参数名称"><ParameterNameInput label="参数名称" value={variable.name} problem={name => parameterNameProblem(project, name, variable.id)} onCommit={onRename} /></Field>
@@ -157,10 +164,9 @@ export function ParameterDetails({ project, variable, edit, commit, onRename, mo
       {variable.type === 'boolean' && <p className="parameter-help">开关参数使用开启／关闭控件，无需配置范围。</p>}
       {openUi && <ParameterControlPlacement project={project} variable={variable} commit={commit} openUi={openUi} />}
     </details>}
-    <details className="ui-property-group parameter-advanced"><summary>分组与引用 · {usages.length} 处</summary>
+    <details className="ui-property-group parameter-advanced"><summary>分组与文本引用</summary>
       <div className="parameter-inline-fields"><Field label="所属参数集"><select aria-label="所属参数集" value={set.id} onChange={event => move(event.target.value)}>{sets.map(set => <option key={set.id} value={set.id}>{set.name}</option>)}</select></Field></div>
       <p className="parameter-help">移动分组保留已有引用、保存和恢复配置。这里列出直接绑定；控件事件会继续沿用控件的绑定。</p>
-      <ParameterUsageList usages={usages} locate={locate} />
       {!game && <button type="button" className="small-button" onClick={copyReference}>复制文本引用</button>}
     </details>
     <footer><button type="button" className="small-button danger-text" onClick={remove}><Trash2 size={13} />删除参数</button></footer>

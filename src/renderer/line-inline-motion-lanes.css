@@ -1,0 +1,11 @@
+.line-motion-property { position: relative; height: 23px; border-bottom: 1px solid var(--editor-border); }
+.line-motion-property .line-motion-label { position: sticky; left: 0; z-index: 3; display: inline-flex; height: 100%; align-items: center; box-sizing: border-box; padding-inline: 28px 4px; background: var(--editor-raised); color: var(--editor-text); border-right: 1px solid var(--editor-border); font-size: 11px; }
+.line-motion-segment { position: absolute; inset: 0; pointer-events: none; }
+.line-motion-segment :is(.property-frame-marker,.parameter-context-menu) { pointer-events: auto; }
+.line-motion-segment[data-readonly=true] .line-motion-extent { border-top-style: dashed; }
+.line-motion-extent { position: absolute; top: 50%; border-top: 1px solid var(--editor-muted); pointer-events: none; }
+.line-motion-property .property-frame-timeline { position: absolute; inset: 0; height: 100%; padding: 0; margin: 0; }
+.line-motion-property .property-frame-shared .property-frame-track { position: relative; height: 100%; margin: 0; border: 0; background: transparent; }
+.line-motion-property .property-frame-shared .property-frame-marker { position: absolute; top: 50%; transform: translate(-50%, -50%); display: grid; place-items: center; width: 14px; min-width: 0; height: 18px; padding: 0; margin: 0; border: 0; background: none; color: var(--editor-muted); font-size: 12px; line-height: 1; cursor: ew-resize; touch-action: none; }
+.line-motion-property .property-frame-marker[data-frame-mode=fixed] { color: var(--editor-accent); }
+.line-motion-property .property-frame-marker:focus-visible { outline: 1px solid var(--editor-accent); }

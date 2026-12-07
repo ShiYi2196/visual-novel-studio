@@ -1,0 +1,163 @@
+import assert from 'node:assert/strict';
+import { expect } from '@playwright/test';
+import { blueprintPin, createBlueprintGraph, synchronizeBlueprintSignatures } from '../src/core/blueprint';
+import { createProject, type Project } from '../src/core/model';
+import { addUiObjectComponent, insertUiObject } from '../src/core/ui-objects';
+import { addManagedUiList } from '../src/core/ui-managed-list-authoring';
+import { addUiScriptBehavior } from '../src/renderer/ui-behavior-authoring';
+import { runDesktopAcceptance } from './lib/modular-desktop-runner';
+import { openDisclosureAncestors } from './lib/ui-disclosures';
+
+const pageId = 'picker_demo';
+const components = (project: Project) => project.ui.customPages.find(page => page.id === pageId)!.components;
+
+await runDesktopAcceptance({ artifactFolder: 'component-reference-picker-2026-12-02', label: '组件对象拾取', modules: { references: {
+  fixture({ name }) {
+    const project = createProject(name);
+    project.ui.customPages.push({ id: pageId, name: '角色名牌', modal: true, components: [] });
+    const host = insertUiObject(project, pageId, undefined, { name: '名牌控制器', x: .82, y: .82, width: .12, height: .1 });
+    const graph = createBlueprintGraph('function', '名牌组件');
+    graph.exposedInputs = [blueprintPin('caption', '姓名文字', 'input', 'component'), blueprintPin('owner', '名牌对象', 'input', 'component')];
+    graph.componentDefinition = { version: 2, fields: { caption: { type: 'component', targetKind: 'text' }, owner: { type: 'object' } }, events: [{ id: 'shown', event: 'show', entryNodeId: graph.nodes[0].id }] };
+    project.blueprints.push(graph);
+    synchronizeBlueprintSignatures(project);
+    addUiScriptBehavior(project, pageId, host.id, graph.id);
+    const one = insertUiObject(project, pageId, undefined, { name: '姓名', x: .1, y: .25, width: .23, height: .1 });
+    addUiObjectComponent(project, pageId, one.id, 'text', { name: '名字', text: '林岚' });
+    one.editor = { locked: true };
+    const two = insertUiObject(project, pageId, undefined, { name: '姓名', x: .57, y: .25, width: .23, height: .1 });
+    addUiObjectComponent(project, pageId, two.id, 'text', { name: '姓氏', text: '林' });
+    addUiObjectComponent(project, pageId, two.id, 'text', { name: '名字', text: '岚' });
+    insertUiObject(project, pageId, undefined, { name: '空容器', x: .4, y: .7, width: .1, height: .1 });
+    const list = insertUiObject(project, 'ui:voiceSettings', undefined, { name: '示例角色音量' });
+    addManagedUiList(project, 'ui:voiceSettings', list.id, 'voice');
+    const play = insertUiObject(project, 'ui:main', undefined, { name: '试玩入口' });
+    const click = addUiObjectComponent(project, 'ui:main', play.id, 'button');
+    play.controller = { version: 1, routes: [{ kind: 'action', action: 'start', targetId: click.id }] };
+    insertUiObject(project, 'ui:main', 'button', { name: '备用入口' });
+    return project;
+  },
+  async run(context) {
+    const { capture, check } = context;
+    let page = context.page;
+    await context.design(pageId);
+    const baseline = await context.save(), nodes = components(baseline);
+    const host = nodes.find(item => item.name === '名牌控制器')!, empty = nodes.find(item => item.name === '空容器')!;
+    const [one, two] = nodes.filter(item => item.name === '姓名' && item.objectRoot);
+    const [text] = nodes.filter(item => item.objectId === one.id), [first, last] = nodes.filter(item => item.objectId === two.id);
+    const inputOf = (project: Project) => components(project).find(item => item.id === host.id)!.scriptBehaviors![0].inputs;
+    const field = (label: string) => page.locator(`[data-ui-reference-field="${label}"]:visible`);
+    const row = (id: string) => page.locator(`[data-hierarchy-id="${id}"]`);
+    const undo = () => page.getByRole('button', { name: '撤销', exact: true }).click();
+    const expectHost = () => expect(row(host.id)).toHaveAttribute('aria-selected', 'true');
+    await context.selectObject(host.id);
+    await check('从搜索后的层级拖入锁定对象，空文字字段存组件 ID，原选区和排序保留', async () => {
+      const search = page.getByRole('textbox', { name: '搜索对象或组件' });
+      await search.fill('姓名');
+      await row(one.id).locator('.ui-hierarchy-caption').dragTo(field('姓名文字 值').locator('select'));
+      await expect(field('姓名文字 引用').locator('select')).toHaveValue(text.id);
+      await search.fill(''); await expectHost();
+      const saved = await context.save();
+      assert.deepEqual(inputOf(saved).caption, { source: 'component', componentId: text.id });
+      assert.deepEqual(components(saved).map(node => [node.id, node.parentId]), nodes.map(node => [node.id, node.parentId]));
+      await capture('01-拖入姓名文字', field('姓名文字 引用'));
+      await undo(); await expect(field('姓名文字 值').locator('select')).toHaveValue('');
+    });
+    await check('同名对象的多个文字组件须手动选择，取消保留原值', async () => {
+      const control = field('姓名文字 值');
+      await row(two.id).locator('.ui-hierarchy-caption').dragTo(control.locator('select'));
+      const candidates = control.locator('[data-reference-target]');
+      await expect(candidates).toHaveCount(2);
+      await capture('02-同一对象的两个文字组件', control);
+      await page.keyboard.press('Escape'); await expect(candidates).toHaveCount(0);
+      await expect(control.locator('select')).toHaveValue(''); await expectHost();
+      await control.getByRole('button', { name: '拾取姓名文字 值' }).click();
+      await row(two.id).locator('.ui-hierarchy-caption').click();
+      await control.locator(`[data-reference-target="${last.id}"]`).click();
+      await expect(field('姓名文字 引用').locator('select')).toHaveValue(last.id); await expectHost();
+    });
+    await check('点到不匹配对象时保留接线，再点设计画布绑定文字及所属对象', async () => {
+      const control = field('姓名文字 引用');
+      await control.getByRole('button').click(); await row(empty.id).locator('.ui-hierarchy-caption').click();
+      await expect(control.getByRole('status')).toContainText('没有可用于此字段');
+      await expect(control.locator('select')).toHaveValue(last.id); await expectHost();
+      const canvasText = page.locator(`.ui-design-canvas-panel [data-component-id="${text.id}"]`);
+      const box = await canvasText.boundingBox(); assert.ok(box);
+      const clickName = () => page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      await clickName(); await expect(control.locator('select')).toHaveValue(text.id); await expectHost();
+      await field('名牌对象 值').getByRole('button').click(); await clickName();
+      await expect(field('名牌对象 引用').locator('select')).toHaveValue(one.id); await expectHost();
+      const saved = await context.save(); assert.deepEqual(inputOf(saved).owner, { source: 'object', objectId: one.id });
+      await context.reopen(); page = context.page; await context.design(pageId); await context.selectObject(host.id);
+      await expect(field('姓名文字 引用').locator('select')).toHaveValue(text.id);
+      await expect(field('名牌对象 引用').locator('select')).toHaveValue(one.id);
+    });
+    for (const theme of ['codexDark', 'codexLight'] as const) await check(`${theme} · 199px 属性栏内可辨识和选择重名对象上的组件`, async () => {
+      await context.setTheme(theme); await context.narrowTo199();
+      const control = field('姓名文字 引用');
+      await control.getByRole('button').click(); await row(two.id).locator('.ui-hierarchy-caption').click();
+      await expect(control.locator(`[data-reference-target="${first.id}"]`)).toBeVisible();
+      await expect(control.locator('select')).toHaveAttribute('title', /姓名 \/ 名字/);
+      await context.assertNoHorizontalOverflow(theme, page.locator('.ui-inspector-shell .inspector-scroll:visible'), 199);
+      await capture(`${theme}-窄栏选取文字组件`, control);
+      await page.keyboard.press('Escape'); await expect(control.getByRole('button')).toBeFocused();
+      await context.restoreWidth();
+    });
+    await check('锁定挂载对象保护引用字段，解锁后保留原接线', async () => {
+      await row(host.id).getByRole('button', { name: '锁定 名牌控制器' }).click();
+      const control = field('姓名文字 引用');
+      await expect(control.locator('select')).toBeDisabled(); await expect(control.getByRole('button')).toBeDisabled();
+      await row(two.id).locator('.ui-hierarchy-caption').dragTo(control);
+      await expect(control.locator('select')).toHaveValue(text.id);
+      await expect(control.locator('[data-reference-target]')).toHaveCount(0);
+      await row(host.id).getByRole('button', { name: '解锁 名牌控制器' }).click(); await expect(control.getByRole('button')).toBeEnabled();
+    });
+    await check('角色音量名单可点选行模板中的滑条，同页其他行的文字不能接入', async () => {
+      await context.design('ui:voiceSettings');
+      const listHost = baseline.ui.components.find(item => item.name === '示例角色音量')!, list = listHost.scriptBehaviors![0].builtin!.list!;
+      await context.selectObject(listHost.id);
+      const details = page.locator('[data-managed-list-kind="voice"]').getByText('行预制体与接线', { exact: true });
+      await openDisclosureAncestors(details);
+      const slider = field('音量滑条'), sliderOwner = baseline.ui.components.find(item => item.id === list.slots.slider)!.objectId!;
+      await slider.locator('select').selectOption(''); await expect(slider.locator('select')).toHaveValue('');
+      await slider.getByRole('button').click(); await row(sliderOwner).locator('.ui-hierarchy-caption').click();
+      await expect(slider.locator('select')).toHaveValue(list.slots.slider!);
+      const outside = baseline.ui.components.find(item => item.id === list.chrome.pageLabel)!.objectId!;
+      await row(outside).locator('.ui-hierarchy-caption').dragTo(field('名称文字').locator('select'));
+      await expect(field('名称文字').getByRole('status')).toContainText('没有可用于此字段');
+      await expect(field('名称文字').locator('select')).toHaveValue(list.slots.label!);
+      const nameOwner = baseline.ui.components.find(item => item.id === list.slots.label)!.objectId!;
+      await row(nameOwner).locator('.ui-hierarchy-caption').dragTo(field('名称文字').locator('select'));
+      await expect(field('名称文字').locator('option:checked')).toContainText('角色名称 / 文字');
+      await expect(field('名称文字').getByRole('status')).toHaveCount(0);
+      await capture('05-角色音量行接线', slider.locator('xpath=ancestor::details[1]'));
+    });
+    await check('页面接线弹窗保留焦点，可在弹窗内搜索改接，Esc 分层取消', async () => {
+      await context.design('ui:main');
+      const play = baseline.ui.components.find(item => item.name === '试玩入口' && item.objectRoot)!, click = baseline.ui.components.find(item => item.objectId === play.id && item.kind === 'button')!;
+      const other = baseline.ui.components.find(item => item.name === '备用入口' && item.objectRoot)!, otherClick = baseline.ui.components.find(item => item.objectId === other.id && item.kind === 'button')!;
+      await context.selectObject(play.id);
+      const card = page.locator(`[data-ui-inspector-group="member-${click.id}"]`);
+      await openDisclosureAncestors(card); if (await card.getAttribute('open') === null) await card.locator(':scope > summary').click();
+      await card.getByRole('button', { name: '查看开始游戏的来源' }).click();
+      const dialog = page.getByRole('dialog', { name: '页面接线' }), control = dialog.locator('[data-ui-reference-field="开始游戏目标组件"]');
+      await expect(control.locator('select')).toBeFocused(); await control.getByRole('button').click();
+      await page.keyboard.press('Escape'); await expect(dialog).toBeVisible(); await expect(control.locator('select')).toHaveValue(click.id);
+      await control.getByRole('button').click(); await control.getByLabel('搜索目标').fill('备用');
+      await expect(control.locator('[data-reference-target]')).toHaveCount(1); await capture('06-弹窗内搜索目标', dialog);
+      await control.locator(`[data-reference-target="${otherClick.id}"]`).click(); await expect(control.locator('select')).toHaveValue(otherClick.id);
+      await page.keyboard.press('Escape'); await expect(dialog).toBeHidden();
+      assert.equal((await context.save()).ui.components.find(item => item.id === play.id)!.controller!.routes[0].targetId, otherClick.id);
+    });
+    await check('拾取途中切页即结束，层级原有父子拖排正常', async () => {
+      await context.design(pageId); await context.selectObject(host.id);
+      await field('名牌对象 引用').getByRole('button').click();
+      await page.getByLabel('设计页面', { exact: true }).selectOption('main');
+      await expect(page.locator('[data-picking]')).toHaveCount(0);
+      await context.design(pageId); await context.selectObject(host.id);
+      await row(empty.id).locator('.ui-hierarchy-caption').dragTo(row(two.id).locator('.ui-hierarchy-caption'));
+      await expect(row(empty.id)).toHaveAttribute('data-parent-id', two.id);
+      await undo(); await expect(row(empty.id)).not.toHaveAttribute('data-parent-id', two.id);
+    });
+  },
+} } });

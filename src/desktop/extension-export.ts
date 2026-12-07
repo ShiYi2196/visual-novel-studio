@@ -7,14 +7,14 @@ import { extensionCoverPath } from '../core/extension-cover';
 import { extensionManifestSchema } from '../core/extension-state';
 import { extensionMediaDigest } from '../core/extension-package';
 import { extensionManifestFile, mediaContentProblem, validExtensionCover } from './extension-library';
-import { PROJECT_FILENAME } from './project-store';
+import { PROJECT_FILENAME, serializeProjectForSave } from './project-store';
 import { networkShare, withProjectAssetFile, type AssetOwner } from './network-asset-access';
 import { readAssetBytes } from './network-file-reader';
 
 const maxFileBytes = 256 * 1024 * 1024;
 const maxPackageBytes = 2 * 1024 * 1024 * 1024;
 const sha256 = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
-export interface ExtensionExportOptions extends ExtensionBuildOptions { sourceFileDigests?: ReadonlyMap<string, string> }
+export interface ExtensionExportOptions extends ExtensionBuildOptions { sourceFileDigests?: ReadonlyMap<string, string>; beforePublish?: () => Promise<void> }
 
 async function rejectLinkedPath(file: string, signal?: AbortSignal) {
   const resolved = path.resolve(file), { root } = path.parse(resolved);
@@ -105,7 +105,7 @@ export async function exportExtension(project: Project, projectRoot: string, par
   }
   const built = buildExtension(project, selection, metadata, hashes, options);
   if (!built.manifest || !built.project || !built.files) throw new Error(built.problems.join('\n'));
-  const projectText = JSON.stringify(built.project, null, 2) + '\n';
+  const projectText = serializeProjectForSave(built.project);
   const shippedSize = built.files.reduce((size, file) => size + contents.get(hashes[file.source.replaceAll('\\', '/')])!.length, 0);
   if (shippedSize > maxPackageBytes) throw new Error('扩展用到的素材总大小超过 2 GiB，无法制作。');
   const coverFile = cover && { path: extensionCoverPath, sha256: sha256(cover) };
@@ -119,6 +119,7 @@ export async function exportExtension(project: Project, projectRoot: string, par
     if (cover) await writeNew(stage, extensionCoverPath, cover);
     await writeNew(stage, PROJECT_FILENAME, projectText);
     await writeNew(stage, extensionManifestFile, JSON.stringify(manifest, null, 2) + '\n');
+    await options?.beforePublish?.();
     await fs.rename(stage, destination);
     published = true;
     return destination;

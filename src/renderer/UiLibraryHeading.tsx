@@ -10,13 +10,12 @@ export function UiLibraryHeading({ title, icon, count, collapse, children }: { t
   return <h3 className="ui-library-heading"><button type="button" className="ui-library-toggle" aria-expanded={!collapse.collapsed} title={(collapse.collapsed ? '展开' : '折叠') + title} onClick={collapse.toggle}><ChevronRight size={13} aria-hidden="true" />{label}</button>{children && <span className="ui-library-actions" onClickCapture={() => { if (collapse.collapsed) collapse.toggle(); }}>{children}</span>}</h3>;
 }
 
-const storageKey = 'vns-ui-event-library-collapsed-v1';
 /** Which groups of the event graph's left panel the author folded; remembered across sessions. */
-export function useUiLibrarySections() {
+export function useUiLibrarySections(storageKey = 'vns-ui-event-library-collapsed-v1') {
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => {
     try { const value: unknown = JSON.parse(localStorage.getItem(storageKey) ?? '[]'); return new Set(Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : []); }
     catch { return new Set(); }
   });
-  useEffect(() => { try { localStorage.setItem(storageKey, JSON.stringify([...collapsed])); } catch { /* Private storage only loses the folding. */ } }, [collapsed]);
+  useEffect(() => { try { localStorage.setItem(storageKey, JSON.stringify([...collapsed])); } catch { /* Private storage only loses the folding. */ } }, [collapsed, storageKey]);
   return (id: string): UiLibraryCollapse & { reveal(): void } => ({ collapsed: collapsed.has(id), toggle: () => setCollapsed(previous => { const next = new Set(previous); if (!next.delete(id)) next.add(id); return next; }), reveal: () => setCollapsed(previous => { if (!previous.has(id)) return previous; const next = new Set(previous); next.delete(id); return next; }) });
 }

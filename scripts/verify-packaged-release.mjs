@@ -101,7 +101,7 @@ try {
     'spine/android/x86_64/libvns_spine.so', 'tools/unpack_verified.py', 'THIRD-PARTY-NOTICES.txt', 'CONTENT-NOTICES.md',
   ];
   for (const relative of required) assert.ok((await fs.stat(path.join(resources, relative))).size > 0, `Runtime resource missing: ${relative}`);
-  assert.ok(!expected.some(item => /(?:^|\/)resources\/resources\/(?:templates\/(?:aihong|hungry-lamb|studio-neutral|studio-wayfarer|studio-martial-growth)\/|example\/|extensions\/(?:.*\/)?(?:local\.aihong-[^/]+|studio\.(?:aihong-interface-layout|neutral|wayfarer|wayfarer-kit)(?:-\d+\.\d+\.\d+)?)\/)/i.test(item.path)));
+  assert.ok(!expected.some(item => /(?:^|\/)resources\/resources\/(?:templates\/(?:aihong|hungry-lamb|studio-neutral|studio-wayfarer|studio-martial-growth)\/|example\/|extensions\/(?:.*\/)?(?:local\.aihong-[^/]+|studio\.(?:aihong-interface-layout|neutral|wayfarer|wayfarer-kit|attribute-check|martial-growth)(?:-\d+\.\d+\.\d+)?)\/)/i.test(item.path)));
   report.checks.push({ kind: 'build', files: expected.length, bytes: expected.reduce((sum, file) => sum + file.bytes, 0), requiredResources: required.length,
     asar: await checkAsar(source), docs: await checkDocs(source, expected) });
   const archives = [

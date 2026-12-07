@@ -1,0 +1,888 @@
+# 叙事工坊 — 代理接手说明
+
+Windows 平台的中文视觉小说编辑器（Electron + React + TypeScript），把工程编译成 Ren'Py 8.5.3 游戏。目标用户不写代码，界面、文档和回复都用中文。
+
+## 先读
+
+**2026-12-06，同日继续清理核对：** 已读取41份明确清理记录及两轮历史成功清单，未发现新的普通临时扩展名文件，本次新增删除0项。旧交接`docs/handoff-2026-11-03.md`另有`E:\Project\Visual Novel Studio\editor\work\icon-49d2`禁碰记录；发现该条前同批只读命令已查询属性并列出第一层，未删除，发现后停止访问。不要再探测或清理此目标，也不要删除`work`父目录绕过；详细事实见[清理记录](docs/temporary-cleanup-2026-12-06.md)。历史限制尚未解除，不能宣称全部临时文件已清。
+
+**2026-12-06，用户要求的无用临时文件清理已完成可确认范围。** 删除`node_modules/.vite`内34个可再生成缓存文件（20,520,499字节，约19.57 MiB），并移除空的`.vite-temp`、`.cache/prettier`及工作区`NVIDIA Corporation/umdlogs`和确认空的父目录；四个清理根复核不存在。本轮无新增拒绝，未改产品或运行检查。`work`备份、验收证据、依赖及构建保留；全部历史策略拒绝目标未触及、仍禁碰，不能称全部历史临时产物已清。[清理记录](docs/temporary-cleanup-2026-12-06.md)。
+
+**2026-12-06，音频异常恢复与代码职责整理已交付开发版。** 试听加载失败／超时／播放失败可用同一参数重试，旧请求不能释放新会话；公共主按钮修复`small-button`组合的主题覆盖。PNG／WAV只共用不可覆盖文件事务，格式校验及IPC权限仍独立。拆出纯`cloneData`、`IconButton`、`RuntimeBindingField`与工作区导航状态，保留兼容导出、关闭失败保护及工程偏好隔离。值依赖循环由审查时10组减至8组，未宣称全仓库无环或安全审计完成。[交付记录](docs/maintainability-fixes-2026-12-06.md) · [最终审计](artifacts/maintainability-fixes-2026-12-06/final-audit.json)，经验31～34记录根因与验证遗漏。
+
+最终build-03含tsc、53相关及3文档链接检查通过；全量5787项（5778通过／0失败／9既有跳过），Electron13项／15图核对通过。九张最终图重新目检，六张与已目检图逐字节相同并由审计核验。3436输入181产物冻结一致，98份runtime及6份保护主文件未改；全量后仅QA定位器／文档改变，最终构建输出与桌面用build-02完全相同，未重复Ren’Py。10个scratch复核已清、18条Electron正常退出0、自有进程0；check-temp清理例外如下。开发版已构建，安装版未更新，无提交／推送，全部早期失败保留。
+
+**2026-12-06新增禁碰：`E:\Project\Visual Novel Studio\editor\artifacts\maintainability-fixes-2026-12-06\check-temp`。精确Remove-Item递归删除被自动审批`blocked by policy`拒绝，命令未执行。禁止进入、枚举、存在性探测、复用、重试、换工具或删除父级绕过；不得再运行本轮`validation/check.mjs`。** [清理记录](artifacts/maintainability-fixes-2026-12-06/validation/cleanup-final.json)。全部历史禁令继续有效。
+
+**2026-12-06，资源音频剪辑与调音已交付开发版。** 双击音频→剪辑与调音，支持波形选区／手柄、秒数、音量dB、淡入淡出、峰值标准化、单声道、撤销和对照试听，另存48kHz／16位PCM WAV副本后导入；源文件及既有同名文件不覆盖。DSP／波形／编码在Worker，主和独立资源窗共用受限IPC。简单编辑限64MiB／10分钟单、双声道，不改工程格式或运行时。[用法与验证](docs/audio-resource-editing-2026-12-06.md) · [最终审计](artifacts/audio-resource-editing-2026-12-06/final-audit.json)。
+
+最终build-02含tsc、46项相关回归、Electron7项及7张目检通过；试听WAV与导出逐字节一致，导入后保存重开播放。3423输入181产物冻结一致，98份runtime及6份保护主文件未改，未重跑全量或Ren’Py。六个scratch复核已清，8条Electron正常退出0、自有进程0；初次类型错误、脚本失败及交互通过但按钮悬停同色的视觉失败均保留，经验30记录修复。开发版已构建，安装版未更新，无提交／推送。
+
+**2026-12-06新增禁碰：`E:\Project\Visual Novel Studio\editor\artifacts\audio-resource-editing-2026-12-06\check-temp`。精确Remove-Item递归删除被自动审批`blocked by policy`拒绝，命令未执行。禁止进入、枚举、存在性探测、复用、重试、换工具或删除父级绕过；不得再运行本轮`validation/check.mjs`。** [清理记录](artifacts/audio-resource-editing-2026-12-06/validation/cleanup-final.json)。全部历史禁令继续有效。
+
+**2026-12-06，可编辑弹窗、统一剧情入口与哀鸿名称已交付开发版。** 弹窗输入／输出／结果选项及按钮事件图属于作者资源，系统确认通过可编辑映射使用；旧固定接口显式转换可撤销，退出等业务由调用方处理。普通等待链补可保存续执行，高级原生／演出链仍有明确限制。作者菜单统一「进入剧情」，按钮及蓝图共用「开始新游戏」：真实新局重建后先重置随存档参数，再执行所选初始化，显式蓝图替代作品默认前流程；本机设置、解锁、旧存档保留，读档不重跑初始化。格式44／45仅按实际能力升级。当前哀鸿12页和3外观预设已加「哀鸿 · 」前缀，298素材文件不变，未隐式转换该模板弹窗，完整回退保留。[弹窗与总验收](docs/editable-dialog-contracts-2026-12-06.md) · [剧情入口](docs/story-entry-and-new-game-2026-12-06.md) · [命名采用](docs/aihong-ui-preset-names-2026-12-06.md) · [最终审计](artifacts/editable-dialog-contracts-2026-12-06/final-audit.json)。
+
+最终typecheck-04、build-02含tsc、相关46项和全量5765项（5756通过／0失败／9既有跳过）通过；Electron16项18图、Ren’Py8.5.3十三例80断言21图通过，39图逐张目检。3412输入174产物与最终指纹一致，原生后只改另一套剧情QA的焦点动作，98份runtime及所有产品源码相同，差异显式登记。五份保护主文件不变，当前哀鸿仅采用已验收命名指纹。51隔离目录已清并复核，16条Electron正常退出0、自有进程0。开发版已构建，安装版未更新，无提交／推送；经验25～29与全部早期失败保留，清理例外如下。
+
+**2026-12-06新增禁碰：`E:\Project\Visual Novel Studio\editor\artifacts\editable-dialog-contracts-2026-12-06\check-temp`、`E:\Project\Visual Novel Studio\editor\artifacts\editable-dialog-contracts-2026-12-06\aihong-names\candidate-aihong-names`。两个目标的精确Remove-Item递归删除分别被自动审批`blocked by policy`拒绝，命令未执行。禁止进入、枚举、存在性探测、复用、重试、换工具或删除父级绕过；不得再运行本轮`validation/check.mjs`、候选准备／采用及读取候选的验收脚本。** [清理记录](artifacts/editable-dialog-contracts-2026-12-06/validation/cleanup-final.json)。`rollback-aihong-names`为主动保留的完整模板回退；所有历史禁令继续有效。
+
+**2026-12-05，预制体与组件跨页面组合已完成。** 页面类型不再充当放置许可，「适用页面」改「推荐用途」；系统用途只决定默认路由。历史／画廊／音乐／设置读全局资料，对白／选项／存读档等读本次真实请求，无请求空态或禁用。普通页面可由播放剧情显式指定，无需挂系统呈现；放预制体不隐式改路由。格式43按实际使用升级，旧stage控制器视口兼容限制保留。音量对象预设、旧模板、部件装卸、切换声道同步解除旧限制，仍保护类型、锁定、输入互斥、原生槽位及原子回退。[用法与验收](docs/ui-component-context-2026-12-06.md) · [最终审计](artifacts/ui-component-context-2026-12-06/final-audit.json)。经验23／24记录真正跨模块遗漏和模型ESM循环。
+
+最终build-05含tsc通过；相关57项通过，全量5707项（5698通过、0失败、9既有跳过）；Electron九项十一图、Ren’Py8.5.3六例23断言十一图通过，22图逐张目检。3387输入174产物与最终指纹一致，六份真实作品／模板主文件未改。17个隔离目录已清并复核，两条Electron正常退出0、自有进程0。开发版已构建，安装版未更新，无提交／推送；早期失败保留，check-temp清理例外如下。
+
+**2026-12-05新增禁碰：`E:\Project\Visual Novel Studio\editor\artifacts\ui-component-context-2026-12-06\check-temp`。精确Remove-Item递归删除被自动审批`blocked by policy`拒绝，命令未执行。禁止进入、枚举、存在性探测、复用、重试、换工具或删除父级绕过，不得再运行本轮`validation/check.mjs`。** [清理记录](artifacts/ui-component-context-2026-12-06/validation/cleanup-final.json)。所有历史禁令继续有效。
+
+**2026-12-05，页面设置已可直接查看和编辑输入与输出。** 默认展开参数列表，显示名称、类型及明确默认值，点击行原地展开编辑；新增先确认草稿，切页不串草稿。复用事件图现有接口CRUD、引用影响、撤销和保存，固定系统契约只读，未知接口不隐式恢复。少量参数无常驻搜索，事件图继续负责读取／设置和接线。[使用与验收](docs/page-interface-settings-2026-12-05.md) · [最终审计](artifacts/page-interface-settings-2026-12-05/final-audit.json)。
+
+typecheck-01、相关54项和build-01通过；Electron八项／七图通过并逐张目检，覆盖设计／事件图双向同步、深浅199px和保存重开。3378输入174产物与最终指纹一致，95份runtime和六份保护主文件未变，未重跑全量或Ren’Py。夹具故意使用接口999的三项诊断初始／最终相同；不能称无诊断工程。一个scratch复核已清，两条Electron正常退出0、自有进程0。开发版已构建，安装版未更新，无提交／推送；check-temp清理例外如下。
+
+**2026-12-05新增禁碰：`E:\Project\Visual Novel Studio\editor\artifacts\page-interface-settings-2026-12-05\check-temp`。精确Remove-Item递归删除被自动审批`blocked by policy`拒绝，命令未执行。禁止进入、枚举、存在性探测、复用、重试、换工具或删除父级绕过，不得再运行本轮`validation/check.mjs`。** [清理记录](artifacts/page-interface-settings-2026-12-05/validation/cleanup-final.json)。所有历史禁令继续有效。
+
+**2026-12-05，组件职责与弹窗接线整理已完成。** 窗口只负责布局，文字读取本次页面输入或动态内容，按钮直接返回确认／取消结果；新演出显示直接读取剧情。新内容不再生成纯转发的页面联动，旧简单路线可从「⋯ → 整理到各组件」显式原子转换／撤销，不能证明等价的停用、共享、锁定、继承、扩展原件及预制体挂载保留并解释。内置1.1.0提供3份真实定义和20预制体，旧1.0包字节保留。当前哀鸿两处挂载四条路线已采用，298素材文件不变，完整回退在本轮`rollback-aihong`。[用法与验收](docs/component-responsibilities-2026-12-05.md) · [最终审计](artifacts/component-responsibilities-2026-12-05/final-audit.json)。经验21／22条记录契约拆分、摘要误报、窄栏裁切与名单按钮诊断遗漏。
+
+最终build-05含类型检查通过；全量5686项（5677通过、0失败、9既有跳过），最终相关62项通过，其他相关批次有重叠不累计。Electron七项十图、Ren’Py8.5.3十例45断言十五图通过，25图逐张目检。3375输入175产物与最终记录一致；原生后只改显示摘要、作者诊断及窄栏CSS，95份runtime相同，后续全量和桌面已覆盖。五份保护主文件不变，当前哀鸿按验收候选更新；37隔离目录已清并复核，25条Electron正常退出0、自有验证进程0。开发版已构建，安装版未更新，无提交／推送。保留早期交互通过但目检失败及新空白误报警告的证据；两处清理例外如下。
+
+**2026-12-05新增禁碰：`E:\Project\Visual Novel Studio\editor\artifacts\component-responsibilities-2026-12-05\candidate`、`E:\Project\Visual Novel Studio\editor\artifacts\component-responsibilities-2026-12-05\check-temp`。两个目标的精确Remove-Item递归删除分别被自动审批`blocked by policy`拒绝，命令未执行。禁止进入、枚举、存在性探测、复用、重试、换工具或删除父级绕过，不得再运行本轮`validation/check.mjs`及候选准备／采用脚本。** [清理记录](artifacts/component-responsibilities-2026-12-05/validation/cleanup-final.json)。`rollback-aihong`是主动保留的完整回退证据；所有历史禁令继续有效。
+
+**2026-12-05，组件更多菜单已支持「定位组件脚本／蓝图」。** 进入现有资源工作区并选中实际挂载的项目／扩展定义，清除旧筛选；同ID项目副本不跳到内置原件。根对象、成员附加组件和常驻对象共用导航，锁定时仍可查看，编辑锁不放宽；引擎实现和失效定义显示禁用原因。[使用与验收](docs/component-definition-location-2026-12-05.md) · [最终审计](artifacts/component-definition-location-2026-12-05/final-audit.json)。
+
+最终typecheck-02、相关50项、build-01通过；Electron七项／八图通过并逐张目检，含双主题199px与保存重开数据不变。3368输入175产物核对，构建后仅QA脚本改变；六份保护主文件、95份runtime和内置包三份文件不变，未重跑全量或Ren’Py。五个scratch复核已清，六条Electron正常退出0，自有验证进程0；check-temp清理例外如下。开发版已构建，安装版未更新，无提交／推送。
+
+**新增禁碰：`E:\Project\Visual Novel Studio\editor\artifacts\component-definition-location-2026-12-05\check-temp`。精确Remove-Item递归删除被自动审批`blocked by policy`拒绝，命令未执行。禁止进入、枚举、存在性探测、复用、重试、换工具或删除父级绕过，不得再运行本轮`validation/check.mjs`。** [清理记录](artifacts/component-definition-location-2026-12-05/validation/cleanup-final.json)。所有历史禁令继续有效。
+
+**2026-12-05，内置浏览已并入原资源管理器，取代下方专用浏览弹窗的旧交互。** 左侧「内置 → 组件／预制体」复用现有列表、搜索、筛选、分页、选择和右侧详情；双击在中央查看源码／预制体，返回保留目录与选择。添加组件及预制体库入口直接定位资源工作区；停靠面板和独立资源窗共用实现。原件只读、复制后修改，项目副本与原件的同ID隔离在浏览身份层，固定包IPC权限与修订检查不放宽。[用法与验证](docs/builtin-resource-browser-2026-12-05.md) · [最终审计](artifacts/builtin-resource-browser-2026-12-05/final-audit.json)。经验第19／20条记录复用边界及实际布局缺陷。
+
+typecheck-01、最终build-05含类型检查、相关58项及文档链接3项通过；最终Electron八项／十图通过并逐张目检。3364输入175产物与最终记录一致；六份保护主文件、95份runtime和内置包三份文件未改，未重跑全量或Ren’Py。七个隔离目录已清并核对，12条Electron正常退出0、自有进程0；系统文件管理器最终打开仅记录路径。开发版已构建，安装版未更新，无提交／推送。保留早期交互通过但截图失败的证据，check-temp清理例外如下。
+
+**新增禁碰：`E:\Project\Visual Novel Studio\editor\artifacts\builtin-resource-browser-2026-12-05\check-temp`。精确Remove-Item递归删除被自动审批`blocked by policy`拒绝，命令未执行。禁止进入、枚举、存在性探测、复用、重试、换工具或删除父级绕过，不得再运行本轮`validation/check.mjs`。** [清理记录](artifacts/builtin-resource-browser-2026-12-05/validation/cleanup-final.json)。所有历史禁令继续有效。
+
+**2026-12-05，内置资源包已完成开发版实现与验收。** 用户命名统一为「内置」，内部包编号保持`studio.base@1.0.0`。资源管理器「扩展包 → 内置」可查看19个真实组件定义、20个预制体，复制依赖到项目后编辑／撤销／分享；主副窗口读取固定包并检查权限与修订，旧作品不隐式安装。图片绘制、输入、存档、名单填充仍为引擎能力，未伪称可编辑脚本。[用法与验证](docs/official-base-package-2026-12-05.md) · [最终审计](artifacts/official-base-package-2026-12-05/final-audit.json)。经验第18条记录固定字面量与资源身份混淆的真实缺陷。
+
+最终build-03含类型检查通过；全量5665项（5656通过、0失败、9既有跳过）、相关51项和最终包矩阵用例通过。全量后仅将测试同义判断移入循环以收窄类型，补测与构建通过，177构建产物与桌面／原生验收时逐字节相同；3360输入及六份保护主文件核对。Electron七项／十图、Ren’Py8.5.3三例14断言／六图通过，16图逐张目检；实际覆盖标题、确认、对白、双实例计数／读档及倒计时，不扩称逐个原生验证全部39资源。12个隔离目录已清并复核，七条Electron正常退出0，自有进程0。系统文件管理器最终打开仅记录目标路径。开发版已构建，安装版未更新，未提交／推送。
+
+**新增禁碰：`E:\Project\Visual Novel Studio\editor\artifacts\official-base-package-2026-12-05\check-temp`。精确Remove-Item递归删除被自动审批`blocked by policy`拒绝，命令未执行。禁止进入、枚举、存在性探测、复用、重试、换工具或删除父级绕过，不得再运行本轮`validation/check.mjs`。** [清理记录](artifacts/official-base-package-2026-12-05/validation/cleanup-final.json)。所有历史禁令继续有效，不能称全部临时产物已清。
+
+**2026-12-05，模板界面无法编辑已定位并修复。** 本条取代下方早期“未复现”结论：合法未同步剧本被错误并入UiEditor的saving，误锁层级、创建对象、预制体、事件图和动画；现与真实保存状态分离，保留对象锁定、扩展权限及改写剧情的同步保护。对象根内联剧情图入口同时补上成员身份导航，不自动应用／重写剧本。[使用与验证](docs/template-ui-editing-2026-12-05.md) · [最终审计](artifacts/template-ui-editing-2026-12-05/final-audit.json)。经验文档第16／17条记录实际故障与验收要求。
+
+typecheck-02、build-02及109项相关回归通过；最终Electron七项／七图通过并逐张目检，含保存结束后的剧情保护与双主题199px。3346输入175产物核对，构建后仅QA保存助手变化，产品一致；六份保护主文件及真实哀鸿298份素材未改，95份runtime未改，未重跑全量或Ren’Py。四次桌面六个隔离目录复核已清，八条Electron正常退出0，自有验收进程0。开发版已构建，安装版未更新，未动用户窗口、无提交／推送。保留早期真实导航缺陷、保存中截图及模板保存按钮夹具失败；check-temp清理例外如下。
+
+**新增禁碰：`E:\Project\Visual Novel Studio\editor\artifacts\template-ui-editing-2026-12-05\check-temp`。精确Remove-Item递归删除被自动审批`blocked by policy`拒绝，命令未执行。禁止进入、枚举、存在性探测、复用、重试、换工具或删除父级绕过，不得再运行本轮`validation/check.mjs`。** [清理记录](artifacts/template-ui-editing-2026-12-05/validation/cleanup-final.json)。所有历史禁令继续有效。
+
+**2026-12-05，模板无法编辑的本轮诊断尚未复现，原因未确认。** 当前哀鸿414文件只读副本的后端打开／保存／重开，以及独立Electron四项编辑操作／三图目检通过；这不代表用户现场问题已解决。观察当前窗口的工具不可用，需用户说明具体模板、卡住步骤或报错画面。没有产品修改或重新构建。[诊断记录](docs/template-editing-diagnosis-2026-12-05.md)。
+
+**新增禁碰：`E:\Project\Visual Novel Studio\editor\artifacts\template-editing-2026-12-05\replica`、`E:\Project\Visual Novel Studio\editor\artifacts\template-editing-2026-12-05\check-temp`。两个目标的精确Remove-Item递归删除被自动审批`blocked by policy`拒绝，命令未执行。禁止进入、枚举、存在性探测、复用、重试、换工具或删除父级绕过，不得再运行本轮诊断脚本。** [清理记录](artifacts/template-editing-2026-12-05/cleanup-final.json)。桌面验收scratch已清并复核，一条Electron正常退出0，自有进程0；不能称全部临时产物已清，所有历史禁令保留。
+
+**2026-12-05新增禁碰路径：`E:\Project\Visual Novel Studio\editor\artifacts\template-resource-location-2026-12-05\check-temp`。精确Remove-Item递归删除被自动审批`blocked by policy`拒绝，命令未执行；禁止进入、枚举、存在性探测、复用、重试、换工具或删除父级绕过，不得再运行本轮`validation/check.mjs`。** [清理记录](artifacts/template-resource-location-2026-12-05/validation/cleanup-final.json)。不能称全部临时产物已清，所有历史禁令保留。
+
+**修改前必读：[工程维护与合并经验](docs/engineering-lessons.md)。** 包含哪些实现不能合并、异步编辑与窗口权限边界、真实失败引出的验收要求。新增桌面IPC必须通过统一角色注册器；不要以项目ID或共享preload替代调用者授权。几何断言、真实交互、截图目检分别记录。全部历史安全／清理禁令仍有效。
+
+**2026-12-05，补齐模板和旧单文件工程资源定位。** 本条补充并修正上轮只覆盖已分文件工程的遗漏：新建／保存模板不再强制便携单文件；定位旧单文件或索引1～5时，按磁盘保存内容展开到工程自身可读资源目录，主文件／previous／autosave／工作区草稿不改，后续保存接续同一目录所有权。实际未保存的新资源仍明确使用临时副本，显式便携导出保留。[使用与验证](docs/template-resource-location-2026-12-05.md) · [最终审计](artifacts/template-resource-location-2026-12-05/final-audit.json)。经验新增第15条，必须覆盖真正模板保存入口与旧存储方式。
+
+最终build-01含类型检查、补充typecheck-02、全量5652项（5643通过、0失败、9既有跳过）通过；Electron七项／六图全部通过并逐张目检，真实当前哀鸿只读副本76项资源／文件夹逐项核对。3346输入175产物，构建后仅三份QA文件变化，产品与实机一致；六份保护主文件和95份runtime未改，未重跑Ren’Py。四个隔离目录已清并复核，四条Electron正常退出0，自有进程0。当前用户窗口未动，开发版已构建，安装版未更新，无提交／推送。早期夹具及截图助手失败记录保留，check-temp清理例外见本节顶部。
+
+**2026-12-05，资源定位修复已交付开发版。** 已有资源按稳定身份打开工程原件，不再因未保存修改跳到draft-workspaces；改名／移动注明保存后位置，只有未发布资源使用临时副本。文件夹详情也可查看实际位置。保留旧索引1～5、工程身份、摘要／路径及外部冲突校验，不强制保存。[使用与验证](docs/resource-location-2026-12-05.md) · [最终审计](artifacts/resource-location-2026-12-05/final-audit.json)。经验文档新增第14条，区分“定位原件”和“导出草稿”。
+
+typecheck-01及build-01（含最终tsc）通过，相关78项0失败0跳过；最终Electron七项／六张截图通过并逐张目检。3343输入175产物，构建后仅QA改精确数组等待，产品和构建与验收一致；六份保护主文件不变，95份runtime未改，未重跑全量或Ren’Py。两次桌面共两个scratch目录已清并复核，三条Electron正常退出0，自有验收进程0。系统文件管理器最终打开动作仅记录路径，实际菜单／IPC／剪贴板已验收。开发版已构建，安装版未更新，无提交／推送；初次QA异步失败证据保留。
+
+**新增禁碰路径：`E:\Project\Visual Novel Studio\editor\artifacts\resource-location-2026-12-05\check-temp`。精确Remove-Item递归删除被自动审批`blocked by policy`拒绝，命令未执行；禁止进入、枚举、存在性探测、复用、重试、换工具或删除父级绕过，不得再运行本轮`validation/check.mjs`。** [清理记录](artifacts/resource-location-2026-12-05/validation/cleanup-final.json)。不能称全部临时产物已清，所有历史禁令保留。
+
+**2026-12-05，可维护性与桌面安全整理已交付开发版。** 主／副窗口IPC按角色、主frame和精确入口校验，非法导航、webview、弹窗和伪造回复拒绝；媒体共用响应头／范围解析，保留来源验证与授权区别，SVG脚本禁止执行，取消覆盖返回后的流；文本菜单异步剪切／粘贴增加修订和会话保护。菜单验收补末项／遮挡反例及截图前复验。经验文档记录13条真实失败、不可合并边界与兼容退出条件。[交付说明](docs/maintainability-security-2026-12-05.md) · [最终审计](artifacts/maintainability-security-2026-12-05/final-audit.json)。未发现可确认为故意植入的恶意实现，不代表全仓库或依赖供应链绝对无风险。
+
+最终typecheck-03、build-04、全量5643项（5634通过、0失败、9既有跳过）通过；相关50项／补充7项通过，最终Electron13项／8图通过并逐张目检。3342输入175产物记录，最终产品与实机验收相同，构建后只补安全QA页面ID和custom布局；六份保护主文件未变，95份runtime未改，未重跑Ren’Py。八次桌面20隔离目录已清并核对，20条Electron正常退出0，自有进程0。开发版已构建，安装版未更新，未提交／推送；早期真实缺陷及QA失败证据保留。
+
+**新增禁碰路径：`E:\Project\Visual Novel Studio\editor\artifacts\maintainability-security-2026-12-05\check-temp`。精确Remove-Item递归删除被自动审批`blocked by policy`拒绝，命令未执行；禁止进入、枚举、存在性探测、复用、重试、换工具或删除父级绕过，不得再运行本轮`validation/check.mjs`。** [清理记录](artifacts/maintainability-security-2026-12-05/validation/cleanup-final.json)。不能称全部临时产物已清，所有历史禁令保留。
+
+**2026-12-05，文本诊断悬停与剧情导航修复已交付开发版。** 正文／行号停留约450ms显示错误，无关后台诊断刷新不再取消计时；折叠错误汇总到标题，折叠操作关闭补全避免遮挡。流程剧情节点双击标题进入文本对应源行；小章节独立箭头展开收起，切换同章节段落不强制展开；文本／流程菜单与浮动选择器按实际尺寸避让视口。[使用与验证](docs/text-diagnostic-hover-2026-12-05.md) · [最终审计](artifacts/text-diagnostic-hover-2026-12-05/final-audit.json)。
+
+最终build-04含类型检查通过，相关76项回归、同构建Electron十项／十图通过，十图逐张目检。3331输入174产物与最终快照一致，两份真实作品及原／当前哀鸿、饿殍共六份主文件未改；游戏运行时与格式未改，本轮未重跑全量或Ren’Py。十一轮桌面尝试16个隔离目录已清并核对，18条Electron正常退出0，自有活动验收进程0。安装版未更新，未提交／推送。早期计时失效、夹具误点和补全遮挡证据保留。
+
+**新增禁碰路径：`E:\Project\Visual Novel Studio\editor\artifacts\text-diagnostic-hover-2026-12-05\check-temp`。精确Remove-Item递归删除被自动审批`blocked by policy`拒绝，命令未执行；禁止进入、枚举、存在性探测、复用、重试、换工具或删除父级绕过，不得再运行本轮`validation/check.mjs`。** [清理记录](artifacts/text-diagnostic-hover-2026-12-05/validation/cleanup-final.json)。不能称全部临时产物已清，所有历史禁令保留。
+
+**2026-12-05，哀鸿模板已升级并启用本机当前版本。** 新建项目仍选「哀鸿模板」，模板库实际读取`%APPDATA%/visual-novel-studio/templates/aihong@current`；旧`aihong`主文件保留，用户作品0／1及两份饿殍模板未改。37个按钮直接操作，六个设置按钮修改普通参数，22个新增参数、四个带画布的常驻对象、单份九角色音量名单、统一对白显示和图片参数继续提示已接好；移除暂停／旧角色音量页及旧页面音效对象。保持原剧情、美术和排版，格式40。[使用与验证](docs/aihong-template-current-2026-12-04.md) · [最终审计](artifacts/aihong-template-current-2026-12-04/final-audit.json)。
+
+最终typecheck-05、build-03、全量5617项（5608通过、0失败、9既有跳过）通过；Electron六项九图、Ren’Py8.5.3四例22断言12图通过，21图目检／完全相同图指纹核对。修复有效名单模板按钮误报和大图关闭文字对比度；3325输入174产物核对，构建后仅原生QA和采用脚本变化，产品及构建相同。296素材／298文件字节保留。原恢复稿只新增四张图片，已审查并纳入；采用前恢复稿被外部移除，原因未知，主文件与298素材复核未变后采用，未写入或移除原恢复稿。28个隔离目录已清并核对，七条Electron正常退出0，自有活动验收进程0。开发版已构建，安装版未更新，未提交／推送。
+
+**新增禁碰路径：`E:\Project\Visual Novel Studio\editor\artifacts\aihong-template-current-2026-12-04\candidate`、`E:\Project\Visual Novel Studio\editor\artifacts\aihong-template-current-2026-12-04\check-temp`。两个精确Remove-Item递归删除均被自动审批`blocked by policy`拒绝，命令未执行；禁止进入、枚举、存在性探测、复用、重试、换工具或删除父级绕过。不得再运行本轮`validation/check.mjs`、`record-acceptance.mjs`或prepare/publish指令。** [清理记录](artifacts/aihong-template-current-2026-12-04/validation/cleanup-final.json)。不能称全部临时产物已清；历史禁令全部保留。
+
+**2026-12-04，剧本调用与结构化分支已交付开发版。** 指令统一为「剧本跳转／剧本调用／剧本调用返回」，新调用按段落／小章节／章节范围结束自动返回；旧`@调用`保留手动返回，规范文本补`自动返回=否`。中文条件与`if / else`支持单条指令或台词块，`switch`不贯穿，IDE结构补全与双列斜杠菜单可用。实际使用新能力才要求格式41。[使用与验证](docs/story-control-flow-2026-12-04.md) · [最终审计](artifacts/story-control-flow-2026-12-04/final-audit.json)。
+
+最终typecheck-04、build-06、相关108项及全量5610项（5601通过、0失败、9既有跳过）通过；同构建Electron六项／七图和Ren’Py8.5.3十例42断言／14图通过，十项TS／原生结果一致，21张最终截图逐张目检。3320输入／174产物与最终验收完全一致，四份真实作品／永久模板主文件未变。20个隔离目录已清并核对，六条Electron正常退出0，自有活动验收进程0；初次失败及第三次截图误报证据保留。开发版已构建，安装版未更新，未提交／推送。
+
+**新增禁碰路径：`E:\Project\Visual Novel Studio\editor\artifacts\story-control-flow-2026-12-04\check-temp`。精确Remove-Item删除被自动审批`blocked by policy`拒绝，命令未执行；禁止进入、枚举、存在性探测、复用、重试、换工具或删除父级绕过，不得再运行本轮`validation/check.mjs`。** [清理记录](artifacts/story-control-flow-2026-12-04/validation/cleanup-final.json)。不能称全部临时产物已清，历史禁令全部保留。
+
+**2026-12-04，四项多余系统页面清理已交付开发版。** 新空白作品撤下暂停、角色音量、制作人员、虚拟键盘的页面／官方来源／实例及设置页通往角色音量的默认按钮；普通输入宿主和常驻角色音量管理保留。旧作品从界面设计顶部「页面选项 → 清理多余系统页面…」显式整批删除，可撤销；按最终保留图检查引用，扩展与锁定仍保护。修复普通input字段误恢复虚拟键盘空页，不读时删除真实内容。[用法与结果](docs/optional-system-pages-2026-12-04.md) · [最终审计](artifacts/optional-system-pages-2026-12-04/final-audit.json)。
+
+build-04含类型检查、补充typecheck-01、68相关回归、全量5573项（5564通过、0失败、9既有跳过）通过；同构建Electron四项四图及Ren’Py8.5.3两例六断言三图通过，七图逐张目检。3309输入174产物核对，构建后仅原生QA补返回标题步骤，四份保护主文件不变。十个隔离目录已清，三条Electron正常退出0，自有验收进程0；首轮桌面保存五秒超时和原生夹具超时原始证据保留。安装版未更新，未提交／推送。
+
+**新增禁碰路径：`E:\Project\Visual Novel Studio\editor\artifacts\optional-system-pages-2026-12-04\check-temp`。精确Remove-Item删除被自动审批`blocked by policy`拒绝，命令未执行；禁止进入、枚举、存在性探测、复用、重试、换工具或删除父级绕过，不得再运行本轮`validation/check.mjs`。** [清理记录](artifacts/optional-system-pages-2026-12-04/validation/cleanup-final.json)。不能称全部临时产物已清，历史禁令全部保留。
+
+**2026-12-04，角色音量管理与常驻对象设置精简已交付开发版。** 同一对象的旧角色音量卡合并为一个列表显示，保留ID／顺序／固定值／参数／停用；新添加与旧设置转换使用真正的`characterVolumeList`，按需格式40，支持批量添加、删行保留参数、引用与分享重映射。移除“常驻对象”伪组件卡，启停在层级／标题，解除画布关联收进更多设置。[用法与验证](docs/character-volume-manager-2026-12-04.md) · [最终审计](artifacts/character-volume-manager-2026-12-04/final-audit.json)。
+
+最终build-03含类型检查、全量5570项（5561通过、0失败、9既有跳过）及两轮相关30／45项通过；最终Electron六项／四图、Ren’Py8.5.3两例九断言／两图通过，六张最终图逐张目检。全量后仅调整面板布局和QA截图，核心／runtime与原生验收相同。3306输入／174产物匹配，四份保护主文件不变。11个隔离目录已清并核对，五条Electron正常退出0、自有进程0。开发版已构建，安装版未更新，未提交／推送。
+
+**新增清理禁令：`E:\Project\Visual Novel Studio\editor\artifacts\character-volume-manager-2026-12-04\check-temp`精确删除被自动审批`blocked by policy`拒绝，命令未执行。禁止进入、枚举、存在性探测、复用、重试、换工具或删除父级绕过；不得再运行本轮`validation/check.mjs`。** [清理记录](artifacts/character-volume-manager-2026-12-04/validation/cleanup-final.json)。不能称全部临时产物已清；所有历史禁令继续有效。
+
+**2026-12-04，资源管理器与磁盘目录统一已交付开发版。** 本条取代下文协议4／5可见版本目录设计：资源索引协议6将当前界面、参数集、角色、蓝图／组件等文档直接放到作品资源根（默认assets）对应目录，与普通素材混放；内部不可变正文及所有权索引放在.studio。保存同步改名／移动，旧1～5只读兼容且备份分片保留；外部改写和同名冲突拒绝覆盖。详情明确项目文件／外部引用／扩展原件／未保存副本；未保存不强制提交。分享包素材首次保存按目标归档且回写撤销历史，自动发现不再额外套用途目录，浅色详情对比度修正。[使用与验证](docs/resource-directory-unification-2026-12-04.md) · [最终审计](artifacts/resource-directory-unification-2026-12-04/final-audit.json)。
+
+最终build-05含类型检查，68项相关回归、全量5563项（5554通过、0失败、9既有跳过）、同构建Electron五项／四图通过，最终四图逐张目检。3299输入／174产物与最终指纹一致，94 runtime源未改，不重复Ren’Py实机；四份保护主文件不变。三次桌面共六条Electron正常退出0，三个scratch自动清除并核对，自有验收进程0。开发版已构建，安装版未更新，无提交／推送。
+
+**2026-12-04新增清理禁令：`E:\Project\Visual Novel Studio\editor\artifacts\resource-directory-unification-2026-12-04\check-temp`精确删除被自动审批`blocked by policy`拒绝，命令未执行。禁止进入、枚举、存在性探测、复用、重试、换工具或删除父级绕过；不得再运行本轮`validation/check.mjs`。** [清理记录](artifacts/resource-directory-unification-2026-12-04/validation/cleanup-final.json)。不能称临时产物全部清除，历史禁令保留。
+
+**2026-12-04，空停用页面清理与添加编辑页分类已交付开发版。** 本条取代下一条停用分组设计：空停用槽位不列出、不再新写空资源文件；新空白作品不生成暂停、旧章节选择和旧章节布局。已有内容可在页面更多设置删除，含跨方案／组件／蓝图引用保护、扩展及锁定保护，统一撤销；旧真实作品和永久模板未改。添加页面按本项目／实际扩展折叠分组，名称和打开开关同行，关页签不删除数据。[用法与验证](docs/unused-ui-pages-2026-12-04.md) · [最终审计](artifacts/unused-ui-pages-2026-12-04/final-audit.json)。资源索引协议5明确省略空槽位，旧1～4读取和previous保留；作品内容格式未因本轮单独提升。
+
+build-02含最终类型检查、93项相关回归及全量5555项（5546通过、0失败、9既有跳过）通过；同构建Electron五项／五图、Ren’Py8.5.3一例／五断言／两图通过，七张图逐张目检。3294输入／174产物、四份保护主文件与基线核对；两个Electron正常退出0，五个隔离目录清除并复核，自有验收进程0。开发版已构建，安装版未更新，未提交或推送。
+
+**2026-12-04新增清理禁令：`E:\Project\Visual Novel Studio\editor\artifacts\unused-ui-pages-2026-12-04\check-temp`精确删除被自动审批`blocked by policy`拒绝，命令未执行。禁止进入、枚举、存在性探测、复用、重试、换工具或删除父级绕过；不得再运行本轮`validation/check.mjs`。** [清理记录](artifacts/unused-ui-pages-2026-12-04/validation/cleanup-final.json)。不能称全部临时产物已清，历史禁令全部有效。
+
+**2026-12-04，页面目录合并已交付开发版。** 备用页统一回到「当前页面」本机／扩展分组；已停用页默认折叠，搜索可找到，浏览不启用，明确启用支持撤销。移除「更多内置页面」按钮及混入的章节演出／旧布局快捷入口；无有效调用的旧章节页不常驻，旧数据和运行逻辑保留。[使用与验证](docs/page-directory-cleanup-2026-12-04.md) · [最终审计](artifacts/page-directory-cleanup-2026-12-04/final-audit.json)。41项相关回归、build-01含类型检查及补充typecheck-02通过，同构建Electron七项／九图通过且逐张目检，含深浅1024窗口和199px窄栏。3289输入／174产物核对，构建后仅修QA夹具格式计算，94runtime及四份保护主文件未变；未重复全量或原生，安装版未更新。
+
+**2026-12-04新增清理禁令：`E:\Project\Visual Novel Studio\editor\artifacts\page-directory-cleanup-2026-12-04\check-temp`精确递归删除被自动审批`blocked by policy`拒绝，命令未执行。禁止进入、枚举、存在性探测、复用、重试、换工具或删除父级绕过；不得再运行本轮`validation/check.mjs`。** [清理记录](artifacts/page-directory-cleanup-2026-12-04/validation/cleanup-final.json)。两个桌面scratch已清并复核，两条Electron正常退出0，自有活动进程0；不能称全部临时产物已清，历史禁令全部保留。
+
+**2026-12-04，页签选中反馈按最新要求精简。** 保留整张页签原选中底色、边框和底部标记，文字悬停／按下／焦点不再叠加高亮，仅关闭图标提供独立反馈；键盘未激活目标用整张页签细边界提示。[使用与验证](docs/workspace-tab-feedback-2026-12-04.md) · [最终审计](artifacts/workspace-tab-feedback-2026-12-04/final-audit.json)。build-01含类型检查及补充typecheck-01通过，同构建Electron四项／八图通过且逐张目检。3288输入／174产物核对，构建后仅修QA系统缩放断言，94runtime及四份保护主文件未变。未重复全量或原生，开发版已构建，安装版未更新。
+
+**2026-12-04新增清理禁令：`E:\Project\Visual Novel Studio\editor\artifacts\workspace-tab-feedback-2026-12-04\check-temp`精确递归删除被自动审批`blocked by policy`拒绝，命令未执行。禁止进入、枚举、存在性探测、复用、重试、换工具或删除父级绕过；不得再运行本轮`validation/check.mjs`。** [清理记录](artifacts/workspace-tab-feedback-2026-12-04/validation/cleanup-final.json)。两个桌面scratch已清并复核，两条Electron正常退出0，自有活动进程0；不能称全部临时产物已清，历史禁令全部保留。
+
+**2026-12-04，顶部页签隐藏滚动条与图片裁剪手柄已交付开发版。** 页签普通滚轮映射横向浏览，触控板横向、键盘定位、关闭重开保留。图片裁剪四角／四边调整、框内移动、框外重画，支持锁比例、Esc取消、方向键微调，继续另存PNG副本。[使用与结果](docs/tabs-and-crop-2026-12-04.md) · [最终审计](artifacts/tabs-and-crop-2026-12-04/final-audit.json)。10项相关回归、build-01含类型检查及补充typecheck-01通过；同构建Electron六项／七图通过并目检，导出600像素逐一吻合，原图未变。3287输入／174产物核对，构建后仅修一份QA夹具；94runtime及四份保护主文件未变，未重复全量或原生。开发版已构建，安装版未更新。
+
+**2026-12-04新增清理禁令：`E:\Project\Visual Novel Studio\editor\artifacts\tabs-and-crop-2026-12-04\check-temp`精确递归删除被自动审批`blocked by policy`拒绝，命令未执行。禁止进入、枚举、存在性探测、复用、重试、换工具或删除父级绕过；不得再运行本轮`validation/check.mjs`。** [清理记录](artifacts/tabs-and-crop-2026-12-04/validation/cleanup-final.json)。不能称全部临时产物已清，历史禁令全部保留。
+
+**2026-12-04，常驻对象与工作台入口优化已交付开发版。** 「游戏运行时常驻对象」复用普通界面的对象层级、画布、组件、事件图和动画；旧纯逻辑资源明确启用画布才升格式39。当前页面按本机／实际扩展分组，顶部工作区可关闭重开，蓝图变量默认局部；资源统一导入并尊重拖放目录，Spine可预览重试，图片裁剪旋转另存副本，共用色板局部试色并在确认时提交。[使用与结果](docs/workbench-unification-2026-12-04.md) · [最终审计](artifacts/workbench-unification-2026-12-04/final-audit.json)。下条纯逻辑“不绘制画面”描述前轮状态。
+
+最终typecheck-04、build-05、相关43项、全量5544项（5535通过、0失败、9跳过）通过；同构建Electron六组31项／34图及Ren’Py8.5.3两例23断言／7图通过，41张最终截图逐张目检。3286输入／174产物及原生前后源码匹配，四份保护主文件与基线不变。色板24次真实移动不提交工程，完成一次提交；无旧版同条件基准，不宣称全编辑器不卡顿。四次桌面和四次原生尝试的40个隔离目录已核对清除，34条Electron正常退出0，自有活动进程0。开发版已构建，安装版未更新，未提交或推送；审计状态为passed-with-cleanup-exception。
+
+**2026-12-04新增清理禁令：`E:\Project\Visual Novel Studio\editor\artifacts\workbench-unification-2026-12-04\check-temp`精确递归删除被自动审批`blocked by policy`拒绝，命令未执行。禁止进入、枚举、存在性探测、复用、重试、换工具或删除父级绕过；不得再运行本轮`validation/check.mjs`。** [精确记录](artifacts/workbench-unification-2026-12-04/validation/cleanup-final.json)。不能称本轮全部临时产物已清，全部历史禁令保留。
+
+**2026-12-04，普通游戏参数、常驻运行组件与对白图标参数已交付开发版。** 「游戏运行」资源包含非可视常驻对象，音频／窗口／对白播放／角色音量组件显式关联普通参数或固定值；自定义蓝图／受限脚本组件支持启动、退出、定时、消息及私有状态，页面切换不重建。新空白作品已接好，旧作品明确创建才可撤销转换，扩展管理的界面／蓝图保留旧接线并桥接参数。对白继续提示可选普通图片参数，空值隐藏；显式组件下拉选项与旧参数重绑兼容。实际使用才升格式38。[使用与结果](docs/game-runtime-components-2026-12-03.md) · [最终审计](artifacts/game-runtime-components-2026-12-03/final-audit.json)。
+
+最终typecheck-04、build-04、全量5524项（5515通过、0失败、9跳过）通过；同构建Electron11项／13图及Ren’Py8.5.3四例26断言／7图通过，另有纯SDK窗口对照一例两断言。20张最终截图逐张目检。3254输入／172产物匹配，原生前后核心／runtime指纹一致，四份真实作品／永久模板主文件与基线不变。修复高DPI窗口尺寸回写反复缩小；保留原生SDK的一像素取整，证明只发起一次缩放。26个隔离目录已清并核对，八条Electron正常退出0，自有活动进程0。开发版已构建，安装版未更新，未提交或推送。
+
+**2026-12-04新增清理禁令：`E:\Project\Visual Novel Studio\editor\artifacts\game-runtime-components-2026-12-03\check-temp`精确递归删除被自动审批`blocked by policy`拒绝，命令未执行。禁止进入、枚举、存在性探测、复用、重试、换工具或删除父级绕过；不得再运行本轮`validation/check.mjs`。** 本轮测试及实机验收已结束，清理例外详见[记录](artifacts/game-runtime-components-2026-12-03/validation/cleanup-final.json)。不能称临时产物全部清除，历史禁令继续有效。
+
+**2026-12-03，目录普通参数填写提示与文本工具栏边框完成。** 章节／小章节／段落可写文字、数值、开关自定义参数；双击标题提供当前作品用过的参数名和值，确认才写入，取消不改正文，支持一次撤销及保存重开。实际使用才升格式37；不跨作品记忆，旧流程图／显示名称／样式仍兼容原逻辑，本轮未完成这些旧字段改由组件读取。自动换行／隐藏演出／彩色标注按最新要求保留原底色，开启仅加明亮细边框（浅色主题用深边框），本条取代下条三按钮强调色填充的行为。[使用与结果](docs/chapter-parameter-hints-2026-12-03.md) · [最终审计](artifacts/chapter-parameter-hints-2026-12-03/final-audit.json)。最终typecheck-02、build-01、相关123项及补充15项（有重叠）、全量5503项（5494通过、0失败、9跳过）、同构建Electron10项／13图通过并目检。3236输入／164产物一致，93runtime和四份保护文件未变，未重复原生。开发版已构建，安装版未更新。
+
+**新增清理禁令：`E:\Project\Visual Novel Studio\editor\artifacts\chapter-parameter-hints-2026-12-03\check-temp`精确递归删除被自动审批`blocked by policy`拒绝，命令未执行。禁止进入、枚举、存在性探测、复用、重试、换工具或删除父级绕过；不得再运行本轮`validation/check.mjs`。** 两个桌面scratch已清并复核，四条Electron正常退出0，自有活动验收进程0。不能称临时产物全部清除，全部历史禁令继续有效。
+
+**2026-12-03，资源文件改为纯名称，文本工具栏开关高亮。** 本条取代下一条「资源名--版本号」命名：实际文件使用`资源名称.vnsui.json／vnsres.json`，版本号移到上一级目录；保存协议4兼容1／2／3，只在新版明确保存时生成，旧正文保留给previous。真实作品1所附旧哈希文件仍属协议1，未原地改写。文本自动换行／隐藏演出／彩色标注仅高亮、不加对勾，画面／结构同步明确选中态；顶部「插入指令」已移除，`/`与`@`入口保留。[用法与结果](docs/resource-plain-names-2026-12-03.md) · [最终审计](artifacts/resource-plain-names-2026-12-03/final-audit.json)。149项存储与67项文本回归、最终build-02及补充typecheck-01、同构建Electron八项／十图通过且目检。3233输入／164产物核对，构建后仅验收夹具补演出；93runtime和五份受保护文件未变。未重复全量或原生，开发版已构建，安装版未更新。
+
+**新增清理禁令：`E:\Project\Visual Novel Studio\editor\artifacts\resource-plain-names-2026-12-03\check-temp`精确递归删除被自动审批`blocked by policy`拒绝，命令未执行。禁止进入、枚举、存在性探测、复用、重试、换工具或删除父级绕过；不得再运行本轮`validation/check.mjs`。** 三个桌面scratch已核对清除，五条Electron正常退出0，自有活动验收进程0。不能称全部临时产物已清，全部历史禁令继续有效。
+
+**2026-12-03，资源文件名已改为可读名称。** 界面蓝图、参数集、角色、蓝图／组件、时间轴和预制体等实际文件使用「资源名--16位版本号」，不再只有64位摘要；完整SHA-256仍用于校验。新保存使用存储协议3，旧1／2可读且仅打开不改盘，明确保存后生成可读版本并保留previous所需旧文件。未保存定位沿用可读名。[用法与验证](docs/resource-file-names-2026-12-03.md) · [最终审计](artifacts/resource-file-names-2026-12-03/final-audit.json)。147项相关回归、build-01含类型检查、同构建Electron三项／三图通过且目检；3232输入／164产物一致，四份受保护主文件不变。未重复全量或原生；开发版已构建，安装版未更新。
+
+**新增清理禁令：`E:\Project\Visual Novel Studio\editor\artifacts\resource-file-names-2026-12-03\check-temp`精确递归删除被自动审批`blocked by policy`拒绝，命令未执行。禁止进入、枚举、存在性探测、复用、重试、换工具或删除父级绕过；不得再运行本轮`validation/check.mjs`。** 桌面scratch已清且核对不存在，两个Electron正常退出0，自有活动验收进程0。不能称临时产物全部清除，全部历史禁令继续有效。
+
+**2026-12-03，文本注释与Ctrl跳转定位已交付开发版。** `@跳转`目标在Ctrl悬停时高亮，Ctrl+单击或目标内Ctrl+Enter定位实际目标，跨章且展开折叠内容；普通点击继续编辑。支持`//`及非嵌套`/* … */`，灰显、跳过执行，保留引号／URL字面量和注释中的原编号；未闭合提示起始行。局部演出修改保留未改行注释，全量结构重生成按原段落保留备注。补修目录内部开始节点定位落空、跨章折叠顺序和斜杠菜单抢注释输入。[操作与范围](docs/text-comments-navigation-2026-12-03.md) · [最终审计](artifacts/text-comments-navigation-2026-12-03/final-audit.json)。
+
+最终build-05含类型检查、全量5485项（5476通过、0失败、9跳过）、同构建Electron六项／六图及真实Ren’Py8.5.3一例／五断言／两图通过，八图逐张目检。3232输入／164产物与验收一致，运行时源码未改、未升格式，四份真实作品／永久模板主文件与本轮基线一致。开发版已构建，安装版未更新，未提交或推送。
+
+**新增清理禁令：`E:\Project\Visual Novel Studio\editor\artifacts\text-comments-navigation-2026-12-03\check-temp` 精确递归删除被自动审批 `blocked by policy` 拒绝，命令未执行。禁止进入、枚举、存在性探测、复用、重试、换工具或删除父级绕过；不得再运行本轮 `validation/check.mjs`。** 11个其他隔离目录已核对不存在，九条Electron正常退出0、原生返回0，自有活动验收进程0。不能称临时产物全部清除，全部历史禁令继续有效。
+
+**2026-12-03，参数化场景交互与紧凑参数布局已交付开发版。** 单条 `@场景交互` 调用可传场景输入与稳定剧情位置，普通完成／取消继续后文；互动点复用点击操作、蓝图及动作模块，可播放剧情后返回原页面，或结束场景并跳转。按 Details 面板思路对齐名称与默认值、分组互动点属性，剧情位置收成按需选择与定位的共用引用控件。预览路径／历史不再常驻，仅实际有分歧时提供工具栏「预览分支」。本轮布局范围为场景编辑页及共用引用控件，不是全编辑器全部参数重绘。实际新能力才升格式36，旧调用和不同结果路线保留。[用法与验证](docs/scene-interaction-call-2026-12-03.md) · [最终审计](artifacts/scene-interaction-call-2026-12-03/final-audit.json)。
+
+最终 typecheck-05、build-06、完整单测5470项（5461通过、0失败、9跳过）、同构建Electron11项及真实Ren’Py8.5.3四例16断言通过，20张最终截图逐图目检。原生验收修复队列单次调度停止及点击事件遗漏按钮来源；补生成Python所有者代次保护回归。构建后仅修三个旧单测字符串断言并补类型检查／全量，3225输入／164产物及93份runtime核对，产品源码与验收一致。四份真实作品／永久模板主文件与本轮基线不变。开发版已构建，安装版未更新。
+
+**新增清理禁令：`E:\Project\Visual Novel Studio\editor\artifacts\scene-interaction-call-2026-12-03\check-temp` 的精确删除被自动审批 `blocked by policy` 拒绝，命令未执行。禁止进入、枚举、存在性探测、复用、重试、换工具或删除父级绕过；不得再运行本轮 `validation/check.mjs`。** 36个其他隔离目录已核对不存在，10条Electron正常退出0、最终原生返回0，自有活动验收进程0。不能称临时产物全部清除，全部历史禁令继续有效。
+
+**2026-12-03，扩展编辑页与「场景交互玩法」已交付开发版。** 随附 `studio.tide-archive@1.3.0` 以「潮痕档案 · 场景交互玩法」提供具名编辑页、起步模板、游戏页面和事件。顶部仅保留淡色 `＋`，按需添加「场景交互」页签；复制模板后在全页画布布置互动点，测试并在剧本调用。可新建自己的编辑页、随扩展分享、跨作品重映射和定位资源文档。仅实际使用编辑页才要求格式35；旧作品文字、编号与返回端口不自动改写。不是任意第三方JavaScript编辑面板。[使用与范围](docs/extension-workspace-pages-2026-12-03.md) · [最终审计](artifacts/extension-workspace-pages-2026-12-03/final-audit.json)。
+
+最终 build-04 含类型检查通过，完整单测5458项（5449通过、0失败、9跳过），同构建Electron十项／十图与真实Ren’Py8.5.3四例／18断言／四图通过且逐图目检。全量后仅修制作扩展名称排版及对应验收，核心／runtime未变；3216输入／166产物核对，93 runtime与原生一致。两份真实作品和永久饿殍主文件不变；本机哀鸿模板在基线与build-01之间有哈希变化，之后各快照与隔离验收前后不变，未回写或恢复该原件，不能声称四份原件全程未变。开发版已构建，安装版未更新。
+
+**新增清理禁令：`E:\Project\Visual Novel Studio\editor\artifacts\extension-workspace-pages-2026-12-03\check-temp` 的精确删除被自动审批 `blocked by policy` 拒绝，命令未执行。禁止进入、枚举、存在性探测、复用、重试、换工具或删除父目录绕过；不得再运行本轮 `validation/check.mjs`。** 七个其他隔离目录已核对不存在，七条Electron正常退出0、原生返回0，自有活动验收进程0。不能称临时产物全部清理，历史禁令全部有效。
+
+**2026-12-03，玩家剧情图选择、独立滚动条与调查场景编辑已交付开发版。** 剧情图可在较大窗口搜索和折叠章节／小章节／段落／旁白，整批确认、取消和撤销；旁白与台词选的是所属段落，重放仍从段首。单节点文字和共享预设在独立编辑窗即时预览并区分作用范围。空对象可添加「滚动条」组件，连接同页剧情图、历史或重复列表，自动按可见比例伸缩并双向联动。玩法预设新增可视调查场景编辑：底图、拖放缩放互动点、显示方式、内容与线索、测试和「在剧本使用」。随附原创示例 `studio.tide-archive@1.2.0` 同时保留旧表单端口。实际使用新功能才升格式34。[使用与边界](docs/flow-and-investigation-2026-12-03.md) · [最终审计](artifacts/flow-and-investigation-2026-12-03/final-audit.json)。
+
+最终 typecheck-04、build-02、全量5448项（5439通过、0失败、9跳过）、同构建Electron19项／13图、真实Ren’Py8.5.3五例／28断言／7图通过且逐图目检。3205输入／164产物核对，构建后仅一份旧封面单测断言修正并补类型检查／全量；产品与产物未变，四份真实作品／永久模板主文件不变。原生从当前产品TS生成，运行结束后留存指纹，并非原生双快照；精确范围见审计。开发版已构建，安装版未更新。
+
+**新增清理禁令：`E:\Project\Visual Novel Studio\editor\artifacts\flow-and-investigation-2026-12-03\check-temp` 的精确删除被自动审批 `blocked by policy` 拒绝，命令未执行。禁止进入、枚举、存在性探测、复用、重试、换工具或删除父目录绕过；不得再运行本轮 `validation/check.mjs`。** 40个其他隔离路径已核对不存在，12条Electron正常退出记录为0、最终原生返回0，自有活动验收进程0。不能称临时产物全部清理；历史禁令全部有效。
+
+**2026-12-03，资源文件、分享、可选保存及文本输入恢复已交付开发版。** 资源管理器的界面、参数集、角色、蓝图／组件、时间轴和预制体保存为「工程资源」中的索引文档，右键可定位；未保存版本使用作品独立暂存文档。右键导出／导入 `.vnsresource`，可附素材，自动包含必要依赖并重映射身份；参数集仅显示整组。返回项目窗口和工具入口不强制保存，未保存时按保存／不保存／取消处理。修复两条已复现的输入法中断及行选择恢复路径，未操作用户现场窗口；显示角色统一「入场、更新、离场」，保留旧别名和位置参数索引。[使用与验证](docs/resource-sharing-2026-12-03.md) · [最终审计](artifacts/resource-sharing-2026-12-03/final-audit.json)。
+
+最终 typecheck-05、build-02、全量 5427 项（5418 通过、0 失败、9 跳过）、25 项 Electron 检查、Ren’Py 8.5.3 一例六断言通过，19 张最终截图逐图目检。3182 输入／167 产物核对，构建后仅两个 QA 脚本修改并补类型检查；92 runtime 和四份真实作品／永久模板主文件未变。开发版已构建，安装版未更新。
+
+**新增清理禁令：`E:\Project\Visual Novel Studio\editor\artifacts\resource-sharing-2026-12-03\check-temp` 的精确删除被自动审批 `blocked by policy` 拒绝，命令未执行。禁止进入、枚举、存在性探测、复用、重试、换工具或删除父目录绕过；不要再运行本轮 `validation/check.mjs`。** 29 个其他隔离路径已复核不存在，27 条 Electron 主进程退出记录均为 0、原生返回 0，自有活动验收进程为 0；不能称本轮临时产物全部清理。历史禁令继续有效。
+
+**2026-12-03，图像缩放按用户最新纠正改为可编辑倍率。** 横向／纵向直接输入 `1`（原像素大小）、`0.5` 或 `2`，无百分号、无恢复1:1按钮；支持标签拖动、Esc取消、一次编辑一次撤销、零倍率恢复。改值只调整图像自身区域及适应方式，不改所属对象或按钮。九宫格显示整体区域倍率，修改后使用拉伸。此条取代下一条只读比例和恢复按钮。[使用与验证](docs/image-scale-inputs-2026-12-03.md) · [最终审计](artifacts/image-scale-inputs-2026-12-03/final-audit.json)。最终类型检查、build-01、53项相关回归、同构建Electron七项／六图通过并目检，含深浅199px。3157输入／167产物核对，构建后仅QA数值断言修正并补类型检查，92 runtime及四份受保护文件未变。未重复全量或原生；开发版已构建，安装版未更新。
+
+**新增清理禁令：`E:\Project\Visual Novel Studio\editor\artifacts\image-scale-inputs-2026-12-03\check-temp` 精确删除被自动审批 `blocked by policy` 拒绝，命令未执行。禁止进入、枚举、存在性探测、复用、重试、换工具或删除父目录绕过；不要再运行本轮 `validation/check.mjs`。** 两个桌面scratch已清并核对，三条Electron正常退出0、自有活动验收进程0。不能称临时产物全清，历史禁令继续有效。
+
+**2026-12-03，图像缩放与页面音效入口精简。** 图像显示当前原像素缩放与「恢复1:1」，兼顾裁剪、父对象缩放、非等比和九宫格；恢复只改图像自身区域及适应方式，不改所属对象或按钮，支持整步撤销。移除页面交互音效的添加／快捷／转换入口，按钮音效仍在按钮设置，旧pageSound原位兼容。[使用与边界](docs/page-sound-removal-2026-12-03.md) · [最终审计](artifacts/page-sound-removal-2026-12-03/final-audit.json)。最终类型检查、build-01、93项相关回归、同构建Electron八项／八图通过并目检，含深浅主题199px。3156输入／167产物核对，构建后仅QA脚本修正且补类型检查；92 runtime及四份受保护文件未变。不重复全量或原生；开发版已构建，安装版未更新。
+
+**新增清理禁令：`E:\Project\Visual Novel Studio\editor\artifacts\page-sound-removal-2026-12-03\check-temp` 精确删除被自动审批 `blocked by policy` 拒绝，整条未执行。禁止进入、枚举、存在性探测、复用、重试、换工具或删除父目录绕过；不要再运行本轮 `validation/check.mjs`。** 三个桌面scratch已清并核对，三条Electron正常退出0、自有活动验收进程0。不能称临时产物全清，历史禁令继续有效。
+
+**2026-12-03，本页功能组件入口精简。** 页面设置移除「页面控制器／控制器接管」及无调用的接管面板，只保留音乐、交互音效、对白继续提示和演出显示的实际组件添加／定位。普通按钮直接设置点击动作；旧接线通过「查看来源」或对象「⋯ → 编辑页面接线」继续维护，不自动改写工程。[用法与验证](docs/page-feature-index-2026-12-03.md) · [最终审计](artifacts/page-feature-index-2026-12-03/final-audit.json)。类型检查、build-01、68 项相关回归、同构建 Electron 七项／七图通过并目检，深浅主题 199px 无溢出。3151 输入／167 产物核对，构建后仅验收脚本修正并补类型检查；92 runtime、核心／桌面源码及四份受保护主文件未变。未重复全量或原生；开发版已构建，安装版未更新。
+
+**新增清理禁令：`E:\Project\Visual Novel Studio\editor\artifacts\page-feature-index-2026-12-03\check-temp` 精确删除被自动审批 `blocked by policy` 拒绝，整条未执行。禁止进入、枚举、存在性探测、复用、重试、换工具或删除父目录绕过；不要再运行本轮 `validation/check.mjs`。** 三个桌面 scratch 已清并核对不存在，三条 Electron 正常退出记录为 0，自有活动验收进程为 0。不能称临时产物全清，所有历史禁令继续有效。
+
+**2026-12-03，自定义区域补齐设计画布提示。** 选中对象即可看到成员的自定义范围，进入区域字段会突出对应成员；点击用暖色、显示用蓝色，虚线保留完整区域、实线显示编辑中的有效裁剪边界。名称与对象尺寸按实际边界避让，辅助线不截获鼠标、不进入预览游戏、不写入工程。[操作与验证](docs/component-region-guides-2026-12-02.md) · [最终审计](artifacts/component-region-guides-2026-12-02/final-audit.json)。27 项相关单测、最终 build-03（含类型检查）、同构建 Electron 六项／五图通过并目检；深浅主题 199px 无溢出。3151 输入／167 产物一致，92 份 runtime、四份受保护文件不变，本轮未重复全量或原生。开发版已构建，安装版未更新。
+
+**新增清理禁令：`E:\Project\Visual Novel Studio\editor\artifacts\component-region-guides-2026-12-02\check-temp` 精确删除被自动审批 `blocked by policy` 拒绝，整条未执行。禁止进入、枚举、存在性探测、复用、重试、换工具或删除父目录绕过；不要再运行本轮 `validation/check.mjs`。** 四个桌面 scratch 已清并核对，六条 Electron 正常退出记录均为 0，自有活动验收进程为 0。历史禁令继续有效，不能称本轮临时产物全部清除。
+
+**2026-12-02，组件区域与图像设置已优化。** 空对象保留位置、宽高及位置参考，空对象和纯点击交互不再显示「显示与透明度」面板；有区域的成员可选跟随对象／自定义区域，图像和点击区域独立。图像移除亮度编辑、保留乘色，裁剪支持框选、取消与整步撤销。实际保存区域数据才升格式 33；旧透明度和亮度数据保留运行兼容。[使用与验收](docs/component-regions-2026-12-02.md) · [最终证据](artifacts/component-regions-2026-12-02/final-audit.json)。最终全量 5393 项：5384 通过、0 失败、9 跳过；build-02 含类型检查，Electron 七项／十图通过并目检，Ren’Py 8.5.3 两例／九断言／五图通过并目检。开发版已构建，安装版未更新。
+
+**新增清理禁令：`E:\Project\Visual Novel Studio\editor\artifacts\component-regions-2026-12-02\check-temp` 的精确删除被自动审批 `blocked by policy` 拒绝，整条命令未执行。禁止进入、枚举、存在性探测、复用、重试、换工具或删除父目录绕过；不要再运行该轮 `validation/check.mjs`。** 其余 11 个隔离目录已核对不存在，5 条 Electron 退出记录均为 0，两个原生进程返回 0，自有活动验收进程为 0。全部历史禁令继续有效，不能称本轮临时产物全清。
+
+**2026-12-02，开发版对白框和普通按钮由各自组件负责。** 空白作品与新生成的对白布局在「对白窗口」挂载可编辑的「对白显示」蓝图，必选台词文字，发言人文字可留空。按钮在「点击交互 → 点击时」选择「退出游戏」。仅对明确、安全的旧接线提供可撤销转换，不自动升级旧作品或改写模板。[操作说明](docs/ui-components-authoring.md) · [本轮验收](artifacts/dialogue-display-component-2026-12-02/final-audit.json)。类型检查、开发构建、178 项相关单测、9 项 Electron 操作、Ren’Py 8.5.3 两例十条断言通过；深浅主题 199px 属性栏无水平溢出。
+
+本轮 12 个桌面及游戏隔离目录已清除。`E:\Project\Visual Novel Studio\editor\artifacts\dialogue-display-component-2026-12-02\check-temp` 的精确删除被自动审批 `blocked by policy` 拒绝。禁止进入、枚举、探测、复用、重试或绕过删除；不要再运行该轮 `validation/check.mjs`。历史禁令继续有效。
+
+**2026-12-02，开发版组件引用支持从层级拖入和从画布拾取。** 目标按当前页面、方案和字段能力筛选。一个对象上有多个合适组件时可选具体成员。「页面接线」弹窗内可搜索。85 项相关单测、9 项 Electron 检查通过，已目检 6 张截图及深浅主题 199px 属性栏。[操作说明](docs/ui-components-authoring.md) · [验收记录](artifacts/component-reference-picker-2026-12-02/final-audit.json)
+
+本轮 5 个 Electron 隔离目录已清理。`E:\Project\Visual Novel Studio\editor\artifacts\component-reference-picker-2026-12-02\check-temp` 的精确删除被自动审批以 `blocked by policy` 拒绝。禁止进入、枚举、探测、复用、重试或绕道删除该路径。后续检验请使用新的隔离目录。
+
+**2026-12-02，开发版组件卡支持拖动，本机记住每个对象的面板排列。** 卡片左侧手柄支持鼠标和上下键。点击步骤控制执行顺序，组件菜单的「显示层级上移／下移」控制图文遮挡。对象设置已移除常驻「旧逻辑（只读兼容）」卡。点「查看来源」或对象／成员的「⋯」可直接编辑实际接线、打开原事件图或脚本。开发构建含类型检查、88 项相关回归、13 项 Electron 操作通过，已目检深浅主题和 199px 面板。[使用说明](docs/ui-components-authoring.md) · [验收与清理](artifacts/inspector-action-sources-2026-12-02/final-audit.json)
+
+本轮 9 个桌面隔离目录已清理。`E:\Project\Visual Novel Studio\editor\artifacts\inspector-action-sources-2026-12-02\check-temp` 的精确删除被自动审批 `blocked by policy` 拒绝，命令未执行。禁止进入、枚举、存在性探测、复用、重试、换工具或删除父目录绕过。新验收须使用新的临时目录。
+
+**2026-12-02，开发版点击交互面板已精简。** 托管动作通过「查看来源」定位具体实例或旧接线，普通动作在「点击时」就地编辑，旧版配置默认折叠，移除原因收在菜单。78 项回归及 6 项 Electron 检查通过，已目检双主题 199px 窄栏。[结果与截图](artifacts/click-interaction-inspector-2026-12-02/final-audit.json)
+
+两个桌面隔离目录已清理。`E:\Project\Visual Novel Studio\editor\artifacts\click-interaction-inspector-2026-12-02\check-temp` 的精确删除被自动审批 `blocked by policy` 拒绝。禁止进入、枚举、探测、复用、重试或删除父目录绕过。
+
+**2026-12-02，饿殍分辨率按钮的透明圆角已在开发版修复。** 设计画布与交互预演共用下拉按钮外观。深浅主题实测普通、悬停、按下和全屏禁用状态。类型检查、开发构建、35 项相关单测及 8 项 Electron 检查通过。5 个隔离目录已清理。[截图与报告](artifacts/resolution-trigger-skin-2026-12-02/editor/run-wAzDO2/report.json)
+
+**2026-12-02，角色音量、画廊、音乐室名单组件与两套模板已交付开发版。** 在空对象的「添加组件」配置名单及行预制体。图像支持图片和自定义色块。哀鸿已备份后整理，饿殍 1.1.3 已登记并发布本机 `builtin-hungry-lamb@current` 模板，保留原模板目录。全量 5379 项，5370 通过、9 跳过、0 失败。Electron 组件与模板 36 项，另有新建保存重开 8 项，Ren’Py 8.5.3 实机 7 例 81 断言。历史失败另行记录。[使用与范围](docs/list-components-and-templates-2026-12-02.md) · [最终审计](artifacts/list-components-and-templates-2026-12-02/final-audit.json)
+
+**本轮两条清理禁令。** 精确删除 `E:\Project\Visual Novel Studio\editor\artifacts\list-components-and-templates-2026-12-02\aihong-source-metadata` 和 `E:\Project\Visual Novel Studio\editor\artifacts\list-components-and-templates-2026-12-02\check-temp` 均被自动审批 `blocked by policy` 拒绝，命令未执行。禁止进入、枚举、存在性探测、复用、重试、换工具或删除父级绕过。禁止再次运行本轮 `validation/run-check.mjs`。54 个报告声明的隔离路径已复核清除，活动验收进程为 0。历史禁令继续有效。[清理记录](artifacts/list-components-and-templates-2026-12-02/validation/cleanup-final.json)
+
+**2026-12-02，资源管理器移除重复剧情入口。** [职责与验证](docs/resource-story-separation-2026-12-02.md)，[最终审计](artifacts/resource-story-separation-2026-12-02/final-audit.json)。完整资源页、Ctrl+空格抽屉、独立窗口、搜索／收藏／类型筛选不再生成「场景／小章节」资源条目；剧情统一在剧情目录管理，蓝图切换场景目标仍可选。背景素材类别 `scene` 与既有同名文件夹保留，旧归档／收藏键不重写；删除旧资源文件夹不删除剧情，工程格式和 runtime 不变。
+
+51 项相关回归、build-01 含类型检查、最终 typecheck-02、同构建 Electron 五项／五图通过且目检。3084 输入中构建后仅验收脚本定位和样例出口修改，166 产物一致、91 runtime 未变；未重复全量或原生。四份受保护文件在构建时与基线一致，验收结束后检测到本机哀鸿模板、真实作品1哈希变化，保留原状并单独记录，不能称整个收尾期间四份原件未变。两个桌面 scratch 已清，三条 Electron 主进程退出 0，自有验收进程 0。开发版已构建，安装版未更新。
+
+**新增清理禁令：`E:\Project\Visual Novel Studio\editor\artifacts\resource-story-separation-2026-12-02\check-temp` 的精确删除被自动审批 `blocked by policy` 拒绝，整条未执行。禁止进入、枚举、存在性探测、复用、重试、换工具或删除父级绕过；不要再运行本轮 `validation/run-check.mjs`。** [记录](artifacts/resource-story-separation-2026-12-02/validation/cleanup-final.json)。不能称本轮临时产物全清；全部历史禁令继续有效。
+
+**2026-12-02，入离场参数整组编辑与已设置高亮。** [操作与验证](docs/parameter-bundles-2026-12-02.md)，[最终审计](artifacts/parameter-bundles-2026-12-02/final-audit.json)。入场／离场／表情切换各只保留一个菜单入口，内部紧凑编辑关联字段，整组确认才写入，一次撤销恢复整组，清空仍需确认，取消不改正文。已设置参数仅用背景高亮，不加对勾；默认生效和未确认草案不冒充已设置。图片／视频／独立文字的阶段过渡与文字演出入退场复用此模式，稳定引用和旧参数解析不变。本条取代下文「入离场参数相邻」实现。
+
+最终 build-02 含类型检查、94 项相关回归及同构建 Electron 七项／七图通过且目检。3083 输入／166 产物一致，91 份 runtime 与基线相同，四份受保护主文件未变；未重复全量或原生。三个桌面 scratch 已核对清除，四条 Electron 主进程记录退出 0，自有验收进程 0；开发版已构建，安装版未更新。
+
+**新增清理禁令：`E:\Project\Visual Novel Studio\editor\artifacts\parameter-bundles-2026-12-02\check-temp` 的精确删除被自动审批 `blocked by policy` 拒绝，整条未执行。禁止进入、枚举、存在性探测、复用、重试、换工具或删除父级绕过；不要再运行本轮 `validation/run-check.mjs`。** [记录](artifacts/parameter-bundles-2026-12-02/validation/cleanup-final.json)。不能称本轮临时产物全清；全部历史禁令继续有效。
+
+**2026-12-01，参数确认与紧凑编辑。** [操作、曲线释义与验证](docs/parameter-value-editing-2026-12-01.md)，[最终审计](artifacts/parameter-value-editing-2026-12-01/final-audit.json)。点击参数名只打开待选值，确认后才原子写入及切换互斥模式；取消／换光标不改剧本，拖数值标签在释放时提交、Esc 取消。显示角色变换包含旋转，文本提示、插入指令及演出面板四项直接展开、紧凑同排，入离场相关项相邻。原两类曲线改名「入场过程中修正轨迹」「入场结束后继续运动」，仍分别按入场进度和结束后的秒数计时。实际使用旋转才要求格式 31；未应用的原文在历史、保存及自动恢复中安全同步格式，不隐式重写结构化剧情。下条点击立即写入／变换折叠的旧行为已被本条取代。
+
+类型检查、91／74 项两批相关回归、全量 5334 项（5325 通过、0 失败、9 跳过）、最终 build-06、同构建 Electron 九项／十图、真实 Ren’Py 8.5.3 一例／十断言／四图通过并目检。全量与真机之后只改紧凑 CSS 和桌面验收脚本，准确版本范围见审计。3079 输入／166 产物一致，91 份 runtime 与真机一致，四份受保护主文件未变。十四个隔离路径已清或原本不存在并复核，十条 Electron 记录退出 0，自有验收进程 0；开发版已构建，安装版未更新。
+
+**新增清理禁令：`E:\Project\Visual Novel Studio\editor\artifacts\parameter-value-editing-2026-12-01\check-temp` 的精确删除被自动审批 `blocked by policy` 拒绝，整条未执行。禁止进入、枚举、存在性探测、重试、复用、换工具或删除父级绕过；不要再运行本轮 `validation/run-check.mjs`。** [记录](artifacts/parameter-value-editing-2026-12-01/validation/cleanup-final.json)。不能称本轮临时产物全清；全部历史禁令继续有效。
+
+**2026-12-01，指令参数进一步精简为连续排列。** [操作与验证](docs/command-parameter-compact-2026-12-01.md)，[最终审计](artifacts/command-parameter-compact-2026-12-01/final-audit.json)。按用户最新纠正，去掉「常用」「摆放」「单选」等标签、重复方式标题和强制分类行。参数按宽度自然换行，互斥项仅保留紧凑组合边框及选中态；点击字段直接填写，变换内部数值仍按需展开。下文flat分组版为中间记录，不要恢复其视觉结构。
+
+类型检查、109相关单测、最终build-02（含tsc）及同构建Electron六项／七图通过且目检。显示角色参数在488.4px内排四行，387.65px内排五行，无横向溢出。3074输入／166产物匹配，91份runtime和四份真实作品／永久模板主文件未变；不重复全量或原生。两个桌面scratch已清，四条Electron主进程退出0，自有验收进程0。开发版已构建，安装版未更新。
+
+**新增清理禁令：`E:\Project\Visual Novel Studio\editor\artifacts\command-parameter-compact-2026-12-01\check-temp` 的精确删除被自动审批 `blocked by policy` 拒绝，整条未执行。禁止进入、枚举、存在性探测、重试、复用、换工具或删除父级绕过；不要再运行本轮 `validation/run-check.mjs`。** [记录](artifacts/command-parameter-compact-2026-12-01/validation/cleanup-final.json)。不能称本轮临时产物全清，全部历史禁令保留。
+
+**2026-12-01，指令参数改回全部平铺。** [操作与验证](docs/command-parameter-flat-2026-12-01.md)，[最终审计](artifacts/command-parameter-flat-2026-12-01/final-audit.json)。常驻分组标题不再可切换，所有参数入口直接列出；站位＋构图／手动变换、文字速度、动画预设／手动帧、连线过渡按真正互斥关系同框单选。点击未选分支的参数会安全切换并移除冲突，变换数值明细仍按选择展开。不要恢复此前分类按钮筛选或依赖隐藏；不要改稳定引用与旧位置参数顺序。
+
+最终 build-02 含类型检查、109 项相关单测和同构建 Electron 6 项／7 图通过且目检。3074 输入／166 产物一致，91 份 runtime 和四份受保护主文件未变，未重复全量或原生。两个桌面 scratch 已清并核对，三条 Electron 进程退出 0、自有验收进程 0。开发版已构建，安装版未更新。
+
+**新增清理禁令：`E:\Project\Visual Novel Studio\editor\artifacts\command-parameter-flat-2026-12-01\check-temp` 精确删除被自动审批 `blocked by policy` 拒绝，整条未执行。禁止进入、枚举、存在性探测、重试、复用、换工具或删父级绕过；不要再运行本轮 `validation/run-check.mjs`。** [记录](artifacts/command-parameter-flat-2026-12-01/validation/cleanup-final.json)。不能称本轮临时产物全清；全部历史禁令继续有效。
+
+**2026-12-01，角色动画多对象编排与主轨关键帧菜单。** [用法、边界及验证记录](docs/character-animation-composition-2026-12-01.md)，[最终审计](artifacts/character-animation-composition-2026-12-01/final-audit.json)。角色库现可编排当前角色、其他角色、图片／GIF／视频及音效，复用本句演出的对象主轨和属性打帧；不再保留底部「动画参数」孤立折叠区。默认幅度在动画参数行，片段幅度乘算，仅影响叠加帧。主轨菱形与属性子轨共用过渡／复制／删除菜单，同刻先选实际属性，共享预设保持只读。「显示角色」表情按当前发言人解析名称，稳定 ID 继续保存，删去常驻生命周期说明。下条「角色库仍是单角色动画」仅记录上一轮状态。
+
+本轮全量 5316 项（5307 通过、0 失败、9 跳过）；最后读档场景恢复补修后 60 项定向回归、build-04 含类型检查、同构建 Electron 8 项／9 图、真实 Ren’Py 8.5.3 一例／20 断言／3 图通过且目检。读档只恢复对应所有者／语句受影响的角色和存活媒体，不替换整场；当前运行时代码与实机生成文件相符。3073 输入／166 产物指纹一致，四份受保护主文件不变；最终全量未重复，准确范围见报告。40 个隔离目录已清且核对不存在、11 条 Electron 主进程退出 0、自有进程 0。开发版已构建，安装版未更新。
+
+**新增清理禁令：`E:\Project\Visual Novel Studio\editor\artifacts\character-animation-composition-2026-12-01\check-temp` 精确递归删除被自动审批 `blocked by policy` 拒绝，整条未执行。禁止进入、枚举、存在性探测、重试、复用、换工具或删除父级绕过；不要再运行本轮 `validation/run-check.mjs`。** [记录](artifacts/character-animation-composition-2026-12-01/validation/cleanup-final.json)。不得称本轮临时产物全部清除；全部历史禁令继续有效。
+
+**2026-12-01，对象轨道与按需关键帧子轨。** [操作与范围](docs/object-timeline-tracks-2026-12-01.md)，[最终审计](artifacts/object-timeline-tracks-2026-12-01/final-audit.json)。角色动画、本句演出默认只列对象；选择与展开独立，箭头只展开已打帧属性，数值留在参数列表，折叠仍可打帧。本句同对象多片段的同属性共用一条子轨但保留片段归属，共享预设帧只读，显式「仅改本次」才修改本句副本。不要恢复选片段自动铺开属性；角色库仍是单角色动画，多对象编排使用本句演出。
+
+最终 build-02（含类型检查）、32 项定向回归、Electron 7 项／9 图均通过且目检。首轮样式覆盖造成菱形偏上已修正并补深浅主题行内几何断言。3048 输入／157 产物指纹一致，90 份 runtime 未变，未重复全量／原生。四份真实作品及永久模板主文件哈希不变，开发版已构建、安装版未更新；四个桌面 scratch 已清并核对不存在，八条 Electron 主进程正常退出 0，活动验收进程 0。
+
+**新增清理禁令：`E:\Project\Visual Novel Studio\editor\artifacts\object-timeline-tracks-2026-12-01\check-temp` 精确删除被 `blocked by policy` 拒绝，未执行。禁止进入、枚举、存在性探测、重试、复用、换工具或删除父级绕过；不要再运行该轮 `validation/run-check.mjs`。** [记录](artifacts/object-timeline-tracks-2026-12-01/validation/cleanup-final.json)。全部历史禁令继续有效。
+
+**2026-12-01，文本指令参数菜单与角色摘要补漏。** [用法与边界](docs/command-parameter-menu-2026-12-01.md)，[最终证据](artifacts/command-parameter-menu-2026-12-01/final-audit.json)。文本参数按意图分组，预设／手动变换明确互斥，数值表单保留实际姿态；摘要用当前发言人与表情名称，不重复默认副本。站位、构图、角色动画的 `【稳定编号】` 在编辑视图隐藏，底层和原始文本导出保留；改名按所属角色解析，不能按全局同编号混用。不要为了去掉可见编号删除保存数据中的身份引用。
+
+最终 build-05（含类型检查）、157 项定向回归、Electron 5 项／6 张截图目检通过。3043 输入／157 产物指纹一致，90 份 runtime 源码未变；未重复全量或 Ren’Py。四份真实工程及永久模板主文件哈希不变，开发版已构建、安装版未更新。9 个桌面 scratch 与本轮 check-temp 已清并核对不存在，10 条 Electron 主进程记录正常退出 0、自有验收进程 0，无新增清理禁令；[清理记录](artifacts/command-parameter-menu-2026-12-01/validation/cleanup-final.json)。全部历史禁令继续有效。
+
+**2026-12-01，实时预览与演出编辑上下分栏。** [操作与验证](docs/preview-performance-split-2026-12-01.md)，[最终证据](artifacts/preview-performance-split-2026-12-01/final-audit.json)。文本、流程与独立本句工作区可拖动中间横线，双击／Home 复位，Esc 取消，分别记本机比例，不改工程。类型检查、build-01、共用分栏回归 1 项及 Electron 6 项／4 图通过且已目检。core/runtime 592 份指纹未变，本轮未重复全量或原生。两次自有 Electron 正常退出 0，scratch 已清；安装版未更新。
+
+**新增清理禁令：`E:\Project\Visual Novel Studio\editor\artifacts\preview-performance-split-2026-12-01\check-temp` 精确删除被 `blocked by policy` 拒绝，未执行。禁止进入、枚举、存在性探测、重试、复用、换工具或删除父级绕过；不要再运行该轮 `validation/run-check.mjs`。** [记录](artifacts/preview-performance-split-2026-12-01/validation/cleanup-final.json)。全部历史禁令继续有效。
+
+**2026-12-01，角色编辑续接与本句演出独立工作区。** [操作、测量及验证](docs/character-editor-polish-2026-12-01.md)，[最终审计](artifacts/character-editor-polish-2026-12-01/final-audit.json)。调色只在完成时提交一次，角色动画改为实际画面＋五属性时间轴，移除默认入离场表单；站位／构图为可滚列表与共用预览，关键帧可导入站位。普通实时预览下方不再显示本句演出开关／时间轴，文本、模块和流程的演出指令打开统一独立工作区。不要恢复旧的预览内联入口。
+
+最终 build-08（含类型检查）通过，角色专项 51 项及最后本句专项 40 项通过（有 6 项重叠）；桌面八专项合计 32 项／24 图，真实 Ren’Py 8.5.3 一例／30 断言／8 图均通过并目检。各专项构建版本见主文档，非全量重复验收。3039 输入／157 产物指纹一致，四份真实工程及永久模板主文件未变。开发版已构建，安装版未更新；Gemini 4 咨询连接失败，没有取得评审结论。
+
+**新增清理禁令：`E:\Project\Visual Novel Studio\editor\artifacts\character-editor-polish-2026-12-01\check-temp` 的精确删除在启动前被 `blocked by policy` 拒绝，未执行。禁止进入、枚举、存在性探测、重试、复用、换工具或删除父级绕过。** [记录](artifacts/character-editor-polish-2026-12-01/validation/cleanup-final.json)。其余 34 个隔离路径已核对不存在，本轮活动进程 0。全部历史禁令继续有效。
+
+**2026-12-01，角色与本句演出。** [需求与操作](docs/creator-backlog-2026-12-01.md)。剧本预览原点与本句演出指令原点须区分，同一时刻必须能从两个方向定位；角色片段只改变对应舞台实例，后续片段从该实例的已显示姿态接续。跨表有尚未求值的剧情依赖时，静态预览不得冒充已知分支。
+
+[最终验收](artifacts/character-and-line-authoring-2026-12-01/final-audit.json)：全量 5272 通过、0 失败、9 跳过；最终开发构建的桌面七组（27 项交互检查 + 7 次 GIF 画面检查），真实 SDK 七例 83 断言，49 图已目检。四份受保护工程文件未变，107 个其他隔离路径已清或原本不存在，验收进程 0。未更新安装版。
+
+**清理禁令：`E:\Project\Visual Novel Studio\editor\artifacts\variable-keyframes-2026-12-01\scratch` 与 `E:\Project\Visual Novel Studio\editor\artifacts\character-and-line-authoring-2026-12-01\checks-temp-01` 的删除命令在启动前被 `blocked by policy` 拒绝，未执行。禁止进入、枚举、存在性探测、复用、重试、换工具或删除父级绕过。** [精确记录](artifacts/character-and-line-authoring-2026-12-01/validation/cleanup-final.json)。全部历史禁令继续有效。
+
+**2026-11-30，系统界面用途与指定段落播放。** [创作说明与验证范围](docs/system-page-roles-2026-11-30.md)；[最终报告](artifacts/system-page-roles-2026-11-30/final-audit.json)。18 种用途共用稳定的页面标识，改名不改引用；「系统用途：…」只在资源管理器右侧详情显示。「系统呈现」允许生成结构或指定同页组件；有能力不等于已替换全作默认页，打开页面不等于启动剧情。按钮及蓝图的「播放剧情」拥有真实段落目标、返回/跳转方式及可选对白页。普通页的独立演出显示保持兼容。全量 5230 通过、0 失败、9 跳过；最终桌面 11 项／13 图、真机 12 例／66 断言／26 图。开发版已构建，安装版未更新。
+
+**新增清理禁令：`E:\Project\Visual Novel Studio\editor\artifacts\system-page-roles-2026-11-30\checks-temp` 的精确删除命令在启动前被 `blocked by policy` 拒绝，未执行。禁止进入、枚举、存在性探测、重试、复用、换工具或删除父级绕过。** 本轮其余 34 个桌面／游戏隔离目录已核对清除，验收进程 0。[本轮清理记录](artifacts/system-page-roles-2026-11-30/validation/cleanup.json)。全部历史禁令继续有效。
+
+**2026-11-30，设计器操作与资源管理器快捷键。** 「预制体库…」在对象层级的 `＋`；动画编辑的「← 返回设计」紧邻「测试当前界面」。无轨对象只显示临时时间轴行，透明帧轮廓仅用于定位。资源管理器打开不自动聚焦搜索，快捷键收起后恢复原编辑焦点。[桌面验收与清理记录](artifacts/ui-designer-controls-2026-11-30/validation/summary.md)。
+
+**清理禁令：`E:\Project\Visual Novel Studio\editor\artifacts\ui-designer-controls-2026-11-30\check-temp` 的精确删除被 `blocked by policy` 拒绝，未执行。禁止进入、枚举、存在性探测、复用、重试、换工具或删除父级绕过。** 其余四个本轮 Electron 隔离目录已清除。
+
+**2026-11-30，动画并入页面设计器。** [操作与兼容边界](docs/designer-animation-dock-2026-11-30.md)。页面顶栏只保留「设计／事件图」；设计底部「动画」使用原画布、对象树和属性栏。事件图和资源管理器的动画入口定位同一编辑器，不增加历史。共享预设默认只读试播，显式共享编辑才改全部引用；转本页必须只替换能够无歧义识别的当前事件。不要恢复独立预设窗口或将仅选中／预演实现为修改作品。
+
+[动画合并验收](artifacts/designer-animation-dock-2026-11-30/final-audit.json)：全量 5200 项通过、0 失败、9 跳过；Electron 22 项／23 图；Ren’Py 8.5.3 实机 11 例／28 断言／15 图。实测共享修改前后与单处独立化均使用同一轮桌面真实存盘，未重建中间数据。开发版已构建，安装版未更新。
+
+**新增清理禁令：`E:\Project\Visual Novel Studio\editor\artifacts\designer-animation-dock-2026-11-30\unit-temp-01` 的精确删除被 `blocked by policy` 拒绝，命令未执行；禁止进入、枚举、存在性探测、重试、复用、换工具或删除父级绕过。** 另 24 个本轮桌面及游戏隔离路径已核对清除，验收进程 0。[精确清理记录](artifacts/designer-animation-dock-2026-11-30/validation/cleanup-observed.json)。全部历史禁令继续有效。
+
+**2026-11-30，一张界面一份蓝图资产。** [创作、落盘与恢复说明](docs/ui-page-blueprints-2026-11-30.md)。资源管理器按「界面蓝图」查找，双击进设计，右键进事件图或动画。三种视图共享同一页，仍用 `Ctrl+S` 保存整个工程。磁盘索引格式 27 不是运行模型版本；模板、发行扩展和恢复稿保留完整作品。不要删除旧索引仍可能引用的页面版本；也不要将某个 `.vnsui.json` 当作可独立导入的扩展包。
+
+[页面蓝图最终审计](artifacts/ui-page-blueprints-2026-11-30/final-audit.json)：5180 单测通过、0 失败、9 跳过。最终 build-02 的 Electron 7 项／9 图与来自该次桌面留档的 Ren’Py 8.5.3 实机 2 例／10 断言／6 图通过；弹窗动画等待须能在模态页内推进，同时保留下层输入阻挡。16 个隔离目录已清，未更新安装版。
+
+**新增清理禁令：`E:\Project\Visual Novel Studio\editor\artifacts\ui-page-blueprints-2026-11-30\unit-temp-01` 的精确删除命令被 `blocked by policy` 拒绝，未执行。禁止进入、枚举、存在性探测、重试、复用、换工具或删除父级绕过。** [本轮例外](artifacts/ui-page-blueprints-2026-11-30/validation/cleanup-observed.json)。全部旧禁令继续有效。
+
+**2026-11-30，界面动画改为在实际页面上摆姿态、打关键帧。** [使用方法与边界](docs/ui-motion-designer-2026-11-30.md)，[本轮验收](artifacts/ui-motion-designer-2026-11-30/final-audit.json)。入口「界面 → 设计 → 页面动画」，保留事件图入口。拖对象或时间轴菱形时就预演新姿态，松手提交、Esc 取消；页面动画不改设计布局，预设不保存对象 ID。全量 5137 通过、0 失败、9 跳过；视觉修正后专项 34 项、最终 Electron 8 项／7 图与 Ren’Py 8.5.3 4 例／13 断言／5 图通过。未更新安装版。
+
+**新增清理禁令：`E:\Project\Visual Novel Studio\editor\artifacts\ui-motion-designer-2026-11-30\unit-temp-01` 的精确删除命令被 `blocked by policy` 拒绝，未执行。禁止进入、枚举、存在性探测、重试、复用、换工具或删除父级绕过。** [清理记录](artifacts/ui-motion-designer-2026-11-30/validation/cleanup-observed.json)。本轮 10 个桌面／游戏隔离目录另已核对移除；全部历史禁令继续有效。
+
+**2026-11-30，以本地 `aa96aa4` 为准：**[统一保存、点击操作与关键帧编辑](docs/creator-workflow-2026-11-30.md)。界面和剧本共用工程历史／保存，旧 `uiDraft` 仅用于恢复；新按钮直接添加操作，不再提供步骤预设创作入口。事件图拖对象、从引脚选择实挂组件；页面动画、动画预设与演出时间轴共用到达帧的「瞬切」语义。整组变换从右键设置。可见状态图预热不能发出图像事件或清空已绘画面。不要把早期桌面交互通过当作截图目检通过；保留返修前证据。
+
+[11 月 30 日最终审计](artifacts/creator-workflow-2026-11-30/final-audit.json)：最终 typecheck-04、build-03、全量 5118 项（5109 通过、0 失败、9 跳过）；同构建 Electron 7 组／39 项／35 图，Ren’Py 8.5.3 五组／10 例／43 条断言／29 项对照／17 图，均已逐图目检。状态图首次成像后的 205 个合成采样帧未见闪灭。2915 份输入、150 份产物与 4 份受保护工程文件哈希复核一致；84 个桌面及真机隔离路径已清，自有进程 0。未提交／推送／更新安装版，独立复核由审计会话负责。
+
+**新增清理禁令：`E:\Project\Visual Novel Studio\editor\artifacts\creator-workflow-2026-11-30\unit-temp-01` 的精确递归删除被 `blocked by policy` 拒绝，命令未执行。禁止进入、枚举、存在性探测、重试、复用、换工具或删父级绕过。** [进程检查与拒绝记录](artifacts/creator-workflow-2026-11-30/validation/cleanup-observed.json)。不得声称本轮临时产物全清；全部历史禁令继续有效。
+
+**上一轮以本地 `6608a22` 为准：**[页面设置、空白作品与通用界面动画](docs/page-settings-and-ui-presets-2026-11-29.md)，[属性来源、按钮步骤和多结果弹窗契约](docs/ui-interaction-stacks-contract-2026-11-29.md)。空白创建与哀鸿、饿殍两个模板分开；不可用空白工程的新系统预制体覆盖现有作品或任何本机模板。新页面的系统确认路由在作品设置，每页取消方式在页面行为，原弹窗动效只作兼容读取。新增字段按需升格式 24／25；普通按钮不用启用步骤，未关联字段旁不常驻图标。
+
+**本轮统一验收：**[最终审计](artifacts/page-settings-and-ui-presets-2026-11-29/final-audit.json)，[实际操作示例](docs/ui-components-authoring.md#做一个可选数量的购买弹窗)。typecheck-08 与 build-07（含 tsc）通过，全量 5005 项：4996 通过、0 失败、9 跳过。最终选择的 Electron 十模块 52 项、90 张截图；真实 Ren’Py 8.5.3 五模式 19 例、88 条断言、27 张截图，6 组动画和 16 组交互轨迹与 TS 预演一致。桌面十模块不是同一次启动；所有实测产物均与最终构建相同。最终 2848 份输入、154 份产物以及 6 个受保护文件已核对。未提交／推送／更新安装版，独立复核由审计会话负责。
+
+76 个本轮实机隔离路径已移除，50 条 Electron 主进程记录正常退出 0，未发现本轮验收进程。**新增清理禁令：`E:\Project\Visual Novel Studio\editor\artifacts\page-settings-and-ui-presets-2026-11-29\unit-temp-01` 的精确递归删除被执行策略 `blocked by policy` 拒绝，命令未执行。拒绝后未探测；禁止进入、枚举、存在性探测、重试、换工具、删除父级绕过或复用。** [清理例外](artifacts/page-settings-and-ui-presets-2026-11-29/validation/cleanup-final.json)。不可称本轮临时产物全清；保留所有历史禁令。
+
+**2026-11-29 代码审查修复及默认模板收束已完成统一验收，交独立检查会话复核。** [范围、结果和边界](docs/code-review-fixes-2026-11-29.md)，[最终审计](artifacts/code-review-fixes-2026-11-29/final-audit.json)。以本地 `39f621d` 为基准，R01–R19、P01–P04、工作区懒加载、两份真实旧作品的隔离副本迁移已完成。默认模板现仅哀鸿和饿殍，保留空白创建、个人模板和玩法扩展；历史松风／中性／行旅模板说明不要当作当前入口。实际本机哀鸿未覆盖，饿殍 1.1.2 已独立创建为 `%APPDATA%/visual-novel-studio/templates/builtin-hungry-lamb/project.vns.json`，不要再次生成或覆盖；原游戏媒体不随发行包分发。
+
+最终 typecheck-07、build-03 及全量第四轮通过：4821 项中 4812 通过、0 失败、9 跳过（2 符号链接权限＋7 旧饿殍路径缺失）。Electron 主专项 16 组、分块 11 组及失败界面补图、双主题 5 组、素材安全 7 组、两作品迁移、两模板 8 项通过；Ren’Py 8.5.3 六例／22 断言双端一致。原生为 build-01，后续产品仅模板目录、新建说明和试玩文字样式变化，core/runtime 相同。最终 2740 输入与 142 产物指纹已核对；入口 `index-WYQmQMfV.js`，构建后仅验收脚本和旧模板断言改变并补验。4000 行折叠投影 290.59→2.80 ms，百章主工程恢复 152.50→100.26 ms；主进程同步计算仍有 71–125 ms，不称全部卡顿消除。全部来源原件哈希未变，开发版已构建、安装版未更新，未提交或推送。
+
+85 个本轮实机／测量隔离路径已核对清理，53 条 Electron 主进程记录正常退出 0，自有验收进程 0。**新增清理禁令：`E:\Project\Visual Novel Studio\editor\artifacts\code-review-fixes-2026-11-29\unit-temp-01` 精确删除被自动审批 `blocked by policy` 拒绝，整条未执行；禁止进入、枚举、存在性探测、重试、换工具或删除父级绕过，也不得复用该目录。** [拒绝记录](artifacts/code-review-fixes-2026-11-29/validation/cleanup-unit.json)。不能称全部临时产物已清；其余历史禁令继续有效。
+
+**2026-11-29 编辑器配色精简已验收。** [操作与范围](docs/editor-two-themes-2026-11-29.md)，[审计](artifacts/editor-two-themes-2026-11-29/final-audit.json)。现在「作品设置 → 编辑器外观」只提供深色／浅色，撤下旧预设与自定义色板；旧值静默回退深色，其他本机偏好不删改。固定官方文字 token，保留作品文字／角色配色；41 份既有桌面脚本同步双主题。下文三主题及自定义主题验收描述均为历史记录，不要恢复已移除入口。
+
+最终 build-02（含类型检查）、40 项相关单测、同构建 Electron 5 组／14 张逐张目检截图通过；199px 双主题零横向溢出，脚本高亮至少 4.5:1，长行错误字符可见，独立预览同步且作者图文色不变。2674 输入及 13 产物指纹一致，JS `index-Bj-kFEOZ.js`／CSS `index-se6Lx94s.css`。497 份 core/runtime 与本轮基线一致，未重复全量或原生；两份真实作品只读哈希未变。四轮 10 个自有 Electron 主进程正常退出 0，8 个桌面隔离目录已清、自有验收进程 0。开发版已构建、安装版未更新，无提交或推送。
+
+**新增清理边界：`E:\Project\Visual Novel Studio\editor\artifacts\editor-two-themes-2026-11-29\unit-temp` 的精确删除被自动审批 `blocked by policy` 拒绝，整条命令未执行。禁止进入、枚举、存在性探测、重试、换工具或删除父级绕过；后续使用新的独立根。** [拒绝记录](artifacts/editor-two-themes-2026-11-29/validation/cleanup-unit.json)。不能称本轮全部临时产物已清；全部历史禁令继续有效。
+
+**2026-11-29 组件架构阶段 1–4 已实现并通过统一验收，待独立检查会话复核。** [操作、结果与边界](docs/component-engine-2026-11-29.md)，[审计](artifacts/component-engine-2026-11-29/final-audit.json)。统一添加入口、字段置顶、真实点击顺序、右侧属性、脚本高亮及错误定位；组件第二版支持丰富字段、多事件、实例状态、消息、能力与受限脚本原子提交。扩展独立组件分类、描述式内置挂载及小游戏舞台试点已接通。格式 23 按需使用，旧挂载仅对可证明等价的子集显式转换；旧事件与脚本分别打开对应编辑器。阶段 5 已做风险评估，保留旧执行器和等待任务存档协议，未强行合并，方案在主文档末节。
+
+最终 build-11（含类型检查）和 typecheck-19 通过；全量 4717 项（4708 通过、0 失败、9 跳过：2 符号链接权限＋7 未配置旧饿殍素材路径）。最终同构建 Electron 12 组／37 图通过，199px 三主题零横向溢出，长行错误字符可见；Ren’Py 8.5.3 完整 9 用例／200 断言通过，覆盖双倒计时存读档回退、十二物品格、真实跨作品安装、七种事件、移动中热区和旧格式。原生对应 build-10，之后仅脚本编辑定位及测试夹具变化，core/runtime 指纹相同。2672 份输入与 13 份产物留存；JS `index-Dzkb8NLJ.js`／CSS `index-DluVSZ_w.css`。用户两份作品只读哈希未变，开发版已构建、安装版未更新，未提交或推送。
+
+**本轮三处清理禁令均有效：`E:\Project\Visual Novel Studio\editor\artifacts\component-engine-2026-11-29\validation\unit-temp`、`E:\Project\Visual Novel Studio\editor\artifacts\component-engine-2026-11-29\unit-temp`、`E:\Project\Visual Novel Studio\editor\artifacts\component-engine-2026-11-29\unit-temp-02` 的删除分别被自动审批 `blocked by policy` 拒绝，命令均未执行。禁止进入、枚举、存在性探测、重试、换工具或删除父级绕过。** [代理记录](artifacts/component-engine-2026-11-29/validation/cleanup-agent-temp.json)，[主代理记录](artifacts/component-engine-2026-11-29/validation/cleanup-primary-temp.json)。不得称全部临时产物已清。只允许读取精确报告、截图与交付示例，禁止递归扫描整个本轮根。其余历史禁令继续有效。
+
+**2026-11-29 层级电脑图标精简已验收。** [操作与范围](docs/ui-hierarchy-simplification-2026-11-29.md)，[审计](artifacts/ui-hierarchy-simplification-2026-11-29/final-audit.json)。按用户补充要求撤下左侧层级的电脑／游戏显示按钮，只保留对象启用复选框、编辑器眼睛和锁定。「游戏中显示」统一从「对象名称旁 ⋯ → 对象状态与关联」按需调整；默认隐藏详情，已有值及关联不改，隐藏状态保留文字提示。下文前轮提到的电脑按钮为历史状态，不要恢复。
+
+最终 build-01（含类型检查）、38 项相关单测、同构建 Electron 11 组／14 图通过；199px 三主题窄栏无横向溢出。2595 份输入与 13 份构建指纹一致，JS `index-2TXI2nn6.js`／CSS `index-CGYyCT3F.css`。本轮仅 renderer 入口精简与验收脚本变化，核心／运行时未变，未重复全量或原生。两个 Electron 主进程正常退出 0，自有验收进程 0，两个桌面隔离目录已清，两份真实作品只读哈希未变。开发版已构建、安装版未更新，用户旧窗口未自动刷新或关闭。
+
+**新增清理边界：`E:\Project\Visual Novel Studio\editor\artifacts\ui-hierarchy-simplification-2026-11-29\unit-temp` 的精确删除整条命令被自动审批 `blocked by policy` 拒绝、未执行。禁止进入、枚举、存在性探测、重试、换工具或删除父级绕过；后续使用新的独立临时根。** [拒绝记录](artifacts/ui-hierarchy-simplification-2026-11-29/validation/cleanup-unit.json)。不能称本轮全部临时产物已清，全部历史禁令继续有效。
+
+**2026-11-29 层级对象开关与右键参数关联已验收。** [操作与范围](docs/ui-object-state-2026-11-28.md)，[审计](artifacts/ui-object-state-2026-11-28/final-audit.json)。对象启用复选框、游戏显示按钮放左侧层级；画布眼睛独立，父停用不覆写子级自身设置，纯逻辑对象没有显示按钮。右侧组件／控制器／脚本开关默认隐藏，在「更多设置 → 显示组件开关」开启，本机偏好不写工程历史。移除「界面对象／逻辑对象」冗余标签与「全部／已关联／已修改」筛选，字段与整卡关联仅走右键或 Shift+F10，来源保留为文字；失效关联按需有修复入口。修复显示按钮焦点下 Delete/Ctrl+X/Ctrl+D 误操作其他对象，以及自定义浅色层级对比度。
+
+最终 build-02 含类型检查通过，163 项相关测试、同构建两套 Electron 共 22 组／25 图通过；2595 份输入和 13 份构建指纹一致。最终 JS `index-DA_g-Ej4.js`，CSS `index-BXReJt0X.css`。199px 三主题窄栏无横向溢出；6 个隔离 Electron 进程正常退出 0、8 个隔离目录已清，自有验收进程 0，两份真实作品只读哈希未变。本轮 renderer 范围，未跑全量或原生，核心／运行时与上一轮相同。首轮旧类型标签断言失败及配色截图保留，最终完整复验通过。开发版已构建、安装版未更新，旧用户窗口未自动刷新或关闭。
+
+**新增清理边界：`E:\Project\Visual Novel Studio\editor\artifacts\ui-object-state-2026-11-28\unit-temp` 精确删除整条被自动审批 `blocked by policy` 拒绝、未执行。禁止进入、枚举、存在性探测、重试、换工具或删除父级绕过；后续使用新的独立临时根。** [拒绝记录](artifacts/ui-object-state-2026-11-28/validation/cleanup-unit.json)。不能称本轮全部临时产物已清。历史禁令继续有效。
+
+**2026-11-28 多套确认框、界面变换及组件启停已验收。** [操作与验证范围](docs/confirmation-pages-2026-11-28.md)，[审计](artifacts/confirmation-pages-2026-11-28/final-audit.json)。默认确认页与任意自定义叠加确认页共用顶层宿主、输入输出、按钮二次确认、蓝图动态引脚、六路系统确认和进退场；新建确认框为完整对象树，控制器直接挂窗口，统一图像承担外观。`uiTransform` 只用于页面／蓝图调用，未扩大持久化作品变量。对象／组件启用、游戏中显示、允许玩家操作与编辑器眼睛相互独立；父停用级联，成员停用不牵连同对象其他组件，隐藏不停止纯逻辑与页面音乐，旧异步任务停用后不复活。实际使用新能力才要求格式 22；旧三参确认与无布局兜底通过。
+
+最终 build-06 含类型检查通过，2592 份源码／脚本／测试／配置和 13 份构建指纹复核一致。全量 4457 项（4453 通过、0 失败、4 跳过：2 符号链接权限＋2 未提供旧饿殍 1.0 路径）；最后运行时遮罩返修后 57 项相关单测及完整 Ren’Py 8.5.3 的 17 用例／91 断言通过。Electron 主专项 build-04 的 17 组／23 图及实际本机哀鸿模板 3 图通过，199px 三处零横向溢出；最终 renderer 与该构建完全一致。原生最终 build-06 保留 24 图和 19 处像素检查。曾修复实际事件坐标与硬件鼠标差异；其后两条输出失败来自 SDK 定位到内层文字，验收已改为实际按钮中心命中，未放宽结果断言。失败证据全部保留。
+
+实际 APPDATA 哀鸿模板已保留 `before-confirmation-layout` 原字节永久备份后整理父子结构，302 个素材引用及其他页面／剧情身份未变，不要重复升级。仓库哀鸿、松风模板同步；饿殍 1.1.2 未覆盖或重新生成。两份用户作品原件哈希未变。开发版已构建，安装版未更新，旧窗口不会自动刷新。
+
+**新增清理边界：`E:\Project\Visual Novel Studio\editor\artifacts\confirmation-pages-2026-11-28\unit-temp` 精确删除整条被自动审批 `blocked by policy` 拒绝、未执行。禁止进入、枚举、存在性探测、重试、换工具或删除父级绕过；后续使用新的独立临时根。** [拒绝记录](artifacts/confirmation-pages-2026-11-28/validation/cleanup-unit.json)。68 个桌面／原生隔离目录已自清并复核，自有验收进程 0，报告和截图保留，不能称全部临时产物已清。历史禁令继续有效。
+
+**2026-11-28 图像统一与文本选行修复。** [用法、范围与验收](docs/unified-ui-image-2026-11-28.md)，[审计](artifacts/unified-ui-image-2026-11-28/final-audit.json)。按用户要求撤掉旧视觉底板的入口、外观属性与绘制，不加打开工程时的自动兼容转换；图像统一承担纯色、图片、圆角边框和交互状态。内部 `panel` 仅保留空对象及功能容器职责，不要盲删整个枚举。按钮新建一个图像＋文字＋点击；修复清空图片后内联外观区零高度和关闭预览后的状态选择。文本编辑补原生选区／焦点同步，在旧构建复现 React 合成选区失效，最终点击、键盘和流程预览通过；未连接用户当时失效窗口，不认定为现场唯一原因。
+
+实际 APPDATA 哀鸿模板已保留 `before-unified-image` 原字节备份后更新，302 个素材引用及剧情身份保持；不要重复执行。饿殍素材包 `1.1.2` 已生成于 `../本机扩展/local.hungry-lamb-interface-1.1.2` 并登记共享库，旧 1.1.1 包与旧开发副本未覆盖，未创建永久 1.1.2 开发副本。最终 build-05（含类型检查）通过，2538 源码及 13 构建指纹匹配；UI 1361 项的三项旧版输入失败经 22 项专项补验通过，不能称一轮全绿或全量已跑。最终桌面 12 组、原生 6 用例／79 断言通过，其中图像原生为 build-02 对应运行时代码，之后运行时未变；饿殍与最终桌面为 build-05。开发版已构建，安装版未更新，真实作品原件未改。
+
+**新增清理边界：`E:\Project\Visual Novel Studio\editor\artifacts\unified-ui-image-2026-11-28\unit-temp` 的精确删除整条被自动审批 `blocked by policy` 拒绝，未执行。禁止进入、枚举、存在性探测、重试、换工具或删除父级绕过；后续使用新根。** [拒绝记录](artifacts/unified-ui-image-2026-11-28/validation/cleanup-unit.json)。32 个实机隔离目录已自清并复核，自有验收进程 0，不能称全部临时产物已清。历史禁令继续生效。
+
+**2026-11-28 流程编辑滚动卡顿专项已验收。** [根因、对照与剩余边界](docs/editor-stutter-2026-11-28.md)，[审计](artifacts/editor-stutter-2026-11-28/final-audit.json)。动作菜单仅查询可用性时不再每次重绘重复分类素材 126 次；整作品自动诊断搬到单 Worker 并保护版本、故障可见且可重试；5 秒素材扫描异步去重；时间轴拖动只复制修改分支，同次求值复用节点依赖扫描。最终 build-02、去重 282 项相关单测与同构建 14 组桌面通过。真实工程只读副本五段滚动累计 927 次可信输入，旧版 237～294 ms 尖峰在最终采样中未再出现，无 ≥50 ms 界面长任务、最大绘制机会间隔 16.7 ms。百章 48 片段拖动长任务消失，但输入到绘制机会 P95 仍约 57 ms。百章全稿解析仍有约 502 ms 输入长任务，主进程独立尖峰尚未定因，不能称全部卡顿消除。2530 源码／配置及 13 构建指纹见本轮审计；未跑全量或原生、未更新安装版，两份真实作品原件只读未改。
+
+**本轮清理边界。** `E:\Project\Visual Novel Studio\editor\artifacts\editor-stutter-2026-11-28\editor\run-baseline-source-tvZg2A\fixture` 和同轮 `profile` 的精确删除整条被 `blocked by policy` 拒绝，未执行；不得进入、枚举、存在性探测、重试、换工具或删除父级绕过。该隔离 Electron 正常退出 0，脚本在退出后再次读取进程句柄导致未自清，已修脚本，后续使用新目录。[拒绝记录](artifacts/editor-stutter-2026-11-28/editor/run-baseline-source-tvZg2A/cleanup-followup.json)。本轮 `E:\Project\Visual Novel Studio\editor\artifacts\editor-stutter-2026-11-28\unit-temp` 的精准删除也被同一政策拒绝、整条未执行，拒绝后同样禁止访问、探测、重试或绕过；[记录](artifacts/editor-stutter-2026-11-28/validation/cleanup-unit.json)。其余 22 个隔离目录已自清，不能称全部临时产物已清。
+
+**2026-11-28 实际本机模板升级补齐。** [原因、用法与验收](docs/template-ui-upgrade-2026-11-28.md)，[审计](artifacts/template-ui-upgrade-2026-11-28/final-audit.json)。用户实际看到的是 APPDATA 中早期保存的哀鸿副本，前轮仅撤下随附模板并未升级它。本机 `templates/aihong/project.vns.json` 现已先保留原始字节备份再升级：13 页、137 个旧控件→0，140 个对象＋232 个组件，格式 1→21；保留剧情身份及300项素材记录。模板库新增真实旧控件计数、升级预览和备份确认，两处新建入口提示来源；恢复稿、预览版本变化、跳过项和链接越界停止写入。修复迁移后点击组件零边框被误判成旧式外观。最终 build-02、类型检查、去重116项相关测试、同构建Electron五组及七张截图通过；未跑全量或原生、未更新安装版、两份用户工程只读哈希未变。首次维护脚本写后断言因JSON省略undefined而失败，模板写入本身成功；已修正脚本并隔离复验，真实文件只读复核通过，失败记录保留。原始模板旁的 `before-ui-objects` 备份永久保留。
+
+**新增清理边界：`E:\Project\Visual Novel Studio\editor\artifacts\template-ui-upgrade-2026-11-28\unit-temp` 精确删除被 `blocked by policy` 拒绝，整条未执行。不得进入、枚举、探测存在、重试、换工具或删除父级绕过；后续验证使用新根。** 两个桌面隔离目录已清，自有进程0，不能称全部临时产物已清。[清理记录](artifacts/template-ui-upgrade-2026-11-28/validation/cleanup-unit.json)。
+
+**2026-11-28 内置模板精简补齐。** [范围与验收](docs/retired-interface-templates-2026-11-28.md)，[审计](artifacts/retire-interface-templates-2026-11-28/final-audit.json)。补齐上一轮“新建模板不改”的遗漏：`studio-neutral`／`studio-wayfarer` 已从新建项目、模板库及编辑器新建入口撤下，只保留空白起点、松风玩法和个人模板。四个原文件移到 `tests/fixtures/retired-templates`，字节不变，仅供历史兼容，不得重新生成回随附目录。旧本机副本保留身份、内容和恢复记录，归为“我的模板”；三个玩法包、本机饿殍 1.1.1 和用户作品不改。类型检查、开发构建、125 项相关单测通过（2 项符号链接权限跳过），真实 Electron 四组通过、五张截图目检通过、三个进程正常退出 0。2511 份源码／配置与 12 份产物指纹核对；未重跑全量和原生，未更新安装版。
+
+**新增清理边界：`E:\Project\Visual Novel Studio\editor\artifacts\retire-interface-templates-2026-11-28\unit-temp` 的精确删除被 `blocked by policy` 拒绝，整条未执行。不得进入、枚举、探测存在、重试、换工具或删除父级绕过；后续验证用新的独立根。** 桌面隔离运行目录已清，不能称本轮全部临时产物已清。[清理记录](artifacts/retire-interface-templates-2026-11-28/validation/cleanup-unit.json)。
+
+**2026-11-28 随附纯界面示例撤下。** [范围与验收](docs/retired-interface-presets-2026-11-28.md)，[审计](artifacts/retire-interface-presets-2026-11-28/final-audit.json)。`studio.wayfarer`／`studio.wayfarer-kit`／`studio.neutral` 的五个随附目录已移到 `tests/fixtures/retired-extensions`，16 个原文件字节不变，仅作历史兼容样本，不得生成回随附目录。默认保留属性检定、松风日程与检定、潮痕双点调查；新建模板、本机饿殍 1.1.1、用户工程与显式导入的旧包不改。随附扫描、打包过滤及生成脚本已同步；37 个相关文件去重 429 项通过、4 跳过（初跑误传饿殍版本的一项失败经对应版本补验通过，保留两轮日志），开发构建和真实 Electron 三组通过，运行时未改、未跑原生，未更新安装版。
+
+**新增清理边界：`E:\Project\Visual Novel Studio\editor\artifacts\retire-interface-presets-2026-11-28\unit-temp` 的精确删除被 `blocked by policy` 拒绝，整条未执行。不得进入、枚举、探测存在、重试、换工具或删除父级绕过；后续验证用新的独立根。** 两个桌面隔离运行目录已清，不能称本轮全部临时产物已清。[清理记录](artifacts/retire-interface-presets-2026-11-28/validation/cleanup-unit.json)。
+
+**本轮清理边界：`E:\Project\Visual Novel Studio\editor\artifacts\author-ui-2026-11-28\unit-temp` 的精准删除整条被 `blocked by policy` 拒绝，未执行。不得进入、枚举、探测存在、重试、换工具或删父级绕过；后续验证用新的独立根。** [清理记录](artifacts/author-ui-2026-11-28/validation/cleanup-unit.json)。
+
+**2026-11-28 创作者工作区整理。** [操作、逐项验收与边界](docs/author-ui-2026-11-28.md)，[本轮审计](artifacts/author-ui-2026-11-28/final-audit.json)。复用已有主题、UI 草稿与工程历史；没有新依赖、工程格式迁移或安装版发布。最终开发版 build-02、4,287 项单测通过（另 2 项权限跳过）、同一构建 13 组桌面、4 组大工程、6 个 Ren’Py 外观用例。预览实际饿殍 1.1.1 的 11 页、不会添加到作品；图片两侧为磨砂箭头，页名留在图下。双窗 Chromium 回归的图片／音频载荷通过，不等于系统物理拖放通过：该条本轮受 Windows 指针定位环境限制。旧证据与所有历史清理禁令继续保留。
+
+**2026-11-28 对象设置面板重构（Unity Inspector × UE5 UMG Details：`1A / 2A / 3B / 4A`）。** 界面设计右侧「对象设置」重构为单页内联组件卡堆叠（`src/renderer/UiInlineObjectCards.tsx`、`src/renderer/UiInspector.tsx`）：对象下各组件直接同页展开编辑且成员间提交与属性控制隔离；有组件时「位置与大小」默认折叠并采用 3×3 九宫格位置参照＋2×2 X/Y/宽/高网格（空对象默认展开）；逻辑对象优先展示页面控制器与自定义组件；选择附属组件时保持所属对象视图并自动展开高亮目标卡片（`data-ui-member-focused="true"`）；「控件预览」默认关闭并在对象 `⋯` 菜单按需开关，「前移一层／后移一层」与「蓝图可用项…」统一收入对象与组件 `⋯` 菜单；单行命名＋筛选栏（`全部`／`已关联`／`已修改`）＋UE5 字段旁 `<Link2>` 关联入口与大白话文案；「排列子对象」「裁剪与滚动」「每条记录显示一行」改为按需开启，并通过分类 `+ 添加组件或功能` 菜单进入；同时修复 `editor-controls.css` 对 `.ui-card-menu` 及卡片标题 `::after` 特异性覆盖问题，常规与 199px 窄栏均零横向溢出。旧版平面控件保持兼容可编辑且不强制转换。
+
+最终开发构建（含 `typecheck`）产物为 `index-DmoeRlQp.js`／`index-B0GoCG_R.css`／`elk.bundled-DeFiCaf9.js`；全量单测 4276 项（4267 通过、0 失败、9 跳过）；桌面真机验收 `scripts/verify-inspector-redesign-editor.ts`（[run-C332Yr](artifacts/inspector-redesign-2026-11-28/editor/run-C332Yr/report.json)）11/11 检查项通过、11 张截图目检通过、0 页面/控制台错误、199px 窄栏 `scrollWidth === clientWidth` 无溢出。本轮 `artifacts/inspector-redesign-2026-11-28/unit-temp` 及 2 处过程失败目录和 `fixture`/`profile` 已全部清理，历史拒绝路径与用户工程保持未触及。开发版已更新，未更新安装版。
+
+**2026-11-28 综合打磨交付（旧控件一键迁移、页面组件与交互音效、可视化页面逻辑蓝图、玩法富编辑页／标点画布、全局紧凑排版）。** 旧工程可在界面设计页按当前页或整部作品一键迁移为「空对象＋组件」并可选转入旧页面媒体（单步 `Ctrl+Z` 可撤销，迁移前预览清单，跳过项单独列出）；新增 `pageSound` 页面交互音效组件，标题背景／标题音乐／对白继续提示／按钮默认音效均已归位页面组件，实际使用 `pageSound` 升格式 21；随附库与打包清单已屏蔽并撤下 `studio.aihong-interface-layout`（哀鸿结构版）；页面逻辑路由声明支持以 `getInput`＋`uiComponentRoute` 可视化节点编辑并与 `componentDefinition.routes` 双向同步；玩法预设与插件支持富输入控件（底图／滑块／开关／结构化表格／条件显隐／交互标点画布）；界面、设置、角色动态等参数面板已做紧凑横向排布。新生成 `resources/extensions/studio.tide-archive-1.1.0` 与 `../本机扩展/local.hungry-lamb-interface-1.1.1`（12 份页面逻辑全部可视化节点化，138 节点／69 连线，旧版本保留原样）；用户真实工程 `../我的视觉小说0` 与 `../我的视觉小说1` 保持只读未改动。
+
+最终开发构建（含 `typecheck`）产物为 `index-CWYglqGz.js`／`index-Dzgn0m-s.css`／`elk.bundled-NDe7q50s.js`；全量单测 4267 项（4258 通过、0 失败、9 跳过），饿殍专项 `tests/hungry-lamb-extension.test.ts` 9/9 通过；桌面真机验收 [run-7eqX01](artifacts/polish-round-2026-11-27/editor/run-7eqX01/report.json) 6/6 检查项、11 张截图目检通过、0 页面错误；Ren'Py 8.5.3 真机验收 [run-Uxcg8w](artifacts/polish-round-2026-11-27/runtime/run-Uxcg8w/report.json) 3 用例／17 断言、5 张实机截图目检全部通过。本轮 `artifacts/polish-round-2026-11-27` 下的 `unit-temp` 及 11 处失败尝试目录与 `fixture`/`profile`/`scratch` 已全部清理。开发版已更新，未更新安装版。
+
+**本轮有 2 处磁盘残留路径因自动审批 `blocked by policy` 无法删除，未再进入、枚举、探测或重试：** `E:\Project\Visual Novel Studio\editor\resources\extensions\studio.aihong-interface-layout`（已从 `ExtensionLibrary` 随附库和 `package.json` 打包清单屏蔽）与 `E:\Project\Visual Novel Studio\本机扩展\local.hungry-lamb-interface-1.1.0-dev\assets\21bf339b5e4ce53eafd0fd342a886bc02d0baa80c4f1a4fe72b9cfaf44446d71.png`。历史拒绝路径同样保持未触及。
+
+**2026-11-27 素材包与独立资源窗口交付。** [操作说明和按构建区分的验收](docs/package-workflow-2026-11-27.md)；[本轮审计](artifacts/package-workflow-2026-11-27/final-audit.json)；[新版饿殍包审计](artifacts/hungry-lamb-package-2026-11-27/final-audit.json)。未保存作品可添加／采用／移除普通素材包，整套替换可撤销；扩展预览为图片两侧磨砂箭头＋页名，包内媒体分类及可编辑页面逻辑、独立资源窗／选择同步／真实跨窗拖放已接通。页面音乐与对白继续提示是对象组件，实际使用才升格式 20。`饿殍素材包 1.1.0` 已登记开发版共享库；可直接打开 `../本机扩展/local.hungry-lamb-interface-1.1.0-dev/project.vns.json`，140 项素材、142 个媒体文件、11 页、12 项蓝图定义。旧 1.0 包、旧样品及用户作品保持只读原样。
+
+最终 build-07（含类型检查）为 `index-DMEISydY.js`／`index-1vd3QaP1.css`；统一全量 4218 项（4216 通过、0 失败、2 权限跳过），运行时返修后 104 相关通过。桌面合计 40 组，页面媒体原生 10 用例／100 断言、饿殍原生 4 用例／73 断言通过；桌面按 build-01／02／07 分别记录，原生为 build-05，之后仅编辑器预览改动，不冒称全部在最终构建重跑。实机隔离目录已自清；包资源脚本曾有一次 Playwright 直接关应用 `0xC0000005`，未定底层原因，最终真实关窗路径通过，保留失败证据。开发版已构建，未更新安装版，产品与共享构建／GUI锁释放。
+
+**本轮 `E:\Project\Visual Novel Studio\editor\artifacts\package-workflow-2026-11-27\unit-temp-01` 的精确删除命令被自动审批 `blocked by policy` 拒绝，整条未执行。禁止进入、枚举、存在性探测、重试、换工具或删父级绕过。** [清理例外](artifacts/package-workflow-2026-11-27/validation/cleanup-unit.json)。历史拒绝路径同样不触及，不能称本轮全部临时产物已清。
+
+**2026-11-27 饿殍只提供本机已接好素材的原外观。** [开发副本、试玩工程、素材索引和还原边界](docs/hungry-lamb-interface.md)；[最终审计](artifacts/hungry-lamb-kit-2026-11-27/final-audit.json)。只撤下饿殍无媒体版，不改行旅、哀鸿、旧工程或安装版。本机原包已登记到开发版共享库；140 项素材、11 张页面、2 个演出、2 款节点外观、2 项主题，控件与素材已接好。改作品版本不产生托管时间轴的虚假修改。build-03 含类型检查，4134 项全量通过、0 失败、2 项权限跳过；单包桌面 7 组、真实 Ren’Py 4 例 72 断言通过。9 个实机隔离目录已清。
+
+**本轮 `E:\Project\Visual Novel Studio\editor\artifacts\hungry-lamb-kit-2026-11-27\working` 精确删除命令整条被 `blocked by policy` 拒绝，未执行。禁止进入、枚举、探测存在、重试、换工具或删父级绕过。** [本轮清理记录](artifacts/hungry-lamb-kit-2026-11-27/validation/cleanup.json)。
+
+**2026-11-27 剧本及离线扩展作者工作流。** [入口与兼容边界](docs/author-workflows-2026-11-27.md)。九项需求使用同一工程数据；自定义玩法预设可携带分区填写页、游戏页和剧本契约，调查样例可从扩展添加。角色动态与音乐多轨不改变旧工程的默认行为，实际使用新数据才要求格式 19。哀鸿结构包不包含原作素材。扩展目录和运行时验收应使用本轮隔离工程，不沿用下文各轮拒绝清理的路径。
+
+[九项任务最终审计](artifacts/author-workflows-2026-11-27/final-audit.json)：构建和类型检查通过，4100 项全量 4098 通过、0 失败、2 权限跳过；10 套桌面、4 套原生 8 用例 56 断言通过。**本轮 `E:\Project\Visual Novel Studio\editor\artifacts\author-workflows-2026-11-27\test-temp` 的整条清理命令被 `blocked by policy` 拒绝，未执行。禁止进入、枚举、探测存在、重试、换工具或删父级绕过。后续验证使用新的独立临时根。**
+
+**2026-11-27 内置模板与随附界面包已实际迁移。** [对象、脚本／蓝图组件接线与实例用法](docs/bundled-components-2026-11-27.md)；[本轮审计](artifacts/bundled-components-2026-11-27/final-audit.json)。四套模板、四个界面包（含预制体和实例基准）不再保存平铺旧控件、旧脚本挂载或文字直接读取系统来源；纯逻辑包未改，用户旧作品不会自动迁移。实际使用具名组件才要求格式 18。最终开发构建、537 专项、4036 全量通过（0 失败、1 权限跳过）、16 组桌面以及 6 个 Ren’Py 用例／89 断言通过；未发布安装版。12 个隔离目录已清。**本轮 `E:\Project\Visual Novel Studio\editor\artifacts\bundled-components-2026-11-27\unit-temp` 的精确清理命令被 `blocked by policy` 拒绝，未执行。禁止进入、枚举、探测、重试、换工具或删父级绕过。**
+
+**2026-11-27 对象显示实际安装的组件。** [创作流程、兼容边界和实机截图](docs/ui-object-workflow-2026-11-27.md)；[本轮审计](artifacts/ui-object-workflow-2026-11-27/final-audit.json)。新建常用按钮、系统替换入口、音量行、变量输入、重复记录的内容均通过普通对象和组件组合。旧控件不自动迁移，简单文字按钮可安全拆分，原点击身份保留。新标题排版按需使用格式 17；本轮 411 项重点测试、全量 3933 通过／0 失败／1 权限跳过、9 组桌面与 3 原生用例 26 断言通过。四个实机隔离目录已清；**`E:\Project\Visual Novel Studio\editor\artifacts\ui-object-workflow-2026-11-27\unit-temp` 的清理整条命令被 `blocked by policy` 拒绝，未执行。不要进入、枚举、探测、重试、换工具或删父级绕过。** 未更新安装版。
+
+**2026-11-26 演出显示是组件，不是对话页全局矩形。** [操作与实机对照图](docs/ui-stage-display-2026-11-26.md)；[专项审计](artifacts/ui-stage-display-2026-11-26/final-audit.json)。页面逻辑引用同页具体对象上的「演出显示」，不要求父子关系；换画框不重跑剧本、音频或对白等待。无新接线保留旧舞台，用到新组件或槽位才升格式 16。最终开发构建通过，236 项重点通过；全量 3896 通过／0 失败／1 权限跳过。桌面 6 组、原生 2 例 22 断言／48 处像素检查通过。本轮 8 个实机隔离目录已清；**`E:\Project\Visual Novel Studio\editor\artifacts\ui-stage-display-2026-11-26\unit-temp` 的精确清理命令被 `blocked by policy` 拒绝，未执行；不要进入、枚举、探测、重试、换工具或删父级绕过。** 未更新安装版。
+
+**2026-11-26 文字组件是接收端，不选择系统文字来源。** [用法与两端实测](docs/ui-controller-reuse-2026-11-26.md)；[专项审计](artifacts/ui-text-inspector-2026-11-26/final-audit.json)。脚本或控制器选具体对象／文字组件，旧绑定只读、可主动解除或接管，不静默改写旧工程。本次已清桌面与游戏两个隔离目录；**`E:\Project\Visual Novel Studio\editor\artifacts\ui-text-inspector-2026-11-26\unit-temp` 的精确清理整条命令被 `blocked by policy` 拒绝，未执行；不要进入、枚举、探测、重试、换工具或删父级绕过。**
+
+**2026-11-26 一份页面逻辑、多套外观。** `docs/ui-controller-reuse-2026-11-26.md`：控制器可保存未接槽、继续接管旧配置、复制纯逻辑消息或制成本地扩展，页面输入／返回值直连组件，存读档和画廊可用普通组件组成。新特性按用量升格式 15，不主动改造旧工程。两套本机对白外观使用同一个无媒体逻辑包、各自在桌面接线并在播放器逐句点击通过；模板及安装版未改。最新 build-02，202 项重点测试、3847 全量（3846 通过，0 失败，1 Windows 权限跳过），桌面 26 组、原生 8 用例 122 断言。详见 `artifacts/ui-controller-reuse-2026-11-26/final-audit.json`。
+
+本轮脚本已清 43 个验收目录，另 1 个原本不存在；**`E:\Project\Visual Novel Studio\editor\artifacts\ui-controller-reuse-2026-11-26\merge\run-rGL4if\scratch` 及 `E:\Project\Visual Novel Studio\editor\artifacts\ui-controller-reuse-2026-11-26\unit-temp` 的精确清理命令被 `blocked by policy` 拒绝，未执行。不要进入、枚举、探测、重试、换工具或删父级绕过。** 源码版未发布；本轮审计和下方旧验收分别记录。
+
+**2026-11-26 页面控制器与关窗保存。** 新界面由空对象上的控制器指定同页的目标文字、按钮、输入、原生列表和舞台，不要求目标成为子对象，旧页面仅在明确确认后接管。入口 `docs/ui-page-controllers-2026-11-26.md`。格式 14 只在需要时使用。旧工程使用预制体或行为脚本后，草稿合并与自动恢复按实际最低格式保存，保留原工程与恢复副本的分别校验；见 `docs/ui-draft-close-2026-11-26.md`。使用重新构建的开发版；未更新安装版，不强退用户的旧窗口。
+
+本批最终 build-02、151 相关、3804 全量（3803 通过、0 失败、1 权限跳过）、两套桌面共 9 组和两项原生 34 断言通过。审计 `artifacts/ui-page-controllers-2026-11-26/final-audit.json`。14 个隔离验收目录已清；**本轮 `E:\Project\Visual Novel Studio\editor\artifacts\ui-page-controllers-2026-11-26\unit-temp` 清理整命令被 `blocked by policy` 拒绝，未执行。禁止进入、枚举、存在性探测、重试或删父级绕过。**
+
+**2026-11-26 章节演出预览已专项优化。** 根时间轴、组合的静态面板与时钟分离，拖动直达舞台，保留精确定位、区间音频和粒子画质。最终 `index-DcJTxwYW.js`／`index-4micN-te.css`，3748 项单测（3747 通过、1 跳），两种真实模板章节新旧对照，14 组播放头、4 组区间、3 个粒子定位点通过。文字时间轴拖动 28.85 → 6.40 ms；图片章节首播约慢一帧，不宣称全部场景流畅。详见 `docs/chapter-preview-cadence-2026-11-26.md` 和 `artifacts/chapter-playback-2026-11-26/comparison.json`。以下较早记录不是本优化的验收。
+
+本次九次验收自清 18 个隔离目录；**`artifacts/chapter-playback-2026-11-26/unit-temp` 和 `artifacts/chapter-playback-2026-11-26/baseline-app` 精确清理整命令被 `blocked by policy` 拒绝，未执行，不要进入、枚举、探测、重试或删父目录绕过。** 清理例外在该证据根的 `cleanup.json`。
+
+**2026-11-26 最新交付：本地编辑器工具、台词与跳转同卡、百章性能及兼容复验已完成。** 入口 `artifacts/editor-plugins-scale-2026-11-26/final-audit.json`；使用说明分别为 `docs/editor-host-plugins-2026-11-26.md`、`docs/inline-story-exits-2026-11-26.md`、`docs/large-project-performance-2026-11-26.md`、`docs/editor-plugins-compatibility-matrix-2026-11-26.md`。用户最新要求的「文字：自定义」只读摘要已去掉，原文字演出仍从行号下小箭头展开。独占紧邻旧跳转同卡显示但保留身份与参数，共享／入口跳转独立，其他模块页内编辑。
+
+本批最终 build-05：JS `index-3Shr8Qdz.js`／CSS `index-4micN-te.css`；类型检查、410 相关、3741 全量（3740 通过、0 失败、1 因 Windows 符号链接权限跳过）通过，924 项源码／产物／配置指纹一致。台词 9 组（8 桌面＋1 编译）、插件 17 组、素材保存 4 组、百章 10 组通过。100 章／16000 句／预览开启的两组输入 P95 46.9／53.6 ms，章节定位 191.6 ms，全部原定预算通过；不能外推重素材或其他硬件。
+
+最终兼容：0.8.0 派生旧档 14 原生用例／28 断言及快照比对通过；当前五种消费者界面、松风和本机哀鸿／饿殍合计 11 桌面、16 原生／131 断言通过。改稿前存档在插入前句后仍回到稳定行；对白宿主恢复后才清理旧控件属性。四份历史原样工程和 0.8.1 派生档证据保留，不能称全部在最终构建重跑。旧编辑器窗口首帧仍未确认，旧生产者异常退出单列；仅其独立原生存档链通过。本机原工程及历史存档未改。在线后做，通用数据表不做，安装版未更新；本批没有待继续的掉线代理任务。
+
+本轮 28 次专项明确的 38 个临时目录均已清且核对不存在；本轮 `artifacts/editor-plugins-scale-2026-11-26/unit-temp` 经正常审批清理 1287 文件／406 子目录、126204035 字节。无新增清理拒绝。报告、截图、工程快照、原生存档与 CPU 采样保留，不据此重复扫描或删除旧证据根。共享构建／GUI 已释放，产品保持最终构建。
+
+**2026-11-26 最新缓存清理已完成。** 用户再次明确要求清理全部无用测试缓存后，经正常审批删除168个目标目录及28个独立编译缓存文件，共58,931文件、6,072目录、16,086,486,464字节（约14.98 GiB）；196条目标全部核对不存在，另5个历史目标原本已不存在。8,031份保留证据与897项当前源码／构建指纹一致；212份工程／扩展清单快照和5张本机对照图另存。本轮没有清理拒绝、源码改动、构建／测试或发布。详见 `artifacts/test-cache-cleanup-2026-11-26/report.md` 和 `final-audit.json`。下文旧拒绝描述是历史记录：仅本轮精确成功清单及已不存在清单中的路径已结清，不再作为待删缓存或有效禁令；未列出的路径不推定已清。性能基线、失败现场、异常存档、工程证据、当前构建和仍在使用的顶层builder-cache继续保留。
+
+`docs/ui-objects-2026-11-26.md` — **最新全 UI 空对象＋组件交付**：布局对象与同对象组件分离，层级仅列对象，图片／文字／输入／专用列表可挂载；预制体、扩展、继承、复制及演出区域对象引用打通。统一 build-02、344 相关、3582 全量（3580 通过、1 旧格式断言失败更新后 8 项复验通过、1 跳过）、UI 桌面 7 组、原生 1 用例／25 断言；897 项最终指纹一致。仅使用新结构升级格式 13，旧工程不自动转换。入口 `artifacts/ui-objects-2026-11-26/final-audit.json`。安装版未更新。
+
+`docs/story-flow-editor-2026-11-26.md` — **同批剧本流程编辑交付**：第三模式、章节进入、段落连续编辑、目录定位与右侧预览、逐出口跳转及转场，沿用原剧本数据。另一会话完成桌面 16 组及原生 3 用例／11 断言，与上述 UI 使用同一 build-02。共享检查日志在 UI 本轮 `validation/`，独立桌面／原生证据在 `artifacts/story-flow-editor-2026-11-26/`。
+
+**本批新增清理拒绝：`E:\Project\Visual Novel Studio\editor\artifacts\ui-objects-2026-11-26\unit-temp-01` 和 `E:\Project\Visual Novel Studio\editor\artifacts\story-flow-editor-2026-11-26\verification-temp` 的删除均被自动审批 `blocked by policy` 拒绝，命令未执行。禁止进入、枚举、存在性探测、重试、换工具或删父级绕过。** 分别记录在本批两证据根的 `validation/cleanup-unit.json`、`validation/cleanup-verification-temp.json`。UI 两个 scratch 和剧本 8 个隔离目录已由验收脚本清理，不把拒绝目录算作已清。
+
+`docs/local-generalization-2026-11-26.md` — **最新本地通用化交付**：直接显示与格式化、交互重复列表、可组合组件、Windows 高级代码、鼠标焦点及解除关联补修。最终 build-05、3473 全量（3472 通过、0 失败、1 跳过）、桌面 24 组、原生 27 用例／237 断言通过；870 份源码、10 项构建及 10 份随附资源已留存指纹。27 轮专项临时工程已清；四批单测临时目录删除被拒，禁令见下文。在线后做，安装版未更新，不重复实现或验收。此后「剧本流程编辑」由另一会话接手，不把旧证据视为后续改动的验收。
+
+0. `docs/handoff-2026-11-25.md` — **最新交接**：通用化路线、已完成的 A 调查／B 页面与外观／C 模板迁出／E1 绑定／E2 来源继承、剩余任务与等用户确认的事。接手先读这份。
+   `docs/package-generalization-2026-11-25.md` — **最新四项后续交付**：本地开发包挂载、通用控件预制体、受限文本行为与蓝图协作、第二套原创界面及武侠养成小样。build-05、最终类型检查、3384全量（3383通过、0失败、1跳过）、桌面10组、组合原生3用例／110断言与8项像素、样品原生5用例／76断言均通过。14个scratch及本轮unit-temp已清，无新增清理例外，不重复实现或验收。
+   `docs/extension-development-2026-11-25.md` — 最新独立扩展窗口与开发副本：双窗编辑、同步保存、旧预览与关闭保护、精确版本复制为普通工程。build-04、最终类型检查、3327全量（3326通过、1跳过）、两套桌面各8组及真实游戏1用例／9断言通过。7个scratch已清，2处删除被自动审批拒绝，禁止探测或重试。
+   `docs/extension-library-location-2026-11-25.md` — 最新包库位置设置：纯读预览、全版本复制后切换、旧库保留、重启记忆及跨窗口导入互斥。build-01、最终类型检查、3291全量（3290通过、1跳过）、8组桌面和真实游戏1用例／12断言通过。三个专项scratch已清；本轮unit-temp删除被自动审批拒绝，禁止探测或重试。
+   `docs/extension-storage-2026-11-25.md` — 最新独立共享包目录、项目／扩展分区及修改确认。最终 build-04、类型检查、3255全量（3254通过、1跳过）、10组桌面与2个真实游戏／18断言通过；九个专项scratch已清。本轮unit-temp删除被自动审批拒绝，禁止探测或重试。
+   `docs/extension-provenance-2026-11-25.md` — 最新再次分享与来源继承，制作、添加预览及详情显示各代作者与许可，零控件页面及纯数值主题解除关联保源。最终构建、3215全量（3214通过、1跳过）、9组桌面与3个真实游戏用例／33断言通过。四次专项scratch已清，本轮unit-temp删除被政策拒绝，禁止探测或重试。
+   `docs/template-migration-2026-11-25.md` — 最新中性模板、通用模板发现、独立旧版补材、可选哀鸿双包与通用粒子解耦。统一构建、3170全量（3169通过、1跳过）、无旧模板桌面6组、双包12页4主题采用、最终9个真实游戏用例／163断言通过。11目录已清，三条清理命令被拒涉及四个路径，禁止探测或重试，见该记录；最终可导入双包在 `artifacts/template-migration-2026-11-25/aihong/run-v27SeV/extensions`。
+   `docs/extension-catalog-and-appearance-2026-11-25.md` — 最新整页扩展列表与详情、对白框高度／不透明度和节点外观预设分享。最终构建、3134全量（3133通过、1跳过）、36组桌面及6个游戏状态／63断言通过；9个专项临时目录已清，单测unit-temp删除政策拒绝，禁止探测或重试。B已列前置完成，下一步C模板迁出。
+   `docs/page-contracts-2026-11-25.md` — 页面设置与扩展预览中的数据、操作、输入和返回；系统页面接口跨作品分享的保护与验收。
+   `docs/extension-theme-2026-11-25.md` — 基础主题的标题音乐和对白继续图标，逐项制作、采用与恢复。最终构建、3119全量（0失败、1跳过）、10组桌面与4个游戏状态／27断言通过，本轮临时目录已清理。
+   `docs/hungry-lamb-local-sample.md` — 《饿殍》原版界面对照独立样品、同机位画面对比及清理例外；旧行旅工程不是原作皮肤。未改引擎，未分发原作素材。
+   `docs/stage-and-binding-2026-11-25.md` — 可摆放的主舞台、扩展读写作品变量、对白变量及键盘焦点诊断。最终 3076 项单测（0 失败、1 跳过）、7 组舞台桌面、7 个游戏用例／108 断言、跨作品桌面及游戏验收；两处临时目录清理被系统拒绝。
+1. `docs/handoff-2026-11-03.md` — 较早的进度、待办、约束、验证结果。
+   `docs/game-data-sources-2026-11-24.md` — 最新「数据来源」：任意控件读取游戏数据、通用列表「按数据重复」（台词记录）、页面带事件蓝图／页面变量／界面动画进包，及审查后四处修复；3052全量（0失败、1跳过）、桌面6组、Ren’Py游戏数据与页面逻辑进包验收通过（后者5次中首次偶发超时未定因），15条自行取舍用户已确认。
+   `docs/package-foundation-2026-11-23.md` — 最新「包即工程」：扩展改为普通工程加清单、统一引用索引、全部页面槽位、制作扩展可带页面／蓝图／素材；3014全量（1项既有失败、1跳过）、10组桌面、Ren’Py 6用例／92断言及整套模板界面实盘导出装入通过，本轮临时目录已清理。路线见 `docs/game-kits-and-packages-design-2026-11-23.md#通用化路线`。
+   `docs/ui-components-review-2026-11-18.md` — 11 月 19 日开发版的控件组件装卸、格式兼容和编辑器／游戏验收；后半保留实施前设计。
+   `docs/ai-assistant-ux-2026-11-15.md` — 最新 AI 助手界面精简、配置恢复与双窗保护、完整停止等待、游戏流程／文字预设校验；最终2695全量、48离线桌面、编译与类型检查通过，本轮unit-temp清理拒绝保留。
+   `docs/ai-assistant-review-2026-11-15.md` — 最新 AI 助手停止／会话归属、完整备份与关闭保护、分组兼容及数据过滤；2632全量、31离线桌面、最终编译与类型检查通过，两处临时清理拒绝保留。
+   `docs/player-flow-calls-2026-11-14.md` — 最新玩家图调用／返回显示、共享子剧情浏览、调用身份与原生重玩；49桌面、最终14原生／199断言、55相关通过，本轮unit-temp清理拒绝保留。
+   `docs/code-health-review-2026-11-14.md` — 最新代码审查：无损局部文字、时间轴取消与复制数据、角色过渡作用域、菜单父等待隔离、导入保存互斥及菜单边界；2559全量中1项夹具修正后3相关通过，最终24桌面／19原生122断言通过，本轮unit-temp清理拒绝保留。
+   `docs/timeline-workflow-2026-11-14.md` — 最新时间轴通栏布局、属性去重复、多选与取消、调用实例隔离及等待中读档连续性；2532全量、111相关、11桌面及3原生／37断言通过。本轮unit-temp删除政策拒绝。
+   `docs/png-trailing-import-2026-11-14.md` — 最新尾部附加数据PNG兼容与元数据失败无目标残留；2492全量、4组真实图片隔离桌面通过，原工程／图片哈希不变，两轮unit-temp删除政策拒绝。
+   `docs/game-flow-skip-2026-11-14.md` — 最新未勾选允许跳过时的鼠标／键盘／快进保护；6组桌面、10原生／57断言通过，普通对白和按钮保持可用，清理例外同上。
+   `docs/overall-review-2026-11-13.md` — 最新整体审查八类修复；2482全量、21组桌面、2原生／49断言通过；调用返回连线与字面括号样式两项未改。8目录自清理，另7目录删除被政策拒绝保留。
+   `docs/flow-pan-module-performance-2026-11-13.md` — 最新剧情图中键／滚动条完整矩阵与模块性能；2442全量、13相关补验、120组不同桌面检查完成，字号中位53.55→39.75ms，普通滚动未复现偶发长卡顿；本轮34目录自清理，另60目录删除被政策拒绝保留。
+   `docs/player-flow-fixes-2026-11-13.md` — 最新五项修复：入口身份、重玩标题、完整解锁端点、矩阵拖动及布局性能；2439 全量、66 组桌面、80 图等价、680 无窗口及 15 原生／197 断言通过，本轮40目录清理完成，144份图片／trace／工程证据保留。
+   `docs/player-flow-modes-2026-11-13.md` — 最新玩家剧情图“跟随剧本／自定义”、单图内容及显示分组；2401 全量、55 组最终桌面、7 原生用例／149 断言通过，本轮 unit-temp 清理拒绝保留。
+   `docs/event-graph-left-sidebar-2026-11-12.md` — 最新事件图单左栏：上目录下唯一详情、独立状态与旧布局迁移；2374全量、14相关补验、最终83组桌面通过，三处本轮临时目录清理拒绝保留。
+   `docs/blueprint-property-batch-2026-11-12.md` — 最新节点多项属性、端点拖动和五类素材引用；2371全量、94组桌面、63原生用例／388断言通过，本轮unit-temp清理拒绝保留。
+   `docs/editor-ux-2026-11-12.md` — 最新编辑器体验修复：窄栏数字、参数搜索／键盘焦点、页面与属性一致、素材弹层、剧本序列化；2282全量、四套桌面53组通过，三处临时目录清理拒绝保留。
+   `docs/player-flow-inspector-2026-11-11.md` — 最新玩家剧情图独立属性视图、真实预览、字间距、黑底及浏览部件；2278全量、最终75组桌面、45断言原生通过，两处unit-temp清理拒绝保留。
+   `docs/parameter-generalization-2026-11-11.md` — 最新通用参数集、独立保存／恢复及显式界面控件；2217全量、45组桌面、28原生／160断言通过，本轮unit-temp清理拒绝保留。
+   `docs/ui-distribution-2026-11-11.md` — 最新三按钮等距禁用修复、负间距与原子保护；112相关单测／20组桌面通过，本轮临时目录已清理。
+   `docs/blueprint-node-design-2026-11-11.md` — 最新紧凑蓝图节点、更多参数、左侧配置及实测布局；2186全量、66组桌面通过，9目录／1文件清理拒绝保留。
+   `docs/blueprint-member-authoring-2026-11-11.md` — 最新蓝图成员新建／引用说明／整行拖放及属性左置；2158全量、70组桌面通过，本轮unit-temp有清理拒绝例外。
+   `docs/authoring-fixes-2026-11-11.md` — 最新12项修复及统一验证：2135全量、28组桌面、4原生／71断言通过；本轮unit-temp有清理拒绝例外。
+   `docs/authoring-code-review-2026-11-11.md` — 上述12项的历史只读审查与8组缺陷复现；已修复，历史诊断脚本不用于正确性验收。
+   `docs/actor-transition-labels-2026-11-11.md` — 最新角色过渡实际值显示、来源、零秒与还原，统一编译及桌面验收完成。
+   `docs/actor-slots-continuity-2026-11-10.md` — 最新角色固定编号、双角色本句续接与统一验收；一处本轮清理拒绝例外。
+   `docs/editor-refinements-2026-11-10.md` — 当前轮文字计时、页面路线、性能、共同属性、蓝图成员及画布选择；功能验收完成，性能限制及三处清理拒绝见记录。
+   `docs/game-flow-transitions-2026-11-09.md` — 最新顶层开场到菜单过渡、添加模块、真实菜单性能及最终统一验收与清理。
+   `docs/flow-transitions-2026-11-09.md` — 最新剧情连线过渡、真实出口、短媒体和读档边界、最终统一验收与清理。
+   `docs/ui-components-further-design-2026-11-09.md` — 控件组件化的前期研究；通用预制体与重复列表部件仍属设计建议，已实施范围见 11 月 19 日开发版记录。
+   `docs/ui-marquee-2026-11-09.md` — 最新界面完整框选、先选中再移动、修饰键与取消、滚动及20组桌面验收。
+   `docs/ui-property-control-2026-11-09.md` — 最新属性右键来源、默认／单向／双向、动画读档与统一验收、三处清理例外。
+   `docs/ui-inspector-hierarchy-2026-11-08.md` — 最新通用／功能分层、独立部件编辑、剧情图返回导航与完整验收。
+   `docs/ui-inspector-implementation-2026-11-08.md` — 前轮通用属性面板、集合内部部件、参数可信度修复与验收。
+   `docs/player-flowchart-optimization-2026-11-07.md` — 最新玩家剧情图四组属性、节点编辑、目录导航与完整验收。
+2. `docs/ui-flow-overlays-2026-11-07.md` — 最新菜单真实出口、页面事件层级、覆盖层与验收、清理例外。
+3. `docs/flow-layout-click-sounds.md` — 流程图布局、节点多字体、滑条、点击音效、文字阴影。
+4. `docs/text-presentation.md` — 文字演出与台词合并后的编辑面板。
+5. `README.md` — 项目全貌、构建与历史。
+
+## 环境
+
+- 开发目录：`E:\Project\Visual Novel Studio\editor`（Git 仓库，分支 `main`）。
+- 依赖已安装；Ren'Py SDK 已备在 `resources/runtime`。
+- 命令（PowerShell）：
+
+```powershell
+Set-Location 'E:\Project\Visual Novel Studio\editor'
+corepack pnpm typecheck
+corepack pnpm test
+corepack pnpm build
+corepack pnpm exec tsx scripts/verify-flow-layout-runtime.ts
+```
+
+- Git Bash 下若提示找不到 node，先 `export PATH="/c/Program Files/nodejs:$PATH"`，再使用同样的 `corepack pnpm ...`。
+- 修改 `src/renderer` 后，Electron 验收与 Ren'Py 游戏验收前必须先 `corepack pnpm build`（约 16 秒）。
+- 验收脚本使用隔离的工程、Electron profile 和 Ren'Py 存档，报告与截图写入 `artifacts/`。
+
+## 硬约束（用户明确要求，仍然有效）
+
+- 不打包、不发布、不上传；未得到明确要求不提交 Git。
+- 只改源码、文档和待执行用例；全部实现后再统一编译、验证、验收。
+- 每次对话结束清理本次产生的临时产物，保留报告和截图。
+- 真实工程 `E:\Project\Visual Novel Studio\我的视觉小说1` 只读，不要修改。
+- 不调用外部付费 AI 接口；不运行 `scripts/verify-ai-live-editor.ts`。
+- 不杀其他 node.exe 进程；不删用户 APPDATA 数据。
+- 不执行 `git reset --hard`、`git clean`、`git checkout --`：工作区有数百个历史未提交改动。
+- 删除文件只对明确的绝对路径操作，不要用变量拼接后执行 `rm`。
+- 用户已于 2026-11-08 明确授权：包括当前任务，今后需求均可按需要自主使用子代理进行研究、实现和交叉审查，以完成质量为先；主代理负责整合复核，无须每次再次询问是否可以分工。
+- 用户于 2026-11-10 补充：简单子任务优先使用 6.1 Sol；复杂实现和交叉审查按需要选择模型。
+- 用户于 2026-11-27 补充：本轮子代理可用 6.2 Astra、6.2 Sol、6.0 Astra；思考等级用 xhigh 或 max，复杂交叉审查优先 max。6.0 Astra 最多 3 个并发；不要为调整模型或等级反复重启正在执行的任务。
+
+## 用户的设计要求
+
+- 简洁、通用、直观、易懂、可扩展；时间轴像剪映，蓝图像 UE5。
+- 数值字段只拦截会导致错误的值；不要用“较大 / 很大”这类选项，直接填数字。
+- 文字速度由“文字演出时长”控制，不用“较快 / 较慢”。
+
+## 当前待办
+
+2026-11-26 本批新增需求已完成，详见顶部最新交付和 `artifacts/editor-plugins-scale-2026-11-26/final-audit.json`。后面的历史待办均按对应日期解释；编辑器宿主插件首版和本机百章／兼容矩阵不再是待实施项。超出已验收的素材规模／设备与旧桌面窗口首帧仍是边界，不擅自开启在线功能或通用数据表。
+
+2026-11-26 后续「全 UI 空对象＋组件」与「剧本流程编辑」均已在源码开发版完成统一检查和各自桌面／原生验收，详见上方两份最新记录。最终 build-02 的 JS `index-BFbygAZY.js`／CSS `index-CVhYFy6t.css`，897 项指纹复核一致。合计本批桌面 23 组、原生 4 用例／36 断言；不与前轮结果累加。在线相关仍后做，未发布或更新安装版。下方接手分工为历史记录，当前已交付；保留全部清理禁令。
+
+2026-11-26 用户确认在线相关后做，其他按已讨论范围推进。本轮「本地通用化与运行时扩展」已在源码开发版完成统一验收，详见 `docs/local-generalization-2026-11-26.md`：交互选项重复列表、直接显示绑定和格式化、组件描述与装卸入口、鼠标焦点和解除关联遗留修复，以及首版 Windows 游戏高级代码扩展。最终 build-05、3473 全量（3472 通过、0 失败、1 跳过）、桌面 24 组、真实游戏 27 用例／237 断言通过，证据入口 `artifacts/local-generalization-2026-11-26/final-audit.json`。暂不新增跨句临时变量，独立 UI 沿用现有保留范围。此前四项交付无需重做，历史清理禁令仍有效。
+
+本轮最终指纹核对后，已释放源码、共享构建及 GUI 使用权给会话 `01a2144b-a72a-77f1-9ab5-ccd73b6822e4`，处理用户新授权的「剧本流程编辑」（章节进入、段落卡文本、目录与预览、连线目标和转场）；会话 `01a2144e-a6b9-7181-ad69-c989cb03ab07` 负责新授权的「全 UI 空对象＋组件」。两会话协调共享类型，新需求另行验证，本轮证据仅证明已存指纹的源码状态。本轮没有打包、发布、提交或更新安装版，真实作品未读未改。
+
+**本轮 `artifacts/local-generalization-2026-11-26/unit-temp/lists-unit-01` 的递归删除被自动审批以 `blocked by policy` 拒绝，未执行；禁止进入、枚举、检查存在性、重试、换工具或删除其上级目录绕过。** 记录为 `artifacts/local-generalization-2026-11-26/validation/cleanup-lists-unit-01.json`。后续全量测试使用独立的 `unit-final-temp`。
+
+**本轮 `artifacts/local-generalization-2026-11-26/display-fix-temp` 的清理也被自动审批以 `blocked by policy` 拒绝，未执行；同样禁止探测、重试、换工具或删除其上级目录绕过。** 此目录由显示绑定代理创建，用于 39 项显示相关测试。
+
+**本轮首批测试临时目录的整条清理命令也被自动审批以 `blocked by policy` 拒绝，未执行。** 涉及 `artifacts/local-generalization-2026-11-26/unit-temp/library-location-unit`、`unit-temp/node-compile-cache`、`unit-temp/runtime-extensions`、`unit-temp/tsx-LiuXiangdong`（后三项同在本轮根下）。禁止进入、枚举、检查存在性、重试、换工具或删除上级目录绕过；精确绝对路径见 `validation/cleanup-unit-first.json`。不要再枚举本轮 `unit-temp`。
+
+**本轮最终 `artifacts/local-generalization-2026-11-26/unit-final-temp` 清理也被自动审批以 `blocked by policy` 拒绝，命令未执行。** 删除前已核对精确路径和无重解析点，但拒绝后禁止进入、枚举、检查存在性、重试、换工具或删除上级目录绕过；记录为 `validation/cleanup-unit-final.json`。后续任务不得沿用此临时根。
+
+2026-11-25 用户「把后续任务都完成」对应的四项扩展通用化工作已在源码开发版完成并通过统一验收。独立扩展窗口可挂载已保存的开发工程，检查修改后预览并采用固定快照，随时预览切回发行版本。界面「预制体库…」支持从选中树创建、独立实例、变量绑定、公开字段、局部覆盖、写回来源、更新与引用删除保护。蓝图库「新建文本行为」提供受限TypeScript源码检查与错误行列，普通蓝图和控件事件均可调用；双端执行预算与事务保持一致。新建项目提供「行旅入门 · 山口的两封信」与「松风手札 · 一日入门」，扩展列表有对应完整界面与玩法包；新增套件不需要引擎游戏名分支。
+
+最终 build-05（含类型检查）、typecheck-final-07、unit-final-03共3384项（3383通过、0失败、1跳过）通过；跳过为Windows符号链接能力。桌面10组／12图、组合原生3用例／110断言与8项像素、样品原生5用例／76断言通过，实际文字、回退、读档、纸色／墨蓝同档和设置恢复均有证据。JS `index-B0E_xkLV.js`／CSS `index-D-tf6fsn.css`；854份产品源码与5项构建文件已复核哈希不变，两模板与桌面验收来源一致。全部自有Electron／Ren’Py最终进程以0退出；14个scratch和933文件约52MB的本轮unit-temp已清，报告截图日志保留，本轮没有新增清理拒绝。证据入口为 `docs/package-generalization-2026-11-25.md` 与 `artifacts/package-generalization-2026-11-25/final-audit.json`。未提交、打包发布或更新安装版，真实作品未读未改。
+
+11 月 25 日交付边界：开发包不自动监听覆盖；预制体数组按整字段比较；文本行为为同步受限语法，不能执行任意宿主脚本或直接挂载到重复列表行。11 月 26 日已另行实现交互选项列表和 Windows 游戏高级代码扩展，并补修鼠标移出后的焦点；以顶部本轮记录为准。在线市场、编辑器宿主插件和通用数据表仍为后续设计；对白页面变量继续沿用逐句实例规则。
+
+**以下保留此前各轮验收与清理禁令；其中「尚未挂载／预制体／脚本」是历史状态，不代表当前缺失。所有历史被拒路径继续禁止探测或重试。**
+
+2026-11-25 本轮独立扩展窗口与开发副本已在源码开发版完成。底部「扩展」打开可移动缩放的非模态窗口，重复打开复用，同次运行记住位置尺寸；主编辑器可同时编辑，草稿／当前作品同步。「保存作品并刷新」合并保存界面草稿；修改使旧安装／制作预览失效，切作品重建表单。跨窗操作回主编辑器核对会话与版本，提交时短暂锁输入并保留撤销历史；原生选择器归子窗，忙碌或制作未结束时保护主子窗关闭。详情「创建开发副本…」从指定发行版本复制完整普通工程与独立本地媒体，保留来源及实体编号、新作品身份，不切当前作品。仍需手动制作新版本，没有开发包挂载、热更新或预制体实例。
+
+最终 JS `index-B2QsW75n.js`／CSS `index-DY26acYQ.css`，build-04 和最终类型检查通过；3327全量中3326通过、0失败、1跳过。独立窗口8组／22图、开发副本8组／11图、Ren’Py 1用例／9断言及像素哈希检查通过。837份产品源码均早于构建且未改；最终四个Electron进程真实主窗关闭、退出码0。较早一次夹具destroy收尾的0xC000041D未定因，记录保留，不宣称修复产品崩溃。7个专项scratch已清，报告截图日志保留，真实作品未读未改、未提交、未打包发布、安装版未更新。详见 `docs/extension-development-2026-11-25.md` 与本轮 `final-audit.json`。
+
+**自动审批以 `blocked by policy` 分别拒绝本轮 `artifacts/extension-development-2026-11-25/unit-temp` 与 `artifacts/extension-development-2026-11-25/window/run-5JpOJF/scratch` 的删除命令，均未执行；不得进入、枚举、检查存在性、重试或换工具绕过。** 例外在本轮 `cleanup-exceptions.json`，所有历史清理禁令继续有效。
+
+2026-11-25 本轮「包库设置…」已在源码开发版完成。选择父文件夹后预览新建 `vns-packages`，确认后校验复制全部缓存版本，保存实际用户目录的 `extension-library.json` 再切换解析器；重启仍有效。旧库保留，作品JSON不变，随附包不迁移。拒绝已有／嵌套／链接目标；坏配置和失联自定义目录不回默认、不重建空库。迁移与导入共享跨窗口锁，旧预览和外部配置变化拒绝提交；正常退出等待写队列。尚未加入开发包挂载、现成库合并、预制体或脚本。
+
+本轮最终 JS `index-DfP55wu6.js`／CSS `index-CDJEUpBB.css`，build-01 和最终类型检查通过；3291全量中3290通过、0失败、1跳过，定向62项中61通过、1跳过。桌面8组／11图、真实Ren’Py 1用例／12断言及像素哈希检查通过。830份产品源码均早于构建；其后仅修夹具和文档。三个专项scratch已清，报告截图日志保留，真实作品未读未改、未提交、未打包发布、安装版未更新。详见 `docs/extension-library-location-2026-11-25.md`。
+
+**自动审批以 `blocked by policy` 拒绝本轮 `artifacts/extension-library-location-2026-11-25/unit-temp` 的整条删除命令，未执行；不得进入、枚举、检查存在性、重试或换工具绕过。** 例外在同级 `cleanup-exceptions.json`，所有历史清理禁令继续有效。
+
+2026-11-25 用户新增的独立扩展目录与移动／修改提醒已在源码开发版完成。新包位于工程外的 `userData/extensions/<sha256(id@version)>/`，作品保留逻辑路径；普通保存共享，另存与模板创建携带当前及安装基准素材，旧工程本地副本优先。实际使用共享文件时升工程格式10，清单仍2。资源管理器分「项目资源」「扩展包」，主动归档和旧目录保留。首次内容修改与归档位置变化分别确认；取消透传到蓝图、时间轴与页面草稿，不改变历史或显示成功。共享原文件不被作品编辑改写；打开目录前提醒，外部修改在返回焦点、详情检查、读取和生成时检测。损坏清单按版本隔离，健康包继续可用。
+
+上一轮最终 JS `index-Bl-JlbJ3.js`／CSS `index-CoY-yihJ.css`，build-04 和最终类型检查通过；3255全量中3254通过、0失败、1跳过，10组桌面／11截图与2个真实游戏／18断言通过。826份产品源码均早于当时构建；全量单测后仅修 renderer取消链与验收脚本，底层及单测未变。六次桌面、三次游戏的九个scratch均清理，报告截图日志保留；未提交、打包发布，安装版未更新，真实作品未读未改。详情见 `docs/extension-storage-2026-11-25.md`。包库位置设置现已在本轮补齐；开发包路径、依赖携带清单、预制体与行为脚本仍未实现，不能描述成完整Unity包／Prefab机制。
+
+**自动审批以 `blocked by policy` 拒绝本轮 `artifacts/extension-storage-2026-11-25/unit-temp` 的整条删除命令，未执行；不得进入、枚举、检查存在性、重试或换工具绕过。** 例外记录在该目录同级 `cleanup-exceptions.json`。下面的历史清理禁令继续有效。
+
+2026-11-25 已完成可随界面方案摆放的主舞台（「界面 → 对话 → 页面设置 → 演出区域」）和扩展与作品变量的读写绑定。默认仍只有一份剧情与演出，不重放语音或分支；采用的是整张对话页，旧作品未配置仍全屏。绑定覆盖六类同类型变量和跨周目变量，游戏数据不可写。最终开发版通过统一验收，未打包、未改真实作品。对白页面变量逐句重建、鼠标快速移出后确认键偶尔仍在按钮上已查明，未改变行为。
+
+页面设置「页面数据与操作」及系统页面输入／结果随包交付已完成；证据及边界见 `docs/page-contracts-2026-11-25.md`。来源作品基础主题的标题音乐、对白继续图标已支持逐项分享，见 `docs/extension-theme-2026-11-25.md`。对白框高度、不透明度与流程图节点外观也已完成独立分享，扩展改为整页卡片与点击详情；见 `docs/extension-catalog-and-appearance-2026-11-25.md`。C《哀鸿》迁出与中性默认包、E2 再次分享来源继承均已完成；后续是第二种游戏套件，以及以实际小样驱动预制体和行为脚本，不重复迁出或来源实现。
+
+此前 E2 最终 JS `index-S_su3bOM.js`／CSS `index-CP5EnM5R.css`，build-02 和最终类型检查通过；3215全量中3214通过、0失败、1跳过，9组桌面／10截图与3个真实游戏／33断言通过。来源统一在普通工程 `extensions` 中保存，新增 `sources`、`credits.pages`／`themes` 需要格式9，清单仍2；新包工程也保留本次作者。旧版本地修改保留旧来源，接受新版才换来源；采用前副本和删除方案的恢复来源有回归。随附中性包升至1.0.1，其他旧示例包未重新生成。该轮核对819份产品源码，均未晚于当时构建。详见 `docs/extension-provenance-2026-11-25.md` 及该轮 `final-audit.json`。
+
+**自动审批以 `blocked by policy` 拒绝本轮 `artifacts/extension-provenance-2026-11-25/unit-temp` 的整条删除命令，未执行；不得进入、枚举、检查存在性、重试或换工具绕过。** 例外记录在该目录同级 `cleanup-exceptions.json`；三次桌面和一次游戏的scratch已由脚本清理，报告截图保留。安装版未更新，未提交、打包发布，真实作品未读未改。
+
+此前模板迁出 JS `index-BmgH18zx.js`／CSS `index-BlBu4S62.css`，当时 build-01 和最终类型检查通过。源码仓库历史模板保留，因此开发版默认资源目录仍可发现；发行筛选已排除，未实际制作安装包。空内容根验收通过，旧作品不自动变包，不改已有编号和本机修改。四个清理拒绝路径：`artifacts/template-migration-2026-11-25/aihong/run-l8BbEV/extensions`、`artifacts/aihong-extensions-unit`、`artifacts/template-migration-2026-11-25/unit-temp`、`artifacts/template-migration-2026-11-25/aihong/run-eQT1zc/extensions`。**自动审批三次以 `blocked by policy` 拒绝整条命令；不得进入、枚举、检查存在性、重试或换工具绕过。** 例外记录在 `artifacts/template-migration-2026-11-25/cleanup-exceptions.json`；其余专项临时目录均自清。
+
+此前外观轮最终 JS `index-raxi4JYp.js`／CSS `index-BlBu4S62.css`，36组桌面使用同构建。**精确删除 `artifacts/extension-catalog-and-appearance-2026-11-25/unit-temp` 被自动审批 `blocked by policy` 拒绝，整条命令未执行；不得进入、枚举、检查存在性、重试或换工具绕过。** 例外记录在该目录同级 `cleanup-exceptions.json`；其它9次专项的隔离目录均由脚本清理，报告截图保留。
+
+待集中确认：是否另设可选的跨句页面变量；鼠标移出如何归还焦点而不影响键盘导航。扩展再次分享已按用户允许的方向自动保留来源署名和许可，不再列为待确认。主舞台和变量绑定的历史证据与清理例外见 `docs/stage-and-binding-2026-11-25.md`。
+
+### 上一轮历史记录（以本轮交接为准）
+
+2026-11-24 用户说「先做数据来源」，并交代「不在电脑旁，持续优化、先自行决策、有问题最后统一交给我」。本轮已完成三件事并统一验收：任意控件读取游戏数据（参数带 `source`，运行时 `vn_game_data`）；通用列表「按数据重复」（`component.repeat`，目前只有台词记录）；页面的事件蓝图、页面变量、界面动画随页面进包（记录里 `installed.gameData`）。独立审查发现的四处问题已修并有单测：解除关联另存的方案改挂到不多带页面事件、不撞控件标识的上级（`variationParent`）；扩展在读的参数不能删除，记录指向已不存在的参数时工程检查会报；更新时保留的页面继续保有它读取的游戏数据。详见 `docs/game-data-sources-2026-11-24.md`。
+
+最终类型检查、build-02（JS `index-DDTS-LPK.js`／CSS `index-B5yoIE0_.css`）通过；全量 3052 项 3051 通过、0 失败、1 跳过。桌面 `verify-game-data-editor` 6/6；Ren’Py `verify-game-data-runtime` 通过；`verify-page-logic-package-runtime` 连跑 5 次，**第 1 次在点过按钮后「继续」40 秒不前进而超时，后 4 次通过，原因未确认，不要当作已解决**；8 项回归脚本通过。审查修复只有单测，删除对话框的拦截提示未做桌面验收。产品代码在 build-02 之后未改。未提交／打包／发布，真实作品未读未改，安装版未更新。
+
+**用户 2026-11-25 已确认**：上述文档 15 条自行取舍全部确认；「演出区域」排进下一步（先出方案给用户看）；页面变量读回 0 先查原因再定；`artifacts/package-foundation-2026-11-23/v1-backup/` 保留。第一步遗留的取舍用户也已答复：**参数绑定的只读／类型／不跨周目限制要去掉，来自别的扩展的内容允许再打包**（均未实现，见交接文档任务 E）；其余三条按接受处理。本轮曾误执行 `magpie claude opus|sonnet|haiku|fable`（它们是设置命令），临时改了用户的 Claude Code 默认模型，已用 `magpie claude model default` 恢复并核对；不要再执行带档位名或带值的 magpie 命令。Agent 工具选不到 6.1 Sol，需用户自己设置子代理模型。
+
+下一步仍是路线第 2 步「拆出哀鸿并做中性默认包」，还缺：主题级内容（继续指示、菜单音乐、对白度量）、流程图节点外观预设、页面输入输出、「演出区域」数据来源。未查明的还有：对话页的页面变量再推进两句后读回 0。
+
+以下为上一轮「包即工程」记录。
+
+2026-11-24 通用化第一步「包即工程」已完成并统一验收。用户目标：编辑器主要用于文字类游戏二创，需要适配《哀鸿》《饿殍》乃至《活侠传》式的各种界面，要通用、方便、可扩展，并把哀鸿界面从编辑器里拆出去；用户说「直接开始第一步」并表示需要决策时可以咨询。扩展现在是一份普通工程加清单 `extension.vns.json`（formatVersion 2），内容用编辑器自己的格式；所有非历史系统页面都可提供、单独采用和恢复；「制作扩展…」可多选页面和蓝图，素材和被调用的蓝图按引用自动带上，只读参数登记为由作品提供。地基是统一引用索引（`reference-shapes.ts`、`project-references.ts`、`blueprint-node-references.ts`），测试把它和工程数据格式逐字段对照：**以后给工程数据新增任何存编号的字段，都要在描述表里登记，否则 `tests/project-references.test.ts` 失败。** 两个内置示例已由 `scripts/create-bundled-extensions.ts` 生成为 2.0.0；作品里第一版格式的记录在打开时自动升级。详见 `docs/package-foundation-2026-11-23.md`、使用说明 `docs/project-extensions.md`。
+
+最终类型检查与 build03 通过（JS `index-D97MW3Is.js`／CSS `index-B5yoIE0_.css`）；全量 3014 项中 3012 通过、1 失败、1 跳过，失败为既有的 `tests/blueprint-parameter-reference-fields.test.ts:206`（上一轮已存在，未处理），跳过为本机不能建符号链接。Electron 桌面 10/10 组；Ren’Py 示例作品原生／行旅／更新到 2.0.0 后共 6 用例 92 断言；`scripts/verify-template-package-runtime.ts` 把内置模板 12 个自定义页面和 8 张演出蓝图导出成一个真实扩展（187 项素材、184 个文件、约 144 MB），装进空白作品、逐页采用、在 Ren’Py 启动并原样退回，5/5 步通过。后者只在游戏里看了标题页和对话页各一帧，其余页面只核对了数据。验收修复了一处：未选参数时预览显示程序内部校验报告。产品代码在 build03 之后未改。
+
+本轮自有临时目录 `artifacts/package-foundation-2026-11-23/scratch` 与 `unit-temp` 已删除并核对不存在，各验收脚本的隔离目录自清理无错误，本轮没有清理拒绝；历史拒绝目录未碰。报告、截图、日志保留在 `artifacts/package-foundation-2026-11-23/`，其中 `aihong-package/` 是脚本定稿前的两次演练（第一次的失败来自演练脚本自己的比较写错），以 `template-package/` 为准。同目录 `v1-backup/` 是第一版扩展源码／测试／脚本／文档的副本（当时未提交 Git），**是否删除待用户决定，不要自行清理**。真实作品未读未改，未提交／打包／发布，安装版未更新。
+
+下一步是路线第 2 步「拆出哀鸿并做中性默认包」。动手前要先补：页面的事件蓝图、页面输入输出、页面变量和界面动画随页面一起带走；「主题」作为可提供的内容（继续指示、菜单音乐、对白度量、流程图节点外观预设）。**以下取舍由本轮自行决定，已向用户说明，用户尚未逐条确认**：第一版格式的扩展文件夹不再读取（只升级作品里的记录）；参数绑定只读、不跨周目、限数值／开关／文字；分辨率不同只提示不换算像素值；来自别的扩展的内容不能再打包；页面仍是复制进作品而不是「引用加覆盖」。用户另提出把游戏数据拆成「发言人、台词、台词记录、演出区域」等可供界面读取的数据来源并自定义显示逻辑；已答复方向一致、建议并入第 2 步的「引擎声明数据来源」；用户随后说「先做数据来源」，已在上文那一轮完成。
+
+下方为前轮记录，不重复计入本轮结果或清理范围。
+
+2026-11-15 用户明确授权“发布到GitHub”，已发布正式 **v0.8.1**：https://github.com/2196328649/visual-novel-studio/releases/tag/v0.8.1 。`main`与版本标签对应提交`4de15a82b90a979f0d6f32c0a15d3bf735ab270f`，远端核对通过。发布三附件：`Visual.Novel.Studio.Setup.0.8.1.exe`、`Visual-Novel-Studio-0.8.1-portable-win-x64.zip`、`SHA256SUMS-0.8.1.txt`，GitHub实际digest和本机最终文件一致；安装附件空格由GitHub规范为点号，校验清单及Release说明已同步实际名字。开发启动脚本保留本机并从Git跟踪移除，AGENTS、handoff、data、artifacts及SDK缓存均不发布。此条授权仅本次发布，后续仍按用户任务范围执行。
+
+发布验收发现并修复`text-references.ts`无冒号带空格蓝图调用重复引用，使应用改稿后名字重复。与既有执行解析一致禁止该种调用再次空格拆分，4项新增回归覆盖隐藏编号、偏移、刷新幂等、别名、真实参数和apply/save/reload。最终2699/2699全量、89相关、类型检查、package03通过；package-static05逐文件/ASAR/19用户文档核对、installer-smoke05与portable-smoke02各6项真实发行程序验收通过，包括内置模板、改稿应用保存、完整退出重开、真实Ren’Py首帧与停止。产品此后未变，只有验收脚本修正“试玩”按钮定位；所有本轮自有Electron进程正常退出。便携初次深目录试玩触发Ren’Py Windows目录259字符限制，同ZIP短目录完整重验通过；此限制已在Release说明披露，尚未改试玩长路径实现。最终ASAR`93dfc645ca5665060421a55ff0c719d63e885a6cfcb1726563155a88bca110b5`。
+
+本轮证据为`artifacts/github-release-0.8.1-2026-11-15/final-acceptance.json`、`publish-verification.json`及各精确report/evidence，正式产物保留在release。**两批精确PowerShell清理被自动审批以`blocked by policy`拒绝，命令均未执行；涉及本轮12个smoke工程/profile目标及23个解包、工具、stage、unit临时目标，精确清单在`artifacts/github-release-0.8.1-2026-11-15/cleanup-exceptions.json`。拒绝后不得进入、枚举、探测存在性、重试或换工具/代理绕过；同样不得递归扫描整个artifacts。** 报告、截图和合成工程快照已另存，历史拒绝目标未碰；真实作品/AI配置未读未改，未调用外部付费服务。安装验收执行解包程序，未覆盖用户现有安装；此轮没有重复全部剧情路线及Android导出。
+
+2026-11-15 用户“进行优化，ui顺便也看看能不能弄得简洁一些”已完成。默认连接设置仅地址／密钥／模型，单输入模型选择，更多设置折叠；可收起会话列表，会话／消息／附件操作集中，参考范围一行，用量与已完成核对折叠，未完成事项与警告常显。停止等待后台完整收尾后才可继续；设置返回／窗口关闭共用等待，配置保存失败阻止正在等待的关闭，关闭空闲助手不取消主窗请求。坏配置可重新读取或字节完整备份后重置，无法解密密钥保留地址模型；双窗干净同步／未保存输入保护。`gameFlow`／`textPresets`接入通用AI读改／方案及引用校验，内置预设只读；范围保护改为语义比较，消除对象字段顺序误拒绝，真实越界仍拒绝。详见`docs/ai-assistant-ux-2026-11-15.md`。
+
+最终build03含typecheck通过，unit02全量2695／2695、最终离线Electron32＋16共48组与末尾独立typecheck通过，均对应最终产品；首次全量2694中2失败揭示上述字段顺序问题，修正并新增保护用例后已重新跑全量。1755源／测试／脚本／配置和10构建指纹核对，产品与build03一致，之后仅专项脚本夹具修正；JS `index-BLfCMeGz.js`／CSS `index-CaOAG0aY.css`。750／420实际宽度无横向溢出，关键压缩实图已看。证据在`artifacts/ai-assistant-ux-2026-11-15`。
+
+6次桌面自清理26目录并核对，12个自有Electron进程正常退出。**精确PowerShell删除本轮`artifacts/ai-assistant-ux-2026-11-15/unit-temp`被自动审批以`blocked by policy`拒绝，命令未执行；拒绝前838文件／58子目录／87,019,385字节。拒绝后不得进入、枚举、探测存在性、重试或换工具／代理绕过。** 见本轮`validation-main/cleanup-exceptions.json`。报告／截图／trace／合成工程和备份证据保留，历史拒绝目录未碰。真实作品与真实AI配置未读／未改，未调用外部付费服务；未提交／打包／发布，安装版未更新，重开源码版使用。
+
+模型为localhost模拟，不推断真实模型质量或所有服务商兼容性；游戏流程与预设新能力覆盖内存真实工具循环，未单列桌面生成矩阵；未穷举各类保存／重置关闭、崩溃或强退，游戏运行时未改、未跑Ren’Py。前轮坏配置读取缓存、gameFlow/textPresets未开放、停止立即重发忙碌三项边界已由本轮解决。下方保留前轮记录，不重复计入本轮结果或清理范围。
+
+2026-11-15 用户“检查一下ai助手功能”已完成本轮检查与修复。停止后不再启动迟到请求；异步回复与命令结果归属原会话，切工程保留部分回复和草稿；新增完整备份后新建会话的恢复入口。助手与主窗口关闭握手、工程最终快照校验、关闭期间阻止编辑、保存／导入忙碌拒绝关闭、取消后接回迟到素材扫描均接通。工具批量任务先验证后写入，空回复明确报错；剧情分组接入方案应用与过期检查，本机路径按真实字段位置过滤。详见`docs/ai-assistant-review-2026-11-15.md`。
+
+最终build05含typecheck、2632／2632全量单测、最终31／31离线Electron桌面与末尾独立typecheck通过。全量单测先于最后两处App关闭补修，补修由最终桌面覆盖，未重复全量。1743源／测试／脚本／配置核对，产品与build05一致，之后仅验收脚本修正关闭后点击完成判定；JS `index-C5hI2cRl.js`／CSS `index-BQZTS4Q-.css`。模型全部为本地模拟，不推断真实模型理解质量或所有服务商兼容性。报告、截图与证据在`artifacts/ai-assistant-review-2026-11-15`。
+
+7次桌面自清理35目录，15个验收Electron进程正常退出。**本轮`artifacts/ai-assistant-review-2026-11-15/unit-temp`与空的`backup-unit`两次精确PowerShell删除均被自动审批`blocked by policy`拒绝，命令未执行。unit-temp审批前68文件／31子目录／39,747,925字节；拒绝后不得进入、枚举、检查存在性、重试或换工具／代理绕过。** 见本轮`validation-main/cleanup-exceptions.json`。历史拒绝目录未碰。真实作品与真实AI配置未读／未改，未提交／打包／发布，安装版未更新；重开源码版编辑器后使用。
+
+保留的AI边界：坏配置文件的恢复入口仍待设计，当前进程缓存读取失败；`gameFlow`／`textPresets`未开放为通用AI编辑字段；停止后立即重发可能因后台尚未释放而明确提示忙碌，用户消息保留。关闭30秒超时仅静态复核，未实测崩溃／强制退出或全部服务商，本轮未改运行时、未跑Ren’Py。
+
+下方为前轮记录，不重复计入本轮结果或清理范围。
+
+2026-11-14 用户“那就优化”的玩家剧情图调用／返回设计已实现并完成统一验收。外层显示`A →〔子剧情X〕→ B`，真正选择才分叉；双击／Enter进入、逐层返回。两处调用各有身份和后续，共享正文及内部布局；嵌套／递归有限浏览，不能返回的子剧情不虚构后续。跟随剧本／自定义、分支／目录、原显示组与默认内置页面统一接入。当前按真实调用链定位，调用解锁独立、正文已读共用、进度去重；内部重玩建立原生完整调用帧，真实存读档和跨内层return回滚正确。详见`docs/player-flow-calls-2026-11-14.md`。
+
+最终build03含typecheck通过；全量2603项首轮2602通过、1项新增测试误把无序nodeIds当剧情顺序，修为集合断言后17/17相关通过，产品未因此改变且未重跑全量。最后箭头修复后55/55相关通过。桌面新专项22＋旧双模式27共49组，对应与最终相同的renderer；最终原生新专项9/112、真实默认页面2/34、无调用回归3/53，共14用例／199断言通过。实图发现字形箭头缺字，最终改原生折线；9个22×22像素样本及三张整页图通过。1737源／测试／脚本／配置与10构建指纹核对，JS `index-DjBSHb4G.js`／CSS `index-BQZTS4Q-.css`。完整证据在`artifacts/player-flow-calls-2026-11-14`。
+
+11次专项自清理36目录，另2目标原本不存在，38记录已核对不存在，自有进程0。**精确PowerShell删除本轮`artifacts/player-flow-calls-2026-11-14/unit-temp`被自动审批`blocked by policy`拒绝，命令未执行；24文件／28子目录／34,856,341字节保留。拒绝后不得进入、枚举、检查存在性、重试或换工具／代理绕过。** 见本轮`validation-main/cleanup-exceptions.json`。报告及截图／trace／生成源码／夹具／基线保留，历史拒绝目录未碰。真实作品未读／未改，未提交／打包／发布，安装版未更新；重开源码版并重新生成试玩查看。
+
+本次只覆盖合成工程及本次存档，递归只验有限浏览，回滚跨一次内层返回；不承诺任意旧档／无限递归执行／全部媒体状态。前轮时间轴播放头分割、区间循环、缓动编辑、组合多选整体拖动、真实大工程采样及混合打组外连线自动提升仍属后续工作。下方“调用返回未改”为历史状态，已被本条取代。
+
+下方为前轮记录，不重复计入本轮结果或清理范围。
+
+2026-11-14 最新“看看还有没有什么bug和屎山代码”审查与修复已完成。修复字面`〖〗`局部样式及特殊文字/字体名无损保存、模块/文本/修订共享写回、错误草稿保护；时间轴精确关键帧、复制焦点、手势取消、异步视频读取归属；复制内部连线及打组遮挡/向外数据线保护；内联角色过渡及回调/取消作用域；原生菜单隔离父等待与有限视觉/替换渐变、菜单保存读档；导入与保存共用同步操作锁。桌面追加发现右键菜单按固定高度定位而溢出窗口，根/组合/添加菜单已共用实测尺寸及内部滚动。详见`docs/code-health-review-2026-11-14.md`。
+
+统一typecheck02及build01/02通过。unit01全量2559项中2558通过、1项因新增夹具重复表情标识失败，修夹具后3/3相关补验通过，产品未为此改变；没有重跑全量。最终累计24桌面组、19原生用例/122顶层断言通过：时间轴9及文字6桌面使用build02，会话9使用build01；原生代码在菜单界面补修后未变。最终JS `index-DjQ9UCpg.js`、CSS `index-In29MOHd.css`，1725源/测试/脚本/配置及10构建指纹核对一致。菜单驻留6.265s父进度与视觉增量0，两次加载恢复采样差0且不累计；移动色块实图误差0.004/0.129px。报告及所有失败诊断保留在`artifacts/code-health-review-2026-11-14`。
+
+12次专项自清理40个临时目录、4目标原本不存在，44记录已核对不存在，验收进程0。**精确PowerShell删除本轮`artifacts/code-health-review-2026-11-14/unit-temp`被自动审批`blocked by policy`拒绝，整条命令未执行；804文件/30子目录/51,672,038字节保留。拒绝后不得进入、枚举、检查存在性、重试或换工具/代理绕过。** 清理例外见本轮`validation-main/cleanup-exceptions.json`。真实作品未读/未改，未提交/打包/发布，安装版未更新；重开源码版、重新生成试玩查看。
+
+尚未改玩家剧情图调用返回关系显示（实际执行正确，需先定共享/递归显示规则）；混合打组向外输出自动提升未实现，先拒绝以保护数据。不外推无活动等待的普通对白菜单姿态、媒体/所有文字内部时钟或任意旧档。时间轴取消专项主动覆盖Esc/真实失焦/丢失捕获/撤销/异pointerId，不宣称所有pointercancel/根pan/scrub/轨道重排完整矩阵。前轮偶发取消根因仍未确认；播放头分割/区间循环/菱形缓动编辑/组合多选整体拖动/真实大工程采样仍属后续体验工作。
+
+下方为前轮记录，不重复计入本轮结果或清理范围。
+
+2026-11-14 时间轴复杂与操作不便一轮优化已完成。默认上方素材／预览／属性、下方通栏时间轴；基础样式归位、音频去重复、开始／时长同行、轨道折叠、字体字号同行。根多选整体移动／复制／删除、组合多选复制／删除、键盘精调、取消手势、静止入点视频封面完成。修复复制未接执行链、嵌套参数身份、默认字体残留、重叠调用共用视觉／音轨；播放／调试仍指回作者对象。逐片段采样限定依赖图，合成24无关库图完整预演中位1470.07→81.18ms，非真实作品GUI性能。
+
+原生追加发现等待中读档约0.75秒视觉回跳。最终等待／视觉保存用同次事件时刻，读档按owner/depth/wait身份恢复一次补偿，普通绘制／回滚契约保留。最终build07（含类型检查）、此前2532／2532全量及最后111／111相关补验通过；同renderer桌面11组、最终运行时原生3用例／37顶层断言通过。两次真实点击读档视觉差各−1.509ms、音频位置差0，最大继续播放音画差42.127ms；三张动态截图中心距离预期不足1像素。开场转菜单、普通回滚及过渡存读档回归通过。1717源／测试／脚本／配置、10件构建指纹核对，JS `index-C9e2DAmq.js`／CSS `index-D5_JZBft.css`。详见本轮文档及`artifacts/timeline-workflow-2026-11-14/report.json`。
+
+本轮42个临时工程／profile／游戏／存档目录自清理并核对，任务进程0；报告、成功及失败截图、trace、源码和素材证据保留。**精确删除 `artifacts/timeline-workflow-2026-11-14/unit-temp` 被自动审批 `blocked by policy` 拒绝，整条命令未执行；拒绝后不得进入、枚举、检查存在性、重试或换工具／代理绕过。** 审批前890文件／166子目录／223470320字节，清理例外见本轮`validation-main/cleanup-exceptions.json`。功能验证完成，临时清理有此例外。真实作品本轮未读／未改，未提交／打包／发布，安装版未更新。重开源码版并重新生成试玩查看。
+
+下一轮剪辑体验仍可补：播放头分割／局部循环、菱形关键帧直接编辑缓动、组合内部整体多选拖动、真实大工程交互采样。桌面第6次偶发多选取消未定因，后两轮正常，不宣称根因已修。新版存读档只验证活动等待，不外推任意直接保存／旧版存档／全部嵌套深度。前轮调用返回连线与字面`〖〗`局部样式往返两项待办未改。
+
+下方为前轮记录，不重复计入本轮结果或清理范围。
+
+2026-11-14 流程图演出“未允许跳过仍被点击结束”和指定PNG不显示两项均已修复并完成统一验证。所属蓝图步骤的allowSkip控制真实等待，嵌套调用继承，阻止点击／Enter／Tab／Ctrl及已有快进提前结束，按钮／确认／页面仍可用，返回恢复。PNG元数据只解码完整IEND前图像流，保留原字节和CRC行为；解析先于复制，坏图不留下新目标，现有自动扫描可发现未登记图片。详见上述两份2026-11-14文档。
+
+最终2492／2492全量、PNG build01（含类型检查）通过；游戏流程桌面6组、Ren’Py10用例／57断言及PNG真实原字节隔离桌面4组全部通过。游戏流程原生验收PowerShell首次启动初始化失败，未执行；后直接Node CLI成功，无审批拒绝。最终renderer JS `index-Cs2LH9aM.js`／CSS `index-uhZFVY1z.css`与游戏流程专项不变，只更新桌面main／图片worker及map；游戏运行时源码未变。1704源／测试／脚本／配置验证后无改动，10件最终构建指纹保留。此前两项整体审查已知问题仍未改，不重复计入本轮。
+
+两轮桌面／原生自清理8目录，任务进程0。**精确删除 `artifacts/game-flow-skip-2026-11-14/unit-temp` 和 `artifacts/png-trailing-import-2026-11-14/unit-temp` 被自动审批 `blocked by policy` 拒绝，整条命令未执行；拒绝后不得进入、枚举、检查存在性或重试，不换工具／代理绕过。** 清单在两轮 `validation-main/cleanup-exceptions.json`，本轮临时清理有例外。PNG诊断只读指定目录和真实工程清单，项目SHA256 `189c37e45d490e1f4db34e2aa07aaef3815655e75c0600a704bd85d0cb4c4511`与原图SHA256 `530d4de6eb4fef751fb98dc8285b9188e8458887700cd03a5b75a56ef0cfa6af`最终不变。报告／截图／trace／工程和原图证据保留，历史拒绝目录未碰。未提交／打包／发布，安装版未更新；重开源码版，自动扫描发现图片后保存，重新生成试玩查看跳过修复。
+
+下方为前轮记录，不重复计入本轮结果或清理范围。
+
+2026-11-13 “整体看一下还有没有什么问题”已完成本轮审查与八类修复：剧情目录当前位置及未读规则、公开素材输入过滤、事件图详情／草稿恢复、跨页整组粘贴预检、参数关联组合预检、对白当前参数与父子状态、台词删除／撤销后的有效选择、切换工程隔离及原生关闭失焦提交。详见 `docs/overall-review-2026-11-13.md`。
+
+全部实现后统一 typecheck、2482／2482全量、build01通过；最终同一产品构建两套桌面21组（9＋12）及真实Ren’Py 2用例／49断言通过。首次冻结后仅会话验收脚本修正测试器模块加载及退出后句柄读取，最终typecheck通过；670产品源与10件构建不变。JS `index-C2gSxBjm.js`／CSS `index-uhZFVY1z.css`。两项复现尚未修：玩家图将调用目标与返回后续画成并列路线；字面`〖〗`局部样式文本往返丢失。建议下一轮先处理后者的兼容保存，再讨论调用返回显示规则。
+
+本轮成功专项自清理8目录，另1路径原本不存在；**剩余7目录的精确PowerShell删除被自动审批 `blocked by policy` 拒绝，命令未执行。拒绝后不得进入、枚举、检查或重试，不换工具绕过。** 范围为 `artifacts/overall-review-2026-11-13/unit-temp` 及本轮 `session-editor/2026-11-13T15-34-33.849Z-957a8a23`、`session-editor/2026-11-13T15-35-24.807Z-9599bbf2` 各自 `project-a`、`project-b`、`profile`；精确记录在本轮 `validation-main/cleanup-exceptions.json`。报告／截图／trace／工程／源码证据保留。真实作品本轮未读／未改、未新测哈希；未提交／打包／发布，安装版未更新。本轮功能验证完成，临时清理有上述例外。
+
+下方为前轮记录，不重复计入本轮结果或清理范围。
+
+2026-11-13 用户确认“先优化1、2”已完成实现和统一验证。剧情图中键／共享滚动条支持完整父子矩阵、镜像、非均匀缩放、轴心和剪切；取消手势不再继续写入，键盘连续操作同步值并夹紧ARIA范围。模块选中外壳与表单分离、文字样式不再重算舞台、界面布局缓存、离屏展开行延后布局；本地选行不额外滚动，目录重复点击及仅演出模块正确定位。见 `docs/flow-pan-module-performance-2026-11-13.md`。
+
+最终build05及typecheck-final通过；全量2442／2442，渲染器补修后13相关补验通过。六套桌面120组不同检查：平移52、原拖动28、文字17、分界6、完整编辑8、滚动9。28组拖动在build04，其后仅改模块目录定位；其余最终验收在build05。编辑ABBA字号两轮各12次中位53.55→39.75ms（约26%）；最终独立复验44.5ms，首次选行和新增仍有停顿。滚动两版都未出现超过50ms的滚动长任务，不能声称所有卡顿解决。最终JS `index-Cz6e4QWl.js`／CSS `index-uhZFVY1z.css`，未改运行时，未跑原生或打包。
+
+1689源／测试／脚本／配置及10件构建哈希核对，475份图片／trace／CPU profile保留，作者SHA256仍B1E0D940857D12387ACECEA3261E56AF4381696F04BE2587F0ABFC1B666A9470，任务进程0。本轮34目录由测试自清理；136路径清理清单中76条审批前不存在、60条存在。**剩余60目录删除被自动审批 `blocked by policy` 拒绝，命令未执行；不得进入、枚举、检查或重试，不换工具绕过。** 精确范围在本轮 `validation-main/cleanup-exceptions.json`，包含剧情图fixture/profile、baseline-build及unit-temp。功能及验证完成，临时清理未全部完成。未提交／发布，真实工程只读，安装版未更新。
+
+下方为前轮记录，不重复计入本轮结果或清理范围。
+
+2026-11-13 用户最新“再试试”后，本轮最后 17 个临时目录已通过正常提权审批清理：387 文件、129 子目录及17目标根目录，共137,395,703字节（约131.03 MiB）。本轮累计清理40目标目录，另1路径原本不存在，41路径均核对不存在；1868份源码／构建／保留证据哈希一致，144份图片／trace／工程证据保留。本轮 `unit-temp` 及下方列出的16个原生目录均已结清，当前清理例外为空。见 `validation-main/cleanup-retry-final-audit.json`；旧拒绝记录保留在 `cleanup-exceptions-before-cleanup-retry.json`，不再视为本轮待办。未检查其他历史拒绝目录，没有产品改动或新编译／测试。15原生／197断言和此前全部验证结果不变，五项修复及本轮清理均已完成。
+
+下方17处“仍保留／不得检查”是新授权清理前的历史状态，仅本次精确清单中的路径已结清，不改变其他轮次限制。
+
+2026-11-13 用户续接“运行删除”后，五项修复的剩余原生验收已完成：新专项默认／自定义确认各 6 用例／72 断言，双模式回归 3 用例／53 断言，合计 15／197 全部通过。首轮在返回菜单步骤超时，证据确认测试器 `run` 丢弃 `Return()` 返回值；只改为真实点击已有返回按钮，原断言和产品源码未改。类型检查 `typecheck-native01` 通过；1688 源／测试／脚本／配置仅该脚本再变，十件构建指纹保持，前条 2439 单测／66 桌面／80 等价／680 无窗口结果仍适用于相同产品。没有重复构建或全量。
+
+双模式原生自清理 3 目录、另 1 目录原本不存在并核对；累计本轮清理 23 个目录，144 份图片／trace／工程证据及失败诊断保留，原有 72 份和原生 86 份保留文件哈希均核对，任务进程 0。**新删除请求被 `blocked by policy` 拒绝：本轮 `unit-temp`，以及 `runtime/player-flow-fixes-2026-11-13T04-02-00.510Z-ae805c58` 和 `runtime/player-flow-fixes-2026-11-13T04-07-45.484Z-7018fe4f` 各自 `native-confirm`／`authored-confirm` 下的 `source`、`game`、`saves`、`renpy-saves`，共 17 路径保留。** 命令未执行；拒绝后不得进入、枚举、检查或重试，不得换工具绕过。外部报告／截图／trace仍可查。精确清单见本轮 `validation-main/cleanup-exceptions.json`。原生验收已完成，不再因下条历史审批超时重复运行；清理不称完成。真实作品未读／未改，未提交／打包／发布。最新文档与 `report.json`、`validation-main/final-audit.json` 已更新。
+
+下条“原生未执行／两次超时”是此前状态，已由本次成功验收和新的清理政策拒绝记录取代。
+
+2026-11-13 最新定向审查的五项优化已实施：同名段落重建不抢占自定义图失效引用；重玩标题统一原文并在显示边界转义；完整真实端点与八条说明路径分离；节点／组卡拖动按控件及父级完整矩阵换算，取消不提交；索引排序与仅更新几何消除反复全图计算。显式身份恢复保留，隐式副本不再抢后方显式 ID。详见 `docs/player-flow-fixes-2026-11-13.md`。
+
+build04（含类型检查）及末尾 typecheck-final02 通过；全量 2439／2439、最终同构建三套桌面 66 组（新专项 28、双模式 27、旧剧情图 11）、80 图旧新等价、680 项无窗口运行时断言通过。600 节点逆序合成布局中位 414.495→4.101ms；优化后全布局拖动 6.062→仅几何 0.0605ms，均不含 React 或真实作品。中键平移／滚动条的变换处理未扩展。
+
+**原生实际点击验收未执行**：`verify-player-flow-fixes-runtime.ts` 和 `verify-player-flow-modes-runtime.ts` 的正常审批各两次超时，命令未执行；一次超时重试额度已用完，不得自行换命令／工具／代理绕过。680 项只运行筛选出的真实产品函数和 SDK 插值 AST，不替代确认框渲染／点击／重玩。待用户明确允许再次发起或审批通道恢复后继续，输出限定本轮 `runtime`／`regression-runtime`。
+
+1688 份源／测试／脚本／配置已核对，验证前冻结的 667 份产品源码未变；十件构建指纹保留，JS `index-DuhsZZYb.js`／CSS `index-D-PzxCSk.css`。20 个本轮临时工程／profile 目录清理并核对不存在，任务进程 0；72 份图片／trace／最终夹具证据及日志保留。**本轮 `artifacts/player-flow-fixes-2026-11-13/unit-temp` 精确删除的两次自动审批均超时，删除未执行，保留为清理例外。** 这是超时，不是 `blocked by policy`；不得未经新授权继续重试。历史拒绝路径均未检查。本轮真实作品完全未读／未改，没有新作者哈希核对。汇总及例外见本轮 `report.json`、`validation-main/final-audit.json`、`approval-timeouts.json` 和 `cleanup-exceptions.json`。未提交／打包／发布，安装版未更新，重开源码版并重新生成试玩查看。
+
+下方为前轮记录，不重复计入本轮验证。
+
+2026-11-13 最新玩家剧情流程图双模式已实现并完成统一验收。入口：界面 → 剧情流程图控件 → 展示方式 → 内容来源。旧工程缺省跟随剧本；自定义按控件独立保存入口、文字、预设引用、顺序、动作、分组和三种坐标范围。首次可复制当前图或建空图，切换保留配置，重建需产品内确认且可撤销；无 `#` 的实际台词段落可作为已有入口。显示分组为单层，双击／Enter 进入、返回／Escape 退出；不改真实剧情，连线仍来自真实路径。支持仅查看、缺失引用修复、方案覆盖和草稿合并。管理入口唯一，窄栏名称与五个操作分行。详见 `docs/player-flow-modes-2026-11-13.md`。
+
+最终 build07（含类型检查）通过；全量 2401／2401，之后仅编辑器交互／排版／文案和验收脚本修正，最终三套桌面 55 组（双模式 27、属性视图 17、旧剧情图 11）通过。相同最终运行时源码四套原生 7 用例／149 断言通过。修复分组返回被框选截获、组内快捷键和窄栏挤字；原生首轮直接修改测试进度未刷新改为 SetField，保留所有断言，未改产品运行时。
+
+1679 份源／测试／脚本／配置与最终验证快照一致，10 件构建指纹保留；JS `index-eM_A7p2u.js`／CSS `index-D-PzxCSk.css`。作者 SHA256 仍为 `b1e0d940857d12387acecea3261e56af4381696f04be2587f0abfc1b666a9470`，任务进程 0。19 次运行的 44 个自有临时目录已清理，另 4 个原本不存在，允许核对的 48 路径均不存在，167 份图片／trace 证据保留。
+
+**自动审批拒绝精确 PowerShell 删除 `artifacts/player-flow-modes-2026-11-13/unit-temp`，理由 `blocked by policy`，整条命令未执行。该路径保留，拒绝后不得进入、枚举、检查存在性或重试。** 不称全部清理完成。汇总及审计在本轮 `report.json`、`validation-main/final-audit.json`、`validation-main/cleanup-exceptions.json`。未提交／打包／发布，安装版未更新，重开源码版并重新生成试玩查看。
+
+下方为前轮记录，不重复计入本轮验证。
+
+2026-11-12 最新事件图单左栏优化已实现并完成统一验收。左上“我的界面”为短目录、左下为唯一详情、右侧画布；变量／页面参数／模块／控件事件／本图设置／属性关联／页面设置集中，去掉重复表单。统一搜索不抢当前详情，两区独立滚动与调尺寸，折叠、窄窗抽屉保留草稿；动画返回恢复详情、选区和视口。旧四槽偏好迁移为一栏，普通蓝图、设计和时间轴独立。实现拆成Sidebar／Directory／Workspace组件，移除旧底部绑定接口和闲置session字段。详见`docs/event-graph-left-sidebar-2026-11-12.md`。
+
+最终build05和typecheck-final通过；unit03全量2374／2374，之后仅渲染器布局／返回行为补修，布局与会话14项补验通过，未重复全量。最终五套桌面83组（单左栏20、成员18、紧凑节点20、多属性15、离线布局10）通过；离线布局仅本地mock，无外部付费调用。首次全量1项本地AI mock连接失败原因未确认，未改产品或该测试，单独8项及限制并发4后的全量通过。没有修改／重跑游戏运行时。
+
+最终回归快照后1666源／测试／脚本／配置无变化，10件构建指纹保留，JS `index-Cu4QyXdu.js`／CSS `index-DUD3zZZW.css`。作者SHA256仍 `b1e0d940857d12387acecea3261e56af4381696f04be2587f0abfc1b666a9470`，任务进程0。10次桌面中的18个临时目录已清理并核对不存在，184份证据（109PNG／11JPEG／13ZIP trace等）保留。
+
+**自动审批拒绝精确PowerShell删除 `artifacts/event-graph-left-sidebar-2026-11-12/unit-temp`，以及同轮 `regression/ai-editor-layout-2026-11-12T15-20-06.272Z-b7f69557/profile` 和同级 `project`，理由均为 `blocked by policy`，命令未执行。三路径保留，拒绝后不得进入、枚举、检查存在性或重试。** 不称临时产物全部清理。汇总、审计及例外在本轮`report.json`、`validation-main/final-audit.json`、`cleanup-exceptions.json`。未提交／打包／发布，真实作品未改，安装版未更新；重开源码版查看。
+
+下方为前轮记录，不重复计入本轮验证。
+
+2026-11-12 最新蓝图多项组件属性、端点改接与素材引用已实现并完成统一验收。同一节点直接添加最多64项属性，逐项填写或接线，整组检查后一次生效；旧单项首次增删才升级。普通蓝图／页面事件图与剧情图可从已连端点拖空白断线、拖有效目标改接；Ctrl新分支、Alt断开全部可编辑线，Esc／右键／失焦／非法目标保线。五类媒体拖入创建纯素材引用节点，按同类换源并接到实际使用动作，拖入本身不再触发切背景／播放。
+
+最终build06、typecheck-final通过，全量unit05为2371／2371；全量之后仅故事菜单Escape渲染器修复，最终23组连线专项覆盖，未重复全量。最终五套桌面94组（连线23、节点20、素材23、多属性15、原属性控制13）通过；相同最终运行时源码五套原生63用例／388断言通过。验收修复了原生Python列表被Ren'Py容器判断误拒、右键取消误断线和故事菜单无焦点时Escape失效。旧存档动画的单项失败为取样时机，改恢复瞬间精确比较后通过，继续播放检查保留。
+
+1659份源／测试／脚本／配置及10件构建指纹与最终版本一致；JS `index-BwdZNndM.js`／CSS `index-BFaED3Kr.css`。作者SHA256仍 `b1e0d940857d12387acecea3261e56af4381696f04be2587f0abfc1b666a9470`，任务进程0。24次验收的62个自有临时目录已清理并核对不存在，402份证据含283PNG／23ZIP trace保留。**自动审批拒绝精确PowerShell删除 `artifacts/blueprint-property-batch-2026-11-12/unit-temp`，理由 `blocked by policy`，整条命令未执行；该目录保留，拒绝后不得进入、枚举、检查或重试。** 不称临时产物全部清理。汇总及审计在本轮`report.json`与`validation-main/final-audit.json`，使用和版本范围见`docs/blueprint-property-batch-2026-11-12.md`。未提交／打包／发布，安装版未更新，重开源码版并重新生成试玩查看。
+
+下方为前轮记录，不重复计入本轮验证。
+
+2026-11-12 最新编辑器体验检查与修复已完成统一验收。窄栏位置尺寸自适应一／两列，单位移出输入；参数搜索结果、详情、Tab和Delete一致，改名及删除焦点保留；界面重入恢复有效选中页面并清除过时定位请求，属性提交校验页面／方案；素材搜索弹层跟随滚动，锚点移出可见区关闭，合成输入键保护；整篇剧本序列化使用调用内有序索引，保持全文及重复ID首项语义。
+
+全量2282／2282、build02及最后typecheck通过；最终四套桌面53组（体验14／参数16／通用属性19／真实作品副本模块4）通过。三组序列化旧新全文相同，12000句合成工程中位303.35→58.26ms，真实作品9.77→9.42ms；不能外推整体输入提速。最终模块采样输入29.4ms，首次选行99.3ms、数值调整58.5ms，仍有长任务。没有重跑原生游戏，OS输入法只验合成事件语义。1635源码／测试／脚本只有验收脚本变化，产品未变；JS `index-BlUo8wJd.js`／CSS `index-oxrRh9I3.css`，10件构建产物哈希保留。作者SHA256仍 `b1e0d940857d12387acecea3261e56af4381696f04be2587f0abfc1b666a9470`。
+
+9次桌面运行的18个临时工程／profile目录已清理且核对不存在，71PNG／8ZIP trace／7CPU profile及失败证据保留，任务进程0。**自动审批拒绝 `artifacts/editor-ux-2026-11-12/discovery/project`、同级`profile`及本轮`unit-temp`的精确PowerShell删除，理由`blocked by policy`，命令均未执行；三路径保留，拒绝后不得进入、枚举、检查或重试。** 不称临时产物全部清理。汇总及审计在本轮`report.json`和`validation-main/final-audit.json`；说明见`docs/editor-ux-2026-11-12.md`。未提交／打包／发布，安装版未更新，重开源码版查看。下方为前轮记录，不重复计入本轮验证。
+
+2026-11-12 玩家剧情流程图控件属性面板第二轮与追加字间距已实现并通过验收。整张图／当前节点／本图基础外观／预设／剧情来源分为独立视图，保留返回、搜索、折叠和滚动；实际文字可直接选段，显示字段来源及受影响节点，复制预设并分配可一次撤销。黑底独立入口、精确恢复、滚动条及分页位置与外观解耦；大画布和小样例共用预览，包含参数／父级透明度及目录尺寸。整节点、预设和分段支持正负小数及0字间距，段后间距独立；修复全局样式重置导致整节点字距不生效，游戏分支与目录同步。
+
+最终build06含类型检查，unit03全量2278／2278通过；最终构建六套桌面75组、最终产品源码两套原生2用例45断言通过，末尾typecheck通过。较早build04连线布局桌面及追加字间距前的原生导航46／连线12断言仍有通过证据但未重跑；各专项最新合计103原生断言，不能扩称全在最终源码复跑。1636源／测试／脚本／配置对比只有4份验收脚本变化，产品及10构建文件一致；JS `index-CegijpBf.js`／CSS `index-ML0ajDzX.css`。全量单测在最终仅渲染器字距赋值微修前完成，该微修由最终17组桌面覆盖。
+
+69个明确自有临时目录已清理，5个原本不存在，74个允许核对目标均不存在；320张PNG、17 ZIP trace、17 JSON trace保留并哈希。作者工程SHA256仍 `b1e0d940857d12387acecea3261e56af4381696f04be2587f0abfc1b666a9470`，任务进程0。**自动审批分别拒绝 `artifacts/player-flow-inspector-2026-11-11/unit-temp` 与 `unit-temp-spacing` 精确递归删除，理由 `blocked by policy`，命令均未执行；拒绝后不得读取、枚举或重试。** 仅根目录直接子项名称曾被子代理排查日志时列出，未进入内容，随后停止；不称临时产物全部清理。汇总 `artifacts/player-flow-inspector-2026-11-11/report.json`、`validation-main/final-audit.json`，使用及限制见 `docs/player-flow-inspector-2026-11-11.md`。未提交／打包／发布，真实作品未改，安装版未更新；重开源码版和重新生成试玩后查看。浏览部件仍在整图分组中，通用组件体系未扩展。以下历史清理已完成状态不变。
+
+2026-11-11 最新历史临时产物清理已完成。用户再次要求重试后，经正常审批和逐路径校验，累计删除180,895个文件、13,776个目录（含子目录），文件大小共29,168,597,747字节，约27.17 GiB／29.17 GB。28,464条成功删除记录无重复且目标均已不存在。5,086份保留文件SHA256一致，包含95张迁移截图；519份异常`_tracesave`和性能分析记录保留。真实工程SHA256与10件当前构建产物不变，恢复备份、依赖／SDK／发行包及其他文档任务保留。正常审批另清理了唯一可追溯的专用测试存档`C:\Users\LiuXiangdong\AppData\Roaming\RenPy\vns_ui_property_control`，未触及用户其他配置／存档。没有停止进程、修改产品源码或新增编译／测试。详见`artifacts/temporary-cleanup-2026-11-11/report.md`、`retry-final-audit.json`与`removed-target-verification.json`。
+
+下方各轮清理拒绝、超时及“仍保留／删除0项”均是历史记录；其中本次清单覆盖的目标已完成正常审批清理，当前状态以上条及清理报告为准。原始失败证据保留，不再作为待处理项；这不改变未在清理清单内的文件保护要求。
+
+2026-11-11 用户“再试试”后已使用新的审批入口继续清理。重复 ZIP 的提权删除及一次重试、单个已核实为空的 `artifacts/recovery-unit` 非递归删除及一次提权重试，四次均返回自动审批超时，命令未执行；仍删除0项。此次没有新的 `blocked by policy` 拒绝，不从超时推断目标不安全。详见 `artifacts/temporary-cleanup-2026-11-11/retry-result.json`；等待审批通道恢复后再处理已核实清单，不误报清理完成。下条为首次清理尝试的历史结果。
+
+2026-11-11 用户明确要求清理所有无用临时目录。本轮核对后，10 个精确历史测试目录（597.35 MiB）及与发行包完全相同的打包暂存 ZIP（481.77 MiB）的两次独立 PowerShell 删除请求均被自动审批以 `blocked by policy` 拒绝，命令未执行；实际删除 0 项，清理未完成。没有绕过或重试本轮被拒绝目标。详见 `artifacts/temporary-cleanup-2026-11-11/report.md`、`cleanup-exceptions.json` 与各精确清单。其他候选目录混有证据，不能据名称整目录删除；来源审查见 `provenance-audit.json`。正在运行的源码编辑器、真实作品、恢复备份、构建和其他 VTuber 文档任务均保留；作者工程 SHA256 与10件构建产物不变。本轮只有文件核查，没有新增功能编译或验收。
+
+2026-11-11 最新通用参数集优化已完成统一验收。只有“新建参数集”入口，分组不再划分剧情／设置用途；新参数默认配置只影响之后创建的变量，每个参数的随存档／本机保存和是否参与恢复初始设置独立选择。蓝图／属性右键／嵌入关联创建共用规则，本机变量可只供蓝图使用。移组、改名、复制、删组及通用工程编辑保留已有有效策略和引用；旧kind只作兼容，不在读取时迁移。自定义变量不再自动生成设置界面或“更多设置”，内置13项和显式控件保留；控件可指定标题／设置／自定义页，恢复设置先完整校验再写入。
+
+build01含类型检查、2217／2217全量、四套桌面45组、三套原生28用例／160断言／35 hooks通过，末尾typecheck02通过。验收修正了脚本的折叠字段定位及滑条外框误命中；生命周期初次19断言通过后超时，定向线程栈定位SDK嵌套run吞QuitException，正式用例先真实返回标题再结束，最终四模式均code0。未改SDK或产品退出逻辑，失败证据保留。1600源／测试／配置对比仅4份验收脚本变化，10件产物不变；JS `index-BNhztyNv.js`／CSS `index-mEmwwCQL.css`。作者SHA256仍 `b1e0d940857d12387acecea3261e56af4381696f04be2587f0abfc1b666a9470`，任务进程0，63个明确临时目录及诊断脚本已清理，保留51截图／3trace。详见 `docs/parameter-generalization-2026-11-11.md` 与本轮 `report.json`／`validation-main/final-audit.json`。
+
+**自动审批拒绝本轮 `artifacts/parameter-generalization-2026-11-11/unit-temp` 精确递归删除，理由 `blocked by policy`，整条命令未执行；该路径保留，拒绝后不得检查、枚举或重试。** 记录见本轮 `validation-main/cleanup-exceptions.json`。历史拒绝路径未触及。不宣称临时产物全部清理。未提交／打包／发布，安装版未更新；重开源码版并重新生成试玩后生效。
+
+以下为前轮已完成记录，不作为本轮新增验证。
+
+2026-11-11 最新框选三个按钮后等距不可点的问题已修复并完成统一验收。旧逻辑会禁用所有负间距，作者已保存的右上角三个按钮可复现约3.25px外框投影重叠（未观察用户当时实际选区）。现在允许安全的重叠分布，精确保留两端及尺寸，重复操作无需调整；严重重叠会改变顺序时仍拒绝。布局栏直接显示两个方向的间距或禁用原因，禁用说明可用键盘读取，悬停不改变面板高度。框选、参数来源、自动父级和滚动边界的原子保护保留。
+
+build01含类型检查、112／112相关单测、新增分布9组及原布局工具11组桌面通过。首轮桌面准备阶段因Windows缩放产生1px客户区偏差失败，仅修验收尺寸容差并记录实际视口，随后复验及typecheck02通过。产品与10件构建产物未再变化，JS `index-9w2LGh7N.js`／CSS `index-C-Aq84wK.css`；1613源／测试／配置指纹仅验收脚本有已记录调整。未重跑全量或游戏。3次运行的6个临时工程／profile目录已清理并核对不存在，任务进程0，保留19截图；作者工程SHA256仍 `b1e0d940857d12387acecea3261e56af4381696f04be2587f0abfc1b666a9470`。本轮无清理拒绝，历史拒绝路径未触及。详见 `docs/ui-distribution-2026-11-11.md` 和任务 `report.json`／`validation-main/final-audit.json`。未提交／打包／发布，安装版未更新，重开源码版生效。
+
+以下为前轮已完成记录，不作为本轮新增验证。
+
+2026-11-11 最新蓝图卡片紧凑重设计已完成统一验收。普通蓝图／页面事件图共用32px标题、独立执行区、输入输出列与同行初值／来源；普通264px、计算232px、简单事件224px，复杂双侧280px，读取150～280px。复杂配置在左侧，短运算选项保留卡片上；显示角色／章节演出／镜头仅把未改动的有效默认附加输入收进“更多参数”，已接线／已修改／必填／诊断或未知接口保持显示。原标题箭头仍只收起参数编辑器，偏好与更多参数独立。摘要来源缓存、连接点几何、素材紧凑控件及按实测尺寸的新增避让／自动排列同步完成。
+
+最终build04（含类型检查）通过，JS `index-Qneqar1y.js`／CSS `index-BuShiE__.css`。unit02全量2186／2186通过；6套桌面66组通过，其中最终build04主专项20／素材5／框选9组，build03成员18／数值6／页面可读性8组，已看截图。build04最后仅补素材CSS与验收脚本，不扩称其他套或全量均最终重跑。1614源／测试／配置及10件构建指纹一致，作者工程SHA256仍 `b1e0d940857d12387acecea3261e56af4381696f04be2587f0abfc1b666a9470`，匹配测试进程0。未改运行时，未运行游戏，未提交／打包／发布，安装版未更新。详见 `docs/blueprint-node-design-2026-11-11.md` 与任务 `report.json`／`validation-main/final-audit.json`。
+
+11次桌面运行保留95截图／10trace；14个自有临时工程／profile目录已清理并核对不存在。**自动审批拒绝本轮unit-temp及手动清理批次，理由 `blocked by policy`，均未执行，9个目录和1个文件保留。拒绝后不得检查、枚举或重试。** 精确排除路径为 `artifacts/blueprint-node-design-2026-11-11/unit-temp`；同任务 `selection-2026-11-10T21-10-45.801Z-fb9d6c2e`、`selection-2026-11-10T21-22-53.760Z-c4909b68`、`selection-2026-11-10T21-34-29.964Z-219f05ff` 三者各自的 `project`、`profile` 两目录；`readability-2026-11-10T21-17-06.296Z-LcfdJ6` 下的 `profile`、`assets` 两目录及 `project.vns.json` 文件（三者同级）。完整记录见本任务 `validation-main/cleanup-exceptions.json`。历史拒绝路径仍不触及。
+
+以下为前轮已完成记录，不作为本轮新增验证。
+
+2026-11-11 最新蓝图成员创建与左侧面板已完成统一验收。变量／模块接口／页面参数共用名称与类型同行、分组类型说明和明文创建取消；场景等明确为对象引用并提供真实节点示例，默认值及调用处按名称选对象。名称／类型／留白可整行拖入，变量Ctrl读取／Alt设置，输入直接读取、输出写入；保留0／否／空值、作用域及撤销。普通蓝图“节点参数／输入与输出／变量”默认在左、节点库右；页面事件图左详细信息／右我的界面。旧默认布局一次迁移保留宽度，新主动交换可记住；界面设计与时间轴默认不变。
+
+最终build02含类型检查、2158／2158全量单测、7套桌面70组通过；已检查关键截图。JS `index-DwKcBd2y.js`／CSS `index-BIHu3kPb.css`，1604源／测试／配置及10件构建产物与验收版本一致。没有运行原生游戏，本轮未改运行时，页面变量回归含独立预演。保留首轮Alt输入拖动漏触发及build02首次重开Playwright GC错误，两次根因均未确认；同版本严格复验通过，不能称偶发问题均已修。使用说明与证据见 `docs/blueprint-member-authoring-2026-11-11.md`。
+
+真实工程SHA256仍为 `b1e0d940857d12387acecea3261e56af4381696f04be2587f0abfc1b666a9470`。14次运行的28个明确桌面临时目录已清理并复查不存在，匹配测试进程0，保留89截图和6trace。**自动审批拒绝本轮 `artifacts/blueprint-member-authoring-2026-11-11/unit-temp` 递归删除，原因 `blocked by policy`，命令未执行；保留，拒绝后不得检查、枚举或重试。** 历史拒绝路径仍不触及。详见本轮 `validation-main/final-audit.json`／`cleanup-exceptions.json`。未提交／打包／发布，安装版未更新，重开源码版后生效。
+
+以下为前轮已完成记录，不重复作为本轮验证。
+
+2026-11-11 最新用户确认修复上轮12项，现已全部实现并通过统一验收。蓝图卡片／右栏按实际角色来源共用表情和合法数值规则，快捷站位检查presetId线；多选数值取消恢复未改／设置／还原完整状态，草稿参数导航按保存／放弃后真实目标处理；打字音分沿用／静音／播放，图片视频与场景转场保留零秒。旧默认表情显示有效值，旧额外蓝图可查看／停用／还原；删除旧上级有依赖保护，各新增入口统一移除旧角色功能而保留已有调用。
+
+build01类型检查及构建通过，2135／2135全量单测、两套桌面28组、原生4用例71断言9 hooks全部一次通过；已看实际截图。JS `index-COvedJHr.js`／CSS `index-BqhhlP8X.css`，1598源／测试／配置文件与10件构建产物验收前后未变。角色分析对数学／数值运算及未知状态保守显示执行时确定，不修改原始表情；旧关联没有自动迁移。数值正常交互及取消已验证，不扩称外部程序无失焦卸载整个预览等全部生命周期边界。音频使用有效静音WAV检查通道与播放调用，非声学验收。
+
+真实工程SHA256保持 `b1e0d940857d12387acecea3261e56af4381696f04be2587f0abfc1b666a9470`。两桌面及一原生的8个明确临时目录已清理并复查不存在，测试进程0，保留45截图与证据。**自动审批拒绝本轮 `artifacts/authoring-fixes-2026-11-11/unit-temp` 递归删除，原因 `blocked by policy`，命令未执行；保留，拒绝后不得检查、枚举或重试。** 历史拒绝路径同样不触及。详见 `docs/authoring-fixes-2026-11-11.md`、本轮 `validation-main/final-audit.json`／`cleanup-exceptions.json`。未提交／打包／发布，安装版未更新，重开源码版并重新生成试玩后生效。
+
+以下为前轮历史记录。`docs/authoring-code-review-2026-11-11.md` 的12项待修状态已被上述结果替代；其中诊断脚本断言历史缺陷，不可当作当前正确性验收。
+
+2026-11-11 角色过渡文案修正已完成。角色页直接显示方式和时长，不再用“默认／继承”代表方式；普通未配置角色三项渐变0.5秒。逐阶段还原只删除覆盖，不在打开界面时补写配置；旧工程角色关联显示说明并保留。显示指令自动角色正确读说话角色设置；蓝图卡片与属性共用来源逻辑，静态读取属性及引脚初值，动态角色／时长和蓝图调用显示运行来源。零秒切换模式不回跳，立即显示有效0秒。仅编辑器改动。
+
+本轮build01含类型检查通过，23／23相关单测、桌面8组通过，实际截图已看；未重跑全量或游戏专项。JS `index-CpndpGr9.js`／CSS `index-BqhhlP8X.css`，产品构建后未改。真实工程SHA256保持 `b1e0d940857d12387acecea3261e56af4381696f04be2587f0abfc1b666a9470`。两隔离目录已清理并复查不存在，所属进程0，历史拒绝路径未触及。见 `docs/actor-transition-labels-2026-11-11.md`、`artifacts/actor-transition-labels-2026-11-11/final-audit.json`。未提交／打包／发布，安装版未更新，重开源码版可查看。
+
+2026-11-10 晚间角色编号与连续显示修复已完成。显示／隐藏／角色关键帧改用“第几个”，默认1，同号同角色更新原副本、异角色独立，隐藏后不重新编号，舞台新增取固定引用最大编号+1；旧命名实例与蓝图文字引脚兼容。修复先show A提前退出待续显B造成重新入场闪烁，连续显示批次结束才清理缺席角色，预览／暂停／时间轴等待同步。共用蓝图输入保留原始空文字与"1"，多reader与嵌套扇出不依赖首条线顺序。用户原语法有效，显式角色可与发言人不同。
+
+本轮build02含类型检查、最终2094／2094全量单测、桌面8组、原生7用例87断言及9组旧阶段像素检查通过；最终验证脚本再次typecheck通过。用户默认指令换表情47次实际绘制中左右内点连续无露底，旧对象均保留，无错误退出；不扩称全屏像素覆盖。最终JS `index-nAkn3YSW.js`／CSS `index-s2NoHxKV.css`，产品源码构建后未变，1589文件及6件产物对应已审计。首次类型／单测及桌面测试数据问题和补验过程保留在本轮文档。仍有既有预览多重未完成表情混合的限制。
+
+真实工程新基线SHA256为 `b1e0d940857d12387acecea3261e56af4381696f04be2587f0abfc1b666a9470`，前后未变，不恢复下方旧hash。3桌面+1原生的16隔离路径已清理，测试进程0；自动审批拒绝本轮 `artifacts/actor-slots-continuity-2026-11-10/unit-temp` 递归删除，原因 `blocked by policy`，命令未执行，保留且不得检查／重试。历史拒绝路径同样未触及。详见 `docs/actor-slots-continuity-2026-11-10.md` 和本轮 `validation-main/final-audit.json`／`cleanup-exceptions.json`。未提交／打包／发布，安装版未更新，重开源码版及重新生成试玩后生效。
+
+以下为前轮已完成记录，不作为本轮新增改动的验证结果。
+
+2026-11-10 当前轮功能及计划内统一验收已完成，性能仍有限制，清理有三处自动审批拒绝例外。用户授权前三项优化及开场音乐、过渡动画、直接模块菜单、画布轮选、输入框右键、顶栏按钮及蓝图成员界面均已实现。最终build05含类型检查通过；此前unit02全量2061／2061通过，文字继续指示修复后34项、流程选择修复后76项相关单测通过，没有最终全量重跑。桌面19套211组、原生9套97个不同用例1001断言通过；新文字计时另有21组离线帧与像素检查，菜单ABBA另4轮76断言。保留开场一次性视频探针失败及定向复验的实际计数，不声称全部场景重新跑过。
+
+验收补修了ReactFlow旧选区覆盖新建模块，以及对白预览重复字体声明。最终JS `index-CELAXLxZ.js`／CSS `index-s2NoHxKV.css`；1588源文件与6件产物对应核对通过。build05只改字体声明，最后两项字体／暂停预览及性能复测通过，其他桌面按实际build02／03／04记录，不全称最终版本重跑。菜单有效滑条中位77.64→74.39ms、首开设置仍0.42～0.44秒；模块同首行79.2→71.5ms、仍有75ms长任务；重复字体失效事件4520→0，各滚轮阶段无超过50ms长任务。复制校验两样本均值改善约24.9%，总保存区间重叠，已整理工程零复制，不承诺全部操作流畅。
+
+报告入口 `docs/editor-refinements-2026-11-10.md`、`artifacts/editor-refinements-2026-11-10/validation-main/`。作者工程SHA256保持`774ad334a2e598375768bc647da77baf4b09e73137740f163578041817f913aa`，不得恢复旧值。71份清理记录的213个明确临时路径均不存在，测试进程0；自动审批另拒绝本轮`menu-performance-2026-11-09T19-13-45.745Z-e70f0b0b/source`、同次`renpy-saves`及本轮`unit-temp`删除，原因为`blocked by policy`，命令未执行。三处保留，拒绝后不得检查或重试，不能称全部清理完成；详见`cleanup-exceptions.json`。历史拒绝路径同样不检查、不重试。成功／失败证据、截图、trace、CPU profile及基线保留。未提交／打包／发布，安装版未更新，需重开源码版并重新生成试玩。
+
+2026-11-09 晚间续接已完成：顶层开场动画→主菜单等真实 `next` 连线可以在右栏设置过渡，工具栏常驻“＋ 添加模块”，支持页面／动画演出／视频及选线插入。过渡归属源出口，改目标保留；页面关闭至步骤返回之间保留末帧，过渡后再启动目标进入事件和短媒体。菜单按钮、读档和动态返回仍按各自页面行为处理，不代表所有页面导航都有固定出边过渡。界面画布现在先单击选中，下一次拖动才移动；从未选控件上起拖进入完整框选。下方16:05“顶层只读”和早间画布操作是历史状态，以本条为准。
+
+真实工程菜单性能修复已完成并通过旧／新／新／旧四轮对照：减少隐藏页布局、重复图片轮询／加载及滑条动作内的重复布局检查，保留事件、焦点、属性来源和回退规则。标题悬停P50约198→29ms；实际比例变化的滑条响应中位约244→86ms、p95约276→105ms。首次打开设置两次样本为696／613ms，仍有冷启动和约78～126ms的滑条响应，不能声称完全无卡顿。原始记录全部保留，滑条释放／同位置按下复用旧时间戳的等待污染与派生统计口径见主文档。
+
+最终build08（含类型检查）及199／199相关单测通过；本轮此前全量2002／2002通过，最后没有重跑全量。顶层桌面18组、原剧情桌面17组、画布20组、布局工具11组通过；顶层最终游戏11场景／14用例／177断言、最后五项图片与控件回归37用例／330断言及其他媒体／页面回归通过。最终渲染产物 `index-CtgPzs3U.js`／`index-BvTS6Zne.css` 与已通过桌面版本一致，最后仅改运行时。两次选线／吸附偶发失败没有确认原因，保留证据，不称为已修全部偶发问题。
+
+39次运行含11次失败尝试的证据保留；79份清理记录核对，302个临时路径全部不存在，本轮unit-temp26子项也已清理。保留606截图、85份trace、5份基线源码、CPU profile与报告日志。真实工程本轮基线为 `c030145f09346021a893d59ed78bdd7c3b2ec1ec09daff85b6b4278202844220`，用户此前已继续编辑，不恢复下方旧hash。最终进程与源码核对见 `artifacts/game-flow-transitions-2026-11-09/final-audit.json`，汇总同目录 `report.json`；功能及局限见 `docs/game-flow-transitions-2026-11-09.md`。历史拒绝清理未重试，本轮无新拒绝；未提交／打包／发布，安装版未更新，运行时修复需要使用本轮源码构建重新生成试玩。
+
+2026-11-09 16:05 剪映式剧情连线过渡已实现并完成统一验收：点线在右栏选沿用／直接／叠化／淡黑／淡白／经过颜色，支持总时长、分段和可拖动样例预览；配置线有小标记，选中仍无端点圈或浮动操作条。配置归属真实源出口，改目标保留、改源切换、复制重映射、文本往返，打组只投影。支持剧情真实出口，顶层游戏步骤、菜单／页面导航及动态返回仍只读解释；不要声称页面转场也已完成。最后显式设置在首呈现或等待边界消费一次，仅影响舞台视觉，新目标短文字／视频／音频／时间轴到衔接结束后计时。已修复近邻线遮挡及整数点击边界、结束黑舞台、短媒体提前耗尽、视频首帧和原片段重播、过渡内存档及读档遗漏旧第二阶段；未重复场景入场。
+
+本轮最终 build07（含类型检查）与 1984／1984 全量单测通过；桌面专项 17组／13截图通过，最终游戏专项 31用例／175断言／104截图通过；另4项回归游戏合计10用例／112断言，演出编辑4项桌面检查通过。桌面执行于build06，最终渲染产物仍为 `index-BTE1AiBa.js`、`index-BwQMJQkx.css`；build07最后仅运行时补丁，最终全量及31组游戏已覆盖，4项回归未盲重跑。14次专项／定向／回归的49个隔离目录及本轮unit-temp26子项已清理，测试进程0、真实工程SHA256未变。报告与失败证据保留，历史拒绝清理未重试。详见 `docs/flow-transitions-2026-11-09.md`、`artifacts/flow-transitions-2026-11-09/report.json` 和 `final-audit.json`。未提交／打包／发布，安装版未更新。
+
+控件组件化本轮仅补充研究，不要直接按整份提案开工。建议以图文按钮＋音量设置行验证真实组合、稳定引用、有限公开字段和逐项覆盖；作者可见收益优先共同属性批量编辑、明确文字溢出、内部对象定位。保留一键添加控件、上通用下功能及已完成的右键三种属性控制。完整模板三方更新、列表重复项身份和输入路由、预览／Ren'Py版本契约应先定规则；代码插件市场、无限同类组件和任意布局求解后置。详见 `docs/ui-components-further-design-2026-11-09.md`。
+
+2026-11-09 04:07 界面设计画布已支持空白拖框多选，仅完整外框被包含才选中，四方向一致。Shift追加、Ctrl/Meta切换、Esc及失焦取消、滚轮与边缘自动滚动；旋转／镜像／父子／参数初值按实际绘制框，隐藏／锁定／完全裁切不选。拖动时仅高亮，松手才更新主选及属性面板；保留控件拖动、缩放、右键、Alt轮选及内部部件作用域。最终构建与类型检查、84项相关单测、17组桌面通过；未重跑全量或游戏专项。三次尝试创建的四个隔离目录已清理，剩余测试进程0，真实工程SHA256未变。最终JS `index-BdFgstNz.js`、CSS `index-Bj57vwVx.css`；说明 `docs/ui-marquee-2026-11-09.md`，审计 `artifacts/ui-marquee-2026-11-09/final-audit.json`。未提交／打包，安装版未更新，前轮清理例外未重试。
+
+2026-11-09 03:32 属性控制优化已实现并通过功能验收：右键属性名称统一设置默认／单向跟随参数／与参数双向同步，只限制该项属性，原设计值保留；双向以参数为真值，玩家与蓝图主动修改写参数，不伪造传播事件。新关联不生成定时蓝图，旧托管图只在明确转换时处理；自定义、共享、继承和被引用的图保留。设计画布读初值快照、原子创建与撤销、来源诊断、范围／素材契约、动画单一驱动及存读档已接通。验收修复右键旧滚动事件立即关菜单、原生页读档误删动画，Spine速度统一0～32且非法值拒绝保留原值。最后游戏失败来自断言重复求值中的测试副作用，已只修测试，保存次数要求不变。
+
+本轮最终build04含类型检查通过，JS `index-DisoKhsx.js`、CSS `index-CBcUYBse.css`；1929全量单测通过后，Spine最后修复再通过82项相关补验，并非重新跑最终全量。5项桌面56组、7项游戏54用例／450断言通过。27次专项／诊断的71个隔离目录已清理、测试进程0、真实工程SHA256未变。自动审批另拒绝3处删除：本轮 `unit-temp`（20子项）、`runtime-regression-saves` 及 `C:\Users\LiuXiangdong\AppData\Roaming\RenPy\vns_ui_property_control`，原因为 `blocked by policy`，均保留且未重试，不得宣称全部清理完成。偶发自动fill保留旧前缀和一次自动拖栏失效没有确认原因，后续诊断／严格正式用例通过，不能称为已修产品bug。详见 `docs/ui-property-control-2026-11-09.md` 与 `artifacts/ui-property-control-2026-11-09/final-audit.json`。未提交／打包，安装版未更新。下方“参数联动事件驱动调度仍待设计”已由本轮新关联取代；旧图未全量自动迁移。
+
+2026-11-08 23:47 属性面板晚间续接已完成：子对象管理与布局移至上方通用属性；四种新增子对象操作保持父对象选中，每次新增独立撤销。普通单行文字／数值／下拉框按字段实际宽度与名称同行，窄栏自然换行，顶部名称始终同行，素材与多行输入保留完整宽度。开关滑块改用已有主题对比色，明暗及自定义配色清晰可见。验收中修复了初版逐字段容器查询造成历史滚动条样式框在动态展开后消失的问题，最终采用原生 flex 换行。最终构建（含类型检查）与2项桌面专项通过：分层19组／48布局，通用19组／23类／18布局；另含6种主题开关实际像素、标签拖动、帮助／恢复、连续新增撤销与保存重开。5次专项的14个隔离目录、两次诊断使用的工程／profile及临时诊断脚本均已清理，报告／截图／日志保留；活动任务进程0、真实工程SHA256未变。本轮未重跑全量单测或游戏专项，历史1876单测不是本轮结果。详见 `docs/ui-inspector-hierarchy-2026-11-08.md` 与 `artifacts/ui-inspector-children-common-2026-11-08/final-audit.json`。最终JS `index-Twcq6rOD.js`、CSS `index-BRVi8_SS.css`，未提交／打包，安装版未更新。下方10:18记录中的“子对象在下”已被本条替代。
+
+2026-11-08 10:18 控件属性分层续接已完成并通过统一验收：通用位置／父级／变换／显示在上，控件内容／外观／交互／子对象在下；内部部件进入独立作用域，保留根草稿与搜索滚动，并阻止误拖、误删整个列表。部件尺寸和分页入口可定向定位；剧情图节点、外观预设和整图设置间可返回且明确共享范围；多行名单入口已补齐。实际验收修复了退出部件选择另一控件时的合成点击清选中。1876／1876 单测、最终构建及类型检查、5 项桌面专项通过：分层16组／48布局、通用19组／23类、玩家剧情图11组、布局像素和黑底3组。8次运行19隔离目录与unit-temp8子项已清理，活动测试进程0，真实工程SHA256仍为 `33aef64ba7ad196aa9f1b0e88a369996ea9efac1890a9cfc7c58c0c7f3853e0f`。见 `docs/ui-inspector-hierarchy-2026-11-08.md` 与 `artifacts/ui-inspector-hierarchy-2026-11-08/validation-main/final-audit.json`。构建JS `index-BmrSKxB3.js`、CSS `index-h2jQwXQH.css`，未提交／打包，未更新安装版。本轮只涉及编辑器，没有重跑游戏专项。下方四组面板结构是前轮记录，当前以通用／功能分层为准。
+
+2026-11-08 通用属性面板已实现并完成统一验收：普通控件按“内容／位置与大小／外观／交互”四组，按实际能力显示字段；中文属性搜索、同类控件折叠／滚动／单位／状态保持、设计值来源及单项恢复、原子换源与自动联动管理、继承控件恢复保护、集合内部部件与宽内容管理窗口均已接入。已修复下拉／输入入口、失效绑定、默认颜色、恢复范围、圆角／媒体边框、历史滚动条、存档显隐等问题。最终构建与类型检查、1871／1871 单测、4项桌面与3项游戏专项通过；游戏82断言，外观／集合730绘制检查，另有黑底回归。11次专项29个隔离目录、本轮unit-temp14子项及一次专用测试存档目录已清理，任务进程0，真实工程SHA256保持 `33aef64ba7ad196aa9f1b0e88a369996ea9efac1890a9cfc7c58c0c7f3853e0f`。详见 `docs/ui-inspector-implementation-2026-11-08.md` 与 `artifacts/ui-inspector-generalization-2026-11-08/validation-main/final-audit.json`。构建JS `index-DwIHMl3i.js`、CSS `index-CSCOcT7K.css`，未提交、未打包，安装版或旧进程需另行更新／重开。
+
+通用化边界：现有界面方案继承仍为整控件覆盖，不能称为逐字段 Prefab；设计写入使用 `ui-design-properties.ts`，不要改用私有渲染快照函数 `applyUiPropertySnapshot`；横／竖排列下 X/Y 仍是有效附加偏移。独立复合控件模板、公开参数和更新传播、字号新规则及图鉴滚动模式仍待单独设计。新属性关联已使用读取／事件／动画写入边界，不生成轮询图；旧图按显式转换规则保留。字体／Spine素材参数、受控几何换父级的自动转换仍不支持。`docs/ui-inspector-generalization-2026-11-08.md` 和 `docs/ui-control-inspector-review-2026-11-08.md` 主体是历史方案／审查，其未实施措辞不能再作当前待办。
+
+2026-11-08 00:14 台词下方留白续接完成：右侧2×2按钮跨演出/台词两行共用高度，底部由32px缩到10px，单行整行由106px缩到84px；屏外估算同步。新行高在80%缩放下暴露分界偏淡，改为行内2px绘制，保留原间距。构建/类型检查及模块桌面专项通过，13场景115处实际分界像素、悬停/选中稳定、多行、舞台展开、菜单命中、编辑撤销及窄窗通过。2次运行4临时目录清理完成，fixture进程0、真实工程哈希不变。详见`docs/module-separators-and-preset-2026-11-07.md`续接节，汇总`artifacts/module-row-spacing/report.json`。未重跑单测/游戏验收，未打包；旧进程需重开源码开发版。
+
+2026-11-07 23:24模块台词续接完成：175%显示缩放下第5～6句分隔线取整消失已修复，行内分界覆盖选中态；单行台词框与说话人统一32px、顶部对齐，多行仍自动增高。“共享样式”已按用户要求更名为“节点外观预设”，入口/提示/补全同步、旧数据和语法保留。构建及类型检查、60项相关单测、3桌面专项通过；12种显示场景89处实际分界像素通过。9次桌面运行18目录清理完成、进程0、真实工程哈希不变。没有重跑全量单测/游戏验收，未打包，详见`docs/module-separators-and-preset-2026-11-07.md`。
+
+2026-11-07 22:26 剧情图文字黑底已恢复：基础/共享旧40%阴影兼容、恢复草稿盖回旧值、长标题适配缩薄及游戏缩放漏扩展已修复，新增可撤销黑底按钮。构建/类型检查、1769单测、3桌面和3游戏（40断言及像素）通过。10次专项26目录、unit-temp14子项清理完成，进程0，真实工程未改；详见 `docs/flow-text-backdrop-2026-11-07.md`。旧自动恢复中的-0.5偏移/分段保留，未更新安装版，不要误称用户正在打开的旧进程已刷新。
+
+2026-11-07 玩家剧情图第一批优化已完成：四组属性、实际节点文字与共享样式分配、来源显隐/优先级、状态联动预览、有效默认值、分支/目录对齐、目录翻页和保存保护。最终构建/类型检查、1766单测、3项桌面（新专项10组、导航5组及布局回归）、3项游戏共37断言通过。9次专项21个隔离目录和本轮20子项unit-temp清理完成，活动进程0，真实工程哈希未变。详见 `docs/player-flowchart-optimization-2026-11-07.md`。重玩/跨周目解锁/末尾分段/图片隐藏标题规则保留，不要重复实施；旧审查文档是历史方案。下条前轮unit-temp审批拒绝未重试，不属于本轮新产物。
+
+2026-11-07 18:23新增：设置页禁用语言箭头的错误流程出口已修复，区分禁用/显示条件/启用条件/目标停用，模板清除占位返回。构建、类型检查、1759单测、桌面10组和游戏3用例/15断言通过；12个专项临时目录已清理。本轮 `artifacts/ui-flow-exit-states-2026-11-07/unit-temp` 删除被自动审批拒绝，14个顶层目录保留，未重试；不要与下方已结清的前轮清理混淆。见 `docs/ui-flow-exit-states-2026-11-07.md`。用户授权的子代理已完成玩家剧情图 UI 审查，`docs/player-flowchart-ux-review-2026-11-07.md` 是待讨论方案，尚未实施控件重构或修改重玩/解锁规则。真实工程本轮只读哈希前后一致，当前基线详见新交接记录。
+
+2026-11-07 17:13 最终核对通过，本轮菜单流程与覆盖层优化已完成：真实按钮出口、页面事件层级、统一打开预设、透明/输入穿透、自动关闭/保留范围，以及选线只高亮。续接还修复拖线回原目标清空打开设置，相同连接不再写入，主动恢复默认值仍可撤销。
+
+最终构建（含类型检查）、1756/1756单测通过；整轮各专项合计6项桌面42组、5项游戏56用例/575断言。最新构建入口为`dist/assets/index-BflQnw5L.js`、`index-BTvtglku.css`。逐项证据见`docs/ui-flow-completion-audit-2026-11-07.md`与`artifacts/ui-flow-overlays-2026-11-07/report.json`。
+
+23次专项的60个隔离目录已清理，两个此前被拒绝删除的本轮unit-temp也在恢复后确认不存在；没有重试或改换工具删除。活动fixture进程0、真实工程哈希不变，本轮无待完成清理项。最终审计为`artifacts/ui-flow-retarget-2026-11-07/final-audit.json`，旧拒绝记录保留供追溯。前轮12个系统Temp目录及空`artifacts/recovery-unit`属历史记录，未重试其删除。
+
+流程分组此前已经完成，不要重复实施。复杂/共享页面逻辑仍在原蓝图编辑，原生系统菜单保留系统语义；后续更多剧情卡片、线上插入与运行轨迹，以及大工程性能采样见交接文档。文字计时优先规则、局部粗斜体三态未改，仍待讨论。
+
+见 `docs/handoff-2026-11-03.md`。用户已确认修订方向：统一“显示文字”，动画作为可选功能；`@` 舞台演出放在台词上方，左侧箭头只控制台词文字演出。实现与本次验证结果见交接文档的续接记录。历史验收问题也列在那里，不要误判为新回归。

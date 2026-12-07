@@ -23,7 +23,7 @@ async function enterPage() {
  await editor!.getByLabel('界面编辑模式').getByRole('button', { name: '事件图', exact: true }).click(); await editor!.getByLabel('当前页面事件图').selectOption(f.rootGraph.id);
 }
 async function openPreview() {
- const opened = editor!.waitForEvent('popup'); await editor!.getByRole('button', { name: '预览窗口', exact: true }).click(); preview = await opened;
+ const opened = editor!.waitForEvent('popup'); await editor!.getByRole('button', { name: '测试当前界面', exact: true }).click(); preview = await opened;
  preview.setDefaultTimeout(15000); await expect(preview.getByLabel('UI 交互预览', { exact: true })).toBeVisible();
  await preview.getByLabel('按时间预演', { exact: true }).check();
  await preview.locator('[data-preview-component="' + f.observe.id + '"]').click(); await preview.getByRole('button', { name: /^执行轨迹 ·/ }).click();

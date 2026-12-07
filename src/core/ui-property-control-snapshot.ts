@@ -4,11 +4,11 @@ import { uiAssetBinding, uiBoundAssetId } from './ui-asset-binding';
 import { uiControlDefinition, uiControlPrimaryProperty, uiControlEffectiveValue, uiControlRangeFields, uiControlRangeProblem, uiControlValueProblem } from './ui-control-properties';
 import { applyUiPropertySnapshot, uiProperties, uiPropertyFallbacks, uiPropertyValueProblem, type UiProperty } from './ui-properties';
 import { sampleUiPropertyValueStack, uiPropertyControlDisplayValue, uiPropertyControlFor, uiPropertyControlInitial, uiPropertyControlKey, uiPropertyControlProblem, uiPropertyControlSourceProblem } from './ui-property-control';
-import type { UiValueSourceContext } from './ui-value-source';
+import { uiValueSourceDesignContext, type UiValueSourceContext } from './ui-value-source';
 import { uiSpineSkinProblem } from './ui-spine';
 import { isUiStageDisplayActive, withUiStageDisplayActive } from './ui-stage-display';
-import { uiPageInterface, uiPageInterfaceKnown } from './ui-page-interface';
-import { isUiTransform } from './ui-transform-value';
+import { readUiTransformInput } from './ui-transform-input';
+import { uiComponentPageId } from './ui-page-settings';
 import { uiTransformPropertyFields } from './ui-transform-properties';
 
 export interface UiPropertyControlSnapshot {
@@ -18,15 +18,17 @@ export interface UiPropertyControlSnapshot {
 }
 type SourceProblems = NonNullable<UiPropertyControlSnapshot['problems']>;
 
-function designTransformValues(project: Project, component: UiComponent): UiPropertyControlSnapshot['values'] {
-  const binding = component.transformInput;
-  if (!component.objectRoot || !binding || (component.page === 'custom' ? !project.ui.customPages.some(page => page.id === binding.pageId && page.components.some(item => item.id === component.id)) : binding.pageId !== 'ui:' + component.page)) return {};
-  const definition = uiPageInterface(project, binding.pageId);
-  if (!uiPageInterfaceKnown(definition)) return {};
-  const parameter = definition?.inputs.find(parameter => parameter.id === binding.parameterId && parameter.dataType === 'uiTransform');
-  const value = parameter?.defaultValue;
-  if (!isUiTransform(value)) return {};
-  return Object.fromEntries(Object.entries(uiTransformPropertyFields).flatMap(([property, field]) => value[field] === undefined ? [] : [[property, value[field]]]));
+function transformValues(project: Project, component: UiComponent, current: Readonly<Record<string, VariableValue>> | undefined, context: UiValueSourceContext | undefined, problems: SourceProblems): UiPropertyControlSnapshot['values'] {
+  if (!component.transformInput) return {};
+  const pageId = uiComponentPageId(project, component);
+  try {
+    const source = context ? { ...context, variables: context.variables ?? current } : current ? { ...uiValueSourceDesignContext(project, { pageId, component }), variables: current } : undefined;
+    const value = readUiTransformInput(project, pageId, component, source);
+    return Object.fromEntries(Object.entries(uiTransformPropertyFields).flatMap(([property, field]) => value[field] === undefined ? [] : [[property, value[field]]]));
+  } catch (error) {
+    problems.push({ property: 'transformInput', message: error instanceof Error ? error.message : String(error) });
+    return {};
+  }
 }
 
 const parameterValue = (parameter: Variable, current?: Readonly<Record<string, VariableValue>>) =>
@@ -97,10 +99,11 @@ export function uiPropertyControlDesignSnapshot(project: Project, authored: UiCo
 
 /** A read-only render snapshot. Omitting current values preserves the design
  * canvas's initial-value semantics; supplying them samples story parameters. */
-export function uiPropertyControlSnapshot(project: Project, authored: UiComponent, current?: Readonly<Record<string, VariableValue>>, initial: UiPropertyControlSnapshot['values'] = designTransformValues(project, authored), context?: UiValueSourceContext): UiPropertyControlSnapshot {
+export function uiPropertyControlSnapshot(project: Project, authored: UiComponent, current?: Readonly<Record<string, VariableValue>>, initial?: UiPropertyControlSnapshot['values'], context?: UiValueSourceContext): UiPropertyControlSnapshot {
   const problems: SourceProblems = [];
   const live = current !== undefined || context !== undefined;
-  const values: UiPropertyControlSnapshot['values'] = live ? { ...initial, ...currentControlValues(project, authored, current ?? {}, { ...context, variables: context?.variables ?? current }, problems) } : { ...initial };
+  const values: UiPropertyControlSnapshot['values'] = { ...transformValues(project, authored, current, context, problems), ...initial };
+  if (live) Object.assign(values, currentControlValues(project, authored, current ?? {}, { ...context, variables: context?.variables ?? current }, problems));
   if (!live) for (const [name, control] of Object.entries(authored.propertyControls ?? {})) {
     const message = uiPropertyControlProblem(project, authored, name, control);
     if (message || !Object.hasOwn(uiProperties, name)) {

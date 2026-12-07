@@ -13,6 +13,7 @@ import { immutableAuthoringIndex } from './authoring-index';
 import type { BlueprintFieldProps } from './BlueprintNodeFields';
 import { BlueprintValueInput } from './BlueprintValueInput';
 import { SpineSpeedValueInput } from './SpineSpeedInput';
+import { SharedColorInput } from './SharedColorPicker';
 import './blueprint-ui-property-fields.css';
 
 // A renderer snapshot can contain many setter cards. Their policy lookup shares
@@ -28,9 +29,8 @@ function propertyInfo(property: string) { return Object.hasOwn(uiProperties, pro
 function propertyName(property: string) { return propertyInfo(property)?.name ?? `未知属性（${property}）`; }
 function componentLinked(graph: BlueprintGraph, node: BlueprintNode) { return graph.links.some(link => link.toNodeId === node.id && link.toPinId === 'componentId'); }
 function authoringComponent(project: Project, graph: BlueprintGraph, node: BlueprintNode) {
-  if (componentLinked(graph, node)) return;
   const certain = blueprintUiPropertyAnalysis(project).component(graph, node);
-  if (certain) return certain;
+  if (certain || componentLinked(graph, node)) return certain;
   // The active scheme is useful for authoring choices, never evidence that all
   // possible runtime schemes share its parameter control policy.
   const index = immutableAuthoringIndex.ui(project), component = authoringItem(index.byId, blueprintInputValue(node, 'componentId'));
@@ -102,10 +102,7 @@ export function BlueprintUiPropertyValue({ project, graph, node, pin, edit, labe
     {!Object.hasOwn(info.options, String(value ?? info.initial)) && <option value={String(value ?? info.initial)}>失效选项 · {String(value ?? info.initial)}</option>}
     {Object.entries(info.options).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
   </select>;
-  if (info?.color) {
-    const text = String(value ?? info.initial), swatch = /^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(text) ? text.slice(0, 7) : '#000000';
-    return <div className="blueprint-color-value"><input type="color" aria-label={label + ' · 色块'} value={swatch} onChange={event => change(event.target.value)} /><input aria-label={label} value={text} onChange={event => change(event.target.value)} /></div>;
-  }
+  if (info?.color) return <SharedColorInput label={label} hexLabel={label} value={String(value ?? info.initial)} revision={`${project.id}/${graph.id}/${node.id}/${pin.id}/${row?.property}`} onChange={change} />;
   const component = blueprintUiPropertyAnalysis(project).component(graph, node), control = component && uiControlDefinition(project, component);
   const limit = control?.preference ? playerPreferences[control.preference].limit : undefined;
   const min = row?.property === 'numberValue' ? limit?.min : row?.property === 'optionIndex' ? 0 : info?.min;

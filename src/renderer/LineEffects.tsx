@@ -1,10 +1,12 @@
 import { cloneData } from "../core/project-mutation";
 import { projectGraphs } from '../core/project-resources';
-import { displayPresetLabel } from '../core/character-presets';
+import { actorActionSummary } from '../core/actor-action-summary';
 import { actorInstanceLabel } from '../core/actor-instance';
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { LinePerformanceContext } from './LinePerformanceContext';
+import { LinePerformanceWorkspace } from './LinePerformanceWorkspace';
 import { ArrowDown, ArrowUp, Clapperboard, Plus, Save, Sparkles, Trash2, Type, Volume2, X } from 'lucide-react';
-import { effectiveCharacter, makeId, type Project, type StageAction, type StoryLine } from '../core/model';
+import { makeId, type Project, type StageAction, type StoryLine } from '../core/model';
 import { actionNames, authorableActions, findLine, type Commit } from './editor';
 import { ActionEditor, EffectManager } from './Inspector';
 import { stageActionCatalog } from '../core/stage-action-catalog';
@@ -24,11 +26,12 @@ import { musicTrackLabel } from '../core/music-tracks';
 
 const actionLabel = (action: StageAction) => action.kind === 'visual' && action.content === 'text' ? '显示文字' : actionNames[action.kind];
 
-function actionDetail(project: Project, action: StageAction) {
+function actionDetail(project: Project, action: StageAction, speakerId?: string) {
+  if (action.kind === 'linePerformance') return `${action.tracks.length} 轨 · ${action.cues.length} 个触发点`;
   if (action.kind === 'visual' && action.content === 'text') return action.text || '空文字';
   if (action.kind === 'music') return `${musicTrackLabel(action.track)} · ${project.assets.find(asset => asset.id === action.assetId)?.name ?? '选择素材'}`;
   if ('assetId' in action) return project.assets.find(a => a.id === action.assetId)?.name ?? '选择素材';
-  if (action.kind === 'show') { const c = effectiveCharacter(project, action.characterId); return `${c?.name ?? (action.characterId || '当前台词角色')} · ${actorInstanceLabel(action.instanceId)} · ${c?.expressions.find(e => e.id === action.expressionId)?.name ?? (action.expressionId || '默认表情')} · ${action.presetId ? displayPresetLabel(project, action.characterId, action.presetId) : `${action.x}，${action.scale}`}`; }
+  if (action.kind === 'show') return actorActionSummary(project, action, speakerId);
   if (action.kind === 'hide' || action.kind === 'animate') return `${project.characters.find(c => c.id === action.characterId)?.name ?? action.characterId} · ${actorInstanceLabel(action.instanceId)}`;
   if (action.kind === 'pause') return `${action.seconds} 秒`;
   if (action.kind === 'camera') return `${action.zoom} 倍 · ${action.duration} 秒`;
@@ -46,6 +49,8 @@ export function LineEffects({ project, nodeId, line, number, commit, playbackCom
   const [expanded, setExpanded] = useState<number | 'voice' | 'text' | 'save' | undefined>(() => autoExpand ? line.actions.length ? 0 : line.voiceId ? 'voice' : undefined : undefined);
   useEffect(() => { if (autoExpand) setExpanded(line.actions.length ? 0 : line.voiceId ? 'voice' : undefined); }, [autoExpand, line.id]);
   const [adding, setAdding] = useState(false);
+  const stopPreview = useContext(LinePerformanceContext), [localSheet, setLocalSheet] = useState<string>();
+  const openSheet = (id?: string) => { select(); setAdding(false); stopPreview?.(); setLocalSheet(id ?? ''); };
   const actionCatalog = useMemo(() => adding ? stageActionCatalog(project) : undefined, [adding, project]);
   const [manager, setManager] = useState(false);
   const [encapsulate, setEncapsulate] = useState(false);
@@ -76,7 +81,7 @@ export function LineEffects({ project, nodeId, line, number, commit, playbackCom
   const stage = <>
     <div className="line-effect-strip">
       {line.actions.map((action, index) => {
-        const label = actionLabel(action), detail = actionDetail(project, action);
+        const label = actionLabel(action), detail = actionDetail(project, action, line.speakerId);
         return <button key={index} type="button" className={`line-effect-chip ${expanded === index ? 'active' : ''}`} data-action-kind={action.kind} aria-label={`编辑${label}：${detail ?? ''}`} aria-expanded={expanded === index} title={action.kind === 'blueprint' ? '点击设置本次参数，Ctrl+点击进入蓝图' : undefined} onClick={event => { if ((event.ctrlKey || event.metaKey) && action.kind === 'blueprint' && openBlueprint) { event.stopPropagation(); openBlueprint(action.blueprintId); } else toggle(index); }}><span>@{label}</span><small>{detail}</small></button>;
       })}
       {mode === 'all' && (line.textPresentation || hasTextMarks(line)) && !line.silent && <button type="button" className={`line-effect-chip ${expanded === 'text' ? 'active' : ''}`} aria-label={`编辑文字演出：${textChip}`} aria-expanded={expanded === 'text'} onClick={() => toggle('text')}><Type size={12} /><span>文字</span><small>{textChip}</small></button>}
@@ -85,6 +90,7 @@ export function LineEffects({ project, nodeId, line, number, commit, playbackCom
       {!line.actions.length && !line.voiceId && (mode === 'stage' || !line.textPresentation && !hasTextMarks(line)) && <span className="line-effect-placeholder">添加演出</span>}
     </div>
     {actionCatalog && <div className="line-effect-menu" role="menu" aria-label="添加本行演出">
+      <button type="button" role="menuitem" onClick={()=>openSheet()}><Clapperboard size={13}/>本句演出</button>
       {authorableActions.map(([kind, name]) => <button type="button" role="menuitem" key={kind} disabled={kind !== 'visual' && !actionCatalog.has(kind)} onClick={() => { const action = kind === 'visual' ? createFloatingText() : actionCatalog.get(kind)?.(); if (!action) return; edit('添加演出', current => current.actions.push(action)); setExpanded(line.actions.length); setAdding(false); }}><Plus size={13} />{kind === 'visual' ? '显示文字' : name}</button>)}
       <button type="button" role="menuitem" onClick={() => { setExpanded('voice'); setAdding(false); }}><Volume2 size={13} />配音</button>
       {mode === 'all' && !line.silent && <button type="button" role="menuitem" onClick={() => { setExpanded('text'); setAdding(false); }}><Type size={13} />文字演出</button>}
@@ -103,13 +109,14 @@ export function LineEffects({ project, nodeId, line, number, commit, playbackCom
         {expanded === 'voice' && line.voiceId && <IconButton title="移除配音" onClick={() => { edit('移除配音', l => { l.voiceId = undefined; }); setExpanded(undefined); }}><Trash2 size={13} /></IconButton>}
         <IconButton title="收起演出编辑" onClick={() => setExpanded(undefined)}><X size={14} /></IconButton>
       </div>
-      {action && typeof expanded === 'number' && <ActionEditor project={project} action={action} speakerId={line.speakerId} assetUrl={assetUrl} onChange={next => edit(`编辑动作 ${line.id} ${expanded}`, l => { l.actions[expanded] = next; })} />}
+      {action?.kind === 'linePerformance' ? <button type="button" className="small-button" onClick={()=>openSheet(action.id)}><Clapperboard size={14}/>打开本句时间轴</button> : action && typeof expanded === 'number' && <><ActionEditor project={project} action={action} speakerId={line.speakerId} assetUrl={assetUrl} onChange={next => edit(`编辑动作 ${line.id} ${expanded}`, l => { l.actions[expanded] = next; })} />{action.kind==='animate' && <button type="button" className="small-button" onClick={()=>openSheet()}><Clapperboard size={14}/>在本句时间轴中编排</button>}</>}
       {expanded === 'text' && textFields()}
       {expanded === 'voice' && voiceFields}
       {expanded === 'save' && <><Field label="效果名称"><input value={effectName} maxLength={120} onChange={event => setEffectName(event.target.value)} /></Field><button type="button" className="small-button" disabled={!effectName.trim() || project.effects.some(e => e.name === effectName.trim())} onClick={() => { commit('保存为效果', draft => { const source = findLine(draft, nodeId, line.id); if (!source?.actions.length) return; const id = makeId('effect'); draft.effects.push({ id, name: effectName.trim(), commands: [], actions: cloneData(source.actions) }); source.actions = [{ kind: 'effect', effectId: id }]; }); setExpanded(0); }}><Save size={14} />保存并使用</button></>}
     </div>}
   </>;
   const dialogs = <>
+    {localSheet!==undefined && <LinePerformanceWorkspace project={project} nodeId={nodeId} lineId={line.id} sheetId={localSheet} commit={commit} assetUrl={assetUrl} onClose={()=>setLocalSheet(undefined)}/>}
     {line.silent && <PerformancePlaybackFields project={project} line={line} onChange={playback => edit('独立演出播放设置', current => { current.playback = playback; }, playbackCommit)} />}
     {manager && <EffectManager project={project} commit={commit} onClose={() => setManager(false)} />}
     {encapsulate && <EncapsulatePerformance project={project} actions={line.actions} assetUrl={assetUrl} onClose={() => setEncapsulate(false)} onCreate={(graph, group) => { const copy = cloneData(project); installPerformanceBlueprint(copy, graph); assignBlueprintGroup(copy, graph.id, group); commit('封装本行演出', draft => { installPerformanceBlueprint(draft, graph); draft.contentBrowser = copy.contentBrowser; const target = findLine(draft, nodeId, line.id); if (target) target.actions = [{ kind: 'blueprint', blueprintId: graph.id }]; }); setEncapsulate(false); setExpanded(0); }} />}

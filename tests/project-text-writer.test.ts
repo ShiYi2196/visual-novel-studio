@@ -124,7 +124,7 @@ test('immutable writer never retains headings, following targets or standalone n
     passage(draft).transitions = { next: { mode: 'dissolve', duration: .7 } };
   });
   const text = expectEquivalent(write, changed);
-  assert.match(text, /@跳转：交谈改名【writer_second】/);
+  assert.match(text, /@剧本跳转：交谈改名【writer_second】/);
   assert.match(text, /@独立演出：独立片段改名/);
   const reordered = produce(changed, draft => { [draft.nodes[0], draft.nodes[1]] = [draft.nodes[1], draft.nodes[0]]; });
   expectEquivalent(write, reordered);

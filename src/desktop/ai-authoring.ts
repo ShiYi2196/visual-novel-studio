@@ -14,6 +14,7 @@ import { aiWorkflowFingerprint, applyAiWorkflow, changedDialogueCount, type AiPr
 import { defaultShowCharacter } from '../core/character-presets';
 import { effectiveCharacter, makeId, projectSchema, type Asset, type Project } from '../core/model';
 import { applyTextScript, projectToText } from '../core/text-script';
+import { preserveTextComments } from '../core/text-comments';
 import { currentTextProject, previewDialogueRevision } from '../core/text-exchange';
 import { voiceCandidates, type VoiceMatchCandidate } from '../core/voice-matching';
 import { ensureAssetFolder } from '../core/asset-library';
@@ -330,7 +331,7 @@ export class AiAuthoringService {
     }
     check();
     const preserveSource = !plan.createStory && !plan.importFile && !plan.scenes && !plan.portraits && !plan.expressions && !plan.voiceDirectory;
-    draft.scriptText = currentScriptText((preserveSource || plan.dialogueOnly && !plan.portraits && !plan.expressions && !plan.voiceDirectory) && draft.scriptText ? draft.scriptText.content : projectToText(draft), proposal.sourceName ?? draft.scriptText?.sourceName);
+    draft.scriptText = currentScriptText((preserveSource || plan.dialogueOnly && !plan.portraits && !plan.expressions && !plan.voiceDirectory) && draft.scriptText ? draft.scriptText.content : preserveTextComments(draft.scriptText?.content ?? '', projectToText(draft)), proposal.sourceName ?? draft.scriptText?.sourceName);
     proposal.project = draft;
     proposal.summary.changedLines = changedDialogueCount(original, draft);
     applyAiWorkflow(original, proposal);

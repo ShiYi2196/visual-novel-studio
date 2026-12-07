@@ -37,18 +37,22 @@ function callGraph(p: Project, pageId: string, type: 'showUiPage' | 'uiAction' =
 const rows = (p: Project, id: string) => collectUiPageUsages(p).get(id) ?? [];
 const entries = (p: Project, id: string) => rows(p, id).filter(use => !use.reference && !use.inactive);
 
-test('page picker separates optional and legacy pages, retaining an explicitly browsed page without mutation', () => {
+test('page picker includes spare and disabled pages, hiding unused legacy entries without mutation', () => {
   const p = project(), custom = createCustomUiPage(p, '我的页面'); p.ui.disabledPages = ['staff'];
   const before = structuredClone(p), usages = collectUiPageUsages(p);
   const picker = uiPickerPages(p, 'ui:main', usages).map(page => page.id);
   assert.ok(picker.includes('ui:messageBox') && picker.includes(custom.id));
-  assert.ok(!picker.includes('ui:pause') && !picker.includes('ui:chapterTitle') && !picker.includes('ui:staff'));
+  assert.ok(picker.includes('ui:pause') && picker.includes('ui:staff') && !picker.includes('ui:chapterTitle'));
   assert.ok(uiPickerPages(p, 'ui:pause', usages).some(page => page.id === 'ui:pause'));
   assert.ok(uiPickerPages(p, 'ui:chapterTitle', usages).some(page => page.id === 'ui:chapterTitle'));
   assert.ok(uiPickerPages(p, 'ui:staff', usages).some(page => page.id === 'ui:staff' && page.disabled));
   assert.deepEqual(p, before);
   p.ui.components.push(button('open_pause', 'say', 'pause'));
   assert.ok(uiPickerPages(p, 'ui:main', collectUiPageUsages(p)).some(page => page.id === 'ui:pause'));
+  const oldChapter = blueprintNodeDefaults('showChapter'), graph = createBlueprintGraph('function', '旧章节');
+  graph.nodes.push(oldChapter); wire(graph, graph.nodes[0], oldChapter); p.blueprints.push(graph);
+  p.nodes.find(node => node.kind === 'passage')!.lines[0].actions.push({ kind: 'blueprint', blueprintId: graph.id });
+  assert.ok(uiPickerPages(p, 'ui:main', collectUiPageUsages(p)).some(page => page.id === 'ui:chapterTitle'));
 });
 
 test('enabling a page preserves authored data and selection never falls back to a disabled title', () => {
@@ -195,7 +199,7 @@ test('disabled authored system pages use native fallbacks without requiring unfi
   const disabled = compileProject(p);
   assert.deepEqual(disabled.diagnostics.filter(issue => issue.severity === 'error'), []);
   assert.match(disabled.files['game/screens.rpy'], /screen confirm\(/);
-  const expected = { say: ['当前对白'], choice: ['选项列表'], messageBox: ['确认提示', '确认”按钮'] } as const;
+  const expected = { say: ['当前对白'], choice: ['选项列表'], messageBox: ['需要提示文字', '需要确认按钮'] } as const;
   for (const page of ['say', 'choice', 'messageBox'] as const) {
     const enabled = structuredClone(p); enableUiPage(enabled, page);
     const errors = compileProject(enabled).diagnostics.filter(issue => issue.severity === 'error');

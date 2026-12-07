@@ -1,8 +1,9 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 
-export function useTextareaSelection(inputRef: RefObject<HTMLTextAreaElement | null>, onSelection: (input: HTMLTextAreaElement) => void, enabled = true) {
+export function useTextareaSelection(inputRef: RefObject<HTMLTextAreaElement | null>, onSelection: (input: HTMLTextAreaElement) => void, enabled = true, onCompositionInterrupted?: (input: HTMLTextAreaElement) => void) {
   const latest = useRef(onSelection);
-  useLayoutEffect(() => { latest.current = onSelection; });
+  const interrupted = useRef(onCompositionInterrupted);
+  useLayoutEffect(() => { latest.current = onSelection; interrupted.current = onCompositionInterrupted; });
   useLayoutEffect(() => {
     const input = inputRef.current;
     if (!input || !enabled) return;
@@ -12,6 +13,7 @@ export function useTextareaSelection(inputRef: RefObject<HTMLTextAreaElement | n
     let frame = 0;
     let dragging = false;
     let composing = false;
+    let windowInterrupted = false;
     const sync = () => {
       frame = 0;
       if (!dragging && !composing && document.activeElement === input) latest.current(input);
@@ -19,9 +21,14 @@ export function useTextareaSelection(inputRef: RefObject<HTMLTextAreaElement | n
     const schedule = () => { if (!frame) frame = view.requestAnimationFrame(sync); };
     const beginDrag = () => { dragging = true; };
     const finishDrag = () => { dragging = false; schedule(); };
-    const beginComposition = () => { composing = true; };
-    const finishComposition = () => { composing = false; schedule(); };
-    const blur = () => { dragging = false; composing = false; };
+    const beginComposition = () => { composing = true; windowInterrupted = false; };
+    const finishComposition = () => { composing = false; windowInterrupted = false; schedule(); };
+    const blur = () => { dragging = false; composing = false; windowInterrupted = false; };
+    const windowBlur = () => { dragging = false; windowInterrupted = composing; };
+    const windowFocus = () => {
+      if (windowInterrupted) { composing = false; windowInterrupted = false; interrupted.current?.(input); }
+      schedule();
+    };
     input.addEventListener('selectionchange', schedule);
     input.addEventListener('select', schedule);
     input.addEventListener('focus', schedule);
@@ -33,7 +40,8 @@ export function useTextareaSelection(inputRef: RefObject<HTMLTextAreaElement | n
     input.addEventListener('blur', blur);
     view.addEventListener('pointerup', finishDrag, true);
     view.addEventListener('pointercancel', finishDrag, true);
-    view.addEventListener('blur', blur);
+    view.addEventListener('blur', windowBlur);
+    view.addEventListener('focus', windowFocus);
     return () => {
       if (frame) view.cancelAnimationFrame(frame);
       input.removeEventListener('selectionchange', schedule);
@@ -47,7 +55,8 @@ export function useTextareaSelection(inputRef: RefObject<HTMLTextAreaElement | n
       input.removeEventListener('blur', blur);
       view.removeEventListener('pointerup', finishDrag, true);
       view.removeEventListener('pointercancel', finishDrag, true);
-      view.removeEventListener('blur', blur);
+      view.removeEventListener('blur', windowBlur);
+      view.removeEventListener('focus', windowFocus);
     };
   }, [inputRef, enabled]);
 }

@@ -6,10 +6,10 @@ import { uiSkinAsset, uiStateColor } from './ui';
 import { uiButtonTooltipFollowsText } from './ui-button-behavior-state';
 import { createUiComponent } from './ui-component-catalog';
 import { nextUiVolumeChannel, templatePage, uiSharedTemplateFontSize, uiVolumeChannels, volumeSliderGeometry } from './ui-component-templates';
-import { uiPageNames } from './ui-names';
 import { addUiObjectComponent, insertUiObject } from './ui-objects';
 import { uiLayoutObservationProperties, uiLayoutPropertyFields } from './ui-layout';
 import { uiProperties, type UiProperty } from './ui-properties';
+import { uiLegacyImageFill } from './ui-image';
 
 type Kind = UiComponent['kind'];
 type Patch = Partial<UiComponent>;
@@ -21,14 +21,13 @@ interface RecipeContext { project: Project; pageId: string; page: UiComponent['p
 interface ObjectRecipe {
   name: string;
   summary: string;
-  allowedPages?: readonly UiComponent['page'][];
   create: (context: RecipeContext) => RecipeObject;
 }
 
 export const uiObjectRecipes = {
   button: { name: '按钮', summary: '图像、文字、点击交互', create: buttonRecipe },
   imageButton: { name: '图文按钮', summary: '图像、文字、点击交互；图标作为独立子对象', create: imageButtonRecipe },
-  volumeRow: { name: '音量设置行', summary: '标题子对象拥有文字，滑条子对象控制音量和百分比', allowedPages: ['preferences', 'voiceSettings'], create: volumeRowRecipe },
+  volumeRow: { name: '音量设置行', summary: '标题子对象拥有文字，滑条子对象控制音量和百分比', create: volumeRowRecipe },
 } satisfies Record<string, ObjectRecipe>;
 
 export type UiObjectRecipeKind = keyof typeof uiObjectRecipes;
@@ -82,15 +81,17 @@ function buttonRecipe(scope: RecipeContext): RecipeObject {
     'buttonBehaviors', 'hoverSoundId', 'clickSoundId', 'shortcut', 'tooltip', 'disabled', 'selectedWhen', 'enabledWhen', 'parameterId', 'preference', 'preferenceValue', 'preferenceCharacterId']),
     ...propertyPatch(inputControls), name: '点击交互', action: source.action };
   if (source.tooltip === undefined && uiButtonTooltipFollowsText(source) && text) clickable.tooltip = text;
-  const surface: RecipePart = { kind: 'image', patch: { name: '图像', text: '', style: background, ...propertyPatch({ ...surfaceControls, ...imageControls }) } };
-  const members: RecipePart[] = [surface];
-  if (assetId || assetParameterId || skinStates.some(state => skin?.[state]) || Object.keys(imageControls).length) {
-    Object.assign(surface.patch, { assetId: assetId ?? skin?.idle, assetParameterId, imageEffects,
+  const surface: Patch = { name: '图像', text: '', style: background, ...propertyPatch({ ...surfaceControls, ...imageControls }) };
+  const hasPicture = !!(assetId || assetParameterId || skinStates.some(state => skin?.[state]) || imageControls.image);
+  if (hasPicture || imageEffects || Object.keys(imageControls).length) {
+    Object.assign(surface, { assetId: assetId ?? skin?.idle, assetParameterId, imageEffects,
       skin: skin && selectedFields(skin, ['hover', 'pressed', 'selected', 'disabled', 'brightness', 'borders']) });
     background.imageFit = skin?.fit ?? style.imageFit ?? 'stretch';
     const pictures = { ...skin, idle: assetId ?? skin?.idle };
     for (const state of skinStates) if (uiSkinAsset(pictures, state)) background[backgroundByState[state]] = transparent;
   }
+  surface.imageMode = !hasPicture ? 'color' : uiLegacyImageFill(surface) ? undefined : 'image';
+  const members: RecipePart[] = [{ kind: 'image', patch: surface }];
   if (skin?.hideText && (binding || Object.keys(textControls).length)) throw new Error('隐藏的按钮文字仍有关联，请先选择常规文字组件承接这份数据。');
   if (!skin?.hideText) members.push({ kind: 'text', patch: { name: '文字', text, style: caption, binding, ...propertyPatch(textControls) } });
   members.push({ kind: 'button', patch: clickable });
@@ -149,7 +150,6 @@ function countEntries(object: RecipeObject): number {
 
 function objectPlan(project: Project, pageId: string, key: UiObjectRecipeKind, patch: Patch) {
   const scope = context(project, pageId, patch), recipe: ObjectRecipe = uiObjectRecipes[key];
-  if (recipe.allowedPages && !recipe.allowedPages.includes(scope.page)) throw new Error(`“${recipe.name}”只能添加到${recipe.allowedPages.map(page => `“${uiPageNames[page]}”`).join('或')}页。`);
   const plan = recipe.create(scope), needed = countEntries(plan), remaining = uiComponentLimit - scope.localCount;
   if (needed > remaining) throw new Error(`“${recipe.name}”需要 ${needed} 个对象和组件位置，当前方案仅剩 ${remaining} 个。`);
   return plan;

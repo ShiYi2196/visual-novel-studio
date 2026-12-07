@@ -1,14 +1,12 @@
 import { uiComponentTheme } from '../core/ui-page-settings';
-import { uiControlOptionMatches, uiControlOptionsKey, type UiControlOption } from '../core/ui-control-options';
+import { type UiControlOption } from '../core/ui-control-options';
 import { UiPreviewFocusContext } from './UiPreviewFocusContext';
 import { useContext, useRef, useState } from 'react';
-import { ChevronDown } from 'lucide-react';
-import { UiSkinImage } from './UiAppearance';
-import { uiSkinAsset } from '../core/ui';
+import { UiControlChoicePreview } from './UiControlChoicePreview';
 import type { UiTextCommitMethod } from '../core/ui-control-events';
-import { formatNumber, preferenceInfo, showsSliderPercentage } from '../core/preferences';
+import { formatNumber, parameterPreferenceSource, preferenceInfo, showsSliderPercentage } from '../core/preferences';
 import type { Project, UiComponent, UiButtonState, VariableValue } from '../core/model';
-import { uiControlDefinition, uiControlRatio, uiControlTravel, uiControlUserValue, uiControlValueProblem } from '../core/ui-control-properties';
+import { uiControlDefinition, uiControlPrimaryProperty, uiControlRatio, uiControlTravel, uiControlUserValue, uiControlValueProblem } from '../core/ui-control-properties';
 import { AuthoredPreferencePreview } from './PlayerPreferences';
 import type { AssetUrl } from './StageEditor';
 
@@ -33,19 +31,13 @@ export function UiParameterControlPreview({project,component,assetUrl,scale,stat
  const preference=component.preference??'musicVolume',info=preferenceInfo(project,preference);
  const control = uiControlDefinition(project, component)!;
  const variable=control.pageOutput??parameter??{name:info.name,type:info.type};
- const label=component.text||variable.name,disabled=state==='disabled'||component.readOnly===true;
+ const windowSizeUnavailable = (control.preference ?? parameterPreferenceSource(project, control.parameterId)?.preference) === 'windowSize' && !component.propertyControls?.[uiControlPrimaryProperty(control)] && project.playerDefaults?.fullscreen === true;
+ const label=component.text||variable.name,disabled=state==='disabled'||component.readOnly===true||windowSizeUnavailable;
  const style={font:'inherit',color:'inherit',width:'100%',height:'100%',boxSizing:'border-box' as const};
  if (control.choice) {
-  const choices = options ?? control.options, key = uiControlOptionsKey(choices);
-  const selected = choices.findIndex(option => uiControlOptionMatches(option.value, value));
+  const choices = options ?? control.options;
   const constraint = { ...control, choice: false }, selectable = (value: VariableValue) => !uiControlValueProblem(constraint, value, limit);
-  const skinned = !!uiSkinAsset(component.skin, state);
-  const windowSize = !component.parameterId && component.preference === 'windowSize';
-  const optionStyle = { color: windowSize ? '#ffffff' : 'inherit', backgroundColor: windowSize ? '#262b30' : component.style?.background ?? '#283133', font: 'inherit' };
-  return <span style={{ position: 'relative', display: 'block', width: '100%', height: '100%' }}><span className="ui-component-own-surface"><UiSkinImage skin={component.skin} state={state} assetUrl={assetUrl} scale={scale} /></span><select data-native-select key={key} aria-label={label} disabled={disabled || !choices.length} style={{ ...style, position: 'relative', background: 'transparent', appearance: 'none', padding: `${2 * scale}px ${22 * scale}px ${2 * scale}px ${6 * scale}px`, borderWidth: skinned ? 0 : scale, borderColor: 'currentColor', borderRadius: 4 * scale, lineHeight: 1 }} value={selected} onChange={event => {
-   const index = Number(event.target.value), option = choices[index];
-   if (option && selectable(option.value)) onChange(option.value, { optionsKey: key, optionIndex: index });
-  }}>{selected < 0 && <option value={-1} disabled style={optionStyle}>{choices.length ? String(value) || '当前值无匹配选项' : '暂无选项'}</option>}{choices.map((option, index) => <option key={index} value={index} disabled={!selectable(option.value)} style={optionStyle}>{option.label}</option>)}</select><span aria-hidden style={{ position: 'absolute', pointerEvents: 'none', right: 6 * scale, top: '50%', transform: 'translateY(-50%)', width: 12 * scale, height: 12 * scale }}>{component.selector?.arrowId ? <UiSkinImage skin={{ idle: component.selector.arrowId }} state="idle" assetUrl={assetUrl} scale={scale} /> : <ChevronDown size={12 * scale} />}</span></span>;
+  return <UiControlChoicePreview project={project} component={component} assetUrl={assetUrl} scale={scale} state={windowSizeUnavailable ? 'disabled' : state} label={label} value={value} choices={choices} disabled={disabled} selectable={selectable} onChange={onChange} />;
  }
  if(variable.type==='boolean')return <label style={style}><input aria-label={label} type="checkbox" disabled={disabled} checked={!!value} style={{ accentColor: project.ui.accent }} onChange={e=>onChange(e.target.checked)}/>{label}</label>;
  if(variable.type==='string')return <input ref={input} data-ui-text-input aria-label={label} disabled={disabled} readOnly={component.readOnly} style={{ ...style, background: 'transparent', border: 0, borderRadius: 0, padding: 0, caretColor: 'currentColor' }} placeholder={component.input?.placeholder} data-max-length={limit} value={draft ?? String(value)}

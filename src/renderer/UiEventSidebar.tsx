@@ -3,10 +3,11 @@ import { createPortal } from 'react-dom';
 import type { UiAuthoringSession } from './ui-authoring-session';
 import './ui-event-sidebar.css';
 
-export interface UiPageSectionFocus { section: 'interface' | 'state'; pageId: string; request: number }
+export interface UiPageSectionFocus { section: 'interface' | 'state'; pageId: string; memberId?: string; request: number }
 interface SidebarNavigation {
   active: string;
-  select(key: string): void;
+  select(key: string, revealProperties?: boolean): void;
+  propertiesRequest: number;
   search: string;
   setSearch(value: string): void;
   setFallback(value: string): void;
@@ -26,13 +27,15 @@ const DraftContext = createContext<Map<string, unknown> | undefined>(undefined);
 
 /** A sidebar selection is independent of the canvas selection. Navigating the
  * directory must not rewrite a graph's selection or discard editor drafts. */
-export function UiEventSidebarProvider({ session, fallback: initialFallback, children }: {
+export function UiEventSidebarProvider({ session, fallback: initialFallback, initialActive, children }: {
   session: UiAuthoringSession;
   fallback: string;
+  initialActive?: string;
   children: ReactNode;
 }) {
   const [fallback, setFallback] = useState(initialFallback);
-  const [active, setActive] = useState(() => session.sidebar.active ?? initialFallback);
+  const [active, setActive] = useState(() => initialActive ?? session.sidebar.active ?? initialFallback);
+  const [propertiesRequest, setPropertiesRequest] = useState(0);
   const [search, setSearch] = useState(session.query);
   const [sectionFocus, setSectionFocus] = useState<UiPageSectionFocus>();
   const [host, setHost] = useState<HTMLDivElement | null>(null);
@@ -40,13 +43,16 @@ export function UiEventSidebarProvider({ session, fallback: initialFallback, chi
   // target during that period so its child forms retain their state as well.
   const mountHost = useCallback((element: HTMLDivElement | null) => { if (element) setHost(element); }, []);
   const [ids, setIds] = useState<ReadonlyMap<string, string>>(() => new Map());
-  const select = useCallback((key: string) => setActive(key === 'graph' ? fallback : key), [fallback]);
+  const select = useCallback((key: string, revealProperties?: boolean) => {
+    setActive(key === 'graph' ? fallback : key);
+    if (revealProperties) setPropertiesRequest(previous => previous + 1);
+  }, [fallback]);
   const register = useCallback((token: string, id: string) => {
     setIds(current => new Map(current).set(token, id));
     return () => setIds(current => { const next = new Map(current); next.delete(token); return next; });
   }, []);
   useLayoutEffect(() => { session.sidebar.active = active; session.query = search; }, [session, active, search]);
-  const navigation = useMemo(() => ({ active, select, search, setSearch, setFallback, sectionFocus, setSectionFocus }), [active, select, search, sectionFocus]);
+  const navigation = useMemo(() => ({ active, select, propertiesRequest, search, setSearch, setFallback, sectionFocus, setSectionFocus }), [active, select, propertiesRequest, search, sectionFocus]);
   const registry = useMemo(() => ({ host, setHost: mountHost, register, ids, fallback }), [host, mountHost, register, ids, fallback]);
   return <NavigationContext.Provider value={navigation}><DetailContext.Provider value={registry}><DraftContext.Provider value={session.sidebar.drafts}>{children}</DraftContext.Provider></DetailContext.Provider></NavigationContext.Provider>;
 }
@@ -74,11 +80,11 @@ export function UiEventDetailHost() {
   if (!navigation || !registry) return null;
   const available = [...registry.ids.values()].includes(navigation.active);
   return <div className="ui-event-detail-host" ref={registry.setHost} data-detail-key={navigation.active}>
-    {!available && <div className="ui-event-detail-empty" role="status"><p>当前对象已不存在，或不属于这张事件图。</p><button type="button" className="small-button" onClick={() => navigation.select(registry.fallback)}>查看本图设置</button></div>}
+    {!available && <div className="ui-event-detail-empty" role="status"><p>当前没有可显示的详情。</p><button type="button" className="small-button" onClick={() => navigation.select(registry.fallback)}>查看本图设置</button></div>}
   </div>;
 }
 
-export function UiEventDetail({ id, title, kind, children }: { id: string; title: string; kind?: string; children: ReactNode }) {
+export function UiEventDetail({ id, title, kind, tools, children }: { id: string; title: string; kind?: string; tools?: ReactNode; children: ReactNode }) {
   const navigation = useUiEventSidebar();
   const registry = useContext(DetailContext);
   const token = useId();
@@ -89,7 +95,7 @@ export function UiEventDetail({ id, title, kind, children }: { id: string; title
   useLayoutEffect(() => { if (active) setVisited(true); }, [active]);
   if (!navigation || !registry?.host || !active && !visited) return null;
   return createPortal(<Activity mode={active ? 'visible' : 'hidden'}><section className="ui-event-detail" aria-label={title} data-detail-id={id} data-detail-kind={id.split(':')[0]}>
-    <header className="ui-event-detail-heading"><strong>{title}</strong>{kind && <small>{kind}</small>}</header>
+    <header className="ui-event-detail-heading"><strong>{title}</strong>{kind && <small>{kind}</small>}{tools}</header>
     <div className="ui-event-detail-body">{children}</div>
   </section></Activity>, registry.host, id);
 }

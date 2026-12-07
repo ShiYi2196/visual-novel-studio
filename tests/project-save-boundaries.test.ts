@@ -142,7 +142,7 @@ test('旧会话的写入、自动清理与放弃修改均不能覆盖或删除�
   const directory = await fixture(context), file = path.join(directory, 'project.vns.json'), profile = path.join(directory, 'profile');
   const opened = await saveProject(file, createProject('作品甲'));
   const draft = { ...opened.project, ui: { ...opened.project.ui, fontSize: 48 } };
-  const prepared = prepareProjectRecovery(opened.project, { projectDirty: false, uiDraft: draft });
+  const prepared = prepareProjectRecovery(draft, { projectDirty: true });
   const aligned = await writeProjectRecoveryAtLocation(file, prepared, profile, opened);
   assert.ok(aligned.recoveryStamp);
   assert.equal(aligned.recoveryStamp.file, file + '.autosave');
@@ -156,15 +156,15 @@ test('旧会话的写入、自动清理与放弃修改均不能覆盖或删除�
   const fallback = projectRecoveryFile(profile, file, opened.project.id);
   assert.equal(isolated.recoveryStamp?.file, fallback + '.autosave');
   assert.equal(isolated.locationMissing, false);
-  const recovered = await recoverProjectAtLocation(file, profile, [], opened.project.id);
+  const recovered = await recoverProjectAtLocation(file, profile, opened.project.id);
   assert.equal(recovered.project.id, opened.project.id);
-  assert.equal(recovered.uiDraft?.ui.fontSize, 48);
-  assert.equal(recovered.recoveredProjectDirty, false);
+  assert.equal(recovered.project.ui.fontSize, 48);
+  assert.equal(recovered.recoveredProjectDirty, true);
   await discardProjectRecovery(file, profile, { ...scope, recoveryStamp: isolated.recoveryStamp });
   await assert.rejects(fs.access(fallback + '.autosave'), { code: 'ENOENT' });
   assert.deepEqual(await fs.readFile(file), foreignPrimary);
   assert.deepEqual(await fs.readFile(file + '.autosave'), foreignDraft);
-  await assert.rejects(recoverProjectAtLocation(file, profile, [], opened.project.id));
+  await assert.rejects(recoverProjectAtLocation(file, profile, opened.project.id));
   const overwritten = await saveProject(file, opened.project, undefined, undefined, replacementRevision, aligned.recoveryStamp);
   assert.match(overwritten.compatibilityNotice ?? '', /外部或未核对的自动恢复稿/);
   assert.deepEqual(await fs.readFile(file + '.autosave'), foreignDraft);
@@ -181,7 +181,7 @@ test('成功保存只能清理已核对的私有回退稿，最近项目能找�
   const recent = new RecentProjects(path.join(profile, 'workspace.json'));
   await recent.remember(file, opened.project.name, opened.project.id);
   assert.equal((await recent.list())[0].recoveryAvailable, true);
-  assert.equal((await recoverProjectAtLocation(file, profile, [], opened.project.id)).project.id, opened.project.id);
+  assert.equal((await recoverProjectAtLocation(file, profile, opened.project.id)).project.id, opened.project.id);
   const other = createProject('不同作品');
   const foreign = await autosaveProject(projectRecoveryFile(profile, file, other.id), other);
   assert.ok(foreign.savedAt);
@@ -194,7 +194,7 @@ test('成功保存只能清理已核对的私有回退稿，最近项目能找�
 test('同作品但损坏的恢复封套不会获得归属令牌，也不会被普通保存删除', async context => {
   const directory = await fixture(context), file = path.join(directory, 'project.vns.json');
   const { project } = await saveProject(file, createProject('有效主工程'));
-  const damaged = JSON.stringify({ savedAt: Date.now() + 60000, project, uiDraft: { ...project, id: 'foreign-draft' } });
+  const damaged = JSON.stringify({ savedAt: Date.now() + 60000, project, projectDirty: 'invalid' });
   await fs.writeFile(file + '.autosave', damaged);
   const opened = await loadProject(file);
   assert.equal(opened.recoveryStamp, undefined);
@@ -202,6 +202,22 @@ test('同作品但损坏的恢复封套不会获得归属令牌，也不会被�
   const saved = await saveProject(file, { ...project, name: '正常保存' }, undefined, undefined, opened.diskRevision, opened.recoveryStamp);
   assert.match(saved.compatibilityNotice ?? '', /外部或未核对的自动恢复稿/);
   assert.equal(await fs.readFile(file + '.autosave', 'utf8'), damaged);
+});
+
+test('同作品 ID 不等于私有恢复文件租约：未选中的副本不能被新会话改写或清除', async context => {
+  const dir = await fixture(context), profile = path.join(dir, 'profile'), file = path.join(dir, 'work', 'project.vns.json');
+  const opened = await saveProject(file, createProject('两个窗口'));
+  await fs.unlink(file);
+  const prepared = prepareProjectRecovery({ ...opened.project, name: '第一个窗口' });
+  const first = await writeProjectRecoveryAtLocation(file, prepared, profile, opened);
+  const fallback = first.recoveryStamp!.file, original = await fs.readFile(fallback);
+  await assert.rejects(writeProjectRecoveryAtLocation(file, prepareProjectRecovery({ ...opened.project, name: '另一个窗口' }), profile, opened), RecoveryLocationChangedError);
+  await discardProjectRecovery(file, profile, opened);
+  assert.deepEqual(await fs.readFile(fallback), original);
+  const resumed = await recoverProjectAtLocation(file, profile, opened.project.id);
+  assert.deepEqual(resumed.recoveryStamp, first.recoveryStamp);
+  await discardProjectRecovery(file, profile, resumed);
+  await assert.rejects(fs.stat(fallback), { code: 'ENOENT' });
 });
 
 test('同一作品的恢复稿被外部更新时也隔离；末次检查可以阻止并发换稿', async context => {
@@ -265,32 +281,35 @@ test('主文件已发布后备份轮换受阻，返回实际保存成功状态�
   assert.equal(await fs.readFile(file + '.autosave', 'utf8'), existingRecovery);
 });
 
-test('相同主工程但不同 UI 草稿和脏状态需要比较；选择旧稿后下次重开仍保留 UI-only 状态', async context => {
+test('重新定位比较统一工程和脏状态；接续后的未完成界面可恢复、可撤销且不覆盖主文件', async context => {
   const directory = await fixture(context), original = path.join(directory, 'old', 'project.vns.json'), moved = path.join(directory, 'new', 'project.vns.json');
   const profile = path.join(directory, 'profile');
   const { project } = await saveProject(original, createProject('移动的作品'));
-  const uiDraft = structuredClone(project);
-  uiDraft.ui.components.push({ id: 'unfinished', kind: 'button', page: 'main', text: '仍在编辑', action: 'blueprint', x: .1, y: .1, width: .2, height: .1 });
+  const draft = structuredClone(project);
+  draft.ui.components.push({ id: 'unfinished', kind: 'button', page: 'main', text: '仍在编辑', action: 'blueprint', x: .1, y: .1, width: .2, height: .1 });
   await fs.rename(path.dirname(original), path.dirname(moved));
-  const prepared = prepareProjectRecovery(project, { uiDraft, projectDirty: false });
+  const prepared = prepareProjectRecovery(draft, { projectDirty: true });
   await writeProjectRecoveryAtLocation(original, prepared, profile);
-  const recovered = await recoverProjectAtLocation(original, profile, [], project.id);
+  const recovered = await recoverProjectAtLocation(original, profile, project.id);
   assert.equal(recovered.diskRevision, null);
   const snapshot = recoverySnapshotFromSession(recovered), target = await loadRelocatedProject(moved, project.id);
   const onDisk = recoverySnapshotFromSession(target);
-  assert.equal(snapshot.projectDirty, false);
+  assert.equal(snapshot.projectDirty, true);
+  assert.equal(Object.hasOwn(snapshot, 'uiDraft'), false);
   assert.equal(sameRecoverySnapshot(snapshot, onDisk), false);
-  assert.equal(sameRecoverySnapshot({ ...snapshot, uiDraft: undefined, projectDirty: true }, onDisk), false);
-  assert.equal(sameRecoverySnapshot({ ...snapshot, uiDraft: undefined }, onDisk), true);
+  assert.equal(sameRecoverySnapshot({ ...onDisk, projectDirty: true }, onDisk), false);
+  assert.equal(sameRecoverySnapshot({ ...onDisk }, onDisk), true);
   const before = await fs.readFile(moved), oldRecovery = await fs.readFile(projectRecoveryFile(profile, original) + '.autosave');
   const continued = await continueProjectAtLocation(target, snapshot);
-  assert.equal(continued.recoveredProjectDirty, false);
-  assert.equal(continued.uiDraft?.ui.components.at(-1)?.text, '仍在编辑');
+  assert.equal(continued.recoveredProjectDirty, true);
+  assert.equal(continued.project.ui.components.at(-1)?.text, '仍在编辑');
+  assert.deepEqual(continued.recoveryUndo, { project: target.project, dirty: false });
+  assert.equal(Object.hasOwn(JSON.parse(await fs.readFile(moved + '.autosave', 'utf8')), 'uiDraft'), false);
   assert.equal(sameRecoverySnapshot(recoverySnapshotFromSession(await loadProject(moved)), snapshot), true);
   assert.deepEqual(await fs.readFile(moved), before);
   assert.deepEqual(await fs.readFile(projectRecoveryFile(profile, original) + '.autosave'), oldRecovery);
   const latestDraft = { ...project, ui: { ...project.ui, fontSize: 47 } };
-  await autosaveProject(moved, project, true, { projectDirty: false, uiDraft: latestDraft });
+  await autosaveProject(moved, latestDraft, true, { projectDirty: true });
   const latestRecovery = await fs.readFile(moved + '.autosave');
   await fs.writeFile(moved, Buffer.concat([before, Buffer.from('\n')]));
   await assert.rejects(continueProjectAtLocation(target, snapshot), ProjectSaveConflictError);

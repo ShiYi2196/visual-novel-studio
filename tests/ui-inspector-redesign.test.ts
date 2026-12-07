@@ -224,7 +224,7 @@ test('redesigned inspector browser regressions', async context => {
     }
   }));
 
-  await context.test('旧逻辑在每个宿主只显示一次，原脚本与页面事件各自打开对应的图', () => withInspector(async page => {
+  await context.test('对象、成员与独立控件的菜单按事件打开原图，查看不创建兼容卡或修改工程', () => withInspector(async page => {
     const project = createProject('旧逻辑导航'), pageId = 'ui:main';
     const root = insertUiObject(project, pageId);
     const shown = createBlueprintGraph('ui', '显示回调'), clicked = createBlueprintGraph('ui', '点击回调');
@@ -232,16 +232,19 @@ test('redesigned inspector browser regressions', async context => {
     const script = createBlueprintGraph('function', '原点击脚本');
     script.nodes = []; script.links = []; script.script = { version: 1, language: 'vns-ts', source: 'function oldClick(): void { return; }' };
     project.blueprints.push(shown, clicked, script);
-    const legacy = (host: UiComponent) => group(page, `legacy-component-${pageId}-${host.id}`);
+    const objectMenu = page.locator('.ui-inspector-title-row .ui-card-menu');
+    const oldCard = page.locator('details[data-ui-inspector-group^="legacy-component-"], .ui-legacy-component-card');
     const editableOldSelectors = page.locator('select[aria-label="显示事件蓝图"], select[aria-label="按钮页面接入入口"], select[aria-label="点击事件蓝图"], select[aria-label="原点击事件模式"]');
     await renderInspector(page, project, root);
-    await expect(page.locator('.ui-legacy-component-card')).toHaveCount(0);
+    await expect(oldCard).toHaveCount(0);
 
     root.events = { onShow: shown.id };
     await renderInspector(page, project, root);
     await expect(page.locator('.ui-object-empty')).toHaveCount(0);
     await expect(editableOldSelectors).toHaveCount(0);
-    await legacy(root).getByRole('button', { name: '打开原事件图', exact: true }).click();
+    await expect(oldCard).toHaveCount(0);
+    await objectMenu.locator('summary').click();
+    await objectMenu.getByRole('menuitem', { name: '打开显示时事件 · 显示回调', exact: true }).click();
     assert.deepEqual(await page.evaluate(() => window.inspectorFixture.openedGraphs()), [['event', shown.id]]);
     await assertReadOnly(page, project);
 
@@ -249,16 +252,14 @@ test('redesigned inspector browser regressions', async context => {
     const flat: UiComponent = { id: 'legacy_flat', kind: 'button', page: 'main', text: '独立按钮', x: 0, y: 0, width: .3, height: .1 };
     project.ui.components.push(flat);
     member.events = { beforeClick: clicked.id }; flat.events = { onClick: clicked.id };
-    for (const host of [member, flat]) host.scriptBehaviors = [{ id: `mount_${host.id}`, graphId: script.id, event: 'click', inputs: {} }];
     for (const selected of [root, member, flat]) {
       await renderInspector(page, project, selected);
-      const standalone = selected === flat, section = legacy(standalone ? flat : member);
-      await expect(page.locator('.ui-legacy-component-card')).toHaveCount(standalone ? 1 : 2);
-      await expect(legacy(root)).toHaveCount(standalone ? 0 : 1);
+      const standalone = selected === flat, menu = standalone ? objectMenu : card(page, member).locator('.ui-card-header-menu .ui-card-menu');
+      await expect(oldCard).toHaveCount(0);
       await expect(editableOldSelectors).toHaveCount(0);
-      await section.getByRole('button', { name: '打开原脚本', exact: true }).click();
-      await section.getByRole('button', { name: '打开原事件图', exact: true }).click();
-      assert.deepEqual(await page.evaluate(() => window.inspectorFixture.openedGraphs()), [['script', script.id], ['event', clicked.id]]);
+      await menu.locator('summary').click();
+      await menu.getByRole('menuitem', { name: standalone ? '打开点击时事件 · 点击回调' : '打开点击前事件 · 点击回调', exact: true }).click();
+      assert.deepEqual(await page.evaluate(() => window.inspectorFixture.openedGraphs()), [['event', clicked.id]]);
       await assertReadOnly(page, project);
     }
   }));
@@ -270,26 +271,27 @@ test('redesigned inspector browser regressions', async context => {
     await assertReadOnly(page, structuredClone(project));
 
     project.variables.push(
-      { id: 'root_alpha', name: '对象透明度参数', type: 'number', initial: .9, persistent: false },
+      { id: 'root_position', name: '对象位置参数', type: 'number', initial: .1, persistent: false },
       { id: 'title_alpha', name: '标题透明度参数', type: 'number', initial: .5, persistent: false },
       { id: 'caption', name: '动态标题参数', type: 'string', initial: '新标题', persistent: false },
     );
-    root.propertyControls = { opacity: follow('root_alpha') };
+    root.propertyControls = { x: follow('root_position') };
     title.propertyControls = { opacity: follow('title_alpha'), text: follow('caption') };
-    insertUiObject(project, 'ui:main', undefined, { propertyControls: { opacity: follow('root_alpha') } });
+    insertUiObject(project, 'ui:main', undefined, { propertyControls: { x: follow('root_position') } });
     const before = structuredClone(project);
     await renderInspector(page, project, image);
     await expect(page.getByRole('group', { name: '属性筛选', exact: true })).toHaveCount(0);
     await expect(page.locator('.ui-property-link-trigger')).toHaveCount(0);
-    const [rootOpacity, titleOpacity, imageOpacity] = ['visibility', `member-${title.id}-visibility`, `member-${image.id}-visibility`].map(id => group(page, id));
-    for (const section of [rootOpacity, titleOpacity, imageOpacity]) await section.locator(':scope > summary').click();
-    const opacityLink = '控件不透明度 %控制来源';
-    await expect(rootOpacity.getByLabel(opacityLink, { exact: true })).toHaveText('跟随：对象透明度参数');
+    const [rootLayout, titleOpacity, imageOpacity] = ['layout', `member-${title.id}-visibility`, `member-${image.id}-visibility`].map(id => group(page, id));
+    for (const section of [rootLayout, titleOpacity, imageOpacity]) if (await section.getAttribute('open') === null) await section.locator(':scope > summary').click();
+    await expect(group(page, 'visibility')).toHaveCount(0);
+    const opacityLink = '不透明度控制来源';
+    await expect(rootLayout.getByText('跟随：对象位置参数', { exact: true })).toBeVisible();
     await expect(titleOpacity.getByLabel(opacityLink, { exact: true })).toHaveText('跟随：标题透明度参数');
     await expect(card(page, title).getByLabel('文字控制来源', { exact: true })).toHaveText('跟随：动态标题参数');
     await expect(imageOpacity.getByLabel(opacityLink, { exact: true })).toHaveCount(0);
     await expect(imageOpacity.getByLabel('控件不透明度 %', { exact: true })).toHaveValue('100');
-    await expect(card(page, image)).not.toContainText(/对象透明度参数|标题透明度参数|动态标题参数/);
+    await expect(card(page, image)).not.toContainText(/对象位置参数|标题透明度参数|动态标题参数/);
 
     for (const unbound of [image, button, panel]) await expect(card(page, unbound)).toBeVisible();
     await assertReadOnly(page, before);

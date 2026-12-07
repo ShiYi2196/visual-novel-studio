@@ -1,20 +1,22 @@
-import { useEffect, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
-import { CircleHelp, RotateCcw } from 'lucide-react';
-import type { Project, UiComponent, VariableValue } from '../core/model';
-import { requireProjectFormat, uiConfirmationProjectFormat } from '../core/project-format';
+import { useEffect, useId, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { RotateCcw } from 'lucide-react';
+import type { Project, UiComponent, UiTransformInput, VariableValue } from '../core/model';
 import { recoverUiLayout, resolveUiLayout, uiLayoutProblem, uiLayoutValues } from '../core/ui-layout';
 import { applyUiDesignProperty, readUiDesignProperty, resetUiDesignProperty } from '../core/ui-design-properties';
 import { uiProperties } from '../core/ui-properties';
 import { uiPageInterface, uiPageInterfaceKnown } from '../core/ui-page-interface';
 import { uiPropertyControlDesignSnapshot } from '../core/ui-property-control-snapshot';
+import { uiTransformInputProblem, uiTransformInputStack } from '../core/ui-transform-input';
 import { applyUiAnchorPreset, hasUiInspectorLayoutValue, uiAnchorPresets, uiInspectorChildScope, uiInspectorContainerProperties, uiInspectorLayoutContext, uiInspectorPaddingProperties, uiInspectorTransformProperties, type UiInspectorLayoutProperty } from '../core/ui-inspector-layout';
-import { Field } from './components';
+import { Field, FieldReset } from './components';
 import { NumberInput } from './NumberInput';
 import { componentName } from './UiNames';
 import { UiPropertyGroup } from './UiPropertyGroup';
 import { ParameterContextMenu } from './ParameterContextMenu';
 import { useUiInspectorGroupActive } from './UiInspectorContext';
-import type { EditUiComponent } from './editor';
+import { UiLayoutTransformSource } from './UiLayoutTransformSource';
+import { useUiLayoutTransformApply } from './UiPropertyControl';
+import { uiValueSourceCommand, uiValueStackSourceLabel } from './UiValueSourceEditor';
 import './ui-confirmation-inputs.css';
 
 type LayoutProps = {
@@ -47,65 +49,101 @@ function transformInputOptions(project: Project, pageId: string) {
   return uiPageInterfaceKnown(definition) ? definition?.inputs.filter(parameter => parameter.dataType === 'uiTransform') ?? [] : [];
 }
 
-export function UiLayoutTransformLink({ project, component, pageId, edit, disabled = false, groupProps, children }: {
-  project: Project; component: UiComponent; pageId: string; edit: EditUiComponent; disabled?: boolean;
+function UiLayoutTransformStack({ id, request, close, ...source }: ComponentProps<typeof UiLayoutTransformSource> & { id: string; request: number; close: () => void }) {
+  const host = useRef<HTMLDivElement>(null), active = useUiInspectorGroupActive();
+  useEffect(() => {
+    if (!active) return;
+    const frame = requestAnimationFrame(() => host.current?.querySelector<HTMLElement>('[data-ui-value-base]')?.focus({ preventScroll: true }));
+    return () => cancelAnimationFrame(frame);
+  }, [active, request]);
+  return <div id={id} ref={host} className="ui-property-stack-layer" data-ui-transform-stack onKeyDown={event => {
+    if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229 || !(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
+    event.preventDefault(); event.stopPropagation(); close();
+  }}>
+    <UiLayoutTransformSource {...source} />
+    <button type="button" className="text-button ui-property-stack-close" onClick={close}>收起</button>
+  </div>;
+}
+
+export function UiLayoutTransformLink({ project, component, pageId, disabled = false, groupProps, children }: {
+  project: Project; component: UiComponent; pageId: string; disabled?: boolean;
   groupProps: Omit<ComponentProps<typeof UiPropertyGroup>, 'children'>; children: ReactNode;
 }) {
-  const host = useRef<HTMLDivElement>(null);
+  const host = useRef<HTMLDivElement>(null), editorId = useId();
   const [menu, setMenu] = useState<{ x: number; y: number; anchor: HTMLElement; owner: string }>();
+  const [editor, setEditor] = useState<{ anchor: HTMLElement; owner: string; request: number }>();
+  const [failure, setFailure] = useState<{ owner: string; message: string }>();
   const owner = JSON.stringify([project.id, project.ui.activeInstanceId, pageId, component.id]);
-  useEffect(() => setMenu(undefined), [owner, disabled]);
+  const applyBinding = useUiLayoutTransformApply(component);
+  const currentOwner = useRef(owner); currentOwner.current = owner;
+  useEffect(() => { setMenu(undefined); setEditor(undefined); setFailure(undefined); }, [owner, disabled]);
   if (!component.objectRoot) return <UiPropertyGroup {...groupProps}>{children}</UiPropertyGroup>;
   const parameters = transformInputOptions(project, pageId);
   const binding = component.transformInput;
-  const source = parameters.find(parameter => binding?.pageId === pageId && parameter.id === binding.parameterId);
-  const sourceLabel = source ? `页面输入：${source.name}` : '界面变换关联已失效';
-  const update = (parameterId?: string) => {
-    if (disabled || menu?.owner !== owner) return;
-    edit((target, draft) => {
-      if (!target.objectRoot || target.id !== component.id || draft.id !== project.id || draft.ui.activeInstanceId !== project.ui.activeInstanceId) return;
-      if (parameterId) {
-        if (!transformInputOptions(draft, pageId).some(parameter => parameter.id === parameterId)) throw new Error('此页面输入已变更，请重新选择。');
-        target.transformInput = { pageId, parameterId };
-        requireProjectFormat(draft, uiConfirmationProjectFormat);
-      } else delete target.transformInput;
-    }, { separate: true });
+  const problem = binding && uiTransformInputProblem(project, pageId, binding, component);
+  const sourceLabel = !binding ? undefined : problem ? '界面变换关联已失效' : uiValueStackSourceLabel(project, uiTransformInputStack(binding), parameters.map(parameter => ({
+    atom: { kind: 'pageInput', pageId, parameterId: parameter.id }, label: parameter.name, type: 'uiTransform',
+  })));
+  const modifierCount = binding?.stack?.modifiers?.length ?? 0;
+  const activeEditor = !disabled && editor?.owner === owner ? editor : undefined;
+  const expanded = !!activeEditor;
+  const summaryElement = () => host.current?.querySelector<HTMLElement>(':scope > details > summary');
+  const canWrite = !disabled && !!applyBinding;
+  const update = (next?: UiTransformInput) => canWrite ? applyBinding?.(next) ?? false : false;
+  const quick = (next?: UiTransformInput) => {
+    try { if (update(next)) setFailure(undefined); }
+    catch (error) { setFailure({ owner, message: error instanceof Error ? error.message : String(error) }); }
+  };
+  const restoreFocus = (anchor?: HTMLElement) => {
+    requestAnimationFrame(() => {
+      if (currentOwner.current !== owner || document.activeElement !== document.body) return;
+      const target = anchor?.isConnected && !anchor.matches(':disabled') && anchor.getClientRects().length ? anchor : summaryElement();
+      target?.focus({ preventScroll: true });
+    });
+  };
+  const openEditor = (anchor: HTMLElement) => {
+    if (!canWrite) return;
+    setFailure(undefined);
+    setEditor(previous => ({ owner, anchor, request: (previous?.request ?? 0) + 1 }));
+  };
+  const closeEditor = () => {
+    setEditor(undefined);
+    restoreFocus(editor?.anchor);
   };
   const openAt = (anchor: HTMLElement, position?: { x: number; y: number }) => {
-    if (disabled) return;
+    if (!canWrite) return;
     const rect = anchor.getBoundingClientRect();
     setMenu({ owner, anchor, x: position?.x ?? rect.left, y: position?.y ?? rect.bottom });
   };
   const open = (event: MouseEvent<HTMLDivElement> | KeyboardEvent<HTMLDivElement>) => {
     const target = event.target, card = event.currentTarget.firstElementChild;
     if (disabled || event.defaultPrevented || !(target instanceof Element) || !card?.contains(target) || target.closest('details') !== card) return;
-    if (target.closest('.field, .ui-design-color-field, .field-help, a, label, input, select, textarea, button:not(.ui-property-source-badge), [role="button"], [contenteditable="true"]')) return;
-    const anchor = target.closest<HTMLElement>('.ui-property-source-badge, .ui-transform-link-source') ?? card.querySelector<HTMLElement>(':scope > summary');
+    if (target.closest('[data-ui-transform-stack], .field, .ui-design-color-field, .field-help, a, label, input, select, textarea, button:not(.ui-property-source-badge), [role="button"], [contenteditable="true"]')) return;
+    const anchor = target.closest<HTMLElement>('.ui-property-source-badge, .ui-transform-link-source') ?? summaryElement();
     if (!anchor) return;
     event.preventDefault(); event.stopPropagation();
     openAt(anchor, 'clientX' in event ? { x: event.clientX, y: event.clientY } : undefined);
   };
-  const close = () => {
+  const closeMenu = () => {
     setMenu(undefined);
-    if (document.activeElement?.closest('[role="menu"]')) {
-      const summary = host.current?.querySelector<HTMLElement>(':scope > details > summary');
-      const returnTo = menu?.anchor;
-      requestAnimationFrame(() => { if (document.activeElement === document.body) (returnTo?.isConnected ? returnTo : summary)?.focus({ preventScroll: true }); });
-    }
+    if (document.activeElement?.closest('[role="menu"]')) restoreFocus(menu?.anchor);
   };
   return <div ref={host} className="ui-transform-link" data-ui-transform-link onContextMenu={open} onKeyDown={event => {
-    if (!event.nativeEvent.isComposing && (event.key === 'ContextMenu' || event.shiftKey && event.key === 'F10')) open(event);
+    if (!event.nativeEvent.isComposing && event.keyCode !== 229 && (event.key === 'ContextMenu' || event.shiftKey && event.key === 'F10')) open(event);
   }}>
-    <UiPropertyGroup {...groupProps} summary={binding ? [sourceLabel, groupProps.summary].filter(Boolean).join(' · ') : groupProps.summary}>
-      {binding && <span className="ui-transform-link-source ui-property-control-value" role="note" aria-label="界面变换来源" tabIndex={disabled ? undefined : 0} title="整卡来源；单项属性关联保留">
-        <button type="button" className="ui-property-source-badge" aria-label="设置界面变换来源" aria-haspopup="menu" aria-expanded={menu?.owner === owner} disabled={disabled} onClick={event => openAt(event.currentTarget)}><span>{sourceLabel}</span></button>
+    <UiPropertyGroup {...groupProps} revealOn={activeEditor ? `${editorId}/${activeEditor.request}` : groupProps.revealOn} summary={sourceLabel ? [sourceLabel, groupProps.summary].filter(Boolean).join(' · ') : groupProps.summary}>
+      {binding && <span className="ui-transform-link-source ui-property-control-value" role="note" aria-label="界面变换来源" tabIndex={disabled ? undefined : -1} title={problem ?? '整卡来源；单项属性关联优先'}>
+        <button type="button" className="ui-property-source-badge" data-ui-transform-source-badge aria-label="设置界面变换来源" aria-expanded={expanded} aria-controls={expanded ? editorId : undefined}
+          disabled={!canWrite} onClick={event => { if (expanded) closeEditor(); else openEditor(event.currentTarget); }}><span>{sourceLabel}</span>{modifierCount > 0 && <small>＋{modifierCount}</small>}</button>
       </span>}
+      {activeEditor && <UiLayoutTransformStack {...{ project, component, pageId }} id={editorId} request={activeEditor.request} close={closeEditor} apply={update} />}
+      {failure?.owner === owner && <p className="ui-value-source-problem" role="status">{failure.message}</p>}
       {children}
     </UiPropertyGroup>
-    {!disabled && menu?.owner === owner && <ParameterContextMenu x={menu.x} y={menu.y} label="界面变换关联菜单" close={close} actions={[
-      ...parameters.map(parameter => ({ label: `${binding ? '更换界面变换来源' : '关联界面变换'}：${parameter.name}`, disabled: parameter.id === source?.id, run: () => update(parameter.id) })),
-      ...(!parameters.length ? [{ label: '本页没有界面变换输入', disabled: true, run: () => {} }] : []),
-      ...(binding ? [{ label: '解除界面变换关联', separator: true, run: () => update() }] : []),
+    {!disabled && menu?.owner === owner && <ParameterContextMenu x={menu.x} y={menu.y} label="界面变换关联菜单" close={closeMenu} actions={[
+      { label: uiValueSourceCommand, run: () => openEditor(menu.anchor) },
+      ...(!binding?.stack ? parameters.map(parameter => ({ label: `${binding ? '更换界面变换来源' : '关联界面变换'}：${parameter.name}`, disabled: binding?.pageId === pageId && parameter.id === binding.parameterId, run: () => quick({ pageId, parameterId: parameter.id }) })) : []),
+      ...(binding ? [{ label: '解除界面变换关联', separator: true, run: () => quick() }] : []),
     ]} />}
   </div>;
 }
@@ -134,11 +172,6 @@ export function UiAnchorPresetGrid({ project, component, edit }: {
     setNote(outcomeNote ? { id: component.id, text: outcomeNote } : undefined);
   };
   return <div className="ui-anchor-preset" data-ui-anchor-preset>
-    <div className="ui-anchor-preset-heading">
-      <span>位置参照</span>
-      <small>{matched ? matched.label : '自定义'}</small>
-      <details className="field-help"><summary aria-label="位置参照说明" title="决定位置从画面或父容器的哪个边角起算，切换时自动保持当前画面位置。"><CircleHelp size={12} aria-hidden="true" /></summary><small>决定位置从画面或父容器的哪个边角起算，切换时自动保持当前画面位置。</small></details>
-    </div>
     <div className="ui-anchor-grid" role="group" aria-label="位置参照预设">
       {uiAnchorPresets.map(preset => {
         const active = !!matched && matched.x === preset.x && matched.y === preset.y;
@@ -152,21 +185,25 @@ export function UiAnchorPresetGrid({ project, component, edit }: {
   </div>;
 }
 
-function UiLayoutPropertyField({ project, component, property, change, reset }: {
+function UiLayoutPropertyField({ project, component, property, change, reset, compact }: {
   project: Project; component: UiComponent; property: UiInspectorLayoutProperty;
+  compact?: boolean;
   change: (property: UiInspectorLayoutProperty, value: VariableValue) => void; reset: (properties: readonly UiInspectorLayoutProperty[]) => void;
 }) {
   const info = uiProperties[property], state = readUiDesignProperty(project, component, property);
   const unit = info.unit === '画面像素' ? 'px' : property === 'layoutRotation' ? '°' : property.startsWith('scale') ? '倍' : '';
   const hint = layoutHints[property] ?? info.description;
+  const numeric = !info.options && info.type === 'number';
+  const canReset = state.canReset && !component.propertyControls?.[property];
   const input = info.options
     ? <select aria-label={info.name} value={String(state.value)} onChange={event => change(property, event.target.value)}>{Object.entries(info.options).map(([key, name]) => <option key={key} value={key}>{name}</option>)}</select>
     : info.type === 'boolean'
       ? <input aria-label={info.name} type="checkbox" checked={Boolean(state.value)} onChange={event => change(property, event.target.checked)} />
-      : <span className="ui-layout-value"><NumberInput aria-label={info.name} min={info.min} max={info.max} step={precise.has(property) ? .01 : 1} value={Number(state.value)} onChange={event => change(property, Number(event.target.value))} />{unit && <small aria-hidden="true">{unit}</small>}</span>;
+      : <NumberInput aria-label={info.name} min={info.min} max={info.max} step={precise.has(property) ? .01 : 1} value={Number(state.value)} onChange={event => change(property, Number(event.target.value))} />;
   return <div className={`ui-layout-property-field${info.options || info.type === 'boolean' || property === 'layoutRotation' || property === 'layoutOrder' ? ' ui-layout-wide' : ''}${info.type === 'boolean' ? ' ui-layout-toggle' : ''}`} title={state.source} data-ui-layout-property={property}>
-    <Field label={labels[property]} hint={hint} uiProperty={property}>{input}</Field>
-    {state.canReset && !component.propertyControls?.[property] && <button type="button" className="text-button ui-layout-reset" title={`恢复${labels[property]}默认值`} aria-label={`恢复${info.name}默认值`} onClick={() => reset([property])}><RotateCcw size={13} /></button>}
+    <Field label={compact && property === 'scaleX' ? '缩放 X' : compact && property === 'scaleY' ? '缩放 Y' : labels[property]} hint={compact ? undefined : hint} title={compact ? hint : undefined} uiProperty={property} numeric={numeric ? { unit } : undefined}
+      trailingAction={numeric && canReset ? <FieldReset label={`恢复${info.name}默认值`} onReset={() => reset([property])} /> : undefined}>{input}</Field>
+    {!numeric && canReset && <button type="button" className="text-button ui-layout-reset" title={`恢复${labels[property]}默认值`} aria-label={`恢复${info.name}默认值`} onClick={() => reset([property])}><RotateCcw size={13} /></button>}
   </div>;
 }
 
@@ -197,7 +234,7 @@ export function UiLayoutFields({ project, component, components, edit, select, s
   };
   const change = (property: UiInspectorLayoutProperty, value: VariableValue) => apply(target => { applyUiDesignProperty(project, target, property, value); });
   const reset = (properties: readonly UiInspectorLayoutProperty[]) => apply(target => { for (const property of properties) if (!target.propertyControls?.[property]) resetUiDesignProperty(target, property); }, true);
-  const fields = (properties: readonly UiInspectorLayoutProperty[]) => <div className="ui-layout-property-grid">{properties.map(property => <UiLayoutPropertyField key={property} project={project} component={component} property={property} change={change} reset={reset} />)}</div>;
+  const fields = (properties: readonly UiInspectorLayoutProperty[], quick = false) => <div className="ui-layout-property-grid">{properties.map(property => <UiLayoutPropertyField key={property} project={project} component={component} property={property} change={change} reset={reset} compact={quick} />)}</div>;
   const resetButton = (properties: readonly UiInspectorLayoutProperty[], label: string) => properties.some(property => !component.propertyControls?.[property] && hasUiInspectorLayoutValue(component, property)) && <button type="button" className="text-button ui-layout-group-reset" title={properties.some(property => component.propertyControls?.[property]) ? '只恢复未关联项；已关联项的原设计默认值保留。' : undefined} onClick={() => reset(properties)}>{label}</button>;
   const showObject = section === 'all' || section === 'object';
   const showArrange = section === 'arrange';
@@ -237,12 +274,13 @@ export function UiLayoutFields({ project, component, components, edit, select, s
     </p>
     {parent && uiLayoutProblem(parent) && <p className="ui-layout-note">父对象的布局版本暂不支持，当前按默认布局显示；可选中父对象恢复。</p>}</>}
     {showObject && compact && parent && uiLayoutProblem(parent) && <p className="ui-layout-note">父对象的布局版本暂不支持，当前按默认布局显示；可选中父对象恢复。</p>}
-    {showObject && compact && component.parentId && !parent && <p className="ui-layout-note">原父对象已不存在，请在下方「更多变换与层级」中重新选择。</p>}
+    {showObject && compact && component.parentId && !parent && <p className="ui-layout-note">原父对象已不存在，请在下方「参照点与层级」中重新选择。</p>}
     {failure?.id === component.id && <p role="alert" className="ui-layout-problem">{failure.message}</p>}
     {problem ? <div role="alert" className="ui-layout-problem"><p>{problem}</p>{showObject ? <button type="button" className="small-button" onClick={() => apply(target => { target.layout = recoverUiLayout(target); }, true)}>保留原数据并恢复默认布局</button> : <p>请在通用属性的“位置与大小”中恢复布局，再调整子对象。</p>}</div> : <>
       {showObject && <>{context.showOrder && <>{fields(['layoutOrder'])}{!context.arranged && <p className="ui-layout-note">排列顺序已保留，仅在父对象采用横向或纵向排列且本对象位于前景时影响位置。</p>}</>}
-      <UiPropertyGroup id="layout-transform" title={compact ? '更多变换与层级' : '更多布局'} summary={`${layout.rotation}° · ${layout.scaleX} × ${layout.scaleY}`} searchKeywords="锚点 轴心 位置参照点 定位基点 旋转 缩放 镜像 前后层级 显示层级 父对象 anchor pivot rotation scale">
-        {fields(uiInspectorTransformProperties)}
+      {compact && <div className="ui-layout-quick-transform">{fields(['layoutRotation', 'scaleX', 'scaleY'], true)}</div>}
+      <UiPropertyGroup id="layout-transform" title={compact ? '参照点与层级' : '更多布局'} summary={compact ? undefined : `${layout.rotation}° · ${layout.scaleX} × ${layout.scaleY}`} searchKeywords={`锚点 轴心 位置参照点 定位基点 前后层级 显示层级 父对象 anchor pivot${compact ? '' : ' 旋转 缩放 镜像 rotation scale'}`}>
+        {fields(compact ? ['anchorX', 'anchorY', 'pivotX', 'pivotY'] : uiInspectorTransformProperties)}
         {resetButton(uiInspectorTransformProperties, '恢复默认变换')}
         {advancedExtra}
       </UiPropertyGroup></>}

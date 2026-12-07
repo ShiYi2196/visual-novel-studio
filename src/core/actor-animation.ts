@@ -1,4 +1,5 @@
 import type { StageAction } from './model';
+import { animationProgress, interpolateAnimationValue } from './animation-easing';
 import { visualCurve } from './visual-object';
 
 export type ActorAnimation = Extract<StageAction, { kind: 'animate' }>;
@@ -54,9 +55,8 @@ export function sampleActorAnimation<T extends Record<typeof actorCurvePropertie
   let remaining = time, pose = { ...initial };
   for (const frame of action.keyframes) {
     if (frame.duration > 0 && remaining < frame.duration) {
-      const t = Math.max(0, remaining / frame.duration);
-      const eased = frame.easing === 'linear' ? t : frame.easing === 'easein' ? 1 - Math.cos(t * Math.PI / 2) : frame.easing === 'easeout' ? Math.sin(t * Math.PI / 2) : .5 - Math.cos(t * Math.PI) / 2;
-      for (const property of actorCurveProperties) pose[property] += (frame[property] - pose[property]) * eased;
+      const eased = animationProgress(frame.easing, remaining / frame.duration);
+      for (const property of actorCurveProperties) pose[property] = interpolateAnimationValue(pose[property], frame[property], eased);
       break;
     }
     remaining -= frame.duration;

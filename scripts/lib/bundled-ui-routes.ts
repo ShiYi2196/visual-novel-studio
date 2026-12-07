@@ -21,7 +21,7 @@ export const bundledDialogueRoutes = {
 function dialoguePresentation(): BlueprintGraph {
   return { id: bundledDialoguePresentationId, kind: 'function', name: '对白呈现',
     nodes: [], links: [], exposedInputs: [blueprintPin('speaker', '说话人文字', 'input', 'component'), blueprintPin('dialogue', '对白正文', 'input', 'component'), blueprintPin('stage_display', '演出显示', 'input', 'component')], exposedOutputs: [],
-    componentDefinition: { version: 1, routes: { ...bundledDialogueRoutes },
+    componentDefinition: { version: 2, routes: { ...bundledDialogueRoutes },
       targets: { speaker: 'text', dialogue: 'text', stage_display: 'stageDisplay' } } };
 }
 
@@ -121,7 +121,7 @@ export const migrateBundledUiRoutes: NonNullable<BundledUiObjectHooks['afterObje
       const inputs = Object.fromEntries(accepted.flatMap(change => change.pin ? [[change.pin, { source: 'component' as const, componentId: change.route.targetId }]] : []));
       const output = source.map(component => replacements.get(component.id) ?? component);
       const controller = routes.length ? { ...makeOwner(controllerId, `${uiPageNames[page]}控制器`), controller: { version: 1 as const, routes } } : undefined;
-      const dialogue = Object.keys(inputs).length ? { ...makeOwner(dialogueId, '对白呈现'), scriptBehaviors: [{ id: stableId(pageId, 'behavior'), graphId: bundledDialoguePresentationId, event: 'show' as const, inputs, definition: true as const }] } : undefined;
+      const dialogue = Object.keys(inputs).length ? { ...makeOwner(dialogueId, '对白呈现'), scriptBehaviors: [{ id: stableId(pageId, 'behavior'), graphId: bundledDialoguePresentationId, event: 'show' as const, inputs, definition: true as const, version: 2 as const }] } : undefined;
       if (controller) output.push(controller);
       if (dialogue) output.push(dialogue);
       const blueprints = dialogue && !needsDialogue ? [...project.blueprints.filter(graph => graph.id !== bundledDialoguePresentationId), dialoguePresentation()] : project.blueprints;

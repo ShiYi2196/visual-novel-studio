@@ -14,6 +14,7 @@ init python:
 
     def vn_ui_animation_value(source, target, progress, easing):
         import math
+        if easing == "step": return target if progress >= 1.0 else source
         t = min(1.0, max(0.0, progress))
         t = t if easing == "linear" else 1 - math.cos(t * math.pi / 2) if easing == "easein" else math.sin(t * math.pi / 2) if easing == "easeout" else .5 - math.cos(t * math.pi) / 2
         return source + (target - source) * t
@@ -92,7 +93,7 @@ init python:
         source = vn_ui_get(component_id, property)
         if property not in ${pythonLiteral(uiAnimationProperties)} or isinstance(target, bool) or not isinstance(target, (int, float)) or not math.isfinite(target) or (property in ("opacity", "value") and not 0 <= target <= 1):
             raise Exception("控件动画需要数值属性；不透明度和进度使用 0 至 1。")
-        if isinstance(duration, bool) or not isinstance(duration, (int, float)) or not math.isfinite(duration) or duration < 0 or easing not in ("linear", "ease", "easein", "easeout"):
+        if isinstance(duration, bool) or not isinstance(duration, (int, float)) or not math.isfinite(duration) or duration < 0 or easing not in ("linear", "ease", "easein", "easeout", "step"):
             raise Exception("控件动画时长不能为负数，并需选择有效缓动。")
         if not vn_ui_active(component_id): return 0
         vn_ui_property_prepare([(component_id, property, target)])

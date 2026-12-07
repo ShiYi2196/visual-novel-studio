@@ -5,7 +5,6 @@ import { clearPlayerFlowPositions, playerFlowAllEntries, playerFlowPositions, se
 import { initializePlayerFlowCustom, removePlayerFlowEntry, removePlayerFlowEntryFromGroup, removePlayerFlowGroup, repairPlayerFlowEntry, setPlayerFlowGroupMembers, setPlayerFlowMode } from '../src/core/player-flow-authoring';
 import { storyFlowLayout } from '../src/core/story-flow';
 import { applyTextScript, projectToText } from '../src/core/text-script';
-import { applyUiDraft } from '../src/core/ui-draft';
 
 function fixture() {
   const project = createProject('子剧情布局保存');
@@ -159,21 +158,4 @@ test('dissolving a display group removes its derived cards and interior layouts 
   assert.deepEqual(custom.views!['call-body:x'], {});
   assert.deepEqual(custom.views!['call-body:another'].x, { x: 990, y: 990 });
   assert.equal(JSON.stringify(custom.entries), entries);
-});
-
-test('editing a shared body in a UI draft preserves a concurrent outer position and other mode', () => {
-  const { project, component } = fixture();
-  setPlayerFlowPosition(component, 'x', { x: 10, y: 20 }, 'call-body:x');
-  initializePlayerFlowCustom(project, component, 'copy');
-  const value = structuredClone(project), current = structuredClone(project);
-  setPlayerFlowPosition(value.ui.components[0], 'x', { x: 50, y: 60 }, 'call-body:x');
-  setPlayerFlowPosition(current.ui.components[0], 'call:second', { x: 600, y: 700 });
-  current.ui.components[0].list!.flowContent!.scriptViews!['call-body:x'].x = { x: 90, y: 100 };
-  current.assets.push({ id: 'late_import', name: '同时导入的素材', kind: 'image', path: 'assets/late.png' });
-  const result = applyUiDraft(current, { base: project, value });
-  assert.deepEqual(playerFlowPositions(result.ui.components[0], 'call-body:x').x, { x: 50, y: 60 });
-  assert.deepEqual(playerFlowPositions(result.ui.components[0])['call:second'], { x: 600, y: 700 });
-  assert.deepEqual(result.ui.components[0].list!.flowContent!.scriptViews!['call-body:x'].x, { x: 90, y: 100 });
-  assert.equal(result.assets.at(-1)!.id, 'late_import');
-  assert.deepEqual(playerFlowPositions(component, 'call-body:x').x, { x: 10, y: 20 });
 });

@@ -12,7 +12,6 @@ import { uiPageComponents } from '../src/core/ui-logic';
 import { validateBlueprints } from '../src/core/blueprint-validation';
 import { inspectBlueprintEncapsulation } from '../src/core/blueprint-encapsulation';
 import { blueprintResourceEditedProject } from '../src/core/blueprint-resource-edit';
-import { applyUiDraft } from '../src/core/ui-draft';
 import { compileProject } from '../src/runtime/compiler';
 import { removeCustomUiPage, uiPageUsages } from '../src/core/game-flow';
 import { interleaveTimeline, timelineInterleaveDiagnostics } from '../src/core/timeline-interleave';
@@ -143,15 +142,6 @@ test('type changes preserve explicit writes and stable wires for diagnosis; dele
   assert.deepEqual(graph.links, before); assert.ok(validateBlueprints(f.project).some(issue => issue.nodeId === write.id && issue.message.includes('已删除')));
 });
 
-test('page definition edits use one normal transaction and UI draft merging preserves unrelated changes', () => {
-  const f = fixture(), before = f.project;
-  const next = blueprintResourceEditedProject(before, draft => { createBlueprintVariable(draft, { scope: 'page', pageId: 'ui:preferences' }, '开关', 'boolean', false); });
-  assert.equal(before.ui.pageVariables!['ui:preferences'].length, 1); assert.equal(next.ui.pageVariables!['ui:preferences'].length, 2);
-  assert.equal(next.nodes, before.nodes); assert.equal(next.variables, before.variables);
-  const concurrent = { ...before, name: '独立作品名' }, merged = applyUiDraft(concurrent, { base: before, value: next });
-  assert.equal(merged.name, '独立作品名'); assert.equal(merged.ui.pageVariables!['ui:preferences'].length, 2);
-});
-
 test('legacy project-variable nodes retain persistent/player lifetime without a migration rewrite', () => {
   const project = createProject(); project.variables.push({ id: 'setting', name: '玩家选项', type: 'boolean', initial: false, persistent: true });
   const graph = createBlueprintGraph('function', '玩家设置'); project.blueprints.push(graph);
@@ -191,7 +181,7 @@ test('compiler emits state frames and a native adapter without adding a minigame
 
 test('deleting a page removes only its state definition and retains external references for repair', () => {
   const f = fixture(), before = structuredClone(f.project), usages = uiPageUsages(f.project, f.root.id);
-  assert.ok(usages.some(usage => usage.graphId === f.readPage.id && usage.label.startsWith('页面状态')));
+  assert.ok(usages.some(usage => usage.graphId === f.readPage.id && usage.label.startsWith('页面变量')));
   removeCustomUiPage(f.project, f.root.id);
   assert.equal(f.project.ui.pageVariables?.[f.root.id], undefined);
   assert.deepEqual(f.project.ui.pageVariables?.['ui:preferences'], before.ui.pageVariables?.['ui:preferences']);

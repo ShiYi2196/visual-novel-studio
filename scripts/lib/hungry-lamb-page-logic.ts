@@ -48,12 +48,12 @@ function migratePageLogic(project: Project, page: LambPage) {
   });
   const graph: BlueprintGraph = { id: graphId, kind: 'function', name, nodes: [], links: [], exposedInputs, exposedOutputs: [],
     description: `${uiPageNames[page]}页实际使用的按钮操作、系统显示和数据接线。在蓝图的组件字段中编辑各项功能，在界面设计的同名对象上重新连接目标。`,
-    componentDefinition: { version: 1, routes: definitions, targets } };
+    componentDefinition: { version: 2, routes: definitions, targets } };
   const problem = uiBehaviorDefinitionProblem(graph);
   if (problem) throw new Error(`${name}：${problem}`);
   delete owner.controller;
   owner.name = name;
-  (owner.scriptBehaviors ??= []).push({ id: `${graphId}_mount`, graphId, definition: true, event: 'show', inputs });
+  (owner.scriptBehaviors ??= []).push({ id: `${graphId}_mount`, graphId, definition: true, version: 2, event: 'show', inputs });
   addProjectGraphs(project, graph);
   const next = resolveUiControllerPage(project, project.ui.components.filter(part => part.page === page), `ui:${page}`);
   const after = new Map(next.components.map(part => [part.id, part]));
@@ -66,22 +66,18 @@ function migratePageLogic(project: Project, page: LambPage) {
 
 function migratePageMedia(project: Project) {
   const { ui } = project;
-  const attach = (page: 'main' | 'say', name: string, media: Pick<UiComponent, 'pageAudio' | 'dialogueIndicator'>) => {
+  const attach = (page: 'main' | 'say', name: string, media: Pick<UiComponent, 'dialogueIndicator'>) => {
     const owner = ui.components.find(part => part.page === page && part.objectRoot && part.scriptBehaviors?.some(item => item.graphId === hungryLambLogicId(page)));
     const id = mediaIds[page];
     if (!owner || ui.components.some(part => part.id === id)) throw new Error(`没有可安全挂载“${name}”的${uiPageNames[page]}页逻辑对象。`);
     ui.components.push({ id, name, page, kind: 'panel', text: '', x: 0, y: 0, width: 1, height: 1, objectId: owner.id, ...media });
   };
-  if (!ui.components.some(part => part.page === 'main' && part.pageAudio)) {
-    if (!project.assets.some(asset => asset.id === ui.menuMusicId && asset.kind === 'audio')) throw new Error('饿殍来源工程缺少有效的标题音乐。');
-    attach('main', '标题音乐', { pageAudio: { version: 1, assetId: ui.menuMusicId, loop: true, volume: 1, fadeIn: ui.menuMusicFade ?? .3, fadeOut: 0, onClose: 'keep' } });
-  }
   if (!ui.components.some(part => part.page === 'say' && part.dialogueIndicator)) {
     const target = resolveUiControllerPage(project, ui.components.filter(part => part.page === 'say'), 'ui:say').components.find(part => part.kind === 'text' && part.binding === 'dialogue');
     if (!target?.objectId || !project.assets.some(asset => asset.id === ui.continueIndicatorId && asset.kind === 'image')) throw new Error('饿殍来源工程缺少有效的对白正文或继续提示图标。');
     attach('say', '对白继续提示', { dialogueIndicator: { version: 1, targetId: target.id, assetId: ui.continueIndicatorId, width: ui.continueIndicatorWidth } });
   }
-  delete ui.menuMusicId; delete ui.menuMusicFade; delete ui.continueIndicatorId; delete ui.continueIndicatorWidth;
+  delete ui.continueIndicatorId; delete ui.continueIndicatorWidth;
 }
 
 export function migrateHungryLambPackage(source: Project, version = hungryLambLocal.version): Project {

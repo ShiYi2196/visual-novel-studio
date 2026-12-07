@@ -4,6 +4,7 @@ default vn_line_dialogue = None
 default vn_retained_look = None
 default vn_showing_retained = False
 default vn_text_exiting = False
+default vn_line_voice_started = False
 
 python early:
     from builtins import list as vn_native_list
@@ -427,7 +428,8 @@ init python:
             float l__start = u__begin + l__seq * u__spread;
             float l__t = u__duration > 0.0 ? clamp((u_text_slow_time - l__start) / u__duration, 0.0, 1.0) : (u_text_slow_time >= l__start ? 1.0 : 0.0);
             float l__e = l__t;
-            if (u__ease > 5.5) l__e = l__t <= 0.0 ? 0.0 : l__t >= 1.0 ? 1.0 : pow(2.0, -10.0 * l__t) * sin((l__t * 10.0 - 0.75) * 2.0943951) + 1.0;
+            if (u__ease > 6.5) l__e = step(1.0, l__t);
+            else if (u__ease > 5.5) l__e = l__t <= 0.0 ? 0.0 : l__t >= 1.0 ? 1.0 : pow(2.0, -10.0 * l__t) * sin((l__t * 10.0 - 0.75) * 2.0943951) + 1.0;
             else if (u__ease > 4.5) {
                 if (l__t < 0.36363636) l__e = 7.5625 * l__t * l__t;
                 else if (l__t < 0.72727273) { float l__u = l__t - 0.54545455; l__e = 7.5625 * l__u * l__u + 0.75; }
@@ -504,7 +506,10 @@ init python:
         look = vn_text_look(what)
         return look.get("place") if look else None
 
-    def vn_start_dialogue():
+    def vn_line_character(data):
+        return getattr(store, "vn_character_" + data["speaker"], narrator) if data["speaker"] else narrator
+
+    def vn_start_line_text():
         global vn_line_dialogue, vn_retained_dialogue, vn_current_voice_log
         data = vn_line_dialogue
         if not data or data.get("started") is not None:
@@ -514,16 +519,32 @@ init python:
         if "plain" in data:
             # Pages that read the current line follow its words, which appear now.
             store.vn_game_line = [data["speaker"], data["plain"]]
-        character = getattr(store, "vn_character_" + data["speaker"], narrator) if data["speaker"] else narrator
+        character = vn_line_character(data)
         vn_current_voice_log = data.get("voiceLog")
-        if data.get("voice"):
-            vn_unlock(data["voice"])
-            voice(vn_bp_asset(data["voice"], "audio"))
+        if vn_line_voice_started:
+            voice_sustain()
         renpy.say(character, data["text"], interact=False, _call_done=False)
         vn_retained_dialogue = (character.name, data["text"])
 
+    def vn_start_line_voice():
+        global vn_line_voice_started, vn_current_voice_log
+        data = vn_line_dialogue
+        if not data or not data.get("voice") or vn_line_voice_started:
+            return
+        vn_line_voice_started = True
+        vn_current_voice_log = data.get("voiceLog")
+        vn_unlock(data["voice"])
+        voice(vn_bp_asset(data["voice"], "audio"), tag=vn_line_character(data).voice_tag)
+
+    def vn_start_dialogue():
+        data = vn_line_dialogue or {}
+        if not data.get("timedVoice"):
+            vn_start_line_voice()
+        if not data.get("timedText"):
+            vn_start_line_text()
+
     def vn_early_voice_sustain():
-        if vn_line_dialogue and vn_line_dialogue.get("started") is not None and not getattr(renpy.context(), "_menu", False):
+        if vn_line_dialogue and vn_line_voice_started and not getattr(renpy.context(), "_menu", False):
             voice_sustain()
 
     config.start_interact_callbacks.insert(0, vn_early_voice_sustain)

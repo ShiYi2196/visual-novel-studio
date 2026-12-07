@@ -1,4 +1,5 @@
 import { visualPose, type VisualClipPatch, type VisualTransformProperty, visualPropertyAnimated } from '../core/visual-object';
+import { SharedColorInput } from './SharedColorPicker';
 import { ChevronLeft, ChevronRight, Diamond } from 'lucide-react';
 import { effectiveCharacter, type Project, type VisualObject } from '../core/model';
 import { AssetReferenceInput } from './AssetReferenceInput';
@@ -9,15 +10,18 @@ import { readVideoDuration } from './audio-metadata';
 import type { AssetUrl } from './StageEditor';
 import { VisualTextAppearanceFields, type VisualTextEffectProperty } from './VisualTextAppearanceFields';
 import { TimelineVariableField, type TimelineVariableActionFor } from './TimelineVariableLabel';
+import { editCurveKeyframe, keyframeCopyTime, type CurveFrames, type KeyframeEdit } from '../core/timeline-keyframe-edit';
+import { useKeyframeContextMenu, type KeyframeMenuTarget } from './KeyframeContextMenu';
 
 const poseFields = [['x', '水平位置 %', 100], ['y', '垂直位置 %', 100], ['scale', '缩放 %', 100], ['scaleX', '缩放 X %', 100], ['scaleY', '缩放 Y %', 100], ['rotation', '旋转 °', 1], ['opacity', '不透明度 %', 100]] as const;
 
-export function TimelineVisualClipEditor({ project, object, linked, lockedPose, variableAction, assetUrl, onChange, onTextEffectChange, time = 0, keyframesEnabled = true, onPoseChange, onToggleKeyframe, onSeek }: { project: Project; object: VisualObject; linked: Set<string>; lockedPose?: ReadonlySet<VisualTransformProperty>; variableAction: TimelineVariableActionFor; assetUrl?: AssetUrl; onChange: (patch: VisualClipPatch) => void; onTextEffectChange?: (key: VisualTextEffectProperty, value: number | string) => void; time?: number; keyframesEnabled?: boolean; onPoseChange?: (key: VisualTransformProperty, value: number) => void; onToggleKeyframe?: (key: VisualTransformProperty) => void; onSeek?: (time: number) => void }) {
+export function TimelineVisualClipEditor({ project, object, linked, lockedPose, variableAction, assetUrl, onChange, onTextEffectChange, time = 0, keyframesEnabled = true, onPoseChange, onToggleKeyframe, onEditCurve, onSeek }: { project: Project; object: VisualObject; linked: Set<string>; lockedPose?: ReadonlySet<VisualTransformProperty>; variableAction: TimelineVariableActionFor; assetUrl?: AssetUrl; onChange: (patch: VisualClipPatch) => void; onTextEffectChange?: (key: VisualTextEffectProperty, value: number | string) => void; time?: number; keyframesEnabled?: boolean; onPoseChange?: (key: VisualTransformProperty, value: number) => void; onToggleKeyframe?: (key: VisualTransformProperty) => void; onEditCurve?: (key: VisualTransformProperty, frames: CurveFrames) => boolean; onSeek?: (time: number) => void }) {
   const pending = useRef<AbortController | undefined>(undefined);
   const assetAction = variableAction('assetId');
   const assetIsLocal = !!assetAction && !assetAction.disabled;
   const current = useRef({ object, linked, assetIsLocal }); current.current = { object, linked, assetIsLocal };
   const [notice, setNotice] = useState('');
+  const menu = useKeyframeContextMenu(useMemo(() => ({}), [project, object.instanceId, time, keyframesEnabled]));
   useEffect(() => () => pending.current?.abort(), []);
   const changeVideo = async (assetId?: string) => {
     pending.current?.abort(); const controller = new AbortController(); pending.current = controller;
@@ -55,7 +59,7 @@ export function TimelineVisualClipEditor({ project, object, linked, lockedPose, 
     {object.sourceDuration !== undefined && <p className="muted">原视频 {object.sourceDuration.toFixed(2)} 秒 · 使用 {(object.mediaOffset ?? 0).toFixed(2)}–{Math.min(object.sourceDuration, (object.mediaOffset ?? 0) + object.duration).toFixed(2)} 秒</p>}
     <TimelineVariableField label="视频静音" fieldKey="muted" variableAction={variableAction}><input aria-label="视频静音" type="checkbox" disabled={linked.has('object_muted')} checked={object.muted ?? false} onChange={event => onChange({ muted: event.target.checked })} /></TimelineVariableField></div>}
     {(object.content === 'text' || object.glyphParticles?.source === 'text') && <VisualTextAppearanceFields project={project} object={object} variant="clip" typographyOnly={object.content === 'particles'} linked={linked} variableAction={variableAction} onChange={onChange} onEffectChange={onTextEffectChange} />}
-    {object.content === 'solid' && <TimelineVariableField label="色块颜色" fieldKey="color" variableAction={variableAction}><input aria-label="片段颜色" type="color" disabled={linked.has('object_color')} value={object.color} onChange={event => onChange({ color: event.target.value })} /></TimelineVariableField>}
+    {object.content === 'solid' && <TimelineVariableField label="色块颜色" fieldKey="color" variableAction={variableAction}><SharedColorInput label="片段颜色" hexLabel="片段颜色" disabled={linked.has('object_color')} value={object.color} allowAlpha={false} revision={`${project.id}/${object.instanceId}`} onChange={color => onChange({ color })} /></TimelineVariableField>}
     {[...linked].some(key => key.startsWith('object_')) && <p className="muted">灰色属性的值由蓝图连线提供。</p>}
     <details open className="ui-property-group"><summary>画面与变换</summary>
       {object.content !== 'image' && <div className="field-row">{(['width', 'height'] as const).map(key => <TimelineVariableField key={key} label={key === 'width' ? '宽度 %' : '高度 %'} fieldKey={key} variableAction={variableAction}><NumberInput value={displayed(object[key] * 100)} step={1} disabled={linked.has('object_' + key)} onChange={event => onChange({ [key]: Math.max(.001, Math.min(4, event.target.valueAsNumber / 100)) })} /></TimelineVariableField>)}</div>}
@@ -68,15 +72,26 @@ export function TimelineVisualClipEditor({ project, object, linked, lockedPose, 
         for (let index = frames.length - 1; index >= 0; index--) if (frames[index].at < time - .001) { previous = frames[index]; break; }
         const next = frames.find(frame => frame.at > time + .001);
         const locked = lockedPose?.has(key);
-        return <div className="timeline-property-value" key={key}><TimelineVariableField label={label} fieldKey={'pose_' + key} variableAction={variableAction}><NumberInput aria-label={label} disabled={linked.has('object_pose_' + key) || !keyframesEnabled && visualPropertyAnimated(object, key)} value={displayed((first[key] ?? 1) * factor)} step={1} onChange={event => {
+        const targets = (): KeyframeMenuTarget[] => !onEditCurve || locked || !keyframesEnabled ? [] : frames.flatMap<KeyframeMenuTarget>((frame, index) => {
+          if (Math.abs(frame.at - time) >= .001) return [];
+          const apply = (operation: KeyframeEdit) => {
+            const result = editCurveKeyframe(frames, index, operation, object.duration);
+            if (!result) return;
+            if (operation.kind === 'delete' && !result.frames.length) { onToggleKeyframe?.(key); return; }
+            if (onEditCurve(key, result.frames) && result.focusAt !== undefined && operation.kind !== 'easing') onSeek?.(result.focusAt);
+          };
+          return [{ label: `${label} · 帧 ${index + 1}`, easing: frame.easing, onEasing: easing => apply({ kind: 'easing', easing }), onDuplicate: frames.length < 64 && keyframeCopyTime(frames.map(item => item.at), index, object.duration) !== undefined ? () => apply({ kind: 'duplicate' }) : undefined, onDelete: () => apply({ kind: 'delete' }) }];
+        });
+        const activeFrame = frames.find(frame => Math.abs(frame.at - time) < .001);
+        return <div className="timeline-property-value" key={key}><TimelineVariableField label={label} fieldKey={'pose_' + key} variableAction={variableAction}><NumberInput aria-label={label} disabled={linked.has('object_pose_' + key) && locked || !keyframesEnabled && (visualPropertyAnimated(object, key) || !!object.variableModes?.['pose_' + key])} value={displayed((first[key] ?? 1) * factor)} step={1} onChange={event => {
           const value = Number(event.target.value) / factor, result = key === 'opacity' ? Math.max(0, Math.min(1, value)) : value;
           if (onPoseChange) onPoseChange(key, result); else onChange({ firstFrame: { [key]: result } });
-        }} /></TimelineVariableField>{onToggleKeyframe && <div className="timeline-keyframe-controls">
+        }} /></TimelineVariableField>{activeFrame && onEditCurve && <label className="timeline-keyframe-mode"><span>帧</span><select aria-label={`${label}关键帧模式`} value={activeFrame.mode ?? 'fixed'} disabled={locked || !keyframesEnabled} onChange={event => onEditCurve(key, frames.map(frame => frame === activeFrame ? { ...frame, mode: event.target.value as 'add' | 'fixed' } : frame))}><option value="add">叠加</option><option value="fixed">固定</option></select></label>}{onToggleKeyframe && <div className="timeline-keyframe-controls">
           <button type="button" className="icon-button" title={`上一帧：${label}`} aria-label={`上一帧：${label}`} disabled={!previous} onClick={() => previous && onSeek?.(previous.at)}><ChevronLeft size={14} /></button>
-          <button type="button" className={'icon-button' + (active ? ' active' : '')} title={locked ? '此属性由变量或蓝图连线控制' : `${active ? '删除' : '添加'}关键帧：${label}`} aria-label={`关键帧：${label}`} aria-pressed={active} disabled={!keyframesEnabled || locked} onClick={() => onToggleKeyframe(key)}><Diamond size={14} fill={active ? 'currentColor' : 'none'} /></button>
+          <button type="button" className={'icon-button' + (active ? ' active' : '')} title={locked ? '此属性由变量或蓝图连线控制' : `${active ? '删除' : '添加'}关键帧：${label}`} aria-label={`关键帧：${label}`} aria-pressed={active} disabled={!keyframesEnabled || locked} aria-haspopup={active && onEditCurve ? 'menu' : undefined} aria-keyshortcuts={active && onEditCurve ? 'Shift+F10 ContextMenu' : undefined} onContextMenu={active && onEditCurve ? event => menu.onContextMenu(event, targets()) : undefined} onKeyDown={active && onEditCurve ? event => menu.onKeyDown(event, targets) : undefined} onClick={() => onToggleKeyframe(key)}><Diamond size={14} fill={active ? 'currentColor' : 'none'} /></button>
           <button type="button" className="icon-button" title={`下一帧：${label}`} aria-label={`下一帧：${label}`} disabled={!next} onClick={() => next && onSeek?.(next.at)}><ChevronRight size={14} /></button>
         </div>}</div>;
       })}
-    </details>
+    </details>{menu.menu}
   </div>;
 }

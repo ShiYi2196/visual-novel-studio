@@ -1,6 +1,6 @@
 import { actorInstanceLabel, actorKey, actorReference, nextActorInstanceId } from '../core/actor-instance';
 import { ActorLifetimeSelect } from './ActorInstanceFields';
-import { CharacterPresetSelect } from './CharacterPresets';
+import { CharacterPresetSelect, CharacterFramingSelect } from './CharacterPresets';
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type PointerEvent } from 'react';
 import { Camera, Film, Image, Move, UserRound } from 'lucide-react';
 import { effectiveCharacter, type Project, type StageAction } from '../core/model';
@@ -17,8 +17,9 @@ import { uiInverse, uiTransformVector, type UiMatrix } from '../core/ui-layout';
 
 const stageCoordinate = (value: number) => Math.round(value * 1000) / 1000;
 
-export function useStageEditing({ project, selection, state, commit, enabled, milliseconds }: {
+export function useStageEditing({ project, selection, state, commit, enabled, milliseconds, onMoveActor }: {
   project: Project; selection?: PreviewSelection; state: PreviewStage; commit?: Commit; enabled: boolean; milliseconds?: number;
+  onMoveActor?: (id: string, patch: Parameters<typeof moveStageActor>[3]) => void;
 }) {
   const [editError, setEditError] = useState('');
   const worldRef = useRef<SVGSVGElement>(null);
@@ -47,6 +48,7 @@ export function useStageEditing({ project, selection, state, commit, enabled, mi
   };
   const setAction = (action: StageAction) => edit('舞台演出', (project, selection) => setStageAction(project, selection, action));
   const move = (id: string, patch: Parameters<typeof moveStageActor>[3]) => {
+    if (onMoveActor) { onMoveActor(id, patch); return; }
     try {
       let notice: string | undefined;
       edit('调整角色', (project, selection) => { notice = moveStageActor(project, selection, id, patch, milliseconds); });
@@ -153,9 +155,10 @@ export function StageTools({ project, selection, state, controls, assetUrl }: {
         <Field label="舞台显示范围" layout="inline"><ActorLifetimeSelect label="舞台显示范围" value={actor.lifetime} onChange={lifetime => { const { rotation: _r, opacity: _o, ...show } = actor; controls.setAction({ ...show, lifetime }); }} /></Field>
         <div className="muted">{actorInstanceLabel(actor.instanceId)}；再次添加同一角色会使用新的编号。</div>
         <Field label="舞台站位预设" layout="inline"><CharacterPresetSelect label="舞台站位预设" project={project} characterId={actor.characterId} value={actor.presetId} onChange={presetId => {
-          const { rotation: _r, opacity: _o, presetId: _p, ...show } = actor;
-          controls.setAction({ ...show, ...(presetId ? { presetId } : {}) });
+          const { rotation: _r, opacity: _o, presetId: _p, framingId, ...show } = actor;
+          controls.setAction({ ...show, ...(presetId ? { presetId, framingId } : {}) });
         }} /></Field>
+        {(actor.presetId || actor.framingId) && <Field label="立绘构图" layout="inline"><CharacterFramingSelect project={project} characterId={actor.characterId} value={actor.framingId} onChange={framingId => { const { rotation: _r, opacity: _o, ...show } = actor; controls.setAction({ ...show, framingId }); }} /></Field>}
         <NumberField label="角色横向位置 %" value={(position?.x ?? actor.x) * 100} step={.1} onChange={x => controls.move(actorKey(actor), { x: x / 100 })} />
         <NumberField label="角色纵向位置 %" value={(position?.y ?? actor.y) * 100} step={.1} onChange={y => controls.move(actorKey(actor), { y: y / 100 })} />
         <NumberField label="角色缩放 %" value={actor.scale * 100} min={1} onChange={scale => controls.move(actorKey(actor), { scale: scale / 100 })} />

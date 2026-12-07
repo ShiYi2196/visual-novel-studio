@@ -21,7 +21,6 @@ export const componentEngineIds = {
   itemGraph: 'qa_inventory_slot',
   eventsGraph: 'qa_multi_event_component',
   messageGraph: 'qa_component_page_message',
-  oldProjectGraph: 'qa_legacy_component',
   mainPassage: 'qa_component_entry',
   continueButton: 'qa_countdown_continue',
   shortCountdown: 'qa_countdown_short',
@@ -36,14 +35,12 @@ export const componentEngineIds = {
   stageResult: 'qa_stage_result',
   openingLine: 'qa_component_opening',
   secondLine: 'qa_component_checkpoint',
-  legacyLabel: 'qa_legacy_component_text',
 } as const;
 
 export const componentStory = {
   opening: '组件引擎原生验收已开始。',
   second: '倒计时已通过，准备进入舞台热点。',
   result: '舞台热点通过，已回到普通剧情。',
-  legacy: '旧版定义可读取',
 } as const;
 
 export const componentEngineStage = {
@@ -314,19 +311,7 @@ export function componentEngineFixture() {
   targetInput.defaultValue = componentEngineIds.continueButton;
   project.blueprints.push(messageGraph);
 
-  const legacyGraph = scriptGraph(componentEngineIds.oldProjectGraph, '旧版组件契约 · 原行为继续可读', `function old(text: component): void { setText(text, ${JSON.stringify(componentStory.legacy)}); }`, 1);
-  legacyGraph.componentDefinition = { version: 1, targets: { text: 'text' } };
-  const legacyOwner = root(project, 'qa_legacy_component_host', '旧版组件挂载 · 兼容边界', { x: .05, y: .425, width: .4, height: .038 });
-  const legacyText = part(project, componentEngineIds.legacyLabel, '旧版组件文字', 'text', { x: 0, y: 0, width: 1, height: 1 }, caption('legacy', 17), legacyOwner);
-  legacyOwner.scriptBehaviors = [{ id: 'qa_legacy_component_mount', graphId: legacyGraph.id, definition: true, event: 'show', inputs: { text: { source: 'component', componentId: legacyText.id } } }];
-  project.blueprints.push(legacyGraph);
-  const oldFormat = structuredClone(project);
-  oldFormat.schemaVersion = 22;
-  oldFormat.blueprints = [structuredClone(legacyGraph)];
-  const oldUiIds = new Set([legacyOwner.id, legacyText.id, legacyText.objectId, 'qa_component_dialogue', 'qa_component_dialogue_object']);
-  oldFormat.ui.components = oldFormat.ui.components.filter(item => oldUiIds.has(item.id));
-  oldFormat.variables = [];
-  oldFormat.assets = [];
+
 
   const shortMount = shortRoot.scriptBehaviors![0];
   const longMount = longRoot.scriptBehaviors![0];
@@ -348,6 +333,7 @@ export function componentEngineFixture() {
   const stageOutletRoot = root(project, 'qa_stage_outlet_object', '缩放舞台出口', stageSettings.outlet, stagePageId);
   const stageOutlet = addUiObjectStageDisplay(project, stagePageId, stageOutletRoot.id);
   stageOutlet.id = componentEngineIds.stageOutlet;
+  delete stageOutlet.stageDisplay!.source;
   stageOutletRoot.controller = { version: 1, routes: [{ kind: 'stageDisplay', targetId: stageOutlet.id }] };
   part(project, 'qa_stage_prompt', '舞台操作提示', 'text', { x: .12, y: .08, width: .76, height: .09 }, caption('点按角色触发舞台组件热区。'), undefined, stagePageId);
   const stageStatus = part(project, 'qa_stage_status', '舞台接收消息状态', 'text', { x: .22, y: .2, width: .56, height: .09 }, caption('没有收到热区消息'), undefined, stagePageId);
@@ -420,11 +406,10 @@ export function componentEngineFixture() {
     if (problem) throw new Error(`${graph.name} 脚本／组件接口校验失败：${problem}`);
   }
   projectSchema.parse(project);
-  projectSchema.parse(oldFormat);
   return {
-    project, oldFormat, graphs: { countdown, itemCell, eventMatrix, messageGraph, legacyGraph },
+    project, graphs: { countdown, itemCell, eventMatrix, messageGraph },
     page: componentEngineIds.page, shortRoot, longRoot, shortLabel, longLabel, continueButton, eventRoot, eventLabel, eventTimerLabel, eventButton, eventSlider, eventTextInput,
-    inventoryRoots, imageAssets, shortMount, longMount, oldFormatGraphId: legacyGraph.id,
+    inventoryRoots, imageAssets, shortMount, longMount,
     minigame, stageObjectId: stageObjectId(stageActor), stageActor, stageOutletRoot, stageOutlet, stageStatus, stageSuccess, stageMove, stageRead, stageCamera, stagePosition, stageBadge,
   };
 }

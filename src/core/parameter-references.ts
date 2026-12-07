@@ -1,5 +1,6 @@
 import { conditionSchema, type Project, type Variable } from './model';
 import { parameterReference } from './parameter-sets';
+import { inlineStoryCommands } from './text-control-flow';
 
 interface ParameterOperand { from: number; to: number; format: 'reference' | 'json' }
 export interface ParameterTextReference extends ParameterOperand { variableId: string }
@@ -27,14 +28,15 @@ export function parameterConditionalAssignment(source: string): { condition: str
 /** The parser, hidden-ID projection and reference manager share operand ranges.
  * Dialogue, comments, assignment values and quoted JSON text are never refs. */
 export function parameterOperandRanges(line: string): ParameterOperand[] {
-  const ranges: ParameterOperand[] = [];
+  const ranges: ParameterOperand[] = inlineStoryCommands(line).flatMap(row => parameterOperandRanges(row.text).map(range => ({ ...range, from: range.from + row.offset, to: range.to + row.offset })));
   const content = line.endsWith('\r') ? line.slice(0, -1) : line;
   const add = (text: string, offset: number) => {
     const value = text.trim();
     if (value) ranges.push({ from: offset + text.indexOf(value), to: offset + text.indexOf(value) + value.length, format: 'reference' });
   };
-  const command = content.match(/^(\s*[@／/]\s*(设置|变量|条件|如果)\s*[:：]\s*)(.*)$/)
-    ?? content.match(/^(\s*[@／/]\s*(设置|变量|条件|如果)\s+)(.*)$/);
+  const command = content.match(/^(\s*[@／/]\s*(设置|变量|条件|如果|分支|匹配)\s*[:：]\s*)(.*)$/)
+    ?? content.match(/^(\s*[@／/]\s*(设置|变量|条件|如果)\s+)(.*)$/)
+    ?? content.match(/^(\s*(?:}\s*)?(?:else\s+)?(if|switch)\s*[(（]\s*)(.*)$/);
   if (!command) return ranges;
   let text = command[3], offset = command[1].length;
   const condition = (value: string, start: number) => {
@@ -51,10 +53,27 @@ export function parameterOperandRanges(line: string): ParameterOperand[] {
       } catch { /* Keep unfinished conditions untouched until the author repairs them. */ }
       return;
     }
-    const match = value.match(parameterConditionPattern);
-    if (match) add(match[1], start);
+    const expression = value.trim(), at = start + value.indexOf(expression);
+    if (expression.startsWith('!') && !expression.startsWith('!=')) { condition(expression.slice(1), at + 1); return; }
+    let quote = '', escaped = false, level = 0, firstClose = -1;
+    for (let index = 0; index < expression.length; index++) {
+      const character = expression[index];
+      if (quote) { if (escaped) escaped = false; else if (character === '\\') escaped = true; else if (character === quote) quote = ''; continue; }
+      if (character === '"' || character === "'") { quote = character; continue; }
+      if (character === '(' || character === '（') level++;
+      else if (character === ')' || character === '）') { level--; if (!level && firstClose < 0) firstClose = index; }
+      else if (!level && ['&&', '||'].includes(expression.slice(index, index + 2))) { condition(expression.slice(0, index), at); condition(expression.slice(index + 2), at + index + 2); return; }
+    }
+    if (/^[（(]/.test(expression) && firstClose === expression.length - 1) { condition(expression.slice(1, -1), at + 1); return; }
+    const match = expression.match(parameterConditionPattern);
+    if (match) add(match[1], at);
+    else if (expression) add(expression, at);
   };
-  if (command[2] === '条件') { condition(text, offset); return ranges; }
+  if (['条件', 'if'].includes(command[2])) {
+    if (!text.trimStart().startsWith('{')) text = text.replace(/\s*\{\s*.*$/, '').replace(command[2] === 'if' ? /[）)]\s*$/ : /$^/, '');
+    condition(text, offset); return ranges;
+  }
+  if (['分支', '匹配', 'switch'].includes(command[2])) { add(text.replace(/\s*\{\s*.*$/, '').replace(/[）)]\s*$/, ''), offset); return ranges; }
   if (command[2] === '如果' || /^如果\s*/.test(text)) {
     const prefix = text.match(/^如果\s*/)?.[0] ?? '';
     text = text.slice(prefix.length); offset += prefix.length;
@@ -85,7 +104,7 @@ export function rewriteParameterReferences(project: Project, source: string, id:
     if (/^\s*[@／/]?效果定义\s*[:：]/.test(line)) definitionOpen = true;
     if (/^\s*[@／/]?效果结束\s*$/.test(line)) definitionOpen = false;
     if (definitionOpen) return line;
-    for (const ref of parameterTextReferences(project, line).filter(ref => ref.variableId === id).reverse()) {
+    for (const ref of parameterTextReferences(project, line).filter(ref => ref.variableId === id).sort((first, second) => second.from - first.from)) {
       line = line.slice(0, ref.from) + (ref.format === 'json' ? JSON.stringify(replacement.id) : parameterReference(replacement)) + line.slice(ref.to);
     }
     return line;

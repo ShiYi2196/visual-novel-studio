@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import type { Project, UiButtonState, UiComponent } from '../core/model';
 import { uiChoicePreviewRecords, type UiRepeatPreviewRecord } from '../core/ui-repeat-preview';
 import { UiSkinImage } from './UiAppearance';
@@ -9,10 +10,11 @@ export function ChoicePreview({ project, component, assetUrl, scale = 1, state =
   records?: readonly UiRepeatPreviewRecord[]; onSelect?: (key: string) => void;
 }) {
   const editing = useCollectionEditing();
-  const sample = records ?? uiChoicePreviewRecords(project, Object.fromEntries(project.variables.map(variable => [variable.id, variable.initial])));
-  const items = !records && !project.nodes.some(node => node.kind === 'choice')
-    ? ['一起继续前行', '留在这里'].map((text, index) => ({ key: `sample-${index}`, text, enabled: false }))
-    : sample.map(record => ({ key: record.key, text: String(record.values.choiceText ?? ''), enabled: record.enabled }));
+  const items = useMemo(() => {
+    if (!records && !project.nodes.some(node => node.kind === 'choice')) return ['一起继续前行', '留在这里'].map((text, index) => ({ key: `sample-${index}`, text, enabled: false }));
+    const sample = records ?? uiChoicePreviewRecords(project, Object.fromEntries(project.variables.map(variable => [variable.id, variable.initial])));
+    return sample.map(record => ({ key: record.key, text: String(record.values.choiceText ?? ''), enabled: record.enabled }));
+  }, [project.nodes, project.variables, records]);
   if (!component || !assetUrl) return <div className="ui-choice-preview">{items.map(item => <div key={item.key}>{item.text}</div>)}</div>;
   const gap = component.list?.gapY ?? 10;
   const font = component.style?.fontSize ?? project.ui.fontSize;

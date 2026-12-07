@@ -7,6 +7,8 @@ import { expandPreviewActions, previewActionContext } from '../src/core/preview-
 import { compileProject } from '../src/runtime/compiler';
 import { applyTextScript, projectToText } from '../src/core/text-script';
 import { normalizeChapterPerformances } from '../src/core/standalone-performance';
+import { chapterBlueprintPair, createChapterPerformance } from '../src/core/chapter-performances';
+import { withStoredTextFormat } from '../src/core/project-format';
 
 test('static preview follows wired blueprint branches, nested calls and data values without running disconnected music', () => {
   const project = createProject();
@@ -54,11 +56,14 @@ test('editing Chinese dialogue retains chapter artwork, effect and music referen
   const project = createProject();
   project.assets.push({ id: 'chapter_art', name: '章图', kind: 'image', path: 'assets/chapter.png' }, { id: 'chapter_music', name: '章曲', kind: 'audio', path: 'assets/chapter.ogg' });
   const start = project.nodes[0];
-  project.nodes.push({ id: 'chapter_card', kind: 'chapterTitle', name: '入城', title: '第一章', subtitle: '入城', sceneId: project.scenes[0].id, x: 0, y: 0, duration: 4.2, effect: 'ink', backgroundId: 'chapter_art', titleImageId: 'chapter_art', soundId: 'chapter_music', next: project.nodes[1].id });
+  const graph = createChapterPerformance(project, 'image', { kind: 'chapter', title: '第一章', subtitle: '入城', duration: 4.2, effect: 'ink', backgroundId: 'chapter_art', titleImageId: 'chapter_art', soundId: 'chapter_music' });
+  project.blueprints.push(...chapterBlueprintPair(graph));
+  project.nodes.push({ id: 'chapter_card', kind: 'passage', name: '入城', sceneId: project.scenes[0].id, x: 0, y: 0, lines: [{ id: 'chapter_line', text: '', silent: true, actions: [{ kind: 'blueprint', blueprintId: graph.id, inputs: {} }] }], next: project.nodes[1].id });
   if (start.kind === 'start') start.next = 'chapter_card';
-  const migrated = parseProject(project).project;
-  const text = projectToText(migrated), parsed = applyTextScript(migrated, text);
+  const current = parseProject(withStoredTextFormat(project)).project;
+  const text = projectToText(current), parsed = applyTextScript(current, text);
   assert.deepEqual(parsed.issues, []);
   assert.doesNotMatch(text, /@章节标题|@章节背景/);
-  assert.deepEqual(parsed.project.nodes.find(n => n.id === 'chapter_card'), migrated.nodes.at(-1));
+  assert.deepEqual(parsed.project.nodes.find(node => node.id === 'chapter_card'), current.nodes.at(-1));
+  assert.deepEqual(parsed.project.blueprints, current.blueprints);
 });

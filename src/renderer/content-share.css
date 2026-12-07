@@ -1,0 +1,13 @@
+.content-share-dialog { width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow-y: auto; }
+.content-share-dialog h2 { margin-bottom: 8px; }
+.content-share-dialog p { overflow-wrap: anywhere; }
+.content-share-items { display: flex; flex-wrap: wrap; gap: 6px; max-height: 140px; overflow-y: auto; margin-bottom: 12px; }
+.content-share-items > span { padding: 4px 8px; background: var(--editor-raised); border: 1px solid var(--border); border-radius: 5px; overflow-wrap: anywhere; }
+.content-share-dialog details { margin: 8px 0; }
+.content-share-dialog details ul { max-height: 140px; overflow-y: auto; padding-left: 20px; }
+.content-share-choice { display: flex; align-items: flex-start; gap: 8px; margin: 14px 0; }
+.content-share-choice input { flex: 0 0 auto; margin-top: 3px; }
+.content-share-mappings { display: grid; gap: 8px; max-height: 240px; overflow-y: auto; }
+.content-share-mappings label { display: grid; grid-template-columns: minmax(80px, 1fr) minmax(100px, 2fr); align-items: center; gap: 8px; overflow-wrap: anywhere; }
+.content-share-mappings select { min-width: 0; width: 100%; }
+.content-share-dialog footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }

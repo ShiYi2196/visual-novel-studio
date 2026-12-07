@@ -1,4 +1,4 @@
-export type ParameterKind = 'character' | 'expression' | 'preset' | 'gamePreset' | 'feature' | 'target' | 'node' | 'effect' | 'blueprint' | 'variable' | 'sceneAsset' | 'image' | 'video' | 'visualId' | 'asset' | 'bgm' | 'sound' | 'voice' | 'number' | 'text' | 'keyword';
+export type ParameterKind = 'character' | 'expression' | 'preset' | 'gamePreset' | 'scenePreset' | 'feature' | 'target' | 'node' | 'effect' | 'blueprint' | 'variable' | 'sceneAsset' | 'image' | 'video' | 'visualId' | 'asset' | 'bgm' | 'sound' | 'voice' | 'number' | 'text' | 'keyword';
 export interface CommandParameter { name: string; kind: ParameterKind; detail: string; values?: string[]; aliases?: string[]; id?: string }
 export interface CommandSignature { name: string; aliases?: string[]; detail: string; parameters: CommandParameter[]; legacy?: boolean }
 export const parameter = (name: string, kind: ParameterKind, detail: string, values?: string[], aliases?: string[]): CommandParameter => ({ name, kind, detail, values, aliases });
@@ -10,6 +10,7 @@ const actorMotionParameters = (phase: string) => [
   parameter(phase + '动画秒数', 'number', '留空使用动画定义的时长。'),
   parameter(phase + '动画幅度', 'number', '留空使用动画定义的幅度；1 表示按原曲线播放。'),
 ];
+const actorBlend = (phase: string) => parameter(phase + '动画关系', 'keyword', '动画与本次角色过渡的播放次序。', ['只播动画', '先过渡后动画', '同时播放']);
 const musicTrack = parameter('轨道', 'number', '从 1 开始的整数，省略使用背景音乐轨 1。其他轨道独立播放。', ['1', '2', '3'], ['轨', 'track']);
 const show = [
   { ...character, detail: '留空跟随当前台词的发言角色；填写则显示指定角色。旁白和没有立绘的角色跳过。' }, expression,
@@ -21,11 +22,14 @@ const show = [
   parameter('站位预设', 'preset', '关联角色的左、中、右或自定义预设。修改预设后所有引用一起更新；手动保留本次坐标。', undefined, ['预设', '站位']),
   parameter('显示范围', 'keyword', '仅本句在台词推进后隐藏；持续显示保留到明确隐藏，换背景也会保留。', ['仅本句', '持续显示'], ['范围', '持续方式', 'lifetime']),
   instance,
-  ...['入场', '离场', '表情切换'].flatMap(phase => [
-    parameter(phase + '过渡', 'keyword', '省略时继承角色设置；只过渡当前角色。指定方式但省略秒数时使用 0.5 秒。', ['立即', '渐变', '先淡出再淡入', '移动']),
-    parameter(phase + '秒数', 'number', '不小于 0 的秒数；单独填写秒数时使用渐变。省略整组则继承角色设置。', ['0.5', '1', '2']),
+  ...['入场', '离场', '更新'].flatMap(phase => [
+    parameter(phase + '过渡', 'keyword', '省略时继承角色设置；只过渡当前角色。指定方式但省略秒数时使用 0.5 秒。', ['立即', '渐变', '先淡出再淡入', '移动'], phase === '更新' ? ['表情切换过渡'] : undefined),
+    parameter(phase + '秒数', 'number', '不小于 0 的秒数；单独填写秒数时使用渐变。省略整组则继承角色设置。', ['0.5', '1', '2'], phase === '更新' ? ['表情切换秒数'] : undefined),
   ]),
   ...actorMotionParameters('入场'), ...actorMotionParameters('离场'),
+  parameter('立绘构图', 'text', '选择角色默认、半身、全身或自定义构图。', undefined, ['构图', 'framingId']),
+  parameter('变换', 'text', '手动变换：横向位置、纵向位置、缩放与旋转角度；拖动数值名称调整。'),
+  actorBlend('入场'), actorBlend('离场'),
 ];
 const mediaPlacement = [parameter('对象ID', 'visualId', '同一 ID 替换原对象，不同 ID 可同时显示。使用英文字母开头的小写字母、数字或下划线。', undefined, ['id', '实例ID']), parameter('横向位置', 'number', '以对象中心为锚点，0 为左侧，0.5 为中央。'), parameter('纵向位置', 'number', '以对象中心为锚点，0 为顶部，0.5 为中央。'), parameter('宽度', 'number', '占画面宽度的比例，默认 1。'), parameter('高度', 'number', '占画面高度的比例，默认 1。'), parameter('时长', 'number', '秒数；0 持续显示，直到隐藏对象或切换背景。'), parameter('图层', 'number', '整数；越大越靠前，默认 20。'), parameter('等待完成', 'keyword', '默认否；开启时需要指定大于 0 的时长。', ['是', '否'])];
 const mediaTransitions = ['入场', '离场', '替换'].flatMap(phase => [parameter(phase + '过渡', 'keyword', '只过渡当前对象，不影响对白框。', ['立即', '渐变', '先淡出再淡入', '移动']), parameter(phase + '秒数', 'number', '不小于 0 的秒数；定时对象包含在总时长内。')]).concat([parameter('等待过渡', 'keyword', '入场或替换结束后继续；持续显示也可使用。', ['是', '否'])]);
@@ -34,7 +38,7 @@ const animationParameters = (phase: string) => [
   parameter(phase + '横移', 'number', '开始或结束时相对正常位置的横向像素。'), parameter(phase + '纵移', 'number', '开始或结束时相对正常位置的纵向像素，负数向上。'),
   parameter(phase + '缩放', 'number', '开始或结束时的大小百分比，100 为原大小。', ['0', '50', '250']), parameter(phase + '翻转', 'keyword', '是否水平翻转。', ['是', '否']),
   parameter(phase + '旋转', 'number', '开始或结束时的旋转角度。', ['-90', '90', '180']), parameter(phase + '透明度', 'number', '开始或结束时的不透明度百分比，默认 0。', ['0', '50', '100']),
-  parameter(phase + '曲线', 'keyword', '运动的快慢变化。', ['匀速', '先快后慢', '先慢后快', '缓入缓出', '回弹', '弹跳', '弹簧']),
+  parameter(phase + '曲线', 'keyword', '运动的快慢变化。瞬切在该段结束时切换到目标值。', ['匀速', '先快后慢', '先慢后快', '缓入缓出', '回弹', '弹跳', '弹簧', '瞬切']),
   parameter(phase + '顺序', 'keyword', '每个字开始的先后。', ['从左到右', '从右到左', '从中间向两边', '从两边向中间', '随机']),
 ];
 export const commandSignatures: CommandSignature[] = [
@@ -69,7 +73,9 @@ export const commandSignatures: CommandSignature[] = [
   { name: '隐藏界面', detail: '隐藏对白和快捷按钮，直到明确显示界面。', parameters: [] },
   { name: '显示界面', detail: '恢复对白和快捷按钮。', parameters: [] },
   { name: '开始台词演出', aliases: ['播放台词演出'], detail: '从此处开始本句文字和配音，后续舞台演出继续执行；同一句只触发一次。', parameters: [] },
-  { name: '隐藏角色', aliases: ['隐藏', 'hide'], detail: '让这个角色的指定副本离开画面，不影响其他副本。', parameters: [character, parameter('转场', 'keyword', '默认溶解。', ['无', '溶解', '淡入淡出', '移动']), parameter('时长', 'number', '转场秒数。'), parameter('等待完成', 'keyword', '默认是。', ['是', '否']), instance, ...actorMotionParameters('离场')] },
+  { name: '本句演出', detail: '为这句台词编排多轨演出。', parameters: [] },
+  { name: '隐藏角色', aliases: ['隐藏', 'hide'], detail: '让这个角色的指定副本离开画面，不影响其他副本。', parameters: [character, parameter('转场', 'keyword', '默认溶解。', ['无', '溶解', '淡入淡出', '移动']), parameter('时长', 'number', '转场秒数。'), parameter('等待完成', 'keyword', '默认是。', ['是', '否']), instance, ...actorMotionParameters('离场'), actorBlend('离场')] },
+  { name: '播放角色动画', aliases: ['playActorMotion'], detail: '在已显示的角色实例上播放动画，结束后保持末姿态。', parameters: [character, parameter('动画', 'text', '选择角色动画。'), instance, parameter('时长', 'number', '留空跟随预设。'), parameter('幅度', 'number', '留空跟随预设。'), parameter('等待完成', 'keyword', '等待片段播完。', ['是', '否']), parameter('手动帧', 'text', '仅本次播放的曲线。')] },
   { name: '背景', aliases: ['切换背景', 'background'], detail: '切换背景图片。', parameters: [parameter('背景素材', 'sceneAsset', '输入名称或拼音首字母搜索场景图片。', undefined, ['背景', '图片', '素材']), parameter('转场', 'keyword', '默认溶解。', ['无', '溶解', '淡入淡出']), parameter('时长', 'number', '转场秒数，留空使用默认时长。'), parameter('等待完成', 'keyword', '是否等待转场结束。', ['是', '否'])] },
   { name: '背景音乐', aliases: ['音乐', '播放音乐', 'music'], detail: '播放或替换指定轨道的背景音乐，可按名称搜索。', parameters: [parameter('背景音乐', 'bgm', '选择背景音乐素材。', undefined, ['音乐', '素材']), parameter('循环', 'keyword', '默认是。', ['是', '否']), parameter('淡入', 'number', '淡入秒数，默认 0.5。', undefined, ['淡入秒数', '时长']), musicTrack] },
   { name: '音效', aliases: ['播放音效', 'sound'], detail: '播放一次音效。', parameters: [parameter('音效素材', 'sound', '从音效分类中选择。')] },
@@ -110,13 +116,13 @@ export const commandSignatures: CommandSignature[] = [
   { name: '音乐音量', aliases: ['musicVolume'], detail: '立即或渐变到指定轨道的相对音量，不改变其他轨道和玩家设置。', parameters: [parameter('音量', 'number', '填写 0～1；0 静音、1 使用玩家设置的原音量。', ['0', '0.5', '1']), musicTrack, parameter('秒数', 'number', '渐变秒数，默认 0（立即）。', ['0', '0.5', '1', '2'], ['时长', 'fade'])] },
   { name: '等待', aliases: ['暂停', 'pause'], detail: '等待指定秒数后继续。', parameters: [parameter('秒数', 'number', '等待秒数，没有时长上限。', ['0.5', '1', '2', '3'])] },
   { name: '震动', aliases: ['shake'], detail: '震动画面。', parameters: [parameter('方向', 'keyword', '选择横向或纵向。', ['横向', '纵向']), parameter('时长', 'number', '震动秒数，默认 0.6。', ['0.6', '1', '2']), parameter('幅度', 'number', '按游戏分辨率计算的像素偏移，默认 20。', ['10', '20', '40']), parameter('等待完成', 'keyword', '否：立即开始下一条指令，可以与镜头同时播放。', ['是', '否'])] },
-  { name: '镜头', aliases: ['camera'], detail: '移动和缩放镜头。', parameters: [parameter('横向偏移', 'number', '0 为原位；可填写任意位置偏移。', ['-0.2', '0', '0.2']), parameter('纵向偏移', 'number', '0 为原位；可填写任意位置偏移。', ['-0.2', '0', '0.2']), parameter('缩放', 'number', '1 为原始画面，可自由输入缩放倍数。', ['1', '1.15', '1.5', '2']), parameter('时长', 'number', '镜头运动秒数。', ['0.5', '1', '2']), parameter('旋转', 'number', '角度，可输入负数或大于 360 的值。', ['0', '15', '-15']), parameter('缓动', 'keyword', '运动的速度曲线。', ['匀速', '缓入缓出', '缓入', '缓出']), parameter('等待完成', 'keyword', '否：启动镜头后立即执行下一条，例如震动。是：镜头到位后继续。', ['是', '否'])] },
+  { name: '镜头', aliases: ['camera'], detail: '移动和缩放镜头。', parameters: [parameter('横向偏移', 'number', '0 为原位；可填写任意位置偏移。', ['-0.2', '0', '0.2']), parameter('纵向偏移', 'number', '0 为原位；可填写任意位置偏移。', ['-0.2', '0', '0.2']), parameter('缩放', 'number', '1 为原始画面，可自由输入缩放倍数。', ['1', '1.15', '1.5', '2']), parameter('时长', 'number', '镜头运动秒数。', ['0.5', '1', '2']), parameter('旋转', 'number', '角度，可输入负数或大于 360 的值。', ['0', '15', '-15']), parameter('缓动', 'keyword', '运动的速度曲线。瞬切在该段结束时切换到目标值。', ['匀速', '缓入缓出', '缓入', '缓出', '瞬切']), parameter('等待完成', 'keyword', '否：启动镜头后立即执行下一条，例如震动。是：镜头到位后继续。', ['是', '否'])] },
   { name: '角色功能', legacy: true, aliases: ['角色-功能'], detail: '兼容旧工程中已有的角色功能调用；新的可复用演出请使用蓝图。', parameters: [character, parameter('功能', 'feature', '选择前一个角色的已有功能。')] },
   { name: '效果', aliases: ['effect'], detail: '调用已保存的演出效果。', parameters: [parameter('效果名称', 'effect', '选择工程效果或内置效果。')] },
   { name: '蓝图', aliases: ['通用蓝图', 'blueprint'], detail: '执行通用蓝图。', parameters: [parameter('蓝图名称', 'blueprint', '输入蓝图名称或拼音首字母。')] },
-  { name: '跳转', aliases: ['jump'], detail: '跳到指定目录项；参数用逗号分隔，也可只写需要的参数名=值。', parameters: [parameter('目标', 'target', '输入章节、小章节或段落的名称。', undefined, ['目标目录项', '段落']), parameter('切换方式', 'keyword', '默认无，可省略。', ['无', '溶解', '淡入淡出'], ['转场', '方式']), parameter('时长', 'number', '转场秒数。', ['0', '0.5', '1'], ['duration']), parameter('颜色', 'text', '淡入淡出使用的六位颜色，默认 #000000。', ['#000000', '#ffffff'], ['color'])] },
-  { name: '调用', aliases: ['call'], detail: '进入一段可复用剧情，遇到 @返回 后继续调用处的下一步。', parameters: [parameter('目标目录项', 'target', '选择章节、小章节或段落。调用后的 @跳转 指定返回后继续的位置。')] },
-  { name: '返回', aliases: ['return'], detail: '结束本次调用，回到调用处继续。', parameters: [] },
+  { name: '剧本跳转', aliases: ['跳转', 'jump'], detail: '转到指定章节、小章节或段落，沿目标剧情继续。', parameters: [parameter('目标', 'target', '输入章节、小章节或段落的名称。', undefined, ['目标目录项', '段落']), parameter('切换方式', 'keyword', '默认无，可省略。', ['无', '溶解', '淡入淡出'], ['转场', '方式']), parameter('时长', 'number', '转场秒数。', ['0', '0.5', '1'], ['duration']), parameter('颜色', 'text', '淡入淡出使用的六位颜色，默认 #000000。', ['#000000', '#ffffff'], ['color'])] },
+  { name: '剧本调用', aliases: ['调用', 'call'], detail: '执行选中的剧情范围，结束后自动回到调用处继续。', parameters: [parameter('目标目录项', 'target', '选择章节、小章节或段落；用 @剧本调用返回 提前返回。'), parameter('自动返回', 'keyword', '默认是；否保留旧调用行为，需要明确执行剧本调用返回。', ['是', '否'])] },
+  { name: '剧本调用返回', aliases: ['返回', 'return'], detail: '提前结束本次剧本调用，回到调用处继续。', parameters: [] },
   { name: '入口', detail: '设置整部作品从哪个目录项开始；冒号后是名称。也可在「作品设置 → 故事入口」选择。', parameters: [parameter('故事入口', 'target', '玩家开始新游戏时进入这里。例如 @入口：序章；「序章」是目录项名称，不是另一条指令。')] },
   { name: '开始', detail: '创建连接下一段的流程起点，用于蓝图或小章节入口；整部作品从哪里开始由「故事入口」设置。普通顺序剧情可省略。', parameters: [] },
   { name: '实例', legacy: true, detail: '保留蓝图中已有节点及其设置、连接。', parameters: [parameter('节点', 'node', '选择要保留的节点；重复使用可选择「节点实例」。')] },
@@ -124,15 +130,19 @@ export const commandSignatures: CommandSignature[] = [
   { name: '互动实例', legacy: true, detail: '复用点击互动节点。', parameters: [parameter('互动节点', 'node', '选择已有的点击互动。')] },
   { name: '小游戏实例', legacy: true, detail: '复用小游戏节点。', parameters: [parameter('小游戏', 'node', '选择已有小游戏。')] },
   { name: '玩法预设', detail: '调用已添加到作品的玩法预设，可覆盖页面输入。', parameters: [parameter('预设', 'gamePreset', '例如 寻线索，次数=2。省略的输入沿用预设默认值。')] },
-  { name: '玩法结果', detail: '将页面结果写入同类型的可写作品参数。', parameters: [parameter('页面结果=作品参数', 'text', '在 @玩法预设 后填写，例如 得分=调查分数。')] },
+  { name: '场景交互', detail: '打开在场景交互页准备的场景，关闭后继续后面的剧情。', parameters: [parameter('场景', 'scenePreset', '例如 信号室的夜潮，便签剧情=查看便签。省略的输入沿用场景默认值。', undefined, ['预设'])] },
+  { name: '玩法结果', detail: '将页面结果写入同类型的可写作品参数。', parameters: [parameter('页面结果=作品参数', 'text', '在 @玩法预设 或 @场景交互 后填写，例如 得分=调查分数。')] },
   { name: '玩法成功', detail: '指定玩法成功时前往哪里。', parameters: [parameter('目标', 'target', '选择章节、小章节或段落；填“无”表示不连线。')] },
   { name: '玩法失败', detail: '指定玩法失败时前往哪里。', parameters: [parameter('目标', 'target', '选择章节、小章节或段落；填“无”表示不连线。')] },
   { name: '玩法取消', detail: '指定玩家取消时前往哪里。', parameters: [parameter('目标', 'target', '选择章节、小章节或段落；填“无”表示不连线。')] },
   { name: '设置', aliases: ['set'], detail: '修改参数，可写：如果 章节进度 < 2，章节进度 = 2。', parameters: [parameter('状态', 'variable', '状态名后填写 = 或 += 和数值。')] },
   { name: '如果', detail: '条件成立时修改参数，例如 章节进度 < 2，章节进度 = 2。', parameters: [parameter('条件与赋值', 'text', '条件，参数 = 新值。')] },
-  { name: '条件', detail: '按参数条件选择去向，后接 @满足 和 @不满足。', parameters: [parameter('条件', 'text', '例如：谨慎 >= 1。')] },
-  { name: '满足', detail: '条件成立时进入此目录项。', parameters: [parameter('目标', 'target', '选择章节、小章节或段落。')] },
-  { name: '不满足', detail: '条件不成立时进入此目录项。', parameters: [parameter('目标', 'target', '选择章节、小章节或段落。')] },
+  { name: '条件', detail: '判断参数，满足和不满足各执行自己的指令或台词块。', parameters: [parameter('条件', 'text', '选择参数、比较方式和值；支持 &&、|| 与 !。')] },
+  { name: '满足', detail: '条件成立时执行；可写一条指令、{ 台词块 } 或旧段落名称。', parameters: [parameter('执行内容', 'target', '填写 @指令 或 { 台词块 }；旧目录目标仍可使用。')] },
+  { name: '不满足', detail: '条件不成立时执行；可写一条指令、{ 台词块 } 或旧段落名称。', parameters: [parameter('执行内容', 'target', '填写 @指令 或 { 台词块 }；省略则继续后文。')] },
+  { name: '分支', aliases: ['switch', '匹配'], detail: '按参数值执行匹配的一项，未匹配时执行其他情况。', parameters: [parameter('参数', 'variable', '选择文字、数值或开关参数。')] },
+  { name: '情况', detail: '分支中某个值对应的指令或台词块。', parameters: [parameter('值', 'text', '填写匹配值；每项结束后自动继续分支之后的剧情。')] },
+  { name: '其他', detail: '没有情况匹配时执行的内容。', parameters: [] },
   { name: '选择', detail: '显示一个问题，后面用 @选项 填写可选回答。', parameters: [parameter('提示文字', 'text', '例如 该如何回答？')] },
   { name: '选项', detail: '填写选项文字和去向。', parameters: [parameter('选项文字 -> 目标段落', 'text', '例如 留下来 -> 夜宴。')] },
 ];
@@ -145,6 +155,7 @@ export const floatingTextStyleParameters = commandSignatures.find(spec => spec.n
     : item.name === '退场' ? { ...item, detail: '文字在显示时长结束前离开的方式；时长为 0 时不播放逐字退场。' }
     : item.name === '字体' ? { ...item, detail: '字体素材名称；省略时使用默认字体。' } : item);
 commandSignatures.find(spec => spec.name === '显示文字')!.parameters.push(...floatingTextStyleParameters);
+for (const name of ['显示视频', '显示文字']) commandSignatures.find(spec => spec.name === name)!.parameters.push(parameter('变换', 'text', '中心位置和显示区域的宽高，均按画面比例填写。'));
 
 export function commandSignature(name: string) { return commandSignatures.find(spec => [spec.name, ...(spec.aliases ?? [])].some(value => value.toLowerCase() === name.toLowerCase())); }
 

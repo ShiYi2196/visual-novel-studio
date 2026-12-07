@@ -1,0 +1,152 @@
+import assert from 'node:assert/strict';
+import { expect, type Locator } from '@playwright/test';
+import { createProject, projectSchema } from '../src/core/model';
+import { insertUiObject, addUiObjectComponent } from '../src/core/ui-objects';
+import { pageAndBindingFormat } from '../src/core/project-format';
+import { validateProject } from '../src/core/validate';
+import { runDesktopAcceptance } from './lib/modular-desktop-runner';
+import { assertPopoverItemsReachable } from './lib/popover-acceptance';
+
+let ownerId = '', imageId = '', textId = '', clickId = '';
+
+await runDesktopAcceptance({ artifactFolder: 'ui-inspector-polish-2026-12-06', label: '界面属性栏整理', modules: { inspector: {
+  fixture: ({ name }) => {
+    const project = createProject(name);
+    project.width = 1280; project.height = 720;
+    project.ui.components = project.ui.components.filter(component => component.page !== 'main');
+    project.ui.pages = { ...project.ui.pages, main: { layout: 'custom', background: '#172435' } };
+    const title = insertUiObject(project, 'ui:main', undefined, { name: '游戏标题', x: .08, y: .13, width: .7, height: .13 });
+    addUiObjectComponent(project, 'ui:main', title.id, 'text', { text: '星海旅途', style: { fontSize: 60, textColor: '#e4eef7', align: 'left' } });
+    const note = insertUiObject(project, 'ui:main', undefined, { name: '副标题', x: .085, y: .29, width: .7, height: .06 });
+    addUiObjectComponent(project, 'ui:main', note.id, 'text', { text: '下一段故事，从这里开始。', style: { fontSize: 23, textColor: '#91abc5', align: 'left' } });
+    const owner = insertUiObject(project, 'ui:main', undefined, { name: '开始按钮', x: .59, y: .65, width: .28, height: .11 }); ownerId = owner.id;
+    imageId = addUiObjectComponent(project, 'ui:main', owner.id, 'image', { name: '按钮底板', imageMode: 'color', style: { background: '#385f81', radius: 12 } }).id;
+    textId = addUiObjectComponent(project, 'ui:main', owner.id, 'text', { name: '按钮文字', text: '继续旅程', style: { fontSize: 27, textColor: '#edf5ff', align: 'center' } }).id;
+    clickId = addUiObjectComponent(project, 'ui:main', owner.id, 'button', { name: '开始游戏', action: 'start' }).id;
+    project.schemaVersion = pageAndBindingFormat(project);
+    projectSchema.parse(project);
+    assert.deepEqual(validateProject(project).filter(issue => issue.severity === 'error'), []);
+    return project;
+  },
+  async run(context) {
+    let page = context.page;
+    const inspector = () => page.locator('.ui-inspector');
+    const scroll = () => page.locator('.ui-inspector-shell .inspector-scroll:visible');
+    const dockPanel = () => page.locator('.ui-dock [data-dock-panel="inspector"]');
+    const group = (id: string) => inspector().locator(`[data-ui-inspector-group="${id}"]`);
+    const card = (id: string) => group('member-' + id);
+    const search = () => inspector().getByRole('searchbox', { name: '搜索控件属性' });
+    const open = async (target: Locator) => { if (await target.getAttribute('open') === null) await target.locator(':scope > summary').click(); };
+    const atTop = () => scroll().evaluate(element => { element.scrollTop = 0; });
+    const numeric = (name: string) => inspector().getByRole('spinbutton', { name, exact: true });
+    await context.design('main'); await context.selectObject(ownerId);
+    await context.check('对象布局默认展开，旋转缩放直接可调，多个组件可以同时展开', async () => {
+      await expect(group('layout')).toHaveJSProperty('open', true);
+      await expect(group('layout-transform')).toHaveJSProperty('open', false);
+      for (const name of ['控件整体旋转', '控件整体横向缩放', '控件整体纵向缩放']) await expect(numeric(name)).toBeVisible();
+      for (const id of [imageId, textId, clickId]) await expect(card(id)).toHaveJSProperty('open', true);
+      await expect(inspector().getByRole('button', { name: '为当前对象添加组件' })).toHaveCount(1);
+      await atTop(); await context.capture('01-dark-object-layout');
+      await card(textId).locator(':scope > summary').click();
+      await expect(card(imageId)).toHaveJSProperty('open', true); await expect(card(clickId)).toHaveJSProperty('open', true);
+      await open(card(textId));
+    });
+    await context.check('常用变换与文字编辑继续进入同一撤销栈，右键动态来源仍可打开', async () => {
+      await numeric('控件整体旋转').fill('12'); await numeric('控件整体旋转').press('Tab');
+      assert.equal((await context.save()).ui.components.find(component => component.id === ownerId)!.layout?.rotation, 12);
+      await page.getByRole('button', { name: '撤销', exact: true }).click(); await expect(numeric('控件整体旋转')).toHaveValue('0');
+      await page.getByRole('button', { name: '重做', exact: true }).click(); await expect(numeric('控件整体旋转')).toHaveValue('12');
+      await numeric('控件整体横向缩放').fill('1.1'); await numeric('控件整体横向缩放').press('Tab');
+      await numeric('控件整体纵向缩放').fill('0.95'); await numeric('控件整体纵向缩放').press('Tab');
+      const text = card(textId).getByRole('textbox', { name: '文字', exact: true });
+      await text.fill('启程'); await text.press('Tab');
+      const edited = await context.save(), owner = edited.ui.components.find(component => component.id === ownerId)!;
+      assert.equal(owner.layout?.scaleX, 1.1); assert.equal(owner.layout?.scaleY, .95);
+      assert.equal(edited.ui.components.find(component => component.id === textId)!.text, '启程');
+      await page.getByRole('button', { name: '撤销', exact: true }).click(); await expect(text).toHaveValue('继续旅程');
+      await page.getByRole('button', { name: '重做', exact: true }).click(); await expect(text).toHaveValue('启程');
+      await numeric('控件整体横向缩放').click({ button: 'right' });
+      const menu = page.getByRole('menu', { name: '属性控制菜单' });
+      await expect(menu.getByRole('menuitem', { name: '关联参数…' })).toBeEnabled();
+      await context.assertPopoverFits('缩放动态来源', menu); await page.keyboard.press('Escape');
+      await card(textId).locator(':scope > summary').scrollIntoViewIfNeeded(); await context.capture('02-component-properties', scroll());
+    });
+    await context.check('搜索临时展开匹配组件，清空后恢复原展开状态，页面设置独立', async () => {
+      await card(textId).locator(':scope > summary').click(); await expect(card(textId)).toHaveJSProperty('open', false);
+      await search().fill('字号'); await expect(card(textId)).toHaveJSProperty('open', true);
+      await expect(card(textId).getByRole('spinbutton', { name: '字号', exact: true })).toBeVisible();
+      await expect(card(imageId)).toBeHidden(); await context.capture('03-search-font-size', scroll());
+      await search().fill(''); await expect(card(textId)).toHaveJSProperty('open', false);
+      await open(card(textId));
+      const before = await context.save();
+      await inspector().getByRole('tab', { name: '页面设置', exact: true }).click();
+      await expect(inspector().getByRole('textbox', { name: '控件显示名称' })).toHaveCount(0);
+      await inspector().getByRole('tab', { name: '对象设置', exact: true }).click();
+      await expect(inspector().getByRole('textbox', { name: '控件显示名称' })).toHaveValue('开始按钮');
+      assert.deepEqual(await context.save(), before);
+    });
+    await context.check('收起保留已挂载字段与搜索，画布扩展，宽度及工程状态不被修改', async () => {
+      await search().fill('缩放');
+      const before = await context.save();
+      const field = await numeric('控件整体横向缩放').elementHandle(); assert.ok(field);
+      const width = await dockPanel().evaluate(element => element.getBoundingClientRect().width);
+      const canvas = page.locator('.ui-dock [data-dock-panel="canvas"]');
+      const canvasWidth = (await canvas.boundingBox())!.width;
+      await page.getByRole('button', { name: '收起属性栏', exact: true }).click();
+      await expect(dockPanel()).toHaveAttribute('data-dock-inspector-collapsed', 'true');
+      await expect(page.getByRole('separator', { name: '调整右侧面板宽度', exact: true })).toHaveCount(0);
+      assert.ok(await field.evaluate(element => element.isConnected));
+      assert.ok((await canvas.boundingBox())!.width > canvasWidth + 100);
+      await context.capture('04-collapsed-canvas');
+      await page.getByRole('button', { name: '展开属性栏', exact: true }).click();
+      await expect(search()).toHaveValue('缩放');
+      assert.ok(await field.evaluate(element => element === document.querySelector('.ui-layout-quick-transform input[aria-label="控件整体横向缩放"]')));
+      assert.ok(Math.abs((await dockPanel().boundingBox())!.width - width) < 1);
+      assert.deepEqual(await context.save(), before); await field.dispose(); await search().fill('');
+    });
+    for (const theme of ['codexDark', 'codexLight'] as const) await context.check(`${theme} 199px字段和组件菜单可读、可达且无横向溢出`, async () => {
+      await context.setTheme(theme); await context.narrowTo199();
+      await context.assertNoHorizontalOverflow(theme + '-properties', scroll(), 199);
+      const dimensions = await inspector().locator('.ui-layout-quick-transform input').evaluateAll(elements => elements.map(element => element.getBoundingClientRect().width));
+      assert.equal(dimensions.length, 3); assert.ok(dimensions.every(width => width >= 45), JSON.stringify(dimensions));
+      await atTop(); await context.capture('05-' + theme + '-199-layout', scroll());
+      await inspector().getByRole('button', { name: '为当前对象添加组件' }).click();
+      const menu = page.getByRole('group', { name: '可添加的对象组件', exact: true });
+      await context.assertPopoverFits(theme + '-add-component', menu);
+      const choices = menu.getByRole('button');
+      await assertPopoverItemsReachable(menu, [choices.first(), choices.last()]);
+      await context.capture('06-' + theme + '-component-menu'); await page.keyboard.press('Escape');
+      await card(textId).locator(':scope > summary').scrollIntoViewIfNeeded();
+      await context.capture('07-' + theme + '-199-text', scroll());
+      await context.restoreWidth();
+    });
+    await context.check('实际拖动交换面板后收起入口跟随属性栏，换回保留表单', async () => {
+      await context.setTheme('codexDark');
+      const heading = dockPanel().locator(':scope > header > strong');
+      const hierarchy = page.locator('.ui-dock [data-dock-panel="hierarchy"] > header > strong');
+      await heading.dragTo(hierarchy);
+      await expect(dockPanel()).toHaveAttribute('data-dock-slot', 'left');
+      await page.getByRole('button', { name: '收起属性栏', exact: true }).click();
+      await expect(page.locator('.ui-dock')).toHaveAttribute('data-inspector-collapsed-slot', 'left');
+      assert.ok((await dockPanel().boundingBox())!.width <= 35);
+      await page.getByRole('button', { name: '展开属性栏', exact: true }).click();
+      await heading.dragTo(hierarchy); await expect(dockPanel()).toHaveAttribute('data-dock-slot', 'right');
+      await expect(numeric('控件整体横向缩放')).toHaveValue('1.1');
+    });
+    await context.check('保存重开记住属性栏收起偏好，展开恢复原宽度与已保存组件', async () => {
+      const saved = await context.save();
+      await page.getByRole('button', { name: '收起属性栏', exact: true }).click();
+      await context.reopen(); page = context.page;
+      await page.locator('[data-workspace-tab="ui"]').click();
+      await expect(page.getByRole('button', { name: '展开属性栏', exact: true })).toBeVisible();
+      await page.getByRole('button', { name: '展开属性栏', exact: true }).click();
+      await context.design('main'); await context.selectObject(ownerId);
+      await expect(page.getByRole('separator', { name: '调整右侧面板宽度', exact: true })).toHaveAttribute('aria-valuenow', '24');
+      await expect(numeric('控件整体旋转')).toHaveValue('12');
+      await open(card(textId)); await expect(card(textId).getByRole('textbox', { name: '文字', exact: true })).toHaveValue('启程');
+      assert.deepEqual(await context.save(), saved);
+      await atTop(); await context.capture('08-final-dark-layout');
+      await context.setTheme('codexLight'); await atTop(); await context.capture('09-final-light-layout');
+    });
+  },
+} } });

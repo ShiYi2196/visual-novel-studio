@@ -4,6 +4,7 @@ import { effectiveUiComponents, type BlueprintGraph, type BlueprintNode, type Pr
 import { uiClipComponents } from './ui-animation-clips';
 import { uiProperties, type UiProperty } from './ui-properties';
 import { uiPropertyControlFor, uiPropertyControlSourceName, uiPropertyControlSourceProblem } from './ui-property-control';
+import { uiBlueprintObjectInput, uiBlueprintObjectTarget } from './ui-blueprint-object-reference';
 
 export interface BlueprintUiPropertyControl {
   component: UiComponent;
@@ -33,7 +34,13 @@ export function createBlueprintUiPropertyControlAnalysis(project: Project) {
     if (cached.has(node)) return cached.get(node)!;
     const id = blueprintInputValue(node, 'componentId'), pageId = graph.uiPageId;
     let result: UiComponent[] = [];
-    if (!linked(graph, node) && typeof id === 'string' && id) {
+    if (linked(graph, node)) {
+      const source = uiBlueprintObjectInput(graph, node, 'componentId');
+      if (source && (graph.uiInstanceId || !pageId?.startsWith('ui:'))) {
+        const target = uiBlueprintObjectTarget(project, graph, source);
+        if (target) result = [target];
+      }
+    } else if (typeof id === 'string' && id) {
       custom ??= new Map(project.ui.customPages.flatMap(page => page.components.map(component => [component.id, { pageId: page.id, component }] as const)));
       const page = custom.get(id);
       if (page && (!pageId || pageId === page.pageId)) result = [page.component];
@@ -82,8 +89,8 @@ export function createBlueprintUiPropertyControlAnalysis(project: Project) {
   return {
     property, writes,
     component: (graph: BlueprintGraph, node: BlueprintNode) => { const all = candidates(graph, node); return all.length === 1 ? all[0] : undefined; },
-    contextDependent: (graph: BlueprintGraph, node: BlueprintNode) => linked(graph, node) || candidates(graph, node).length > 1,
-    mayUsePropertySource: (graph: BlueprintGraph, node: BlueprintNode, name = String(node.properties.property ?? '')) => linked(graph, node) || Object.hasOwn(uiProperties, name) && candidates(graph, node).some(component => !!uiPropertyControlFor(project, component, name as UiProperty)),
+    contextDependent: (graph: BlueprintGraph, node: BlueprintNode) => linked(graph, node) && !candidates(graph, node).length || candidates(graph, node).length > 1,
+    mayUsePropertySource: (graph: BlueprintGraph, node: BlueprintNode, name = String(node.properties.property ?? '')) => linked(graph, node) && !candidates(graph, node).length || Object.hasOwn(uiProperties, name) && candidates(graph, node).some(component => !!uiPropertyControlFor(project, component, name as UiProperty)),
   };
 }
 

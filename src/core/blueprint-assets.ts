@@ -21,7 +21,7 @@ export function blueprintNodeAssetFilter(node: BlueprintNode, pinId: string, pro
   const action = rawSavedBlueprintAction(node);
   const field = action?.kind === 'visual' ? visualInputFields(action).find(f => 'object_' + f.key === pinId) : undefined;
   const kind = action?.kind === 'visual' && field ? visualAssetKind(action, field.path) : action?.kind === 'audioClip' && pinId === 'clip_assetId' ? 'audio' :
-    (node.type === 'playSound' || node.type === 'playMusic') && pinId === 'assetId' || pinId === 'soundId' ? 'audio' :
+    (node.type === 'playSound' || node.type === 'playMusic' || node.type === 'playAudio') && pinId === 'assetId' || pinId === 'soundId' ? 'audio' :
       node.type === 'showBackground' && pinId === 'assetId' || node.type === 'showChapter' && ['backgroundId', 'titleImageId'].includes(pinId) ? 'image' : undefined;
   if (!kind) return;
   return { kind, category: kind === 'font' ? 'font' : kind === 'video' ? 'video' : kind === 'audio' ? node.type === 'playMusic' ? 'bgm' : node.type === 'playSound' || pinId === 'soundId' ? 'sound' : 'all' : pinId === 'titleImageId' || field?.path.at(-1) === 'maskAssetId' ? 'ui' : node.type === 'showBackground' || pinId === 'backgroundId' ? 'scene' : 'all' };

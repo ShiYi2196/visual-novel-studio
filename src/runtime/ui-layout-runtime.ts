@@ -59,7 +59,7 @@ export function createUiLayoutRuntime(project: Project): string {
   const components = projectUiObjectComponents(declaredUiComponents(project).filter(component => !isUiPageMedia(component))).filter(component => uiPropertyApplies(component, 'visible', project));
   const owners = new Map(project.ui.customPages.flatMap(page => page.components.map(c => [c.id, page.id] as const)));
   const pageFor = (c: (typeof components)[number]) => c.page === 'custom' ? owners.get(c.id)! : 'ui:' + c.page;
-  const meta = Object.fromEntries(components.map((c,rank)=>[c.id,{version:c.layout?.version??1,background:c.childLayer==='background',attachment:!!c.objectId,rank,saveMode:c.page==='save'?c.saveMode:undefined}]));
+  const meta = Object.fromEntries(components.map((c,rank)=>[c.id,{version:c.layout?.version??1,background:c.childLayer==='background',attachment:!!c.objectId,region:c.region?.mode === 'custom',rank,saveMode:c.page==='save'?c.saveMode:undefined}]));
   const pages: Record<string,string[]> = {};
   for (const c of allUiComponents(project)) if (!isUiPageMedia(c) && uiPropertyApplies(c, 'visible', project)) (pages[pageFor(c)] ??= []).push(c.id);
   return `    vn_ui_layout_meta = ${pythonLiteral(meta)}
@@ -154,14 +154,15 @@ ${presets ? `    def vn_ui_layout_resolve(identities=None, get=None):
             if identity in seen or not vn_ui_layout_meta[identity]["attachment"] and len(seen) >= 32: return None
             l = layouts[identity]
             attachment = vn_ui_layout_meta[identity]["attachment"]
-            w, h = max(0,(1 if attachment else get(identity,"width"))*basis[2]), max(0,(1 if attachment else get(identity,"height"))*basis[3])
+            region = attachment and vn_ui_layout_meta[identity].get("region", False)
+            w, h = max(0,(get(identity,"regionWidth") if region else 1 if attachment else get(identity,"width"))*basis[2]), max(0,(get(identity,"regionHeight") if region else 1 if attachment else get(identity,"height"))*basis[3])
             shown = parent_visible and vn_ui_layout_own_visible(identity, get)
             if shown and not seen and identity in vn_ui_parents: shown = vn_ui_component_visual(identity, get)
             angle = l["rotation"]*pi/180
             co, si = cos(angle), sin(angle)
             a, b, c, d = co*l["scaleX"], si*l["scaleX"], -si*l["scaleY"], co*l["scaleY"]
-            x = basis[0]+((0 if attachment else get(identity,"x"))+l["anchorX"])*basis[2]+slot[0]
-            y = basis[1]+((0 if attachment else get(identity,"y"))+l["anchorY"])*basis[3]+slot[1]
+            x = basis[0]+((get(identity,"regionX") if region else 0 if attachment else get(identity,"x"))+l["anchorX"])*basis[2]+slot[0]
+            y = basis[1]+((get(identity,"regionY") if region else 0 if attachment else get(identity,"y"))+l["anchorY"])*basis[3]+slot[1]
             local = (a,b,c,d,x-a*l["pivotX"]*w-c*l["pivotY"]*h,y-b*l["pivotX"]*w-d*l["pivotY"]*h)
             sx, sy = min(1,w/(l["paddingLeft"]+l["paddingRight"] or 1)), min(1,h/(l["paddingTop"]+l["paddingBottom"] or 1))
             content = (l["paddingLeft"]*sx,l["paddingTop"]*sy,max(0,w-(l["paddingLeft"]+l["paddingRight"])*sx),max(0,h-(l["paddingTop"]+l["paddingBottom"])*sy))

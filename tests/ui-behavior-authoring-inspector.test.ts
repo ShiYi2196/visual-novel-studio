@@ -14,14 +14,14 @@ import { uiControllerRouteKey } from '../src/core/ui-controller-routes';
 import { componentBlueprintPins } from '../src/core/component-v2-blueprint';
 import type { UiBehaviorDefinitionV2 } from '../src/core/behavior-script-schema';
 import { uiBehaviorDefinitionProblem, uiBehaviorIsRouteOnly } from '../src/core/ui-behavior-definition';
-import { addUiScriptBehavior, createUiBehaviorResource, reconnectUiBehavior, setUiBehaviorPinRoute, uiBehaviorInputTargets, uiBehaviorPageContext, uiBehaviorRouteChoices, uiScriptBehaviorOptions, upgradeUiBehaviorDefinitionToV2 } from '../src/renderer/ui-behavior-authoring';
+import { addUiScriptBehavior, createUiBehaviorResource, reconnectUiBehavior, setUiBehaviorPinRoute, uiBehaviorInputTargets, uiBehaviorPageContext, uiBehaviorRouteChoices, uiScriptBehaviorOptions } from '../src/renderer/ui-behavior-authoring';
 import { filterUiComponentMenuOptions, uiComponentDefinitionOptions } from '../src/renderer/ui-component-menu-options';
 
-type Renderer = typeof import('../src/renderer/UiBehaviorDefinitionFields') & typeof import('../src/renderer/UiScriptBehaviors') & typeof import('../src/renderer/UiInspector') & typeof import('../src/renderer/BlueprintInterface') & typeof import('../src/renderer/UiLegacyComponentCard');
+type Renderer = typeof import('../src/renderer/UiBehaviorDefinitionFields') & typeof import('../src/renderer/UiScriptBehaviors') & typeof import('../src/renderer/UiInspector') & typeof import('../src/renderer/BlueprintInterface');
 let rendering: Promise<Renderer> | undefined;
 function renderer() {
   return rendering ??= build({
-    stdin: { contents: "export { UiBehaviorDefinitionFields } from './UiBehaviorDefinitionFields'; export { UiScriptBehaviors } from './UiScriptBehaviors'; export { ThemeInspector } from './UiInspector'; export { BlueprintInterfaceMembers } from './BlueprintInterface'; export { UiLegacyComponentCard } from './UiLegacyComponentCard';", resolveDir: fileURLToPath(new URL('../src/renderer/', import.meta.url)) },
+    stdin: { contents: "export { UiBehaviorDefinitionFields } from './UiBehaviorDefinitionFields'; export { UiScriptBehaviors } from './UiScriptBehaviors'; export { ThemeInspector } from './UiInspector'; export { BlueprintInterfaceMembers } from './BlueprintInterface';", resolveDir: fileURLToPath(new URL('../src/renderer/', import.meta.url)) },
     bundle: true, write: false, platform: 'node', format: 'cjs', external: ['react', 'react/*', 'react-dom', 'react-dom/*'], loader: { '.css': 'empty' }, logLevel: 'silent',
   }).then(result => {
     const module = { exports: {} as Renderer };
@@ -95,17 +95,6 @@ test('only declared resources can be added; duplicate instances and graph resour
   assert.equal(inventory().entries.find(item => item.id === two)?.type, '脚本实现');
 });
 
-test('upgrading a valid v1 blueprint component synchronizes its v2 event pins', () => {
-  const project = createProject('旧组件升级'), graph = createBlueprintGraph('function', '旧版蓝图组件');
-  graph.id = 'legacy_blueprint_component'; graph.componentDefinition = { version: 1 };
-  project.blueprints.push(graph);
-  upgradeUiBehaviorDefinitionToV2(project, graph.id);
-  const entry = graph.nodes.find(node => node.type === 'event')!;
-  assert.equal(graph.componentDefinition?.version, 2);
-  assert.equal(uiBehaviorDefinitionProblem(graph), undefined);
-  assert.deepEqual(entry.pins, componentBlueprintPins(project, graph, entry));
-});
-
 test('同名组件通过安装后的资源标识分组；说明、实现方式、包名及旧控件的菜单均可用', async () => {
   const { project, owner, blueprint, script } = fixture();
   const localId = blueprint.id, installedId = script.id;
@@ -140,9 +129,8 @@ test('a creator can define a dialogue route and capability without an official t
   const { project, blueprint, owner, peers, first, second } = fixture();
   const available = uiBehaviorRouteChoices(project, 'ui:say');
   assert.ok(available.some(item => item.key === 'text:dialogue')); assert.ok(available.some(item => item.key === 'stageDisplay')); assert.ok(!available.some(item => item.key === 'stage'));
-  const original = structuredClone(blueprint);
-  assert.throws(() => setUiBehaviorPinRoute(project, blueprint, 'target', 'ui:main', 'text:dialogue'));
-  assert.deepEqual(blueprint, original);
+  setUiBehaviorPinRoute(project, blueprint, 'target', 'ui:main', 'text:dialogue');
+  assert.deepEqual(blueprint.componentDefinition?.routes, { target: { kind: 'text', binding: 'dialogue' } });
   setUiBehaviorPinRoute(project, blueprint, 'target', 'ui:say', 'text:dialogue');
   blueprint.nodes = []; blueprint.links = [];
   v2Definition(blueprint).events = [];
@@ -158,9 +146,9 @@ test('a creator can define a dialogue route and capability without an official t
   const inputs = renderToStaticMarkup(createElement(BlueprintInterfaceMembers, { project, graph: blueprint, direction: 'input', onChange: readonly }));
   assert.ok(select(definition, '正文目标的页面功能').includes('value="text:dialogue" selected')); assert.ok(select(definition, '正文目标的目标类型').includes('value="text" selected'));
   assert.doesNotMatch(inputs, /aria-label="正文目标的默认值"/);
-  const fields = await inspect(project, owner); assert.match(fields, /页面联动/); assert.match(fields, /页面功能：当前对白/);
-  assert.doesNotMatch(fields, /aria-label="(?:触发事件|事件来源)"/);
-  const targets = select(fields, '正文目标 引用'); assert.ok(targets.includes('画面 / 正文（文字） #1')); assert.ok(targets.includes('value="second" selected')); assert.ok(targets.includes('画面 / 正文（文字） #2'));
+  const fields = await inspect(project, owner); assert.doesNotMatch(fields, /页面联动/); assert.match(fields, /页面功能：当前对白/);
+  assert.doesNotMatch(fields, /aria-label="(?:触发事件|事件来源|正文目标 来源)"/);
+  const targets = select(fields, '正文目标'); assert.ok(targets.includes('画面 / 正文（文字） #1')); assert.ok(targets.includes('value="second" selected')); assert.ok(targets.includes('画面 / 正文（文字） #2'));
   const receiver = renderToStaticMarkup(createElement(ThemeInspector, { project, id: second.id, commit: readonly, assetUrl: () => undefined, selectUi: readonly }));
   assert.match(receiver, /data-ui-object-root="true"[^>]*data-ui-focused-member="second"/);
   assert.match(receiver, /data-ui-object-components="visuals"/);
@@ -184,32 +172,6 @@ test('custom page port choices use stable field IDs and never become portable by
   assert.deepEqual(blueprint.componentDefinition?.routes?.target, route);
 });
 
-test('v1 show uses the host; other events retain their same-page source and payload selectors', async () => {
-  const { project, owner, visuals, peers, first, second, script, slider, button } = fixture();
-  script.componentDefinition = { version: 1 };
-  script.script!.version = 1;
-  Object.assign(script, behaviorScriptPins(compileBehaviorScript(script.script!.source)));
-  assert.equal(uiBehaviorDefinitionProblem(script), undefined);
-  addUiScriptBehavior(project, 'ui:say', owner.id, script.id);
-  const instance = owner.scriptBehaviors![0], current = () => uiBehaviorPageContext(project, peers, 'ui:say');
-  assert.equal(current().eventSource(owner, instance)?.id, button.id);
-  let html = await inspect(project, owner), picker = select(html, '事件来源');
-  assert.ok(picker.includes('value="button"')); assert.ok(!picker.includes('value="first"')); assert.ok(!picker.includes('value="name_input"'));
-  instance.event = 'textCommitted'; instance.sourceId = visuals.id;
-  assert.equal(current().eventSource(owner, instance)?.id, slider.id);
-  html = await inspect(project, owner); picker = select(html, '事件来源');
-  assert.ok(picker.includes('value="visuals" selected')); assert.ok(picker.includes('value="name_input"')); assert.ok(!picker.includes('value="button"'));
-  assert.ok(select(html, 'content 来源').includes('本次值')); assert.ok(!select(html, 'content 来源').includes('上次值'));
-  instance.event = 'valueChanged'; assert.ok(select(await inspect(project, owner), 'content 来源').includes('上次值'));
-  instance.event = 'show'; assert.equal(current().eventSource(owner, instance)?.id, owner.id);
-  html = await inspect(project, owner); assert.doesNotMatch(html, /aria-label="事件来源"/); assert.match(html, /其他事件的来源已保留/); assert.equal(instance.sourceId, visuals.id);
-  const ctx = current(), writable = new Set(uiBehaviorInputTargets(script, 'target', ctx, ctx.textTargets()).map(item => item.component.id));
-  assert.ok(writable.has(first.id) && writable.has(second.id)); assert.ok(!writable.has(button.id) && !writable.has(owner.id));
-  peers.push(component('second_input', { kind: 'button', objectId: visuals.id }));
-  instance.event = 'textCommitted'; assert.equal(current().eventSource(owner, instance), undefined);
-  assert.ok(select(await inspect(project, owner), '事件来源').includes('原来源不适用或缺失'));
-});
-
 test('missing definitions and removed inputs retain the actual stored values, aliases and sources until explicitly repaired', async () => {
   const { project, owner, peers, first, script, blueprint, plain } = fixture();
   addUiScriptBehavior(project, 'ui:say', owner.id, script.id);
@@ -217,29 +179,16 @@ test('missing definitions and removed inputs retain the actual stored values, al
   instance.inputs.target = { source: 'component', componentId: first.id }; instance.inputs.removed = { source: 'parameter', parameterId: 'old_variable' };
   const before = structuredClone(project), html = await inspect(project, owner), row = buildUiObjectInventory(project, 'ui:say', peers).get(owner.id)!;
   assert.match(row.summary, /我的实例（缺失的组件定义）/); assert.ok(row.detail.includes(plain.id)); assert.doesNotMatch(row.summary, /独立计算函数/);
-  assert.match(html, /定义缺失/); assert.match(html, /保留的原字段/); assert.match(html, /作品变量：old_variable/); assert.match(html, /其他事件的来源已保留：old_button/); assert.doesNotMatch(html, /清除旧字段/);
+  assert.match(html, /定义缺失/); assert.match(html, /未对应的字段/); assert.match(html, /作品变量：old_variable/); assert.match(html, /其他事件的来源已保留：old_button/); assert.doesNotMatch(html, /清除旧字段/);
   assert.deepEqual(project, before);
   assert.throws(() => reconnectUiBehavior(project, instance, plain.id)); assert.deepEqual(project, before);
   reconnectUiBehavior(project, instance, blueprint.id);
   assert.deepEqual(instance, { ...before.ui.components[0].scriptBehaviors![0], graphId: blueprint.id });
-  assert.match(await inspect(project, owner), /清除旧字段：removed/);
+  assert.match(await inspect(project, owner), /清除失效字段：removed/);
   blueprint.componentDefinition!.targets!.removed = 'button'; blueprint.componentDefinition!.routes = { removed: { kind: 'text', binding: 'dialogue' } };
   const { UiBehaviorDefinitionFields } = await renderer();
   assert.match(renderToStaticMarkup(createElement(UiBehaviorDefinitionFields, { project, graph: blueprint, commit: readonly })), /清除失效的字段配置：removed/);
   assert.match(select(await inspect(project, owner), '组件定义'), /定义待修复/);
-});
-
-test('unmarked legacy script mounts stay in the separate read-only compatibility card', async () => {
-  const { project, owner, peers, script, button } = fixture();
-  delete script.componentDefinition;
-  script.script = { language: 'vns-ts', version: 1, source: 'function render(target: component, content: string): void { setText(target, content); }' };
-  Object.assign(script, behaviorScriptPins(compileBehaviorScript(script.script.source)));
-  button.scriptBehaviors = [{ id: 'installed_before', event: 'click', graphId: script.id, inputs: { content: { source: 'constant', value: '旧文本' } } }];
-  const before = structuredClone(project), fields = await inspect(project, button), { UiLegacyComponentCard } = await renderer();
-  assert.equal(fields, '');
-  const legacy = renderToStaticMarkup(createElement(UiLegacyComponentCard, { project, component: button, peers, pageId: 'ui:say', commit: readonly }));
-  assert.match(legacy, /旧逻辑（只读兼容）/); assert.match(legacy, /旧脚本挂载/); assert.doesNotMatch(legacy, /aria-label="(?:实例名称|事件来源|content 来源)"/);
-  assert.ok(!uiScriptBehaviorOptions(project, owner, peers).some(graph => graph.id === script.id)); assert.deepEqual(project, before);
 });
 
 test('logic-only objects put mounted behaviors and controllers ahead of collapsed layout; empty objects open layout by default', async () => {
@@ -260,7 +209,6 @@ test('logic-only objects put mounted behaviors and controllers ahead of collapse
   const group = (id: string) => `data-ui-inspector-group="${id}"`;
   const layout = group('layout'), members = `data-ui-object-components="${owner.id}"`, fields = group(`script-behavior-${instanceId}`);
   const name = 'aria-label="控件显示名称"', add = 'aria-label="为当前对象添加组件"';
-  const controller = group(`legacy-component-ui:say-${owner.id}`), target = 'ui-legacy-component-route';
   const switchesHidden = (html: string) => assert.doesNotMatch(html, /<input\b[^>]*aria-label="(?:启用对象|启用更新页签实例|启用页面控制器)"/);
   const layoutOpen = (html: string, expected: boolean) => {
     const tag = html.match(/<details[^>]*data-ui-inspector-group="layout"[^>]*>/)?.[0];
@@ -271,13 +219,13 @@ test('logic-only objects put mounted behaviors and controllers ahead of collapse
     const html = render();
     order(html, name, 'aria-label="更多设置"', 'aria-label="单独预览对象"', layout, members, add);
     assert.doesNotMatch(html, /aria-label="控件预览"/);
-    assert.ok(html.includes(group('visibility')));
+    assert.ok(!html.includes(group('visibility')));
     layoutOpen(html, open);
     return html;
   };
   const metadata = group(`script-behavior-settings-${instanceId}`);
-  const visual = withVisualLayout(false);
-  order(visual, layout, members, fields, 'aria-label="target 引用"', metadata, 'aria-label="实例名称"', add);
+  const visual = withVisualLayout(true);
+  order(visual, layout, members, add, fields, 'aria-label="target 引用"', metadata, 'aria-label="实例名称"');
   assert.doesNotMatch(visual.match(new RegExp(`<details[^>]*${metadata}[^>]*>`))?.[0] ?? '', /\sopen(?:=|\s|>)/);
   peers.splice(peers.indexOf(button), 1);
   const pure = render(); order(pure, name, members, add, fields, 'aria-label="target 引用"', metadata, 'aria-label="实例名称"', layout);
@@ -290,16 +238,16 @@ test('logic-only objects put mounted behaviors and controllers ahead of collapse
   owner.width = .7; owner.height = .3; assert.doesNotMatch(render(), /aria-label="(?:控件预览|单独预览对象)"/);
   delete owner.scriptBehaviors;
   owner.controller = { version: 1, routes: [{ kind: 'text', binding: 'dialogue', targetId: first.id }] };
-  const control = render(); order(control, name, members, add, controller, target, layout);
+  const control = render(); order(control, name, members, add, layout);
   assert.doesNotMatch(control, /data-ui-inspector-group="visibility"|aria-label="(?:游戏中显示|控件预览|单独预览对象)"/); layoutOpen(control, false);
   switchesHidden(control);
-  assert.match(control, /旧逻辑（只读兼容）/); assert.match(control, /系统文字 · 对白正文 → 正文/);
+  assert.doesNotMatch(control, /旧版配置|ui-legacy-component-route|data-ui-inspector-group="page-controller"/);
   assert.doesNotMatch(control, /aria-label="当前对白目标组件"/);
   assert.equal(owner.controller.routes[0].targetId, first.id);
   peers.push(component('child', { parentId: owner.id, objectRoot: true }));
-  order(withVisualLayout(false), layout, controller, target); peers.pop();
+  assert.doesNotMatch(withVisualLayout(true), /data-ui-inspector-group="legacy-component-/); peers.pop();
   delete owner.controller;
   const member = component('draw', { objectId: owner.id, kind: 'text' }); peers.push(member);
-  order(withVisualLayout(false), layout, `data-ui-object-component="${member.id}"`); peers.pop();
-  assert.match(withVisualLayout(true), /空对象：点击下方添加/);
+  order(withVisualLayout(true), layout, `data-ui-object-component="${member.id}"`); peers.pop();
+  assert.doesNotMatch(withVisualLayout(true), /data-ui-behavior-instance=/);
 });

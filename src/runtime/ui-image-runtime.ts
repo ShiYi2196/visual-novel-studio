@@ -1,6 +1,7 @@
 import { declaredUiComponents, type Project } from '../core/model';
 import { projectGraphs } from '../core/project-resources';
 import { uiEventInActiveInstance, uiGraphOnPage } from '../core/ui-logic';
+import { uiImagePaintsPicture } from '../core/ui-image';
 import { pythonLiteral } from './literals';
 
 export const uiImageDefaults = 'default vn_ui_image_loads = {}\ndefault vn_ui_image_revisions = {}\ndefault vn_ui_image_recovery = {}\n';
@@ -8,12 +9,13 @@ export function createUiImageRuntime(project: Project): string {
   const images = Object.fromEntries(declaredUiComponents(project).filter(c => c.kind === 'image').map(c => {
     const pageId = c.page === 'custom' ? project.ui.customPages.find(page => page.components.some(item => item.id === c.id))!.id : 'ui:' + c.page;
     const handlers = Object.fromEntries(['loaded', 'failed'].map(trigger => [trigger, projectGraphs(project).flatMap(g => uiGraphOnPage(project, g, pageId) ? g.nodes.filter(n => n.type === 'eventImage' && n.properties.componentId === c.id && n.properties.trigger === trigger && uiEventInActiveInstance(project, n)).map(n => [g.id, n.id]) : [])]));
-    return [c.id, { pageId, states: { idle: c.assetId, hover: c.skin?.hover, pressed: c.skin?.pressed, selected: c.skin?.selected, disabled: c.skin?.disabled }, handlers }];
+    return [c.id, { pageId, ...(uiImagePaintsPicture(c) ? {} : { colorOnly: true }), states: { idle: c.assetId, hover: c.skin?.hover, pressed: c.skin?.pressed, selected: c.skin?.selected, disabled: c.skin?.disabled }, handlers }];
   }));
   return `    vn_ui_images = ${pythonLiteral(images)}
 
     def vn_ui_image_owner(task):
         if not task or not vn_bp_task_alive(task): return None
+        if task.get("page") and task["page"] == globals().get("vn_game_ui_page"): return vn_game_ui_session.get("mediaOwner")
         if task.get("native"): return task["native"].get("owner")
         if task.get("minigame") is not None: return vn_minigame_context
         session = vn_ui_page_sessions.get(task.get("page"))
@@ -64,9 +66,16 @@ export function createUiImageRuntime(project: Project): string {
         ids = skin.get("imageIds") or {}
         return (ids.get(state) or ids.get("hover") or ids.get("idle") or "") if state in ("pressed", "selected") else (ids.get(state) or ids.get("idle") or "")
 
+    def vn_ui_image_base(component_id, task):
+        if globals().get('vn_managed_list_parts', {}).get(component_id, {}).get('role') in ('image', 'viewerImage'):
+            presented = vn_managed_list_show(component_id, vn_ui_interface_key(task)) if task and task.get('page') else {}
+            return (presented.get('image') or '') if presented.get('visible') else ''
+        return vn_ui_get(component_id, "image") or ""
+
     def vn_ui_image_snapshot(component_id):
-        base_id = vn_ui_get(component_id, "image") or ""
+        if vn_ui_images[component_id].get("colorOnly"): return dict(status="empty", assetId="", error="", width=0, height=0)
         task = vn_ui_component_bind_task(vn_bp_task_create(vn_ui_images[component_id]["pageId"], create_native=False), component_id)
+        base_id = vn_ui_image_base(component_id, task)
         owner = vn_ui_image_owner(task)
         revision = vn_ui_image_revision(component_id)
         live = vn_ui_image_live().get(component_id)
@@ -93,7 +102,7 @@ export function createUiImageRuntime(project: Project): string {
                 task = report.get("task")
                 if not live or live.get("marker") is not report.get("marker") or live.get("assetId") != report.get("assetId"): continue
                 if not vn_bp_task_alive(task) or report.get("owner") is not vn_ui_image_owner(task) or not vn_ui_image_visible(component_id): continue
-                if report.get("revision") != vn_ui_image_revision(component_id) or report.get("baseId") != (vn_ui_get(component_id, "image") or ""): continue
+                if report.get("revision") != vn_ui_image_revision(component_id) or report.get("baseId") != vn_ui_image_base(component_id, task): continue
                 old = vn_ui_image_loads.get(component_id)
                 if old is not None and not vn_ui_image_record_valid(old): continue
                 if old and all(old.get(key) == report.get(key) for key in ("revision", "baseId", "assetId")) and old.get("owner") is report.get("owner") and old.get("status") in ("loaded", "failed"): continue
@@ -149,13 +158,20 @@ export function createUiImageRuntime(project: Project): string {
         return result
 
     class VnUiImageSurface(renpy.Displayable):
-        def __init__(self, component_id, skin, width, height, inherit=False, **kwargs):
+        def __init__(self, component_id, skin, width, height, inherit=False, managed_key=None, **kwargs):
             super(VnUiImageSurface, self).__init__(**kwargs)
             self.component_id, self.skin, self.width, self.height, self.inherit = component_id, skin, width, height, inherit
             self.state, self.surface, self.result, self.task = "idle", None, None, None
             self.marker = object()
             self.base_id = skin.get("imageIds", {}).get("idle") or ""
             self.revision = vn_ui_image_revision(component_id)
+            self.managed_key = managed_key
+
+        def owner_task(self):
+            if self.managed_key is not None:
+                record = vn_ui_interface_records.get(self.managed_key)
+                return vn_ui_component_bind_task(record['task'], self.component_id) if record else None
+            return vn_ui_component_bind_task(vn_bp_task_create(vn_ui_images[self.component_id]["pageId"], create_native=False), self.component_id)
 
         def identity(self):
             return dict(marker=self.marker, task=self.task, owner=vn_ui_image_owner(self.task), revision=self.revision, baseId=self.base_id, assetId=vn_ui_image_source(self.skin, self.state))
@@ -163,7 +179,7 @@ export function createUiImageRuntime(project: Project): string {
         def per_interact(self):
             # Prediction never calls per_interact. Establish a live surface without
             # creating page state from screen evaluation or rendering.
-            self.task = vn_ui_component_bind_task(vn_bp_task_create(vn_ui_images[self.component_id]["pageId"], create_native=False), self.component_id)
+            self.task = self.owner_task()
             vn_ui_image_live()[self.component_id] = self.identity()
             renpy.redraw(self, 0)
 
@@ -225,7 +241,7 @@ export function createUiImageRuntime(project: Project): string {
                 rendered = renpy.render(self.surface, self.width, self.height, st, at)
             if vn_ui_image_live().get(self.component_id, {}).get("marker") is self.marker:
                 # Native on-show may establish its token after per_interact.
-                if not vn_bp_task_alive(self.task) and vn_ui_component_task_alive(self.task): self.task = vn_ui_component_bind_task(vn_bp_task_create(vn_ui_images[self.component_id]["pageId"], create_native=False), self.component_id)
+                if (self.task is None or not vn_bp_task_alive(self.task)) and vn_ui_component_task_alive(self.task): self.task = self.owner_task()
                 identity = self.identity()
                 vn_ui_image_live()[self.component_id] = identity
                 if identity["owner"] is not None and self.result and self.result["status"] != "empty":

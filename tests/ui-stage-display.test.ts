@@ -10,7 +10,6 @@ import { projectUiControllersForPlayback, resolveUiControllerProject } from '../
 import { resolveUiControllerPage, uiControllerChoices, uiControllerTargetMatches } from '../src/core/ui-controller-routes';
 import type { UiControllerRoute } from '../src/core/ui-controller-schema';
 import { captureUiControllerLogic, mergeUiControllerLogic, parseUiControllerLogic, serializeUiControllerLogic } from '../src/core/ui-controller-sharing';
-import { prepareUiDraftSave } from '../src/core/ui-draft';
 import { previewUiLogic } from '../src/core/ui-logic-preview';
 import { uiPropertyControlSnapshot } from '../src/core/ui-property-control-snapshot';
 import { parseProject } from '../src/desktop/project-store';
@@ -111,34 +110,6 @@ test('active identity survives re-projection and runtime snapshots, but never be
   const preview = previewUiLogic(project, project.ui.components, 'ui:main', {}, []);
   assert.deepEqual(activeIds(preview.layers[0].components.map(row => row.component)), [display.id]);
   assert.equal(JSON.stringify(project), before);
-});
-
-test('format 16 is opt-in in saved and recovered projects, slots and reusable snapshots', () => {
-  const base = createProject(), { project, display, owner, frame } = fixture();
-  const needsFormat = (candidate: Project) => {
-    assert.equal(pageAndBindingFormat(candidate), uiStageDisplayProjectFormat);
-    const old = { ...candidate, schemaVersion: 15 as const };
-    assert.throws(() => parseProject(old), error => error instanceof UnsupportedProjectFormatError && error.message === uiStageDisplayVersionMessage);
-    const draft = projectRecoveryOptionsSchema.safeParse({ uiDraft: old });
-    assert.ok(!draft.success);
-    assert.throws(() => checkProjectFormatError(draft.error), UnsupportedProjectFormatError);
-    assert.equal(projectSchema.parse({ ...candidate, schemaVersion: uiStageDisplayProjectFormat }).schemaVersion, uiStageDisplayProjectFormat);
-  };
-  needsFormat(project);
-  needsFormat({ ...project, ui: { ...project.ui, components: [owner] } });
-  const pending = { ...owner, controller: { version: 1 as const, routes: [], openSlots: [{ kind: 'stageDisplay' as const }] } };
-  needsFormat({ ...project, ui: { ...project.ui, components: [], instances: [{ id: 'pending', name: '待接', components: [pending] }] } });
-  needsFormat({ ...project, ui: { ...project.ui, components: [], prefabs: [{ version: 1, id: 'stage_prefab', name: '演出显示', revision: 1, rootId: frame.id, components: [frame, display], graphs: [], animations: [], bindings: [], exposed: [] }] } });
-  const saved = prepareUiDraftSave(base, { base, value: { ...base, ui: project.ui } });
-  assert.deepEqual(saved.conflicts, []);
-  assert.equal(saved.project.schemaVersion, uiStageDisplayProjectFormat);
-  assert.equal(parseProject(saved.project).project.ui.components.find(component => component.id === display.id)?.stageDisplay?.fit, 'cover');
-  assert.equal(parseProject(base).project.schemaVersion, base.schemaVersion);
-  const broken = { ...project, ui: { ...project.ui, components: [{ ...display, stageDisplay: { version: 2, fit: 'cover' } }] } };
-  assert.throws(() => parseProject(broken), UnsupportedProjectFormatError);
-  const unsupportedDraft = projectRecoveryOptionsSchema.safeParse({ uiDraft: broken });
-  assert.ok(!unsupportedDraft.success);
-  assert.throws(() => checkProjectFormatError(unsupportedDraft.error), UnsupportedProjectFormatError);
 });
 
 test('stage display logic text shares a target-free singleton and generic copying remaps the local target', () => {

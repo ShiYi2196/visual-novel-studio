@@ -2,14 +2,16 @@ import assert from 'node:assert/strict';
 import { promises as fs, type Stats } from 'node:fs';
 import path from 'node:path';
 import { createExtensionDevelopmentProject } from '../src/core/extension-development';
+import { extensionCoverFile } from '../src/core/extension-cover';
 import { makeId } from '../src/core/model';
 import { withStoredTextFormat } from '../src/core/project-format';
 import { extensionManifestFile, mediaContentProblem, readExtensionFolder } from '../src/desktop/extension-library';
-import { containedPath, PROJECT_FILENAME } from '../src/desktop/project-store';
+import { containedPath, PROJECT_FILENAME, publishProjectFile } from '../src/desktop/project-store';
+import { currentTemplateSuffix } from '../src/desktop/template-library';
 import { missing, plainDirectory, projectFiles, readPlain, serialized, sha256, templateOptions } from './lib/game-template-files';
 
-const { source, templates } = templateOptions();
-const folder = 'builtin-hungry-lamb', target = containedPath(templates, folder);
+const { source, templates, version } = templateOptions();
+const folder = 'builtin-hungry-lamb' + (version === '1.1.3' ? currentTemplateSuffix : ''), target = containedPath(templates, folder);
 await plainDirectory(source);
 const identity = (info: Stats) => `${info.dev}:${info.ino}`;
 const stamp = (info: Stats) => `${identity(info)}:${info.size}:${info.ctimeMs}`;
@@ -19,12 +21,13 @@ const sourceManifestSha256 = sha256(await readPlain(source, extensionManifestFil
 const original = await readExtensionFolder(source);
 const { manifest } = original;
 assert.equal(manifest.id, 'local.hungry-lamb-interface');
-assert.equal(manifest.version, '1.1.2');
+assert.equal(manifest.version, version);
 const { project, files } = createExtensionDevelopmentProject(original, makeId('project'));
 project.name = '饿殍模板';
 assert.notEqual(original.project.id, project.id);
 assert.ok(project.extensions?.credits?.some(credit => credit.id === manifest.id && credit.version === manifest.version && credit.license === manifest.license));
 const paths = projectFiles(project);
+const cover = extensionCoverFile(manifest);
 const outputPaths = new Set(files.values());
 assert.ok(paths.every(relative => outputPaths.has(relative)));
 const projectText = serialized(withStoredTextFormat(project));
@@ -64,7 +67,8 @@ try {
     const bytes = await readPlain(source, entry.path, Math.min(256 * 1024 * 1024, 2 * 1024 ** 3 - size));
     assert.equal(sha256(bytes), entry.sha256, `源文件不符合扩展清单：${entry.path}`);
     assert.equal(mediaContentProblem(entry.path, bytes), undefined, `素材内容与文件类型不符：${entry.path}`);
-    const relative = files.get(entry.path)!;
+    const mapped = files.get(entry.path)!;
+    const relative = version === '1.1.3' && entry.path === cover?.path && !paths.includes(mapped) ? entry.path : mapped;
     if (!physical.has(relative)) { await writeNew(relative, bytes); physical.set(relative, entry.sha256); }
     else assert.equal(physical.get(relative), entry.sha256);
     media.push({ source: entry.path, target: relative, sha256: entry.sha256, bytes: bytes.length });
@@ -73,7 +77,7 @@ try {
   assert.equal(sha256(await readPlain(source, PROJECT_FILENAME, 32 * 1024 * 1024)), manifest.project);
   assert.equal(sha256(await readPlain(source, extensionManifestFile, 2 * 1024 * 1024)), sourceManifestSha256);
   await writeNew('metadata.json', serialized({ templateId: 'builtin:hungry-lamb', projectId: project.id, source: { id: manifest.id, version: manifest.version, author: manifest.author, license: manifest.license, projectSha256: manifest.project, manifestSha256: sourceManifestSha256 }, media }));
-  await writeNew(PROJECT_FILENAME, projectText);
+  await publishProjectFile(path.join(target, PROJECT_FILENAME), projectText, () => verifyParent(target), true);
   console.log(serialized({ template: target, projectId: project.id, sourceManifestSha256, sourceProjectSha256: manifest.project, projectSha256: sha256(projectText), assets: project.assets.length, components: project.ui.components.length, media: media.length, bytes: size }));
 } catch (cause) {
   for (const [file, expected] of [...ownedFiles].reverse()) {

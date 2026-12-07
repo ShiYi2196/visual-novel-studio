@@ -15,8 +15,8 @@
 .ui-property-stack-direct p { margin: 4px 0; font-size: 11px; line-height: 1.5; }
 .ui-property-stack-layer > .ui-property-stack-close, .ui-property-stack-direct > button { max-width: 100%; min-height: 24px; padding-inline: 4px; font-size: 11px; }
 #root .field.field-toggle[data-ui-property-stack-open] { flex-direction: column; align-items: stretch; }
-.ui-inspector :is(.ui-inspector-transform, .ui-rect-transform-grid) > [data-ui-property-stack-open],
-.ui-inspector .ui-layout-property-grid > .ui-layout-property-field:has(> [data-ui-property-stack-open]) { grid-column: 1 / -1; }
+.ui-inspector :is(.ui-inspector-transform, .ui-rect-transform-grid, .ui-component-region-grid) > :is([data-ui-property-stack-open], [data-ui-property-bound]),
+.ui-inspector .ui-layout-property-grid > .ui-layout-property-field:has(> :is([data-ui-property-stack-open], [data-ui-property-bound])) { grid-column: 1 / -1; }
 .ui-inspector .ui-rect-transform-row:has([data-ui-property-stack-open]) { grid-template-columns: minmax(0, 1fr); }
 .ui-inspector .ui-design-property-control:has(> [data-ui-property-bound="true"]) > .ui-design-reset,
 .ui-inspector .ui-design-property:has(> .ui-design-property-control > [data-ui-property-bound="true"]) > .ui-design-source,

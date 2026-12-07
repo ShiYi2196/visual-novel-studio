@@ -2,24 +2,85 @@ import type { Project, UiComponent } from './model';
 import type { PlayerFlowEntry, PlayerFlowGroup } from './player-flow-content-schema';
 import { playerFlowAllEntries, playerFlowMode, playerFlowViews } from './player-flow-content';
 import { storyFlowLayout } from './story-flow';
-import { storyFlowSourceLabel, storyFlowSources, type FlowOwner } from './story-flow-authoring';
+import { editStoryFlowSource, storyFlowSources, type FlowOwner } from './story-flow-authoring';
 import { isStandaloneNode } from './standalone-performance';
 
-export interface PlayerFlowSource { owner: FlowOwner; nodeId: string; path: string; preview?: string }
+export interface PlayerFlowSource { owner: FlowOwner; nodeId: string; path: string; preview?: string; name: string }
+export const playerFlowSourceKey = (owner: FlowOwner) => `${owner.kind}:${owner.id}`;
 
 /** A local entry may start at real dialogue without adding a global # heading to the script. */
 export function playerFlowSources(project: Project): PlayerFlowSource[] {
-  const sources: PlayerFlowSource[] = storyFlowSources(project).flatMap(source => source.nodeId && source.editable
-    ? [{ owner: source.owner, nodeId: source.nodeId, path: source.path }] : []);
-  const included = new Set(sources.filter(source => source.owner.kind === 'node').map(source => source.owner.id));
+  return playerFlowTreeItems(playerFlowSourceTree(project, 'custom')).flatMap(item => item.source ? [item.source] : []);
+}
+
+export interface PlayerFlowSourceItem {
+  key: string;
+  kind: FlowOwner['kind'];
+  name: string;
+  path: string;
+  source?: PlayerFlowSource;
+  promotesHeading?: boolean;
+  lines: { id: string; speaker: string; text: string }[];
+  children: PlayerFlowSourceItem[];
+}
+
+export function playerFlowSourceTree(project: Project, mode: 'script' | 'custom'): PlayerFlowSourceItem[] {
+  const chapters = new Map<string, PlayerFlowSourceItem>(), scenes = new Map<string, PlayerFlowSourceItem>();
+  const sceneEntrances = new Map<string, Project['nodes'][number]>();
+  const characters = new Map(project.characters.map(character => [character.id, character.name]));
+  const roots: PlayerFlowSourceItem[] = [];
+  const makeItem = (owner: FlowOwner, name: string, parent?: PlayerFlowSourceItem): PlayerFlowSourceItem => {
+    const item: PlayerFlowSourceItem = { key: playerFlowSourceKey(owner), kind: owner.kind, name, path: parent ? `${parent.path} / ${name}` : name, lines: [], children: [] };
+    (parent?.children ?? roots).push(item);
+    return item;
+  };
+  const attachSource = (item: PlayerFlowSourceItem, owner: FlowOwner, nodeId: string, preview?: string) => {
+    item.source = { owner, nodeId, name: item.name, path: preview ? `${item.path} · ${preview}` : item.path, ...(preview ? { preview } : {}) };
+  };
   for (const node of project.nodes) {
-    if (included.has(node.id) || node.kind !== 'passage' || isStandaloneNode(node)) continue;
-    const line = node.lines.find(line => !line.silent && line.text.trim());
-    if (!line) continue;
-    const owner: FlowOwner = { kind: 'node', id: node.id }, preview = line.text.replace(/\s+/g, ' ').slice(0, 48);
-    sources.push({ owner, nodeId: node.id, path: `${storyFlowSourceLabel(project, owner)} · ${preview}`, preview });
+    const first = sceneEntrances.get(node.sceneId);
+    if (!first || first.kind !== 'start' && node.kind === 'start') sceneEntrances.set(node.sceneId, node);
   }
-  return sources;
+  for (const chapter of project.chapters) chapters.set(chapter.id, makeItem({ kind: 'chapter', id: chapter.id }, chapter.name));
+  for (const scene of project.scenes) {
+    const chapter = chapters.get(scene.chapterId);
+    const owner = { kind: 'scene', id: scene.id } as const, item = makeItem(owner, scene.name, chapter);
+    scenes.set(scene.id, item);
+    const entrance = sceneEntrances.get(scene.id);
+    if (!entrance) continue;
+    attachSource(item, owner, entrance.id);
+    if (chapter && !chapter.source) attachSource(chapter, { kind: 'chapter', id: scene.chapterId }, entrance.id);
+  }
+  for (const node of project.nodes) {
+    if (node.kind === 'start' || node.kind === 'chapterTitle' || isStandaloneNode(node)) continue;
+    const lines = node.kind === 'passage' ? node.lines.flatMap(line => !line.silent && line.text.trim()
+      ? [{ id: line.id, speaker: line.speakerId ? characters.get(line.speakerId) ?? '角色台词' : '旁白', text: line.text }] : []) : [];
+    const editable = node.textHeading !== false;
+    if (!editable && !lines.length) continue;
+    const owner = { kind: 'node', id: node.id } as const, item = makeItem(owner, node.name, scenes.get(node.sceneId));
+    item.lines = lines;
+    attachSource(item, owner, node.id, lines[0]?.text.replace(/\s+/g, ' ').slice(0, 48));
+    if (!editable && mode === 'script') item.promotesHeading = true;
+  }
+  return roots;
+}
+
+export function playerFlowTreeItems(roots: readonly PlayerFlowSourceItem[]): PlayerFlowSourceItem[] {
+  return roots.flatMap(item => [item, ...playerFlowTreeItems(item.children)]);
+}
+
+export function filterPlayerFlowSourceTree(roots: readonly PlayerFlowSourceItem[], query: string): PlayerFlowSourceItem[] {
+  const words = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return [...roots];
+  const matches = (text: string) => words.every(word => text.toLocaleLowerCase().includes(word));
+  const visit = (item: PlayerFlowSourceItem): PlayerFlowSourceItem[] => {
+    const own = `${item.path} ${{ chapter: '章节', scene: '小章节', node: '段落' }[item.kind]}`;
+    const children = item.children.flatMap(visit);
+    if (matches(own)) return [{ ...item, children }];
+    const lines = item.lines.filter(line => matches(`${own} ${line.speaker} ${line.text}`));
+    return children.length || lines.length ? [{ ...item, lines, children }] : [];
+  };
+  return roots.flatMap(visit);
 }
 
 /** Initializing is explicit: toggling modes never destroys a saved custom graph. */
@@ -47,15 +108,64 @@ export function setPlayerFlowMode(component: UiComponent, mode: 'script' | 'cust
   return true;
 }
 
-function sourceEntry(project: Project, owner: FlowOwner): PlayerFlowEntry | undefined {
-  const source = playerFlowSources(project).find(item => item.owner.kind === owner.kind && item.owner.id === owner.id);
-  return source?.nodeId ? { nodeId: source.nodeId, owner: { ...owner } } : undefined;
+function sourceEntry(project: Project, owner: FlowOwner): PlayerFlowSource | undefined {
+  return playerFlowSources(project).find(item => playerFlowSourceKey(item.owner) === playerFlowSourceKey(owner));
 }
 
 export function addPlayerFlowEntry(project: Project, component: UiComponent, owner: FlowOwner): boolean {
-  const custom = component.list?.flowContent?.custom, entry = sourceEntry(project, owner);
-  if (!custom || !entry || custom.entries.some(item => item.nodeId === entry.nodeId) || custom.groups?.some(group => group.id === entry.nodeId)) return false;
-  custom.entries.push(entry);
+  const entry = sourceEntry(project, owner);
+  return !!entry && addPlayerFlowEntries(project, component, [{ nodeId: entry.nodeId, owner }]);
+}
+
+export function addPlayerFlowEntries(project: Project, component: UiComponent, entries: readonly { nodeId: string; owner: FlowOwner }[]): boolean {
+  const custom = component.list?.flowContent?.custom;
+  if (!custom || !entries.length) return false;
+  const sources = new Map(playerFlowSources(project).map(source => [playerFlowSourceKey(source.owner), source]));
+  const occupied = new Set([...custom.entries.map(entry => entry.nodeId), ...(custom.groups ?? []).map(group => group.id)]);
+  const added: PlayerFlowEntry[] = [];
+  for (const entry of entries) {
+    const source = sources.get(playerFlowSourceKey(entry.owner));
+    if (source?.nodeId !== entry.nodeId || occupied.has(entry.nodeId)) return false;
+    occupied.add(entry.nodeId);
+    added.push({ nodeId: entry.nodeId, owner: { ...entry.owner } });
+  }
+  for (const entry of added) custom.entries.push(entry);
+  return true;
+}
+
+export interface ScriptPlayerFlowSelectionChange { nodeId: string; previousKey?: string; owner?: FlowOwner }
+
+export function applyScriptPlayerFlowSelection(project: Project, changes: readonly ScriptPlayerFlowSelectionChange[]): boolean {
+  if (!changes.length) return false;
+  const sources = storyFlowSources(project);
+  const byNode = new Map<string, typeof sources>();
+  for (const source of sources) if (source.nodeId) {
+    const aliases = byNode.get(source.nodeId) ?? [];
+    aliases.push(source); byNode.set(source.nodeId, aliases);
+  }
+  const implicitPassages = new Map(project.nodes.flatMap(node => node.kind === 'passage' && node.textHeading === false && node.lines.some(line => !line.silent && line.text.trim()) ? [[node.id, node] as const] : []));
+  const seen = new Set<string>();
+  for (const { nodeId, previousKey, owner } of changes) {
+    const aliases = byNode.get(nodeId) ?? [], effective = aliases.find(source => source.visible && !source.overriddenBy);
+    const implicitPassage = implicitPassages.get(nodeId), promotesHeading = !!implicitPassage && owner?.kind === 'node' && owner.id === nodeId;
+    if (seen.has(nodeId) || (!aliases.length && !promotesHeading) || (effective && playerFlowSourceKey(effective.owner)) !== previousKey
+      || aliases.some(source => source.visible && !source.editable && source.item !== implicitPassage)
+      || owner && !promotesHeading && !aliases.some(source => source.editable && playerFlowSourceKey(source.owner) === playerFlowSourceKey(owner))) return false;
+    seen.add(nodeId);
+  }
+  for (const { nodeId, owner } of changes) {
+    const implicitPassage = implicitPassages.get(nodeId);
+    if (implicitPassage && owner?.kind === 'node' && owner.id === nodeId) {
+      delete implicitPassage.textHeading;
+      editStoryFlowSource(project, owner, { visible: true });
+    }
+    for (const source of byNode.get(nodeId) ?? []) {
+      const next = !!owner && playerFlowSourceKey(owner) === playerFlowSourceKey(source.owner);
+      if (next === source.visible) continue;
+      if (source.editable) editStoryFlowSource(project, source.owner, { visible: next });
+      else if (implicitPassage && source.item === implicitPassage && !next) implicitPassage.flowchart = { ...implicitPassage.flowchart, visible: false };
+    }
+  }
   return true;
 }
 
@@ -92,10 +202,10 @@ export function reorderPlayerFlowEntries(component: UiComponent, nodeIds: string
 }
 
 /** One transaction replaces the pinned reference and every layout/group key using it. */
-export function repairPlayerFlowEntry(project: Project, component: UiComponent, oldNodeId: string, owner: FlowOwner): boolean {
+export function repairPlayerFlowEntry(project: Project, component: UiComponent, oldNodeId: string, owner: FlowOwner, expectedNodeId?: string): boolean {
   const custom = component.list?.flowContent?.custom, source = sourceEntry(project, owner);
   const entry = custom?.entries.find(item => item.nodeId === oldNodeId);
-  if (!custom || !source || !entry || custom.entries.some(item => item !== entry && item.nodeId === source.nodeId)) return false;
+  if (!custom || !source || !entry || expectedNodeId !== undefined && expectedNodeId !== source.nodeId || custom.entries.some(item => item !== entry && item.nodeId === source.nodeId)) return false;
   const nextId = source.nodeId;
   if (custom.groups?.some(group => group.id === nextId)) return false;
   entry.nodeId = nextId;

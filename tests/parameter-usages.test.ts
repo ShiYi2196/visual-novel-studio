@@ -13,6 +13,20 @@ import { currentScriptText } from '../src/core/script-text';
 import { mutateProject } from '../src/core/project-mutation';
 import { validateProject } from '../src/core/validate';
 
+test('常驻组件的参数使用位置显示对象和组件名称，并保留可定位身份', () => {
+  const project = createProject();
+  project.variables = [{ id: 'music_level', name: '音乐等级', type: 'number', initial: .4, persistent: true }];
+  project.gameRuntime = { version: 1, id: 'game_runtime', name: '游戏运行', objects: [
+    { id: 'audio_owner', name: '全局音频', components: [{ id: 'audio_settings', builtin: { type: 'audioSettings', version: 1, fields: { musicVolume: { source: 'parameter', parameterId: 'music_level' } } } }] },
+  ] };
+  const usage = parameterUsages(project, 'music_level').find(item => item.location.kind === 'gameRuntime');
+  assert.ok(usage);
+  assert.equal(usage.label, '游戏运行时常驻对象 / 全局音频 / 音频设置');
+  assert.deepEqual(usage.location, { kind: 'gameRuntime', objectId: 'audio_owner', componentId: 'audio_settings' });
+  renameParameter(project, 'music_level', '音乐响度');
+  assert.deepEqual(parameterUsages(project, 'music_level').find(item => item.location.kind === 'gameRuntime'), usage);
+});
+
 function fixture() {
   const p = createProject();
   p.variables = [{ id: 'score', name: '好感度', type: 'number', initial: 5, persistent: false }, { id: 'replacement', name: '新好感度', type: 'number', initial: 9, persistent: true }];

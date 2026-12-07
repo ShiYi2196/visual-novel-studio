@@ -3,7 +3,7 @@ import { uiStateColor } from './UiAppearance';
 import { UiHistoryPreview } from './UiHistoryPreview';
 import { UiMusicCollectionPreview } from './UiMusicCollectionPreview';
 import { UiVoiceCollectionPreview } from './UiVoiceCollectionPreview';
-import { useState, type CSSProperties } from 'react';
+import { useMemo, useState, type CSSProperties } from 'react';
 import type { Project, UiButtonState, UiComponent } from '../core/model';
 import type { UiLayoutGeometry } from '../core/ui-layout';
 import { storyMenuEntries } from '../core/story-menu';
@@ -25,8 +25,24 @@ const rectStyle = (r: Rect): CSSProperties => ({ position: 'absolute', left: `${
 const pixelStyle = (r: Rect, scale: number): CSSProperties => ({ position: 'absolute', left: r.x * scale, top: r.y * scale, width: r.width * scale, height: r.height * scale });
 const textStyle = (style: CollectionTextStyle, scale: number): CSSProperties => ({ fontFamily: uiFontFamily(style.fontAssetId), fontSize: style.fontSize * scale, color: style.textColor, textAlign: style.align });
 
+function savePreviewStory(project: Project) {
+  const firstNode = project.nodes.find(node => node.kind === 'passage');
+  const scene = project.scenes.find(scene => scene.id === firstNode?.sceneId);
+  const lines: string[] = [];
+  for (const node of project.nodes) {
+    if (node.kind !== 'passage') continue;
+    for (const line of node.lines) {
+      if (!line.silent) lines.push(line.text);
+      if (lines.length === 5) break;
+    }
+    if (lines.length === 5) break;
+  }
+  return { image: project.assets.find(asset => asset.kind === 'image'), heading: project.chapters.find(chapter => chapter.id === scene?.chapterId)?.name ?? scene?.name ?? '', text: lines.join('\n\n') };
+}
+
 export function UiCollectionPreview({ project, component, geometry, assetUrl, scale, state, filled = false, saveMode = 'load', onPauseAction }: { project: Project; component: UiComponent; geometry?: UiLayoutGeometry; assetUrl: AssetUrl; scale: number; state: UiButtonState; filled?: boolean; saveMode?: 'save' | 'load'; onPauseAction?: (action: 'return' | 'save' | 'load' | 'preferences' | 'mainMenu') => void }) {
   const editing = useCollectionEditing();
+  const sample = useMemo(() => component.kind === 'saveSlots' && filled ? savePreviewStory(project) : undefined, [component.kind, filled, project.nodes, project.scenes, project.chapters, project.assets]);
   component = collectionComponentAtSize(project, component, geometry);
   if (component.kind === 'flowchart') return component.list?.layout === 'flow' ? <UiFlowPreview project={project} component={component} geometry={geometry} assetUrl={assetUrl} scale={scale} state={state} /> : <UiFlowDirectoryPreview project={project} component={component} assetUrl={assetUrl} scale={scale} state={state} />;
   project = { ...project, ui: uiComponentTheme(project, component) };
@@ -76,11 +92,7 @@ export function UiCollectionPreview({ project, component, geometry, assetUrl, sc
   const entries = sourceEntries.slice(0, rows ? rows * columns : 16);
   const capHeight = save?.captionHeight ?? 0;
   const bodyH = save?.bodyHeight ?? cellH;
-  const sampleImage = project.assets.find(asset => asset.kind === 'image');
-  const sampleNode = project.nodes.find(node => node.kind === 'passage');
-  const sampleScene = project.scenes.find(scene => scene.id === sampleNode?.sceneId);
-  const sampleHeading = project.chapters.find(chapter => chapter.id === sampleScene?.chapterId)?.name ?? sampleScene?.name ?? '';
-  const sampleText = project.nodes.flatMap(n => n.kind === 'passage' ? n.lines.filter(l => !l.silent).map(l => l.text) : []).slice(0, 5).join('\n\n');
+  const { image: sampleImage, heading: sampleHeading, text: sampleText } = sample ?? {};
   const sampleStory = [list?.chapter ? '' : sampleHeading, sampleText].filter(Boolean).join('\n\n');
   const sampleCaption = filled ? list?.captionMode === 'story' && sampleStory ? sampleStory : '2026-09-10\n12:00' : '空存档';
   const font = uiComponentFontSize(component, project.ui, project.width, project.height);

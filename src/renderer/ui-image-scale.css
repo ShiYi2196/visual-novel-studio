@@ -1,0 +1,5 @@
+.ui-image-scale { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ui-image-scale-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.ui-image-scale-fields > .field { min-width: 0; }
+.ui-image-scale-fields input { width: 100%; min-width: 0; font-variant-numeric: tabular-nums; }
+.ui-image-scale > small { color: var(--muted); overflow-wrap: anywhere; }

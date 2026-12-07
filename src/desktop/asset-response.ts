@@ -10,6 +10,7 @@ function contentType(header: Buffer, file: string): string {
   if (header.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3]))) return 'video/webm';
   if (header.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) return 'image/png';
   if (header[0] === 255 && header[1] === 216 && header[2] === 255) return 'image/jpeg';
+  if (/^GIF8[79]a$/.test(header.toString('ascii', 0, 6))) return 'image/gif';
   if (header.toString('ascii', 0, 4) === 'RIFF') {
     if (header.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
     if (header.toString('ascii', 8, 12) === 'WAVE') return 'audio/wav';
@@ -26,47 +27,25 @@ function contentType(header: Buffer, file: string): string {
 type AssetReadGuard = (read: (active: AbortSignal) => Promise<number>, signal: AbortSignal) => Promise<number>;
 
 export async function assetResponse(file: string, request: Request, signal: AbortSignal = request.signal): Promise<Response> {
-  signal.throwIfAborted();
+  const active = signal === request.signal ? signal : AbortSignal.any([signal, request.signal]);
+  active.throwIfAborted();
   const handle = await fs.open(file, 'r');
   try {
-    signal.throwIfAborted();
+    active.throwIfAborted();
     const stat = await handle.stat();
-    signal.throwIfAborted();
+    active.throwIfAborted();
     if (!stat.isFile()) throw new Error('The asset is not a file.');
     const header = Buffer.alloc(Math.min(64, stat.size));
     await handle.read(header, 0, header.length, 0);
-    signal.throwIfAborted();
-    const headers = new Headers({
-      'Content-Type': contentType(header, file),
-      'Accept-Ranges': 'bytes',
-      'Cache-Control': 'no-store',
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Expose-Headers': 'Accept-Ranges, Content-Length, Content-Range',
-    });
-    let start = 0;
-    let end = stat.size - 1;
-    const range = request.headers.get('range');
-    if (range) {
-      const match = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
-      const suffix = match && !match[1] ? Number(match[2]) : undefined;
-      start = suffix !== undefined ? Math.max(0, stat.size - suffix) : Number(match?.[1]);
-      end = suffix !== undefined || !match?.[2] ? stat.size - 1 : Math.min(Number(match[2]), stat.size - 1);
-      if (!match || (!match[1] && !match[2]) || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || start > end || start >= stat.size || suffix === 0) {
-        headers.set('Content-Range', `bytes */${stat.size}`);
-        headers.set('Content-Length', '0');
-        await handle.close();
-        return new Response(null, { status: 416, headers });
-      }
-      headers.set('Content-Range', `bytes ${start}-${end}/${stat.size}`);
-    }
-    headers.set('Content-Length', String(Math.max(0, end - start + 1)));
-    if (request.method === 'HEAD' || stat.size === 0) {
+    active.throwIfAborted();
+    const { headers, status, start, end } = previewResponseHeaders(header, file, stat.size, request);
+    if (status === 416 || request.method === 'HEAD' || stat.size === 0) {
       await handle.close();
-      return new Response(null, { status: range ? 206 : 200, headers });
+      return new Response(null, { status, headers });
     }
     // FileHandle's stream closes the descriptor when playback completes or cancels.
-    const body = Readable.toWeb(handle.createReadStream({ start, end, autoClose: true, signal: request.signal })) as ReadableStream<Uint8Array>;
-    return new Response(body, { status: range ? 206 : 200, headers });
+    const body = Readable.toWeb(handle.createReadStream({ start, end, autoClose: true, signal: active })) as ReadableStream<Uint8Array>;
+    return new Response(body, { status, headers });
   } catch (error) {
     await handle.close();
     throw error;
@@ -84,6 +63,7 @@ export interface CheckedAsset {
 function previewResponseHeaders(header: Buffer, file: string, size: number, request: Request) {
   const headers = new Headers({ 'Content-Type': contentType(header, file), 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store',
     'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'Accept-Ranges, Content-Length, Content-Range', 'X-Content-Type-Options': 'nosniff' });
+  headers.set('Content-Security-Policy', "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; sandbox");
   let start = 0, end = size - 1;
   const range = request.headers.get('range');
   if (range) {
@@ -167,12 +147,14 @@ export async function checkedAssetResponse(asset: CheckedAsset, request: Request
 }
 
 export async function networkAssetResponse(source: NetworkFile, request: Request, signal: AbortSignal, guardRead: AssetReadGuard): Promise<Response> {
+  const active = AbortSignal.any([signal, request.signal]);
   try {
-    const header = await source.read(0, Math.min(64, source.size), signal);
-    signal.throwIfAborted();
+    active.throwIfAborted();
+    const header = await source.read(0, Math.min(64, source.size), active);
+    active.throwIfAborted();
     const { headers, status, start, end } = previewResponseHeaders(header, source.real, source.size, request);
     if (status === 416 || request.method === 'HEAD' || !source.size) { await source.close(); return new Response(null, { status, headers }); }
-    const body = checkedAssetStream({ close: source.close, readAt: async (bytes, offset, active) => (await source.read(offset, bytes.length, active)).copy(bytes) }, start, end, request.signal, guardRead);
+    const body = checkedAssetStream({ close: source.close, readAt: async (bytes, offset, current) => (await source.read(offset, bytes.length, current)).copy(bytes) }, start, end, active, guardRead);
     return new Response(body, { status, headers });
   } catch (error) { await source.close(); throw error; }
 }

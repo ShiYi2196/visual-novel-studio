@@ -1,0 +1,5 @@
+.line-cue-summary-keys { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+.line-cue-summary-keys:is(:hover, :focus-within) { z-index: 3; }
+.line-cue-summary-keys .line-cue-summary-key { position: absolute; top: 50%; transform: translate(-50%, -50%); display: grid; place-items: center; width: 14px; height: 22px; min-width: 0; padding: 0; margin: 0; border: 0; background: transparent; color: var(--editor-text); font-size: 11px; line-height: 1; cursor: pointer; pointer-events: auto; }
+.line-cue-summary-keys .line-cue-summary-key[data-readonly=true] { color: var(--editor-muted); }
+.line-cue-summary-keys .line-cue-summary-key:focus-visible { outline: 2px solid var(--editor-accent); outline-offset: -1px; z-index: 4; }

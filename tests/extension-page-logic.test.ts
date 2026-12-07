@@ -8,6 +8,7 @@ import { visiblePage } from '../src/core/extension-pages';
 import { extensionResourceModified, parseExtensionManifest, planExtension, type ExtensionSource } from '../src/core/extensions';
 import { addGameDataParameter, gameDataParameter } from '../src/core/game-data';
 import { createProject, type BlueprintGraph, type BlueprintNode, type Project, type UiAnimationClip } from '../src/core/model';
+import { withAuthorWorkflowFormat } from '../src/core/project-format';
 import { projectGraphs } from '../src/core/project-resources';
 import { createUiAnimationClip } from '../src/core/ui-animation-clips';
 import { createUiEventGraph } from '../src/core/ui-logic';
@@ -292,6 +293,34 @@ test('what a page cannot take along is refused with the reason', () => {
     assert.equal(plan.canApply, false, name);
     assert.match(plan.problems.join('\n'), expected, name);
   }
+});
+
+for (const pageId of ['ui:say', 'journal']) test(`sharing ${pageId} refuses an unowned component message listener for that page only`, () => {
+  const project = pageProject(sayControls());
+  project.ui.customPages.push({ id: 'journal', name: '手记页', modal: true, components: [] });
+  project.gamePresets = [{ id: 'open_journal', name: '查看手记', pageId: 'journal' }];
+  const selection = pageId === 'ui:say' ? chosen : { pages: [], blueprints: [], gamePresets: ['open_journal'] };
+  const draft = () => draftExtension(project, selection, about);
+  const provides = draft().manifest?.provides;
+  assert.ok(provides);
+
+  const listener = graphOf(project, 'legacy_messages', '旧消息接收图', [{ id: 'received', type: 'eventComponentMessage', properties: { pageId, message: 'note.changed' } }], [], { kind: 'ui' });
+  const reason = /旧消息接收图.*事件图/;
+  assert.match(draft().problems.join('\n'), reason);
+  const source = packageSource(about.id, about.version, withAuthorWorkflowFormat(project), provides);
+  const adding = install(createProject(), source);
+  assert.equal(adding.canApply, false);
+  assert.equal(adding.candidate, undefined);
+  assert.match(adding.problems.join('\n'), reason);
+
+  listener.nodes[0].properties.pageId = pageId === 'ui:say' ? 'journal' : 'ui:say';
+  assert.deepEqual(draft().problems, []);
+  listener.nodes[0].properties.pageId = pageId;
+  listener.uiPageId = pageId;
+  const carried = draft();
+  assert.deepEqual(carried.problems, []);
+  const page = carried.contents?.resources.find(resource => resource.kind === 'page' || resource.kind === 'gamePage');
+  assert.ok(page?.content.logic?.graphs.some(graph => graph.id === listener.id && graph.nodes[0].properties.pageId === pageId));
 });
 
 test('a page is offered with the logic that is its own, and without what is not', () => {

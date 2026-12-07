@@ -13,6 +13,13 @@ export const interactionBlueprintCatalog = {
 export type InteractionBlueprintType = keyof typeof interactionBlueprintCatalog;
 export function isInteractionBlueprintNode(type: string): type is InteractionBlueprintType { return Object.hasOwn(interactionBlueprintCatalog, type); }
 
+export function sceneOwnedClickPlan(project: Project, graph: Pick<BlueprintGraph, 'id' | 'uiPageId'>, node: Pick<BlueprintNode, 'id' | 'type' | 'properties'>): UiClickPlan | undefined {
+  if (node.type !== 'runClickPlan' || !graph.uiPageId) return;
+  const owned = project.gamePresets?.some(preset => preset.pageId === graph.uiPageId && preset.scene?.version === 2
+    && preset.scene.bindings.graphId === graph.id && preset.scene.bindings.points.some(point => point.operationsNodeId === node.id));
+  if (owned) return project.ui.clickPlans?.find(plan => plan.id === node.properties.planId && !plan.reusable);
+}
+
 export function interactionBlueprintProject(project: Project, graph: Pick<BlueprintGraph, 'uiInstanceId'>): Project {
   if (!graph.uiInstanceId) return project;
   const instanceId = graph.uiInstanceId === 'base' ? undefined : graph.uiInstanceId;
@@ -43,16 +50,16 @@ export function interactionBlueprintPins(node: BlueprintNode, project?: Project,
   const input = pin('exec_in', '执行', 'input'), output = pin('exec_out', node.type === 'finishDataDialog' ? '已请求关闭' : '完成', 'output');
   if (node.type === 'runClickPlan') {
     const plan = project?.ui.clickPlans?.find(plan => plan.id === node.properties.planId);
-    if (project && node.properties.planId && !plan?.reusable) return;
+    if (project && node.properties.planId && !plan?.reusable && !(graph && sceneOwnedClickPlan(project, graph, node))) return;
     return [input, ...(plan?.inputs ?? []).map(port => planPin(port, 'input')), output, pin('aborted', '中止', 'output'), ...(plan?.outputs ?? []).map(port => planPin(port, 'output'))];
   }
   if (project && graph) return uiPageNodePins(project, graph, node);
   return node.type === 'finishDataDialog' ? [input, output] : [input, output, pin('actionId', '选项标识', 'output', 'string', ''), pin('reason', '关闭原因', 'output', 'string', '')];
 }
 
-export function interactionBlueprintSummary(project: Project, node: BlueprintNode): string | undefined {
+export function interactionBlueprintSummary(project: Project, node: BlueprintNode, graph?: BlueprintGraph): string | undefined {
   if (!isInteractionBlueprintNode(node.type)) return;
-  if (node.type === 'runClickPlan') return project.ui.clickPlans?.find(plan => plan.id === node.properties.planId && plan.reusable)?.name ?? (node.properties.planId ? '步骤预设引用已失效' : '请选择步骤预设');
+  if (node.type === 'runClickPlan') return (graph && sceneOwnedClickPlan(project, graph, node))?.name ?? project.ui.clickPlans?.find(plan => plan.id === node.properties.planId && plan.reusable)?.name ?? (node.properties.planId ? '步骤预设引用已失效' : '请选择步骤预设');
   const pageId = String(node.properties.pageId || defaultConfirmationPageId), page = pageId === defaultConfirmationPageId ? '确认对话框' : project.ui.customPages.find(page => page.id === pageId)?.name ?? '弹窗引用已失效';
   if (node.type !== 'finishDataDialog') return page;
   const action = dataDialogActions(project, pageId).find(action => action.id === node.properties.actionId);

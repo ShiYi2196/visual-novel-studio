@@ -23,11 +23,11 @@ test('disabled destinations disappear from the choices without changing a saved 
   assert.equal(JSON.stringify(project), before);
 });
 
-test('confirmation choices stay in message boxes and cannot leak into ordinary pages', () => {
+test('confirmation actions can be authored on any page; actual requests govern execution', () => {
   const project = createProject();
   for (const page of ['main', 'preferences', 'custom', 'messageBox'] as const) {
     const component = button(page), offered = actions(project, component);
-    for (const action of ['confirmYes', 'confirmNo'] as const) assert.equal(offered.includes(action), page === 'messageBox', `${page}: ${action}`);
+    for (const action of ['confirmYes', 'confirmNo'] as const) assert.equal(offered.includes(action), true, `${page}: ${action}`);
   }
 });
 

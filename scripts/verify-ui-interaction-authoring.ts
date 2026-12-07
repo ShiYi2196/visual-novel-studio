@@ -11,6 +11,7 @@ import { createUiEventGraph, ensureUiButtonEvent, ensureUiClickEvent, uiClickHan
 import { uiActionInfo } from '../src/core/ui-action-authoring';
 import { uiButtonEvents, uiClickEventDescription } from '../src/core/ui-button-events';
 import { launchDesktopFixture } from './lib/desktop-fixture';
+import { expectWorkbenchSaved, saveWorkbenchProject, workbenchSaveState } from './lib/ui-design-controls';
 import { openDisclosureAncestors } from './lib/ui-disclosures';
 import { openUiPreviewWindow, showUiPreviewTestData } from './lib/ui-preview-window';
 import { readUiPreviewDraft } from './lib/ui-preview-snapshot';
@@ -91,6 +92,8 @@ const field = (name: string) => view().getByLabel(name, { exact: true });
 const group = (id: string) => view().locator(`[data-ui-inspector-group="${id}"]`);
 const action = () => field('点击动作');
 const clickOperations = () => view().getByRole('group', { name: '点击操作', exact: true });
+const addOperation = () => clickOperations().getByRole('button', { name: '添加操作', exact: true });
+const operationMenu = () => page.getByRole('dialog', { name: '可添加的点击步骤', exact: true });
 const installed = () => shell().locator('[data-ui-installed-component="button"]');
 const hierarchy = (id: string) => page.locator(`[data-hierarchy-id="${id}"]`);
 const popup = () => page.locator('[data-editor-select-search]');
@@ -136,8 +139,7 @@ async function disclosure(id: string) {
 }
 async function selectActionButton(id = ids.author) { await openPage(component(fixture, id).page); await select(id); await disclosure('interaction'); await expect(action()).toBeVisible(); }
 async function save() {
-  if (await button('保存界面').isEnabled()) await button('保存界面').click();
-  await expect(page.locator('.ui-save-status')).toHaveText('已保存', { timeout: 30_000 }); return read();
+  await saveWorkbenchProject(page); return read();
 }
 function onlyActionChanged(before: Project, after: Project, id: string, value?: UiComponent['action']) {
   const expected = { ...component(before, id) }; if (value) expected.action = value; else delete expected.action;
@@ -149,9 +151,9 @@ async function openAction(keyboard = false) {
   else { const bounds = await action().boundingBox(); assert.ok(bounds); await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2); }
   await expect(popup()).toHaveAttribute('role', 'dialog'); await expect(popup()).toBeVisible(); await expect(query()).toBeFocused(); return query();
 }
-async function choose(value: NonNullable<UiComponent['action']> | '', search = value ? uiActionInfo[value].name : '不执行内置动作') {
+async function choose(value: NonNullable<UiComponent['action']> | '', search = value ? uiActionInfo[value].name : '无操作') {
   await (await openAction()).fill(search);
-  const option = options().getByRole('option', { name: value ? uiActionInfo[value].name : '不执行内置动作', exact: true });
+  const option = options().getByRole('option', { name: value ? uiActionInfo[value].name : '无操作', exact: true });
   await expect(option).toHaveCount(1); await option.click(); await expect(popup()).toHaveCount(0); await expect(action()).toHaveValue(value); await expect(action()).toBeFocused();
 }
 async function actionChanges() {
@@ -199,8 +201,9 @@ try {
       await expect(clickOperations()).toHaveCount(1); await expect(action()).toHaveCount(1);
       await expect(action().locator('xpath=..').locator('.field-label')).toHaveText('点击动作');
       await expect(field('点击行为')).toHaveCount(0);
-      await expect(clickOperations().getByRole('button', { name: '添加点击时事件', exact: true })).toBeVisible();
-      await expect(clickOperations().locator('.ui-inspector-event-description')).toHaveText(uiClickEventDescription);
+      await expect(addOperation()).toBeVisible(); await addOperation().click();
+      await expect(operationMenu().getByRole('button', { name: '添加点击时事件', exact: true })).toHaveAttribute('title', uiClickEventDescription);
+      await page.keyboard.press('Escape'); await expect(addOperation()).toBeFocused();
       await expect(group('interaction-click-order')).toHaveCount(0);
       await disclosure('interaction-sounds'); await expect(group('interaction-sounds').locator(':scope > summary .ui-group-title')).toHaveText('按钮音效');
     }
@@ -225,9 +228,9 @@ try {
   await check('03 真实鼠标搜索动作一次写入即时草稿，原文件未保存前不变且撤销重做完整', async () => {
     await selectActionButton(); const before = await save(), disk = await fs.readFile(projectFile, 'utf8');
     const changesBefore = await actionChanges(); await choose('load', '读档');
-    await expect(clickOperations().locator('.ui-click-action-description').first()).toHaveText(uiActionInfo.load.description);
+    await expect(action().locator('xpath=../..')).toHaveAttribute('title', uiActionInfo.load.description);
     assert.equal(await actionChanges(), changesBefore + 1); const after = await draft(); onlyActionChanged(before, after, ids.author, 'load');
-    assert.equal(await fs.readFile(projectFile, 'utf8'), disk, '搜索选中先更新草稿，不能擅自保存工程。'); await expect(button('保存界面')).toBeEnabled();
+    assert.equal(await fs.readFile(projectFile, 'utf8'), disk, '搜索选中先更新草稿，不能擅自保存工程。'); await expect(workbenchSaveState(page)).toHaveAttribute('data-unsaved', 'true');
     await button('撤销').click(); assert.deepEqual(await draft(), before); await expect(action()).toHaveValue('');
     await button('重做').click(); assert.deepEqual(await draft(), after); await expect(action()).toHaveValue('load');
     await capture('03-live-action-draft', page.locator('[data-dock-panel="inspector"]')); await save();
@@ -236,7 +239,7 @@ try {
   await check('04 动作按用途分组，名称、用途及说明均可搜索，底部详情跟随键盘候选与鼠标', async () => {
     await selectActionButton(); const before = await draft();
     const native = await action().locator('option').evaluateAll(items => items.map(item => { const option = item as HTMLOptionElement; return { value: option.value, name: option.label, group: option.parentElement instanceof HTMLOptGroupElement ? option.parentElement.label : '', description: option.dataset.optionDescription }; }));
-    for (const [value, name] of [['save', '打开存档界面'], ['load', '打开读档界面'], ['preferences', '打开设置界面'], ['blueprint', '执行蓝图'], ['', '不执行内置动作']]) assert.equal(native.find(item => item.value === value)?.name, name);
+    for (const [value, name] of [['save', '打开存档界面'], ['load', '打开读档界面'], ['preferences', '打开设置界面'], ['blueprint', '执行蓝图'], ['', '无操作']]) assert.equal(native.find(item => item.value === value)?.name, name);
     assert.ok(native.every(item => item.description?.trim()));
     for (const value of ['save', 'load', 'preferences']) assert.equal(native.find(item => item.value === value)?.group, '打开界面');
     await (await openAction()).fill('不会直接覆盖'); await expect(options().getByRole('option')).toHaveCount(1);
@@ -269,9 +272,9 @@ try {
     await expect(popup().locator('.editor-select-description strong')).toHaveText('打开读档界面'); await page.keyboard.press('Enter');
     await expect(popup()).toHaveCount(0); await expect(action()).toHaveValue('load'); await expect(action()).toBeFocused(); assert.equal(await actionChanges(), count + 1);
     const after = await draft(); onlyActionChanged(before, after, ids.author, 'load');
-    await openAction(true); await page.keyboard.press('Home'); await expect(popup().locator('.editor-select-description strong')).toHaveText('不执行内置动作');
+    await openAction(true); await page.keyboard.press('Home'); await expect(popup().locator('.editor-select-description strong')).toHaveText('无操作');
     await page.keyboard.press('End'); await expect(popup().locator('.editor-select-description strong')).toHaveText('设置玩家选项');
-    await page.keyboard.press('Tab'); await expect(popup()).toHaveCount(0); await expect(clickOperations().getByRole('button', { name: '添加点击时事件', exact: true })).toBeFocused();
+    await page.keyboard.press('Tab'); await expect(popup()).toHaveCount(0); await expect(addOperation()).toBeFocused();
     await page.keyboard.press('Shift+Tab'); await expect(action()).toBeFocused();
     await page.keyboard.press('ArrowDown'); await expect(query()).toBeFocused(); await page.keyboard.press('Escape'); await expect(action()).toBeFocused();
     assert.equal(await actionChanges(), count + 1); assert.deepEqual(await draft(), after);
@@ -290,7 +293,7 @@ try {
   await check('08 已停用页面的旧动作仍保留但不可选，确认与取消动作仅确认对话框可用', async () => {
     await selectActionButton(ids.unavailable); const before = await save(); await expect(action()).toHaveValue('gallery');
     await expect(action().locator('option[value="gallery"]')).toHaveJSProperty('disabled', true); await expect(action().locator('option[value="gallery"]')).toHaveText('打开画廊（当前页面不可用）');
-    await expect(clickOperations().locator('.ui-click-action-description').first()).toContainText('原动作已保留');
+    await expect(action().locator('xpath=../..')).toHaveAttribute('title', /原动作已保留/u);
     await (await openAction()).fill('画廊'); const disabled = options().getByRole('option', { name: '打开画廊（当前页面不可用）', exact: true }); await expect(disabled).toBeDisabled();
     await page.keyboard.press('Enter'); await expect(action()).toHaveValue('gallery'); await expect(popup()).toBeVisible(); await page.keyboard.press('Escape'); assert.deepEqual(await draft(), before);
     await selectActionButton(); await expect(action().locator('option[value="gallery"]')).toHaveCount(0); await expect(action().locator('option[value="confirmYes"],option[value="confirmNo"]')).toHaveCount(0);
@@ -308,14 +311,14 @@ try {
     await capture('09-diagnostic-action-focus'); await button('关闭问题面板').click(); assert.deepEqual(await draft(), before);
   });
   await check('10 点击时入口创建一次、重复定位同一节点，其他时机有说明且多项才显示顺序', async () => {
-    await selectActionButton(); const before = await save(); await clickOperations().getByRole('button', { name: '添加点击时事件', exact: true }).click();
+    await selectActionButton(); const before = await save(); await addOperation().click(); await operationMenu().getByRole('button', { name: '添加点击时事件', exact: true }).click();
     const selectedNode = page.locator('.react-flow__node.selected'); await expect(selectedNode).toHaveCount(1); const nodeId = await selectedNode.getAttribute('data-id'); assert.ok(nodeId);
     await design(); await select(ids.author); await disclosure('interaction'); const after = await draft();
     const clicks = after.blueprints.flatMap(graph => graph.nodes).filter(node => node.type === 'eventClick' && node.properties.componentId === ids.author); assert.equal(clicks.length, 1); assert.equal(clicks[0].id, nodeId);
     assert.equal(component(after, ids.author).action, component(before, ids.author).action); assert.deepEqual(after.ui, before.ui); assert.equal(after.schemaVersion, before.schemaVersion);
     await expect(clickOperations().getByRole('button', { name: '编辑点击时事件', exact: true })).toBeVisible();
     const positions = await clickOperations().evaluate(element => Array.from(element.querySelectorAll<HTMLElement>('select,button')).map(item => item.getAttribute('aria-label')));
-    assert.deepEqual(positions.slice(0, 2), ['点击动作', '编辑点击时事件'], '默认点击事件入口应紧接动作字段。');
+    assert.deepEqual(positions.slice(0, 3), ['编辑点击时事件', '点击动作', '添加操作'], '执行前置的点击事件在主操作之前，添加始终放在最后。');
     await disclosure('interaction-click-order'); await expect(group('interaction-click-order').getByRole('list', { name: '按钮执行顺序', exact: true }).locator('li')).toHaveCount(2);
     await clickOperations().getByRole('button', { name: '编辑点击时事件', exact: true }).click(); await expect(page.locator(`.react-flow__node[data-id="${nodeId}"]`)).toHaveClass(/selected/);
     await design(); await select(ids.author); await disclosure('interaction'); assert.deepEqual(await draft(), after, '编辑既有事件只能定位，不能重复新建。');
@@ -401,7 +404,7 @@ try {
     await selectActionButton(ids.preview); await expect(action()).toHaveValue('setPlayerPreference'); await expect(field('玩家设置')).toHaveValue('musicVolume'); await expect(field('设置值')).toHaveValue('0.8');
     assert.deepEqual(await read(), saved); assert.deepEqual(await draft(), saved); assert.equal(await fs.readFile(projectFile, 'utf8'), bytes);
     for (const id of Object.values(counters)) assert.equal(saved.variables.find(item => item.id === id)?.initial, 0);
-    await expect(button('保存界面')).toBeDisabled(); assert.deepEqual(errors, []); await capture('14-reopened-interaction', page.locator('[data-dock-panel="inspector"]'));
+    await expectWorkbenchSaved(page); assert.deepEqual(errors, []); await capture('14-reopened-interaction', page.locator('[data-dock-panel="inspector"]'));
     evidence.saved = { schemaVersion: saved.schemaVersion, clickEvents: saved.blueprints.flatMap(graph => graph.nodes).filter(node => node.type === 'eventClick' && node.properties.componentId === ids.author).length, previewEvents: saved.blueprints.flatMap(graph => graph.nodes).filter(node => ['eventClick', 'eventButton'].includes(node.type) && node.properties.componentId === ids.preview).length, countersRemainZero: true, exactFilePreservedOnReopen: true };
   });
   assert.equal(checks.length, 14); status = 'passed';

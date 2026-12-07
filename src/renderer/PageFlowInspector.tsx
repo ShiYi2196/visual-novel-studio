@@ -2,7 +2,7 @@ import { ExternalLink, LayoutTemplate, Workflow } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { BlueprintGraph, Project } from '../core/model';
 import { setUiFlowTarget, uiFlowEventStatus, uiFlowTargetKey, uiFlowTargetName, uiFlowTargets, uiPageFlowEvents, uiFlowEventRouteSummary, uiFlowRouteBadges, uiFlowRouteOpeningSummary, type UiFlowEvent, type UiFlowRoute } from '../core/ui-page-flow';
-import { uiPage } from '../core/ui-pages';
+import { presentedUiPageId, uiPage } from '../core/ui-pages';
 import { projectGraphs } from '../core/project-resources';
 import type { GameFlowCanvasNode } from './game-flow-view';
 import { formatCondition, type Commit } from './editor';
@@ -40,6 +40,7 @@ export function PageFlowInspector({ project, node, commit, enterPage, openPage, 
     <h3>{node.name}</h3><p className="muted">{node.detail}</p>
     {node.pageId && <div className="page-flow-links"><button className="small-button" onClick={() => enterPage(node.pageId!)}><Workflow size={14} />进入页面流程</button><button className="text-button" onClick={() => openPage(node.pageId!, node.target?.kind === 'page' ? node.target.saveMode : node.pageId === 'ui:save' ? 'load' : undefined)}><ExternalLink size={14} />编辑界面</button></div>}
     {node.target?.kind === 'logic' && <button className="small-button" onClick={() => { if (node.target?.kind === 'logic') openBlueprint(node.target.graphId, node.target.nodeId); }}>进入原事件图</button>}
+    {node.target?.kind === 'story' && <p className="muted">剧情段落与播放方式由发起调用的「播放剧情」操作或蓝图节点决定。</p>}
     {node.eventPageId && <p className="muted">出口来自这页实际按钮。改变目标会同步修改按钮；禁用按钮和页面内部的筛选、翻页默认不展示。可在按钮属性中公开或隐藏出口。</p>}
     {!events.length && node.eventPageId && <p className="muted">这页还没有公开的按钮事件。在界面设计中添加按钮并设置点击行为即可。</p>}
     {events.map(event => {
@@ -64,7 +65,7 @@ export function PageFlowInspector({ project, node, commit, enterPage, openPage, 
         <div className="page-flow-routes">{event.routes.map((item, i) => {
           const badges = uiFlowRouteBadges(item), opening = uiFlowRouteOpeningSummary(project, item);
           return <div key={i} className="page-flow-route-card" data-route-target={uiFlowTargetKey(item.target)} data-route-node={item.nodeId}>
-            <div className="page-flow-route"><strong>{uiFlowTargetName(project, item.target)}</strong>{item.graphId && <button className="text-button" onClick={() => openBlueprint(item.graphId!, item.nodeId)}>事件图 ↗</button>}{item.target.kind === 'page' && <button className="text-button" onClick={() => { if (item.target.kind === 'page') enterPage(item.target.pageId); }}>进入 ↗</button>}</div>
+            <div className="page-flow-route"><strong>{uiFlowTargetName(project, item.target)}</strong>{item.graphId && <button className="text-button" onClick={() => openBlueprint(item.graphId!, item.nodeId)}>事件图 ↗</button>}{item.target.kind === 'page' && <button className="text-button" onClick={() => { if (item.target.kind === 'page') enterPage(presentedUiPageId(project, item.target.pageId)); }}>进入 ↗</button>}</div>
             {badges.length > 0 && <div className="page-flow-route-badges">{badges.map(badge => <span key={badge}>{badge}</span>)}</div>}
             {opening && (!event.editable || event.routes.length > 1) && <p className="page-flow-route-opening">{opening}</p>}
             <RouteExplanation key={(item.graphId ?? '') + ':' + (item.nodeId ?? '') + ':' + uiFlowTargetKey(item.target)} project={project} graphs={graphs} route={item} openBlueprint={openBlueprint} />

@@ -27,7 +27,6 @@ export class EditorPluginService<Verified> {
     const context = this.options.context();
     if (!context || context.sessionKey !== identity.sessionKey || context.revision !== identity.revision) throw new Error('作品已变化，请重新运行编辑器工具。');
     if (context.blockedReason) throw new Error(context.blockedReason);
-    if (context.canSave) throw new Error('请先保存作品与界面草稿，再运行编辑器工具。');
     return context;
   }
 
@@ -83,6 +82,6 @@ export class EditorPluginService<Verified> {
     if (pending.expires <= (this.options.now?.() ?? Date.now())) throw new Error('修改预览已过期，请重新运行工具。');
     if (this.pending !== pending || !sameProjectValue(current.project, pending.context.project)) throw new Error('修改预览已失效，请重新运行工具。');
     this.pending = undefined;
-    return { project: pending.project, message: `${pending.manifest.name}的修改已应用，可在主编辑器撤销。保存作品后继续。` };
+    return { project: pending.project, message: `${pending.manifest.name}的修改已应用，可在主编辑器撤销。` };
   }
 }

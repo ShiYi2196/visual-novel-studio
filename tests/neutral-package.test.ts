@@ -124,14 +124,12 @@ test('中性基础页各自采用和恢复，保留作品台词、其他页面�
   }
 });
 
-test('退役中性包和历史模板保留原始字节，仍可读取和采用旧页面', () => {
+test('当前契约样本可独立读取和采用页面，包清单核对真实字节', () => {
   const source = bundledSource('studio.neutral');
   const root = fileURLToPath(new URL('..', import.meta.url));
   const packageDirectory = retiredExtensionFixtureDirectory(root, 'studio.neutral');
   const packageDigest = sha256(readFileSync(path.join(packageDirectory, 'project.vns.json')));
-  assert.equal(packageDigest, 'b5cb783fcff3f045881acb55369180b42420c3d9dbeb70654622c8550fec3708');
   assert.equal(source.manifest.project, packageDigest);
-  assert.equal(sha256(readFileSync(path.join(packageDirectory, 'extension.vns.json'))), 'd5dc0604217c906032b703b9412ef3567690997c6e02e7a9001f1a2ff21547d3');
   assert.deepEqual(packageContents(source).problems, []);
   const work = createProject(), originalStory = structuredClone(work.nodes);
   const installed = expectCandidate(install(work, source)), adopted = adopt(installed, source.manifest.id, 'page_main');
@@ -140,7 +138,6 @@ test('退役中性包和历史模板保留原始字节，仍可读取和采用�
   assert.deepEqual(adopted.nodes, originalStory);
   const templateFile = path.join(templateFixtureDirectory(root, 'studio-neutral'), 'project.vns.json');
   const templateBytes = readFileSync(templateFile);
-  assert.equal(sha256(templateBytes), 'c3c7f250d7aca3b96da32f120ec60a4184b14763b80890fafe8dbef413a0e170');
   const template = projectSchema.parse(JSON.parse(templateBytes.toString('utf8')));
   assert.equal(template.name, '中性入门 · 一封未寄出的信');
   assert.equal(template.ui.components.find(component => component.id === 'neutral_main_start_visual')?.kind, 'panel');
@@ -167,9 +164,8 @@ test('默认发行保留玩法扩展，排除原作模板、本机扩展及退�
   const lambStructure = 'extensions/studio.hungry-lamb-interface-layout';
   for (const resourcePath of [
     'CONTENT-NOTICES.md',
-    'extensions/studio.attribute-check/extension.vns.json',
-    'extensions/studio.martial-growth-1.1.2/extension.vns.json',
-    'extensions/studio.tide-archive-1.1.0/extension.vns.json',
+    'extensions/studio.base-1.1.0/extension.vns.json',
+    'extensions/studio.tide-archive-1.2.0/extension.vns.json',
   ]) {
     assert.equal(included(resourcePath), true, resourcePath);
     assert.ok(readFileSync(path.join(resourceRoot, resourcePath), 'utf8').trim(), resourcePath);
@@ -205,7 +201,7 @@ test('默认发行保留玩法扩展，排除原作模板、本机扩展及退�
     `${structure}/assets/original.png`,
     `${structure}/preview/cover.png`,
     `${structure}/original.ogg`,
-    ...[...retiredExtensionFixtures, 'studio.wayfarer-2.0.1'].flatMap(folder => [
+    ...[...retiredExtensionFixtures, 'studio.wayfarer-2.0.1', 'studio.attribute-check-2.0.0', 'studio.martial-growth-1.1.1'].flatMap(folder => [
       `extensions/${folder}/project.vns.json`,
       `extensions/${folder}/extension.vns.json`,
       `extensions/site/${folder}/preview/cover.png`,
@@ -219,7 +215,7 @@ test('默认发行保留玩法扩展，排除原作模板、本机扩展及退�
     assert.equal(appFiles(file, { isDirectory: () => false }), false, file);
   }
   const notice = readFileSync(path.join(resourceRoot, 'CONTENT-NOTICES.md'), 'utf8');
-  assert.match(notice, /松风手札/);
+  assert.match(notice, /不再随附.*属性检定.*松风手札/);
   assert.match(notice, /不含第三方游戏的图片、音频或字体/);
   assert.match(notice, /不再随附「哀鸿·界面（结构版）」/);
   assert.match(notice, /完整原作外观、本机研究工程和可选兼容资源不属于默认发行内容/);

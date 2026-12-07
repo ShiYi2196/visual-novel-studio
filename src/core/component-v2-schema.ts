@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { uiTransformSchema } from './ui-transform-value';
+import { isManagedListType, managedListSchema, managedListTypes } from './ui-managed-list-schema';
 
 export const componentIdentitySchema = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/).refine(value => value !== 'constructor' && value !== 'prototype', '此名称属于保留字段。');
 const scalar = z.union([z.string().max(32768), z.number().finite(), z.boolean()]);
@@ -67,6 +68,9 @@ export const componentCapabilitiesSchema = z.strictObject({
 export const builtinComponentSchema = z.strictObject({
   type: z.string().regex(/^[a-z][a-zA-Z0-9.]{0,79}$/), version: z.number().int().min(1).max(999),
   fields: z.record(componentIdentitySchema, componentValueSchema).refine(fields => Object.keys(fields).length <= 128),
+  list: managedListSchema.optional(),
+}).superRefine((mount, context) => {
+  if (mount.list ? managedListTypes[mount.list.kind] !== mount.type : isManagedListType(mount.type)) context.addIssue({ code: 'custom', path: ['list'], message: '列表配置与内置组件类型不符。' });
 });
 
 export type ComponentValue = z.infer<typeof componentValueSchema>;

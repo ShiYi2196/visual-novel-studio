@@ -59,13 +59,23 @@ export function UiEventWorkspace({ directory, canvas, details, directoryScroll, 
   };
   const directoryVisible = narrow ? drawer === 'directory' : !layout.directoryCollapsed;
   const propertiesVisible = narrow ? drawer === 'properties' : !layout.propertiesCollapsed;
-  const sectionRequest = useUiEventSidebar()?.sectionFocus, revealedRequest = useRef<UiPageSectionFocus | undefined>(undefined);
+  const sidebar = useUiEventSidebar();
+  const sectionRequest = sidebar?.sectionFocus, revealedRequest = useRef<UiPageSectionFocus | undefined>(undefined);
+  const propertiesRequest = sidebar?.propertiesRequest ?? 0, revealedProperties = useRef(0);
   useLayoutEffect(() => {
     if (sectionRequest === undefined || revealedRequest.current === sectionRequest || !extent) return;
     revealedRequest.current = sectionRequest;
     if (narrow) setDrawer('directory');
     else setLayout(previous => !previous.directoryCollapsed && !previous.propertiesCollapsed ? previous : { ...previous, directoryCollapsed: false, propertiesCollapsed: false });
   }, [sectionRequest, narrow, extent]);
+  useLayoutEffect(() => {
+    if (!extent || propertiesRequest === revealedProperties.current) return;
+    revealedProperties.current = propertiesRequest;
+    if (narrow) {
+      if (!propertiesVisible) restoreFocus.current = { side: 'properties', visible: true };
+      setDrawer('properties');
+    } else setLayout(previous => previous.propertiesCollapsed ? { ...previous, propertiesCollapsed: false } : previous);
+  }, [propertiesRequest, extent, narrow, propertiesVisible]);
 
   useLayoutEffect(() => {
     const element = root.current;

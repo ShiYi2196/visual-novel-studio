@@ -20,7 +20,7 @@ const quotePlan = 'qa_stack_quote', takePlan = 'qa_stack_booking', calibrationPl
 const sourcePrice = 'qa_stack_raw_price', status = 'qa_stack_status', amount = 'qa_stack_amount', deliveries = 'qa_stack_deliveries', calibration = 'qa_stack_reading';
 const launcher = 'qa_stack_launcher', source = 'qa_stack_calibrator', recipient = 'qa_stack_receiver', resultLabel = 'qa_stack_result_label';
 const portAmount = 'receipt', captionId = 'qa_stack_caption', surface = 'qa_stack_window_face';
-const presetName = '灯塔快速校准', moduleName = '新脚本动作模块';
+const presetName = '快速校准作业', moduleName = '新脚本动作模块';
 const accept = '签发通行证', other = '预留通行证', cancel = '取消申请';
 const stack = (type: UiValueStack['type'], base: UiValueSource, modifiers?: UiValueStack['modifiers']): UiValueStack => ({ version: 1, type, base, ...(modifiers ? { modifiers } : {}) });
 const literal = (type: UiValueStack['type'], value: ComponentValue) => stack(type, { kind: 'literal', value });
@@ -66,6 +66,7 @@ function fixture(name: string) {
       propertyControls: { text: { mode: 'follow', stack: stack('string', { kind: 'template', parts: ['回执：', variable(status), ' / 金额：', variable(amount), ' / 次数：', variable(deliveries)] }) } } });
   attach(project.ui.components, launcher, takePlan);
   attach(project.ui.components, source, calibrationPlan);
+  attach(project.ui.components, recipient, 'qa_stack_legacy_recipient');
 
   const windowId = 'qa_stack_window';
   const actionLabels = [
@@ -120,10 +121,11 @@ function fixture(name: string) {
       ] },
       { id: 'increment', kind: 'setVariable', variableId: deliveries, value: stack('number', variable(deliveries), [{ id: 'once', kind: 'number', operation: 'add', value: 1 }]) },
     ] },
-    { version: 1, id: calibrationPlan, name: '快速校准作业', steps: [
+    { version: 1, id: calibrationPlan, name: presetName, reusable: true, steps: [
       { id: 'calibrate', kind: 'plan', planId: quotePlan, inputs: { base_price: literal('number', 4) } },
       { id: 'readout', kind: 'setVariable', variableId: calibration, value: previous('number', 'calibrate', 'total') },
     ] },
+    { version: 1, id: 'qa_stack_legacy_recipient', name: '旧作业调用', steps: [{ id: 'legacy_reuse', kind: 'plan', planId: calibrationPlan }] },
     ...resultPlans,
   ];
 
@@ -150,10 +152,7 @@ async function clickCard(context: PagePresetsDesktopContext, id: string) {
   const card = components.locator(`[data-ui-object-component="${id}_click"] > details.ui-inline-component-card`);
   await expect(card).toBeVisible();
   if (await card.getAttribute('open') === null) await card.locator(':scope > summary').click();
-  const details = card.locator(`details[data-ui-inspector-group="click-steps-${id}_click"]`);
-  await expect(details).toBeVisible();
-  if (await details.getAttribute('open') === null) await details.locator(':scope > summary').click();
-  const body = details.locator('[data-ui-click-steps]');
+  const body = card.locator(`[data-ui-click-steps="${id}_click"]`);
   await expect(body).toBeVisible();
   return body;
 }
@@ -257,31 +256,21 @@ export const uiInteractionCompositionAcceptance: PagePresetsDesktopModule = {
     await context.check('真实预演串接修改器、预设、多结果、动作模块与等待退场', () => verifyDataDialog(context));
 
     const addMenu = () => context.page.locator('.ui-click-steps-menu:popover-open');
-    let savedPreset = '', createdModule = '', convertedGraph = '';
-    await context.check('另存独立步骤预设，在第二按钮真实调用和创建受限脚本模块', async () => {
+    let createdModule = '', convertedGraph = '';
+    await context.check('既有预设调用仅查看，追加并编辑独立动作模块不改源预设', async () => {
       const before = await context.read();
       const card = await clickCard(context, source);
-      await button(card, '另存为步骤预设…').click();
-      const preset = card.getByRole('group', { name: '另存为步骤预设', exact: true });
-      await preset.getByLabel('步骤预设名称', { exact: true }).fill(presetName);
-      await button(preset, '保存步骤预设').click();
-      await expect(card.getByRole('status').filter({ hasText: presetName })).toBeVisible();
-      const saved = await context.save();
-      const result = saved.ui.clickPlans?.find(plan => plan.reusable && plan.name === presetName);
-      assert.ok(result && result.id !== calibrationPlan);
-      savedPreset = result.id;
-      assert.deepEqual(currentPlan(saved, source), currentPlan(before, source));
-      assert.deepEqual(result.steps, currentPlan(saved, source)?.steps);
+      await expect(button(card, '另存为步骤预设…')).toHaveCount(0);
 
       const second = await clickCard(context, recipient);
-      await button(second, '启用点击步骤').click();
-      await button(second, '添加步骤').click();
+      const legacy = second.locator('[data-ui-click-step-kind="plan"]');
+      await legacy.getByRole('button', { name: /^编辑第 \d+ 步 旧步骤调用/u }).click();
+      await expect(legacy.locator('[data-ui-legacy-click-plan]')).toHaveText(presetName);
+      await expect(legacy.getByRole('button', { name: /^复制第/u })).toHaveCount(0);
+      await button(second, '添加操作').click();
       await addMenu().getByRole('searchbox', { name: '搜索步骤名称或说明', exact: true }).fill(presetName);
-      await expect(addMenu().locator('[data-ui-click-add-group="local"]')).toContainText(presetName);
-      await addMenu().locator(`[data-ui-click-add-option="plan:${savedPreset}"]`).click();
-      await expect(addMenu()).toHaveCount(0);
-      await expect(second.locator('[data-ui-click-step-kind="plan"]').getByLabel('步骤预设', { exact: true })).toHaveValue(savedPreset);
-      await button(second, '添加步骤').click();
+      await expect(addMenu().locator('[data-ui-click-add-option^="plan:"]')).toHaveCount(0);
+      await addMenu().getByRole('searchbox').fill('新建动作模块');
       await addMenu().locator('[data-ui-click-add-option="create:script"]').click();
       const row = second.locator('[data-ui-click-step-kind="module"]');
       await expect(row).toHaveCount(1);
@@ -324,7 +313,7 @@ export const uiInteractionCompositionAcceptance: PagePresetsDesktopModule = {
         await branch.locator('[data-ui-click-step-id="charge"]').scrollIntoViewIfNeeded();
         await context.assertNoHorizontalOverflow(`组合步骤展开 ${theme}`, panel, 199);
         await context.capture(`07-结果分支展开-${theme}-199px`, panel);
-        await branch.getByRole('button', { name: '添加步骤', exact: true }).click();
+        await branch.getByRole('button', { name: '添加操作', exact: true }).click();
         await context.assertPopoverFits(`分支添加步骤 ${theme}`, addMenu());
         await expect(addMenu().getByRole('searchbox')).toBeFocused();
         await context.capture(`08-分支添加菜单-${theme}-199px`);
@@ -337,7 +326,7 @@ export const uiInteractionCompositionAcceptance: PagePresetsDesktopModule = {
     await context.check('转图生成真实分支、预设数据引脚与可追溯步骤资源，单次撤销重做', async () => {
       const card = await clickCard(context, launcher);
       await expect(card).toHaveAttribute('data-ui-click-plan', takePlan);
-      await expect(card.getByLabel('启用点击步骤堆栈', { exact: true })).toBeChecked();
+      await expect(card.getByLabel('启用点击步骤堆栈', { exact: true })).toHaveCount(0);
       const convert = button(card, '转为事件图蓝图');
       await expect(convert).toBeEnabled();
       await convert.click();
@@ -371,19 +360,19 @@ export const uiInteractionCompositionAcceptance: PagePresetsDesktopModule = {
       for (const identity of ['issue', 'reserve', 'dismiss']) assert.match(String(choose.properties.cases), new RegExp(`"key":"${identity}"`, 'u'));
       const retained = converted.nodes.filter(node => node.type === 'runClickPlan' && node.properties.planId !== quotePlan);
       assert.ok(retained.some(node => latest.ui.clickPlans?.some(plan => plan.id === node.properties.planId && plan.reusable && [...uiClickPlanRows(plan)].some(step => step.kind === 'module'))));
-      assert.ok(currentPlan(latest, recipient)?.steps.some(step => step.kind === 'plan' && step.planId === savedPreset));
+      assert.ok(currentPlan(latest, recipient)?.steps.some(step => step.kind === 'plan' && step.planId === calibrationPlan));
       assert.ok(latest.blueprints.some(item => item.id === createdModule && item.actionModule));
-      context.evidence.conversion = { id: converted.id, quote: call.id, dialog: ask.id, branch: choose.id, helperPlanIds: retained.map(node => node.properties.planId), reusedPreset: savedPreset, scriptModule: createdModule };
+      context.evidence.conversion = { id: converted.id, quote: call.id, dialog: ask.id, branch: choose.id, helperPlanIds: retained.map(node => node.properties.planId), retainedLegacyPlan: calibrationPlan, scriptModule: createdModule };
     });
 
-    await context.check('保存重开后实际运行另存预设与转图后的弹窗分支', async () => {
+    await context.check('保存重开后实际运行旧预设调用与转图后的弹窗分支', async () => {
       await context.reopen();
       const second = await clickCard(context, recipient);
       const row = second.locator('[data-ui-click-step-kind="plan"]');
       await expect(row).toContainText(presetName);
-      const expand = row.getByRole('button', { name: /^编辑第 \d+ 步 插入步骤预设/u });
+      const expand = row.getByRole('button', { name: /^编辑第 \d+ 步 旧步骤调用/u });
       if (await expand.getAttribute('aria-expanded') !== 'true') await expand.click();
-      await expect(row.getByLabel('步骤预设', { exact: true })).toHaveValue(savedPreset);
+      await expect(row.locator('[data-ui-legacy-click-plan]')).toHaveAttribute('data-ui-legacy-click-plan', calibrationPlan);
       const saved = await context.read();
       assert.equal(saved.ui.components.find(item => item.id === `${launcher}_click`)?.blueprintId, convertedGraph);
       const preview = await openUiPreviewForTest(context.app, context.page);

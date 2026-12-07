@@ -59,7 +59,7 @@ test('direct commands complete by Chinese initials, then provide typed named par
   assert.equal(parameter.items[0].label, '时长'); assert.equal(parameter.parameterIndex, 0);
   assert.deepEqual(textAssistance(project, '@镜头入场：时长=', 9, true)?.items.map(item => item.insertText), ['1', '0', '0.5']);
   const choices = textAssistance(project, '@', 1)!;
-  assert.equal(choices.items.find(item => item.label === '跳转')?.group, '基础');
+  assert.equal(choices.items.find(item => item.label === '剧本跳转')?.group, '基础');
   assert.equal(choices.items.find(item => item.label === '显示角色')?.group, '基础');
 });
 test('a callable graph builds a playable UI game with mouse, key, timer and result', () => {

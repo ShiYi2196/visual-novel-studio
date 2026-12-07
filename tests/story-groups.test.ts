@@ -5,7 +5,6 @@ import { createStoryGroup, ungroupStoryGroup, addNodeToStoryGroup, pruneStoryGro
 import { projectStoryGraph, storyNodeScope, storyScopeBreadcrumbs, validStoryScope } from '../src/core/story-graph';
 import { mutateProject } from '../src/core/project-mutation';
 import { applyTextScript, projectToText } from '../src/core/text-script';
-import { applyUiDraft } from '../src/core/ui-draft';
 import { compileProject } from '../src/runtime/compiler';
 import { storyFlowLayout } from '../src/core/story-flow';
 import { storyGroupsFixture } from './fixtures/story-groups';
@@ -82,21 +81,6 @@ test('invalid grouping is atomic and schema rejects cycles, duplicate ownership 
   assert.equal(projectSchema.safeParse(duplicate).success, false);
   const cross = structuredClone(p); cross.storyGroups![0].nodeIds.push('port_story');
   assert.equal(projectSchema.safeParse(cross).success, false);
-});
-
-test('text and UI draft roundtrips retain grouping and deleted members are pruned by stable ID', () => {
-  const base = storyGroupsFixture();
-  const p = mutateProject(base, draft => { createStoryGroup(draft, { name: '车站', sceneId: 'station', nodeIds: ['choice', 'stay_story'], groupIds: [] }); });
-  const text = applyTextScript(p, projectToText(p));
-  assert.deepEqual(text.issues, []); assert.deepEqual(text.project.storyGroups, p.storyGroups);
-  const uiValue = mutateProject(base, draft => { draft.ui.fontSize = 44; });
-  const merged = applyUiDraft(p, { base, value: uiValue });
-  assert.deepEqual(merged.storyGroups, p.storyGroups); assert.equal(merged.ui.fontSize, 44);
-  const removed = mutateProject(p, draft => { draft.nodes = draft.nodes.filter(node => node.id !== 'stay_story'); pruneStoryGroups(draft); });
-  assert.deepEqual(removed.storyGroups![0].nodeIds, ['choice']); assert.deepEqual(p.storyGroups![0].nodeIds, ['choice', 'stay_story']);
-  assert.equal(mutateProject(p, draft => pruneStoryGroups(draft)), p);
-  const noScene = structuredClone(p); noScene.scenes = noScene.scenes.filter(scene => scene.id !== 'station'); pruneStoryGroups(noScene);
-  assert.equal(noScene.storyGroups!.length, 0);
 });
 
 test('entry, return-to-title, call-return and unconnected exits survive every projection', () => {

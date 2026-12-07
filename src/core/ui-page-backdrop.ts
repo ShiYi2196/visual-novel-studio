@@ -1,4 +1,4 @@
-import type { Project, UiComponent, UiDialogMotion } from './model';
+import type { Project, UiComponent, UiDialogMotion, UiPageInterface } from './model';
 import { uiBehaviorDispatchKey, uiBehaviorPageDispatch } from './ui-behavior-dispatch';
 import { resolveUiLayout, uiLayoutViewport, uiPointInPolygon, uiRectPolygon } from './ui-layout';
 import { uiClickHandlers } from './ui-logic';
@@ -45,8 +45,8 @@ export function uiBackdropParts(project: Project, components: UiComponent[], pag
   return { contentRootOf, maskIds, actionIds, contentIds };
 }
 
-export function uiConfirmationWindow(components: UiComponent[], pageId: string, parts: ReturnType<typeof uiBackdropParts>, motion?: UiDialogMotion) {
+export function uiConfirmationWindow(components: UiComponent[], pageId: string, parts: ReturnType<typeof uiBackdropParts>, motion?: UiDialogMotion, definition?: UiPageInterface) {
   return components.find(component => component.id === motion?.windowId && component.objectRoot)
-    ?? parts.contentRootOf(components.find(component => confirmationMessageReceiver(component, pageId)))
+    ?? parts.contentRootOf(components.find(component => confirmationMessageReceiver(component, pageId, definition)))
     ?? components.find(component => component.objectRoot && (!component.parentId || parts.maskIds.has(component.parentId)) && !parts.maskIds.has(component.id));
 }

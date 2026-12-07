@@ -11,7 +11,8 @@ import { musicCollectionView } from '../../src/core/music-preview';
 import { pageAndBindingFormat, requireProjectFormat } from '../../src/core/project-format';
 import { projectReferences } from '../../src/core/project-references';
 import { uiPageControllerProjection } from '../../src/core/ui-logic';
-import { dialogueIndicatorSetting, pageAudioSetting } from '../../src/core/ui-page-media';
+import { dialogueIndicatorSetting } from '../../src/core/ui-page-media';
+import { samplePageAudio } from './sample-audio-source';
 import { validateProject } from '../../src/core/validate';
 import { ExtensionLibrary, extensionManifestFile, verifyProjectExtensionMedia } from '../../src/desktop/extension-library';
 import { assetSourcePath, containedPath, loadProject, PROJECT_FILENAME, saveProject } from '../../src/desktop/project-store';
@@ -132,7 +133,7 @@ export async function prepareHungryLambInstalledWork(sample: Project, sampleDir:
   await library.prepare(manifest, work, media); await verifyProjectExtensionMedia(work, media);
   project = (await saveProject(currentFile, project)).project;
   const portableFile = inside(directory, PROJECT_FILENAME); await saveProject(portableFile, project, work);
-  const reopened = await loadProject(portableFile); assert.equal(reopened.recovered, false); assert.equal(reopened.uiDraft, undefined);
+  const reopened = await loadProject(portableFile); assert.equal(reopened.recovered, false);
   project = reopened.project; checkAdopted(project, source, fixture.backgrounds); assert.notEqual(project.id, sample.id);
   assert.deepEqual(project.characters, sample.characters); assert.equal(project.entryId, sample.entryId);
   const record = installed(project);
@@ -141,20 +142,20 @@ export async function prepareHungryLambInstalledWork(sample: Project, sampleDir:
     for (const item of expected) if (item.flowchart?.styleId) item.flowchart.styleId = record.idMap[item.flowchart.styleId];
     assert.deepEqual(project[section], expected, '安装及另存不得改写作者的剧情、台词或播放动作：' + section);
   }
-  const sourceMenu = pageAudioSetting(source.project, 'ui:main')?.setting.assetId;
-  const menuMusic = project.assets.find(asset => asset.id === pageAudioSetting(project, 'ui:main')?.setting.assetId);
+  const sourceMenu = samplePageAudio(source.project)?.assetId;
+  const menuMusic = project.assets.find(asset => asset.id === samplePageAudio(project)?.assetId);
   assert.ok(menuMusic?.kind === 'audio' && menuMusic.category === 'bgm' && sourceMenu);
   assert.equal(menuMusic.id, record.idMap[sourceMenu]); assert.notEqual(menuMusic.id, fixture.storyMusicId);
   const sourceIndicator = dialogueIndicatorSetting(source.project);
   const indicator = dialogueIndicatorSetting(project);
   assert.ok(sourceIndicator.assetId && indicator.assetId);
   assert.equal(indicator.assetId, record.idMap[sourceIndicator.assetId]); assert.equal(indicator.width, sourceIndicator.width);
-  if (source.project.ui.components.some(part => part.pageAudio || part.dialogueIndicator)) {
+  if (source.project.ui.components.some(part => part.dialogueIndicator)) {
     assert.equal(project.ui.menuMusicId, undefined); assert.equal(project.ui.continueIndicatorId, undefined);
-    assert.ok(pageAudioSetting(project, 'ui:main')?.componentId);
+    assert.ok(samplePageAudio(project));
     assert.ok(project.ui.components.some(part => part.id === ('targetId' in indicator ? indicator.targetId : undefined) && part.page === 'say' && part.kind === 'text'));
   }
-  if (sample.ui.menuMusicId === fixture.storyMusicId) assert.equal(extensionMediaDigest(menuMusic.path), storyHashes.get(fixture.storyMusicId), '同一首曲目的包副本应与接收作品的原曲逐字节相同。');
+  if (samplePageAudio(sample)?.assetId === fixture.storyMusicId) assert.equal(extensionMediaDigest(menuMusic.path), storyHashes.get(fixture.storyMusicId), '同一首曲目的包副本应与接收作品的原曲逐字节相同。');
   const gallery = uiPageControllerProjection(project, 'ui:gallery').components.find(part => part.kind === 'galleryGrid');
   const music = uiPageControllerProjection(project, 'ui:musicRoom').components.find(part => part.kind === 'musicTrackList'); assert.ok(gallery && music);
   assert.deepEqual(galleryEntries(project, gallery).map(entry => entry.assetIds), fixture.backgrounds.map(id => [id]));

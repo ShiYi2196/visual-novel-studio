@@ -57,8 +57,7 @@ try {
           '    assert eval (FileSave(' + q('system_' + row.key) + ', slot=True).get_sensitive())',
           '    run FileSave(' + q('system_' + row.key) + ', confirm=False, slot=True)', nativeClick(info.touchId),
           '    assert eval (vn_ui_state_get(' + q(pageId) + ', "hits", "number") == 9)',
-          '    run FileLoad(' + q('system_' + row.key) + ', confirm=False, slot=True)', ...row.afterLoad,
-          '    assert eval (vn_ui_page_schema == 1 and not vn_ui_page_migration_log)');
+          '    run FileLoad(' + q('system_' + row.key) + ', confirm=False, slot=True)', ...row.afterLoad);
         if (row.saveScope === 'base-only') {
           tests.push('    pause until eval (system_dead(' + q(pageId) + '))', '    assert eval (' + q(info.valueId) + ' not in vn_ui_overrides)');
           if (key !== 'messageBox') tests.push('    run VnUiMenu(' + q(row.host) + ')', '    pause until screen ' + q(row.host),

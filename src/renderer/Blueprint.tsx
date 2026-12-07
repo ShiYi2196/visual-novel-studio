@@ -9,6 +9,7 @@ import type { GameFlowStep } from '../core/game-flow-schema';
 import { addNodeToStoryGroup, createStoryGroup, storyGroupIndex, storyGroupNodeId, storySceneNodeId, ungroupStoryGroup } from '../core/story-groups';
 import { projectStoryGraph, storyNodeLocation, storyNodeScope, storyScopeBreadcrumbs, storyScopeKey, validStoryScope, type StoryGraphScope, type StoryGraphWire } from '../core/story-graph';
 import { nodeNames, removeNodes, type Commit } from './editor';
+import { uiStoryPlaybackDeletionProblem } from '../core/ui-story-playback-target';
 import { layoutBlueprint } from './blueprint-layout';
 import { IconButton } from './components';
 import { studioEdgeTypes, type StudioEdge } from './SelectableEdge';
@@ -27,7 +28,8 @@ import { StoryGroupDialog, StoryTargetDialog } from './StoryGroupDialog';
 import { flowInsertPosition, gameFlowCanvasEdges, gameFlowCanvasNodes, pageFlowCanvas, pageFlowNodeId } from './game-flow-view';
 import { PageFlowInspector, pageEventForNode } from './PageFlowInspector';
 import { setUiFlowTarget, uiFlowTargetKey, uiFlowTargets } from '../core/ui-page-flow';
-import { uiPages } from '../core/ui-pages';
+import { presentedUiPageId } from '../core/ui-pages';
+import { uiAuthoringPages as uiPages } from '../core/ui-page-authoring-visibility';
 import { loadStoryPassageCardSizes, readStoryFlowSession, saveStoryFlowSession, saveStoryFlowView, saveStoryPassageCardSizes } from './story-flow-session';
 import { flowTransitionSummary, storyTransition, storyTransitionPorts } from '../core/flow-transitions';
 import { gameFlowTransition, gameFlowTransitionSupport } from '../core/game-flow-transitions';
@@ -38,6 +40,7 @@ import { blueprintWireShortcuts } from './blueprint-wire-interaction';
 import { reuseStoryCanvasItems, sameStoryContainer, sameStoryNodeProject } from './story-canvas-state';
 import '@xyflow/react/dist/style.css';
 import './game-flow.css';
+import { useViewportMenu } from './useViewportMenu';
 
 type FlowNode = StoryFlowNode | GameFlowNode | StoryContainerNode | StorySceneFrameNode;
 const initialNodes: FlowNode[] = [];
@@ -111,6 +114,7 @@ function FlowBlueprint({ project, sceneId, selectedNodeId, selectedLineId, diagn
   const [groupDialog, setGroupDialog] = useState<{ id?: string; sceneId?: string; nodeIds: string[]; groupIds: string[] }>();
   const [targetDialog, setTargetDialog] = useState<{ options: { id: string; name: string; location: string }[]; choose: (id: string) => void; entryChange?: { previous: string; next: string } }>();
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; nodeId?: string }>();
+  const contextMenuRef = useViewportMenu(contextMenu);
   useEffect(() => {
     if (!contextMenu) return;
     // The menu sits outside the canvas and focus can remain in an inspector
@@ -537,8 +541,8 @@ function FlowBlueprint({ project, sceneId, selectedNodeId, selectedLineId, diagn
     captureView();
     if (node.type === 'storySceneFrame') navigate({ kind: 'scene', sceneId: node.data.sceneId });
     else if (node.type === 'storyContainer') enterContainer(node.id);
-    else if (node.type === 'story') { const story = node.data.story; if (story.kind === 'passage') openPassage(node.id); else if ((story.kind === 'call' || story.kind === 'jump') && story.target) locateStory(story.target); }
-    else { const flow = node.data.flow; if (flow.step?.kind === 'page') enterPage(flow.step.pageId); else if (flow.step?.kind === 'blueprint') openBlueprint(flow.step.graphId); else if (flow.kind === 'pageEvents' && flow.pageId) openPage(flow.pageId, flow.pageId === 'ui:save' ? 'load' : undefined); else if (flow.pageId) enterPage(flow.pageId); else if (flow.target?.kind === 'logic') openBlueprint(flow.target.graphId, flow.target.nodeId); }
+    else if (node.type === 'story') openPassage(node.id);
+    else { const flow = node.data.flow; if (flow.step?.kind === 'page') enterPage(presentedUiPageId(project, flow.step.pageId)); else if (flow.step?.kind === 'blueprint') openBlueprint(flow.step.graphId); else if (flow.kind === 'pageEvents' && flow.pageId) openPage(flow.pageId, flow.pageId === 'ui:save' ? 'load' : undefined); else if (flow.pageId) enterPage(flow.pageId); else if (flow.target?.kind === 'logic') openBlueprint(flow.target.graphId, flow.target.nodeId); else if (flow.target?.kind === 'story') locateStory(flow.target.nodeId); }
   };
   const crumbs = storyScopeBreadcrumbs(project, scope, index, !!storyEditing).filter(crumb => !storyEditing || crumb.scope.kind !== 'game'), selectedCard = cards.get(selection ?? ''), selectedGame = gameNodes.find(node => node.id === selection && node.kind !== 'storyPortal');
   const chapterScenes = scope.kind === 'chapter' ? project.scenes.filter(scene => scene.chapterId === scope.chapterId) : [];
@@ -633,6 +637,9 @@ function FlowBlueprint({ project, sceneId, selectedNodeId, selectedLineId, diagn
           onReconnectStart={pinReconnect.onReconnectStart} onReconnectEnd={pinReconnect.onReconnectEnd}
           onNodeDoubleClick={(event, node) => { if (!(event.target as HTMLElement).closest('.story-passage-text')) openNode(node); }} onMoveEnd={captureView}
           onBeforeDelete={async ({ nodes, edges: deletingEdges }) => {
+            const removing = new Set(nodes.filter(node => node.type === 'story' && node.id !== project.entryId && node.data.story.kind !== 'start').map(node => node.id));
+            const problem = uiStoryPlaybackDeletionProblem(project, removing);
+            if (problem) { setError(problem); return false; }
             const protectedSelection = getNodes().some(node => node.selected && node.type === 'storyContainer');
             return protectedSelection ? { nodes: nodes.filter(node => node.type !== 'storyContainer'), edges: deletingEdges.filter(edge => !cards.has(edge.source) && !cards.has(edge.target)) } : true;
           }}
@@ -673,7 +680,7 @@ function FlowBlueprint({ project, sceneId, selectedNodeId, selectedLineId, diagn
           </> : <><h3>{crumbs.at(-1)?.name}</h3><p className="muted">{scope.kind === 'game' ? '用上方“添加模块”或空白处右键，直接选择页面、动画演出或视频。放到画布后，拖动出口连接模块。' : scope.kind === 'page' ? '选中页面事件卡片可修改按钮目标。双击目标页面继续进入，用上方路径返回。' : scope.kind === 'content' ? '双击章节进入。章节卡片保留跨章节的入口和出口。' : storyEditing ? '双击段落正文直接改词，拖动标题调整位置。点击连线编辑跳转与过渡。' : '框选剧情节点，右键打组。双击剧情组进入内部，用上方路径返回。'}</p>{scope.kind === 'game' && <p className="muted">点击开场模块到标题菜单的连线可设置过渡。双击“游戏内容”进入剧情，双击页面进入按钮流程。</p>}{scope.kind === 'scene' && <p className="muted">打组只整理编辑内容，游戏按原来的分支和连接运行。</p>}</>}
         </div></aside>}</div></FlowProperties>}
     </div>
-    {contextMenu && <><div className="story-context-dismiss" onPointerDown={() => setContextMenu(undefined)} /><div className="story-flow-context-menu" role="menu" style={{ left: contextMenu.x, top: contextMenu.y }}>
+    {contextMenu && <><div className="story-context-dismiss" onPointerDown={() => setContextMenu(undefined)} /><div ref={contextMenuRef} className="story-flow-context-menu" role="menu" aria-label="剧情流程菜单" style={{ left: contextMenu.x, top: contextMenu.y }}>
       {scope.kind === 'game' ? <><button role="menuitem" onClick={() => addFlowModule(contextMenu, undefined, undefined, screenToFlowPosition(contextMenu))}><Plus size={15} />添加模块…</button>
         {contextMenu.nodeId && flowSourcePhase(project, contextMenu.nodeId) && <button role="menuitem" onClick={() => addFlowModule(contextMenu, contextMenu.nodeId)}><Plus size={15} />在此出口插入…</button>}</>
         : (scope.kind === 'scene' || scope.kind === 'chapter') && <button role="menuitem" disabled={!groupable} onClick={groupSelection}><FolderPlus size={15} />打组为剧情组<span>Ctrl+G</span></button>}

@@ -36,7 +36,6 @@ test('a bound axis edits the default across every static frame while preserving 
   const object = createVisualObject('text');
   object.keyframes.push({ ...object.keyframes[0], y: .8, duration: 2 });
   const { project, graph, node, expose, read } = fixture(object);
-  expose('pose_y'); assert.equal(graph.exposedInputs.length, 0); assert.equal(read().object.variableFields, undefined);
   expose('pose_x'); graph.exposedInputs[0].defaultValue = .73;
   const original = read(); assert.deepEqual(original.action.keyframes.map(frame => frame.x), [.73, .73]);
   assert.equal(visualPose(original.action, 1).y, .65);
@@ -60,14 +59,14 @@ test('a bound axis edits the default across every static frame while preserving 
   assert.equal(read().object.variableFields, undefined); assert.deepEqual(read().object.keyframes.map(frame => frame.x), [.42, .42, .42]);
   toggleCompositionKeyframe(project, graph, node.id, object.instanceId, 1, 'x');
   assert.ok(read().object.curves?.x?.length);
-  expose('pose_x'); assert.equal(graph.exposedInputs.length, 0);
+  expose('pose_x'); assert.equal(graph.exposedInputs.length, 1);
+  assert.equal(read().object.variableModes?.pose_x, 'add');
 });
 
-test('nested variables bind only the selected object and reject all attempts to replace an existing curve', () => {
+test('nested variables bind only the selected object and preserve an existing curve', () => {
   const group = createVisualObject('group'), first = createVisualObject('text'), second = createVisualObject('text');
   first.curves = { rotation: [{ at: 0, value: 0, easing: 'linear' }] }; group.children = [first, second];
   const { project, graph, node, expose, read } = fixture(group);
-  const before = structuredClone(graph); expose('pose_rotation', first.instanceId); assert.deepEqual(graph, before);
   const id = expose('pose_x', first.instanceId);
   assert.ok(id); assert.equal(graph.exposedInputs.length, 0);
   const firstView = read(first.instanceId);
@@ -79,6 +78,9 @@ test('nested variables bind only the selected object and reject all attempts to 
   assert.equal(read(first.instanceId).action.keyframes[0].x, .2); assert.equal(read(first.instanceId).object.keyframes[0].x, .5);
   assert.equal(read(first.instanceId).object.keyframes[0].y, .6);
   assert.throws(() => toggleCompositionKeyframe(project, graph, node.id, first.instanceId, 0, 'x'), /解除关联/);
+  const rotation = expose('pose_rotation', first.instanceId);
+  assert.ok(rotation); assert.equal(read(first.instanceId).object.variableModes?.pose_rotation, 'add');
+  assert.equal(visualPose(read(first.instanceId).action, 0).rotation, 0);
 });
 
 test('wrong variable types do not corrupt resolved poses, opacity remains within its drawing range', () => {

@@ -1,0 +1,32 @@
+.character-animation-composition { min-width: 0; min-height: 0; display: grid; gap: 8px; grid-template-rows: minmax(220px, 1fr) auto; }
+.character-animation-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(210px, 280px); gap: 8px; min-height: 0; }
+.character-animation-monitor, .character-animation-inspector { min-width: 0; border: 1px solid var(--editor-border); border-radius: 5px; background: var(--editor-panel); }
+.character-animation-monitor { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.character-animation-monitor header, .character-animation-monitor footer { flex: none; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 5px 8px; background: var(--editor-toolbar); }
+.character-animation-monitor header { border-bottom: 1px solid var(--editor-border); }
+.character-animation-monitor header strong { margin-right: auto; font-size: 12px; }
+.character-animation-monitor label { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--editor-muted); }
+.character-animation-monitor select { min-width: 0; width: 112px; font-size: 11px; }
+.character-animation-monitor footer label { margin-left: auto; }
+.character-animation-monitor footer input { width: 65px; min-width: 0; padding: 4px; }
+.character-animation-stage-surround { container-type: size; flex: 1; min-height: 170px; display: grid; place-items: center; overflow: hidden; }
+.character-animation-stage { position: relative; overflow: hidden; background-color: var(--editor-background); background-image: linear-gradient(color-mix(in srgb, var(--editor-border) 30%, transparent) 1px, transparent 1px), linear-gradient(90deg, color-mix(in srgb, var(--editor-border) 30%, transparent) 1px, transparent 1px); background-size: 30px 30px; }
+.character-animation-stage .character-animation-actor-handle { position: absolute; min-width: 0; padding: 0; border: 1px solid transparent; border-radius: 0; background: transparent; transform-origin: 50% 100%; cursor: grab; touch-action: none; }
+.character-animation-stage .character-animation-actor-handle[data-selected=true] { border-color: var(--editor-accent); outline: 1px solid var(--editor-panel); }
+.character-animation-composition .character-animation-stage button.character-animation-actor-handle:is(:hover, :focus, :active) { background: transparent; box-shadow: none; }
+.character-animation-stage .character-animation-actor-handle:focus-visible { outline: 2px solid var(--editor-accent); }
+.character-animation-inspector { overflow: auto; padding: 8px; }
+.character-animation-inspector .line-sheet-parameters { display: grid; gap: 8px; }
+.character-animation-inspector .line-track-controls, .character-animation-inspector .line-cue-detail { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; }
+.character-animation-inspector .line-track-controls > strong, .character-animation-inspector .line-cue-detail > strong { flex-basis: 100%; font-size: 12px; }
+.character-animation-inspector .field { display: block; margin: 3px 0; }
+.character-animation-inspector .field > .field-control { display: grid; grid-template-columns: minmax(90px, 1.1fr) minmax(55px, 1fr); align-items: center; gap: 5px; }
+.character-animation-inspector .field-label { font-size: 11px; }
+.character-animation-inspector .field :is(input, select) { width: 100%; min-width: 0; box-sizing: border-box; }
+.character-animation-inspector .field-control { min-width: 0; }
+.character-animation-inspector :is(input, select, button) { max-width: 100%; min-width: 0; font-size: 11px; }
+.character-animation-inspector .line-sheet-visual-fields { display: grid; gap: 3px; }
+.character-animation-composition > .line-performance-sheet { margin: 0; padding: 4px; }
+.character-animation-composition .line-sheet-scroll { max-height: 230px; }
+.character-workspace-scroll[data-character-section=motion] .actor-motion-library > .character-animation-composition { flex: 1; min-height: 360px; }
+@media (max-width: 1100px) { .character-animation-top { grid-template-columns: minmax(0, 1fr) 210px; } }

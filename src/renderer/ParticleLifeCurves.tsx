@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Activity, Plus, Trash2 } from 'lucide-react';
 import type { VisualObject } from '../core/model';
+import { visualEasingLabels as easingLabels } from '../core/animation-easing';
 import { visualCurve } from '../core/visual-object';
 import { NumberField } from './Inspector';
 import { Field, IconButton } from './components';
@@ -11,8 +12,6 @@ const channels = { size: '粒子大小', opacity: '粒子不透明度', speed: '
 type Channel = keyof typeof channels;
 type Carrier = NonNullable<VisualObject['particles']>;
 type Frames = NonNullable<NonNullable<Carrier['lifeCurves']>[Channel]>;
-
-const easingLabels = { linear: '线性', ease: '缓入缓出', easein: '缓入', easeout: '缓出', outquad: '二次缓出' } as const;
 
 function curvePlot(frames: Frames) {
   const span = Math.max(1, ...frames.map(frame => Math.abs(frame.value)));

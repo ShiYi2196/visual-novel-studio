@@ -5,8 +5,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { createProject } from '../src/core/model';
+import { createUiEventGraph } from '../src/core/ui-logic';
+import { publishedProjectComparison } from '../src/desktop/project-comparison';
 import { retiredBundledTemplateIds, TemplateLibrary } from '../src/desktop/template-library';
-import { autosaveProject, saveProject } from '../src/desktop/project-store';
+import { autosaveProject, loadProject, saveProject } from '../src/desktop/project-store';
+import { resourceAssetStorageVersion } from '../src/desktop/resource-asset-store';
 
 async function fixture(t: TestContext) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'vns-templates-'));
@@ -23,14 +26,14 @@ test('templates can be created, saved, reopened and copied with separate identit
   original.project.variables.push({ id: 'score', name: '积分', type: 'number', initial: 42, persistent: false });
   original.project.name = '已改名的模板';
   await saveProject(original.path!, original.project);
-  assert.equal((await library.open(original.template!.id)).project.variables[0].initial, 42);
+  assert.equal((await library.open(original.template!.id)).project.variables.find(variable => variable.id === 'score')!.initial, 42);
   assert.equal((await library.list()).find(item => item.id === original.template!.id)?.name, '已改名的模板');
   const copied = await library.create('模板副本', original.template!.id);
   assert.notEqual(copied.project.id, original.project.id);
   assert.notEqual(copied.template!.id, original.template!.id);
-  assert.equal(copied.project.variables[0].initial, 42);
-  copied.project.variables[0].initial = 11; await saveProject(copied.path!, copied.project);
-  assert.equal((await library.open(original.template!.id)).project.variables[0].initial, 42);
+  assert.equal(copied.project.variables.find(variable => variable.id === 'score')!.initial, 42);
+  copied.project.variables.find(variable => variable.id === 'score')!.initial = 11; await saveProject(copied.path!, copied.project);
+  assert.equal((await library.open(original.template!.id)).project.variables.find(variable => variable.id === 'score')!.initial, 42);
   assert.deepEqual(library.identify(original.path), original.template);
 });
 
@@ -46,6 +49,35 @@ test('editing built-in template creates a local version and future projects use 
   assert.equal(library.identify(next.path), undefined);
   assert.equal(await fs.readFile(path.join(bundled, 'neutral', 'project.vns.json'), 'utf8'), before);
   assert.equal((await library.list())[0].customized, true);
+});
+
+test('template copies and independent works retain saved pages in their own readable resource files', async context => {
+  const { root, library } = await fixture(context), source = await library.create('来源模板');
+  const file = source.path!, id = source.template!.id, project = source.project;
+  project.ui.components.push({ id: 'caption', kind: 'text', page: 'say', text: '已保存正文', x: 0, y: 0, width: 1, height: .1 });
+  const graph = createUiEventGraph(project, 'ui:say', '更新正文');
+  const stored = await saveProject(file, project), index = JSON.parse(await fs.readFile(file, 'utf8'));
+  assert.equal(index.pageBlueprintStorageVersion, resourceAssetStorageVersion);
+  assert.ok(!JSON.stringify(index).includes('已保存正文'));
+  const entry = index.pageBlueprints.pages.find((page: { id: string }) => page.id === 'ui:say'); assert.ok(entry);
+  const savedBody = path.join(path.dirname(file), entry.file);
+  assert.match(await publishedProjectComparison(stored.project, file, { value: index }), /结构化内容相同/);
+  const copy = await library.create('模板副本', id), rawCopy = JSON.parse(await fs.readFile(copy.path!, 'utf8'));
+  assert.equal(rawCopy.pageBlueprintStorageVersion, resourceAssetStorageVersion);
+  assert.equal(rawCopy.pageBlueprints.contentVersion, stored.project.schemaVersion);
+  assert.deepEqual(copy.project.ui.components, stored.project.ui.components);
+  assert.deepEqual(copy.project.blueprints.find(item => item.id === graph.id), stored.project.blueprints.find(item => item.id === graph.id));
+  const copiedPage = rawCopy.pageBlueprints.pages.find((page: { id: string }) => page.id === 'ui:say');
+  assert.equal(path.basename(copiedPage.location), '对话.vnsui.json');
+  assert.equal(JSON.parse(await fs.readFile(path.join(path.dirname(copy.path!), copiedPage.location), 'utf8')).base.components.some((item: { text?: string }) => item.text === '已保存正文'), true);
+  const game = await library.createProjectFile('独立项目', id, path.join(root, 'projects', 'independent.vns.json'));
+  const gameIndex = JSON.parse(await fs.readFile(game.path!, 'utf8')); assert.equal(gameIndex.pageBlueprintStorageVersion, resourceAssetStorageVersion);
+  await fs.appendFile(savedBody, '\n');
+  assert.match(await publishedProjectComparison(stored.project, file, { value: index }), /磁盘文件无法作为工程比较[\s\S]*界面蓝图/);
+  assert.deepEqual((await loadProject(game.path!)).project.ui.components, stored.project.ui.components);
+  assert.deepEqual((await library.open(copy.template!.id)).project.blueprints, stored.project.blueprints);
+  assert.equal((await library.list()).find(item => item.id === id)?.available, false);
+  await assert.rejects(library.create('损坏不能克隆为空模板', id), /界面蓝图/);
 });
 
 test('copies materialize referenced assets and preserve independent files', async t => {
@@ -301,4 +333,27 @@ test('the current example catalog lists only aihong and a locally installed hung
   assert.equal(blank.project.assets.length, 0);
   assert.equal(blank.project.extensions, undefined);
   assert.equal(blank.project.nodes.filter(node => node.kind === 'passage').flatMap(node => node.lines).some(line => line.text), false);
+});
+
+test('并存的新模板供目录、编辑与新建共同使用，旧版和恢复稿分开保留', async context => {
+  const { root, library } = await fixture(context);
+  const id = 'builtin:hungry-lamb';
+  const originalFile = path.join(library.root, 'builtin-hungry-lamb', 'project.vns.json');
+  const revisionFile = path.join(library.root, 'builtin-hungry-lamb@current', 'project.vns.json');
+  await saveProject(originalFile, createProject('原模板'));
+  const originalBytes = await fs.readFile(originalFile);
+  await fs.mkdir(path.dirname(revisionFile));
+  assert.equal((await library.open(id)).path, originalFile);
+  await saveProject(revisionFile, createProject('新版模板'));
+  assert.equal(library.identify(revisionFile)?.id, id);
+  assert.deepEqual((await library.list()).filter(item => item.id === id).map(item => item.name), ['新版模板']);
+  const revision = await library.open(id);
+  assert.equal(revision.path, revisionFile);
+  revision.project.version = '2.0.0';
+  await saveProject(revisionFile, revision.project);
+  assert.equal((await library.createProject('独立作品', id, root)).project.version, '2.0.0');
+  await fs.unlink(revisionFile);
+  assert.equal((await library.list()).find(item => item.id === id)?.available, false);
+  assert.equal((await library.open(id)).project.id, revision.project.id);
+  assert.deepEqual(await fs.readFile(originalFile), originalBytes);
 });

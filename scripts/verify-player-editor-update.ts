@@ -5,7 +5,7 @@ import path from 'node:path';
 import { expect } from '@playwright/test';
 import { assetFiles, type Project } from '../src/core/model';
 import { assetSourcePath } from '../src/desktop/project-store';
-import { templateVoiceArtworkAssetIds } from '../src/core/template-repairs';
+import { templateVoiceArtworkAssetIds } from '../src/core/template-style-data';
 import { historyTemplateAssets } from '../src/core/template-history';
 import { exportSettings } from '../src/core/export-settings';
 import { launchDesktopFixture } from './lib/desktop-fixture';

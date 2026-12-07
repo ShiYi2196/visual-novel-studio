@@ -1,4 +1,5 @@
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
+import { SharedColorInput } from './SharedColorPicker';
 import type { UiPageParameter } from '../core/model';
 import { gamePresetAssetKinds, gamePresetFieldWidgets, gamePresetTableColumnTypes, type GamePresetCanvas, type GamePresetCanvasHotspot, type GamePresetLayout, type GamePresetLayoutField, type GamePresetTableColumn } from '../core/game-preset-layout';
 import { gamePresetScalarDefault, gamePresetWidgetCompatible } from '../core/game-presets';
@@ -41,11 +42,11 @@ function CanvasDesigner({ canvas, ports, onChange }: { canvas?: GamePresetCanvas
   const makeHotspot = (): GamePresetCanvasHotspot => {
     let index = (canvas?.hotspots.length ?? 0) + 1;
     while (canvas?.hotspots.some(hotspot => hotspot.id === `hotspot_${index}`)) index++;
-    return { id: `hotspot_${index}`, label: `调查点 ${index}`, xInputId: numbers[0]?.id ?? '', yInputId: numbers[1]?.id ?? numbers[0]?.id ?? '', ...(canvas?.mode === 'rect' ? { widthInputId: numbers[2]?.id ?? numbers[0]?.id ?? '', heightInputId: numbers[3]?.id ?? numbers[1]?.id ?? '' } : {}) };
+    return { id: `hotspot_${index}`, label: `互动点 ${index}`, xInputId: numbers[0]?.id ?? '', yInputId: numbers[1]?.id ?? numbers[0]?.id ?? '', ...(canvas?.mode === 'rect' ? { widthInputId: numbers[2]?.id ?? numbers[0]?.id ?? '', heightInputId: numbers[3]?.id ?? numbers[1]?.id ?? '' } : {}) };
   };
   const update = (patch: Partial<GamePresetCanvas>) => { if (canvas) onChange({ ...canvas, ...patch }); };
   const updateHotspot = (index: number, patch: Partial<GamePresetCanvasHotspot>) => { if (canvas) update({ hotspots: canvas.hotspots.map((hotspot, position) => position === index ? { ...hotspot, ...patch } : hotspot) }); };
-  return <div className="game-preset-canvas-designer"><label><input type="checkbox" checked={!!canvas} disabled={!canvas && numbers.length < 2} onChange={event => onChange(event.target.checked ? { title: '现场底图与调查点', mode: 'point', hotspots: [makeHotspot()] } : undefined)} />可视化底图标点画布</label>
+  return <div className="game-preset-canvas-designer"><label><input type="checkbox" checked={!!canvas} disabled={!canvas && numbers.length < 2} onChange={event => onChange(event.target.checked ? { title: '场景底图与互动点', mode: 'point', hotspots: [makeHotspot()] } : undefined)} />可视化底图标点画布</label>
     {!canvas && numbers.length < 2 && <small>先为页面声明至少两个数值输入，用于横纵坐标。</small>}
     {canvas && <>
       <label>画布标题<input maxLength={120} value={canvas.title ?? ''} onChange={event => update({ title: event.target.value || undefined })} /></label>
@@ -61,7 +62,7 @@ function CanvasDesigner({ canvas, ports, onChange }: { canvas?: GamePresetCanvas
         <PortSelect label="横坐标输入" ports={numbers} value={hotspot.xInputId} onChange={value => updateHotspot(index, { xInputId: value })} />
         <PortSelect label="纵坐标输入" ports={numbers} value={hotspot.yInputId} onChange={value => updateHotspot(index, { yInputId: value })} />
         {canvas.mode === 'rect' && <><PortSelect label="宽度输入" ports={numbers} value={hotspot.widthInputId} onChange={value => updateHotspot(index, { widthInputId: value })} /><PortSelect label="高度输入" ports={numbers} value={hotspot.heightInputId} onChange={value => updateHotspot(index, { heightInputId: value })} /></>}
-        <label>标点颜色<input type="color" value={hotspot.color ?? '#64d6bd'} onChange={event => updateHotspot(index, { color: event.target.value })} /></label>
+        <label>标点颜色<SharedColorInput label="标点颜色" hexLabel="标点颜色" value={hotspot.color ?? '#64d6bd'} allowAlpha={false} revision={`${index}/${hotspot.id}`} onChange={color => updateHotspot(index, { color })} /></label>
         <button type="button" disabled={canvas.hotspots.length < 2} onClick={() => update({ hotspots: canvas.hotspots.filter((_, position) => position !== index) })}>删除标点</button>
       </details>)}
       <button type="button" disabled={canvas.hotspots.length >= 32} onClick={() => update({ hotspots: [...canvas.hotspots, makeHotspot()] })}>添加标点</button>

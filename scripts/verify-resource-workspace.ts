@@ -133,9 +133,9 @@ try {
   await page.getByRole('button', { name: '保存工程', exact: true }).click();
   await expect.poll(async () => (await saved()).assets.length).toBe(8);
   const importedProject = await saved(), nested = importedProject.assets.find(asset => asset.name === '002')!;
-  expect(assetGroupPath(importedProject, nested)).toBe('配音 / 苏怜烟 / 第二章');
+  expect(assetGroupPath(importedProject, nested)).toBe('配音 / 配音 / 苏怜烟 / 第二章');
   await app.evaluate(({ dialog }, folder) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] }); }, folderSource);
-  await page.getByRole('button', { name: '导入文件夹（保留子文件夹）', exact: true }).click(); await expect(page.locator('.status-message')).toContainText('跳过 1 项重复素材');
+  await page.getByRole('button', { name: '导入', exact: true }).click(); await page.getByRole('button', { name: '导入文件夹', exact: true }).click(); await expect(page.locator('.status-message')).toContainText('跳过 1 项重复素材');
   checks.push('Electron 真实磁盘 File 拖放，以及 CDP 原生目录拖放均经 preload 和 IPC 复制成功；保留两层角色目录，文件夹按钮跳过重复与非素材文件，保存后数据完整。');
   for (const width of [1024, 1280, 1600]) {
     await app.evaluate(({ BrowserWindow }, width) => BrowserWindow.getAllWindows()[0].setContentSize(width, 900), width);

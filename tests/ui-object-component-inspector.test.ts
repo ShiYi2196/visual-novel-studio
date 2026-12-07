@@ -10,13 +10,12 @@ import { uiClickComponentHasOwnAppearance } from '../src/core/ui-click-component
 import { uiInspectorSearchLabels } from '../src/core/ui-inspector-search';
 import { uiButtonAccessibleName } from '../src/core/ui-names';
 import { addUiObjectComponent, insertUiObject } from '../src/core/ui-objects';
-import { migrateLegacyUiProject } from '../src/core/ui-project-migration';
 
-type Inspector = typeof import('../src/renderer/UiInspector') & typeof import('../src/renderer/UiObjectComponents');
+type Inspector = typeof import('../src/renderer/UiInspector');
 let renderer: Promise<Inspector> | undefined;
 function loadInspector() {
   return renderer ??= build({
-    stdin: { contents: "export { ThemeInspector } from './UiInspector'; export { UiObjectConversion } from './UiObjectComponents';", resolveDir: fileURLToPath(new URL('../src/renderer/', import.meta.url)) },
+    stdin: { contents: "export { ThemeInspector } from './UiInspector';", resolveDir: fileURLToPath(new URL('../src/renderer/', import.meta.url)) },
     bundle: true, write: false, platform: 'node', format: 'cjs', external: ['react', 'react/*', 'react-dom', 'react-dom/*'], loader: { '.css': 'empty' }, logLevel: 'silent',
   }).then(result => {
     const module = { exports: {} as Inspector };
@@ -69,17 +68,18 @@ test('only a transparent attached click receiver omits the composite-button visu
   for (const overrides of appearanceOverrides) assert.equal(uiClickComponentHasOwnAppearance({ ...click, ...overrides }), true, JSON.stringify(overrides));
 });
 
-test('migrated buttons with an explicitly disabled border do not retain a false legacy appearance notice', async () => {
-  const original = createProject('旧模板');
-  original.ui.components = [{ id: 'start_button', name: '开始入口', kind: 'button', page: 'main', text: '开始', action: 'start', x: .1, y: .2, width: .3, height: .1 }];
-  const { project } = migrateLegacyUiProject(original, { scope: 'all', includePageMedia: true, skipUnsupported: false });
-  const click = project.ui.components.find(component => component.id === 'start_button')!;
+test('current click receivers with an explicitly disabled border show no composite appearance controls', async () => {
+  const { project, click } = fixture();
+  click.action = 'start';
+  click.style = { ...click.style, borderWidth: 0 };
   assert.equal(click.style?.borderWidth, 0);
   assert.equal(uiClickComponentHasOwnAppearance(click), false);
   assert.deepEqual(uiInspectorSearchLabels(project, click, 'appearance'), []);
   const card = memberCard(await inspect(project, click), click);
   assert.doesNotMatch(card, /旧式按钮的内置外观|按钮底图与边框/);
-  assert.match(card, /由标题控制器驱动/);
+  assert.doesNotMatch(card, /由标题控制器驱动/);
+  assert.match(card, /开始新游戏/);
+  assert.doesNotMatch(card, /aria-label="查看开始新游戏的来源"/);
 });
 
 test('an object and its click receiver share the inline inspector without adding a second picture or caption editor to the receiver', async () => {
@@ -103,17 +103,22 @@ test('an object and its click receiver share the inline inspector without adding
   for (const label of ['添加循环视频组件', '添加骨骼动画组件']) assert.match(buttonTag(object, label), /\sdisabled(?:=|\s|>)/);
   const input = memberCard(focused, click);
   assert.match(input, /data-ui-member-focused="true"/);
-  const action = input.match(/<select[^>]*aria-label="点击动作"[^>]*>/)?.[0];
-  assert.ok(action);
+  const action = buttonTag(input, '选择点击时动作');
+  assert.match(input, /data-action-kind="noop"/);
+  assert.doesNotMatch(input, /<select[^>]*aria-label="点击动作"/);
   assert.doesNotMatch(action, /\sdisabled(?:=|\s|>)/);
   assert.doesNotMatch(input, /data-ui-inspector-group="(?:content|appearance|member-[^"]*-legacy-appearance)"|aria-label="(?:文字|图片(?:素材|来源))"|按钮底图与边框/);
   assert.deepEqual(project, before);
 });
 
-test('object image defaults can be empty and old asset parameters stay visible without turning the image into a data-source chooser', async () => {
+test('object images default to picture mode with an empty asset and retain the old asset parameter entry', async () => {
   const { project, image } = fixture();
   const original = structuredClone(project), receiver = memberCard(await inspect(project, image), image);
-  assert.match(receiver, /无默认图片/); assert.match(receiver, /背景颜色、边框和圆角/);
+  assert.match(receiver, /无默认图片/);
+  assert.match(receiver, /role="group" aria-label="图像类型"/);
+  assert.match(receiver, /<button[^>]*aria-pressed="true"[^>]*>图片<\/button>/);
+  assert.match(receiver, /<button[^>]*aria-pressed="false"[^>]*>自定义色块<\/button>/);
+  assert.doesNotMatch(receiver, /data-ui-design-field="background"|data-ui-inspector-group="legacy-image-fill"/);
   assert.match(receiver, /aria-label="外观预览状态"/);
   assert.doesNotMatch(receiver, /aria-label="图片来源"|解除旧素材关联/);
   const searchLabels = uiInspectorSearchLabels(project, image, 'content');
@@ -124,6 +129,26 @@ test('object image defaults can be empty and old asset parameters stay visible w
   const previous = structuredClone(project), existing = memberCard(await inspect(project, image), image);
   assert.match(existing, /旧素材参数/); assert.match(existing, /已失效/); assert.match(existing, /解除旧素材关联/);
   assert.doesNotMatch(existing, /aria-label="图片来源"/); assert.deepEqual(project, previous);
+});
+
+test('color mode exposes only the fill inputs and a legacy combined image retains its compatibility entry', async () => {
+  const { project, image } = fixture();
+  project.assets.push({ id: 'legacy_picture', name: '旧图片', kind: 'image', path: 'assets/legacy-picture.png' });
+  image.assetId = 'legacy_picture';
+  image.style = { background: '#356976' };
+  image.imageMode = 'color';
+  const color = memberCard(await inspect(project, image), image);
+  assert.match(color, /<button[^>]*aria-pressed="true"[^>]*>自定义色块<\/button>/);
+  assert.match(color, /data-ui-design-field="background"/);
+  assert.match(color, /<input[^>]*aria-label="色块颜色颜色值"[^>]*value="#356976"/);
+  assert.doesNotMatch(color, /aria-label="图片素材"|data-ui-inspector-group="image-interaction-icons"/);
+  delete image.imageMode;
+  const original = structuredClone(project), legacy = memberCard(await inspect(project, image), image);
+  assert.match(legacy, /<button[^>]*aria-pressed="true"[^>]*>图片<\/button>/);
+  assert.match(legacy, /data-ui-inspector-group="legacy-image-fill"/);
+  assert.match(legacy, /旧版图片底色/);
+  assert.doesNotMatch(legacy, /data-ui-design-field="background"/);
+  assert.deepEqual(project, original);
 });
 
 test('identically named attachments are distinguishable in card headers and remove menus, including on locked objects', async () => {
@@ -148,24 +173,4 @@ test('identically named attachments are distinguishable in card headers and remo
     assert.match(buttonTag(lockedCard, `移除${name}组件`), /\sdisabled(?:=|\s|>)/);
   }
   assert.deepEqual(project, locked);
-});
-
-test('legacy flat objects and protected templates are explicitly identified and rendered without conversion', async () => {
-  const project = createProject();
-  const flat: UiComponent = { id: 'legacy_menu', page: 'main', kind: 'button', name: '旧入口', x: .1, y: .2, width: .3, height: .1, text: '返回' };
-  project.ui.components.push(flat);
-  const before = structuredClone(project), plain = await inspect(project, flat);
-  const { UiObjectConversion } = await loadInspector();
-  const conversions = () => renderToStaticMarkup(createElement(UiObjectConversion, { project, component: flat, pageId: 'ui:main', commit: refuseEdits, disabled: false }));
-  assert.match(plain, /旧版控件：布局与功能/); assert.match(plain, /查看转换方式/); assert.match(plain, /data-ui-inspector-group="content"/);
-  assert.match(plain, /<input[^>]*aria-label="文字"[^>]*value="返回"/);
-  assert.doesNotMatch(plain, /data-ui-object-root=|data-ui-object-components=|<fieldset[^>]*class="ui-inspector-fields"[^>]* disabled/);
-  assert.match(conversions(), /仅包装为对象（保留原控件）/); assert.match(conversions(), />拆分为独立组件<\/button>/); assert.deepEqual(project, before);
-  flat.template = { kind: 'imageButton' };
-  const withTemplate = structuredClone(project), legacy = await inspect(project, flat);
-  assert.match(legacy, /旧版组合结构/); assert.match(legacy, /保持原模板/);
-  assert.match(legacy, /data-ui-inspector-group="template-instance"/);
-  assert.match(legacy, /<input[^>]*aria-label="按钮文字"[^>]*value="返回"/);
-  assert.doesNotMatch(legacy, /data-ui-object-root=|data-ui-object-components=|<fieldset[^>]*class="ui-inspector-fields"[^>]* disabled/);
-  assert.doesNotMatch(conversions(), /<button/); assert.deepEqual(project, withTemplate);
 });

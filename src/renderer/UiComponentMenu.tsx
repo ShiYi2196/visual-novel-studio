@@ -4,6 +4,8 @@ import type { BlueprintGraph, Project } from '../core/model';
 import { filterUiComponentMenuOptions, uiComponentDefinitionOptions, type UiComponentMenuOption } from './ui-component-menu-options';
 import './ui-object-components.css';
 import './ui-component-menu.css';
+import { OfficialBaseLink } from './OfficialBaseContext';
+import { ChoiceGroupHeading, ChoiceGroupTools, navigateChoiceMenu, useChoiceGroups } from './ChoiceGroups';
 
 type MenuResult = void | string | false;
 type Implementation = 'blueprint' | 'script';
@@ -46,6 +48,7 @@ export function UiComponentMenu({ project, builtins = noBuiltins, options = noDe
   const id = useId(), menu = useRef<HTMLDivElement>(null), search = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false), [query, setQuery] = useState(''), [notice, setNotice] = useState('');
   const [pickerId, setPickerId] = useState(''), [choice, setChoice] = useState('');
+  const categories = useChoiceGroups(query);
   const definitions = useMemo(() => uiComponentDefinitionOptions(project.extensions, options), [project.extensions, options]);
   const items: (UiBuiltinMenuItem & Pick<UiComponentMenuOption, 'group'>)[] = [
     ...builtins.map(item => ({ ...item, group: 'builtin' as const })),
@@ -77,13 +80,7 @@ export function UiComponentMenu({ project, builtins = noBuiltins, options = noDe
     <div ref={menu} id={id} popover="auto" className="ui-object-component-menu ui-categorized-add-menu ui-component-add-menu" role="group" aria-label={menuLabel} onToggle={event => {
       const next = event.currentTarget.matches(':popover-open'); setOpen(next); onOpenChange?.(next);
       if (next) search.current?.focus({ preventScroll: true });
-    }} onKeyDown={event => {
-      if (event.nativeEvent.isComposing || event.target instanceof HTMLSelectElement || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
-      const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('input:not(:disabled), select:not(:disabled), button:not(:disabled)'));
-      const index = controls.indexOf(document.activeElement as HTMLElement);
-      if (index < 0) return;
-      event.preventDefault(); event.stopPropagation(); controls[(index + (event.key === 'ArrowDown' ? 1 : controls.length - 1)) % controls.length]?.focus();
-    }}>
+    }} onKeyDown={navigateChoiceMenu}>
       {selected?.picker ? <>
         <button type="button" onClick={() => { setPickerId(''); setNotice(''); requestAnimationFrame(() => search.current?.focus()); }}><ArrowLeft size={14} aria-hidden="true" />返回组件列表</button>
         <div className="ui-object-input-source" role="group" aria-label={selected.picker.label}>
@@ -93,16 +90,17 @@ export function UiComponentMenu({ project, builtins = noBuiltins, options = noDe
           <button type="button" className="small-button" disabled={disabled || !!selected.problem || !selected.picker.choices.some(item => item.id === choice)} onClick={() => run(selected, choice)}>{selected.picker.submitLabel}</button>
         </div>
       </> : <>
-        <label className="ui-object-component-search"><Search size={14} aria-hidden="true" /><input ref={search} type="search" aria-label={searchLabel} placeholder="搜索名称或说明…" value={query} onChange={event => { setQuery(event.currentTarget.value); setNotice(''); }} /></label>
+        <div className="ui-object-component-search"><Search size={14} aria-hidden="true" /><input ref={search} type="search" aria-label={searchLabel} placeholder="搜索名称或说明…" value={query} onChange={event => { setQuery(event.currentTarget.value); setNotice(''); }} /><ChoiceGroupTools onChange={expanded => categories.setExpanded(groups.map(group => group.id), expanded)} /></div>
         {groups.map(group => <section key={group.id} className="ui-add-category" aria-label={group.name} data-ui-add-group={group.id}>
-          <h4 className="ui-add-category-title">{group.name}</h4>
-          {!group.options.length && <p className="ui-menu-empty">{group.id === 'extension' ? '没有可挂载的扩展组件' : group.id === 'local' ? '没有可挂载的作品组件' : '此处没有可添加的内置组件'}</p>}
-          {group.options.map(item => { const Icon = item.icon ?? Plus; return <button key={item.id} type="button" aria-label={item.ariaLabel ?? item.name} disabled={disabled || !!item.problem} title={item.problem ?? item.description} data-ui-add-option={item.id} onClick={() => {
+          <ChoiceGroupHeading name={group.name} count={group.options.length} expanded={categories.expanded(group.id)} onChange={expanded => categories.setExpanded([group.id], expanded)} />
+          {categories.expanded(group.id) && !group.options.length && <p className="ui-menu-empty">{group.id === 'extension' ? '没有可挂载的扩展组件' : group.id === 'local' ? '没有可挂载的作品组件' : '此处没有可添加的内置组件'}</p>}
+          {categories.expanded(group.id) && group.options.map(item => { const Icon = item.icon ?? Plus; return <button key={item.id} type="button" aria-label={item.ariaLabel ?? item.name} disabled={disabled || !!item.problem} title={item.problem ?? item.description} data-choice-group-item data-ui-add-option={item.id} data-ui-system-presenter={item.id === 'systemPresenter' ? 'true' : undefined} onClick={() => {
             if (!item.picker) { run(item); return; }
             setNotice(''); setChoice(item.picker.initial ?? ''); setPickerId(item.id);
           }}><Icon size={14} aria-hidden="true" /><span>{item.name}{item.detail && <small className="ui-menu-origin">{item.detail}</small>}<small>{item.description}</small>{item.problem && <small className="ui-menu-problem">{item.problem}</small>}</span></button>; })}
         </section>)}
         {!groups.length && <p className="ui-menu-empty" role="status">没有匹配的组件。</p>}
+        <OfficialBaseLink label="查看与复制内置组件…" onOpen={() => menu.current?.hidePopover()} />
       </>}
       {notice && <p className="ui-inspector-notice" role="alert">{notice}</p>}
     </div>

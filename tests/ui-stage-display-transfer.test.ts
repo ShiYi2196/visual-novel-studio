@@ -47,7 +47,7 @@ test('clipboard copies a complete stage object, rewires the exact attachment and
   const { project, root, display } = fixture();
   const captured = captureUiSelection(project, main, [root.id]);
   const before = structuredClone(project);
-  assert.throws(() => pasteUiSelection(project, captured, main), /只支持一个演出显示联动/);
+  assert.throws(() => pasteUiSelection(project, captured, main), /只支持一个演出显示/);
   assert.deepEqual(project, before);
   const [copiedRoot] = pasteUiSelection(project, captured, target);
   const copy = wiredDisplay(project, target, copiedRoot);
@@ -98,8 +98,8 @@ test('placing in a base scheme cannot break an existing stage wire in a derived 
   project.ui.components = [];
   project.ui.instances = [{ id: 'derived', name: '派生方案', components: [root, mount, display] }];
   const before = structuredClone(project);
-  assert.throws(() => pasteUiSelection(project, captured, main), /派生方案.*只支持一个演出显示联动/);
-  assert.throws(() => instantiateUiPrefab(project, prefab.id, main, {}), /派生方案.*只支持一个演出显示联动/);
+  assert.throws(() => pasteUiSelection(project, captured, main), /派生方案.*只支持一个演出显示/);
+  assert.throws(() => instantiateUiPrefab(project, prefab.id, main, {}), /派生方案.*只支持一个演出显示/);
   assert.deepEqual(project, before);
 });
 
@@ -114,7 +114,7 @@ test('whole prefab materialization, managed copy and source changes preserve ind
   const firstDisplayId = firstRecord.ids[templateDisplay.id];
   assert.equal(wiredDisplay(project, target, firstRoot).id, firstDisplayId);
   const before = structuredClone(project);
-  assert.throws(() => instantiateUiPrefab(project, prefab.id, target, {}), /只支持一个演出显示联动/);
+  assert.throws(() => instantiateUiPrefab(project, prefab.id, target, {}), /只支持一个演出显示/);
   assert.deepEqual(project, before);
   const [copyRoot] = pasteUiSelection(project, captureUiSelection(project, target, [firstRoot]), second);
   const copyRecord = project.ui.prefabInstances!.find(item => item.rootId === copyRoot)!;

@@ -38,9 +38,10 @@ export function performanceNode(project: Project, action: StageAction): Blueprin
     node.pins = callablePins(projectGraphs(project).find(graph => graph.id === action.blueprintId));
   } else if (node.type === 'savedAction') node.properties.action = JSON.stringify(action);
   else for (const [key, value] of Object.entries(action)) if (key !== 'kind' && value !== undefined) node.properties[key] = value as VariableValue;
-  if (action.kind === 'show') { if (action.afterOffsets) node.properties.afterOffsets = JSON.stringify(action.afterOffsets); if (action.moveOffsets) node.properties.moveOffsets = JSON.stringify(action.moveOffsets); node.properties.presetId = action.presetId ?? ''; node.properties.lifetime = action.lifetime ?? ''; }
+  if (action.kind === 'show') { if (action.afterOffsets) node.properties.afterOffsets = JSON.stringify(action.afterOffsets); if (action.moveOffsets) node.properties.moveOffsets = JSON.stringify(action.moveOffsets); node.properties.presetId = action.presetId ?? ''; if (action.framingId) node.properties.framingId = action.framingId; node.properties.lifetime = action.lifetime ?? ''; }
   if ('transition' in action && action.duration === undefined) node.properties.duration = action.transition === 'fade' ? 1 : .5;
   if (action.kind === 'audioClip') syncAudioClipPins(node, action);
+  if (action.kind === 'playActorMotion') node.name = '播放角色动画';
   if ((action.kind === 'show' || action.kind === 'blueprint') && action.actorTransitions) node.properties.actorTransitions = JSON.stringify(action.actorTransitions);
   if ((action.kind === 'show' || action.kind === 'hide') && action.actorMotion !== undefined) node.properties.actorMotion = JSON.stringify(action.actorMotion);
   if (action.kind === 'show' && action.actorExitMotion !== undefined) node.properties.actorExitMotion = JSON.stringify(action.actorExitMotion);

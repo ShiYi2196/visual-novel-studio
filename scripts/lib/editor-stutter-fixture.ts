@@ -14,10 +14,11 @@ import { createUiComponent } from '../../src/core/ui-component-catalog';
 import { createVisualObject } from '../../src/core/visual-object';
 import { assetSourcePath, parseProject, saveProject } from '../../src/desktop/project-store';
 import { largeProjectFixture, largeProjectIds, largeProjectSize, largeProjectVoicePath, largeProjectVoiceWav } from '../../tests/fixtures/large-project';
+import { readSavedProjectSource } from './saved-project-data';
 
 export type StutterSuite = 'similar' | 'stress' | 'source';
 export const digest = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
-export const readStutterProject = async (file: string) => projectSchema.parse(JSON.parse(await fs.readFile(file, 'utf8')));
+export const readStutterProject = async (file: string) => projectSchema.parse((await readSavedProjectSource(file)).value);
 export const denseId = 'stutter_timeline_0';
 export const lookupPassage = (project: Project, id: string) => {
   const node = project.nodes.find(node => node.id === id);
@@ -89,8 +90,8 @@ export async function createStutterFixture(file: string, suite: StutterSuite, so
   let project: Project, originalHash: string | undefined;
   if (suite === 'source') {
     assert.ok(source && path.isAbsolute(source) && path.basename(source).toLowerCase() === 'project.vns.json');
-    const bytes = await fs.readFile(source); originalHash = digest(bytes);
-    project = parseProject(JSON.parse(bytes.toString('utf8'))).project;
+    const published = await readSavedProjectSource(source); originalHash = digest(published.bytes);
+    project = parseProject(published.value).project;
     for (const asset of project.assets) {
       const files = Object.fromEntries(assetFiles(asset).map(relative => [relative, assetSourcePath(path.dirname(source), asset, relative)]));
       assert.ok(Object.values(files).every(value => path.isAbsolute(value)));

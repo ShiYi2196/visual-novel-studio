@@ -8,6 +8,7 @@ import { createUiPageParameter } from '../../src/core/ui-page-interface';
 import { createUiControllerPrefab, createUiPrefab, instantiateUiPrefab } from '../../src/core/ui-prefab';
 import { setUiPrefabExposedField } from '../../src/core/ui-prefab-update';
 import type { ReviewDesktopContext } from './review-desktop-context';
+import { saveWorkbenchProject } from './ui-design-controls';
 import { openDisclosureAncestors } from './ui-disclosures';
 
 const pageId = 'review_prefab_page', visualName = '复核模板 · 购买按钮', logicName = '复核模板 · 退出接线';
@@ -74,11 +75,7 @@ export async function checkReviewPrefab({ project, page, capture, check, project
     await open(group);
   }
   async function save() {
-    for (const name of ['保存界面', '保存工程']) {
-      const action = page.getByRole('button', { name, exact: true });
-      if (await action.count() && await action.isVisible() && await action.isEnabled()) await action.click();
-    }
-    await expect(page.locator('.dirty-dot')).toHaveCount(0);
+    await saveWorkbenchProject(page);
     return JSON.parse(await fs.readFile(projectFile, 'utf8')) as Project;
   }
   const summary = { pageId, inputId, rootId: instance.rootId, memberId, logicRoot, merged: false, locked: false, restored: false, wireTarget: '' };

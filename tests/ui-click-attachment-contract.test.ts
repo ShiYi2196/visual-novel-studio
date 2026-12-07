@@ -43,7 +43,7 @@ test('脚本动作模块不能用旧挂载或普通组件入口注册成常驻�
   const project = createProject('动作与组件分开'), host = button();
   project.ui.components.push(host);
   const ordinary = createBlueprintGraph('function', '普通组件');
-  ordinary.componentDefinition = { version: 1 };
+  ordinary.componentDefinition = { version: 2 };
   project.blueprints.push(ordinary);
   const moduleId = createUiActionModule(project, 'script');
   const graph = project.blueprints.find(item => item.id === moduleId)!;

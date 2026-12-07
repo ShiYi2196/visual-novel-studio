@@ -1,4 +1,6 @@
 import { blueprintStateVariable } from './blueprint-state';
+import { gameDataEntry } from './game-data';
+import { isGlobalGameDataKey } from './game-data-keys';
 import { uiPage } from './ui-pages';
 import { blueprintGraphSchema, declaredUiComponents, type BlueprintGraph, type BlueprintNode, type BlueprintPin, type Project } from './model';
 import { blueprintTypesCompatible, blueprintTypeNames, blueprintScreens, synchronizeBlueprintSignatures } from './blueprint';
@@ -61,6 +63,7 @@ function actualType(project: Project, graph: BlueprintGraph, node: BlueprintNode
   if (pin.dataType === 'exec') return pin.dataType;
   if (node.type === 'literal' && pin.dataType === 'any' && node.properties.value !== undefined) return isUiTransform(node.properties.value) ? 'uiTransform' : typeof node.properties.value as 'string' | 'number' | 'boolean';
   if (node.type === 'getVariable') return blueprintStateVariable(project, graph, node)?.type ?? pin.dataType;
+  if (node.type === 'getGameData' && isGlobalGameDataKey(node.properties.field)) return gameDataEntry(node.properties.field).type;
   if (node.type === 'getInput') return graph.exposedInputs.find(item => item.id === node.properties.inputId)?.dataType ?? pin.dataType;
   return pin.dataType;
 }

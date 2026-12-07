@@ -1,8 +1,9 @@
-import { addGameDataParameter, gameDataEntry, gameListData, gameListEntry } from './game-data';
+import { gameDataStack, gameDataEntry, gameListData, gameListEntry } from './game-data';
 import type { GameDataKey, GameListKey, Project, UiComponent } from './model';
 import { templatePage } from './ui-component-templates';
 import { insertUiAuthoringObject } from './ui-object-recipes';
 import { uiRepeatProblem, uiRepeatSiblings } from './ui-repeat';
+import { pageAndBindingFormat, requireProjectFormat } from './project-format';
 
 type ActionFields = { title: GameDataKey; enabled?: GameDataKey };
 type StatusFields = { source: GameDataKey } | { text: string; name: string; visible: GameDataKey };
@@ -26,7 +27,7 @@ export function addUiRepeatContent(project: Project, rowId: string): string[] {
   const list = gameListEntry(row.repeat.source), recipe = rowRecipes[list.key];
   const componentIds: string[] = [];
   const componentStart = page.local.length, variableStart = project.variables.length, originalFormat = project.schemaVersion;
-  const follow = (key: GameDataKey) => ({ mode: 'follow' as const, parameterId: addGameDataParameter(project, key) });
+  const follow = (key: GameDataKey) => ({ mode: 'follow' as const, stack: gameDataStack(key) });
   const add = (kind: 'button' | 'image' | 'text', options: Partial<UiComponent>) => {
     const start = page.local.length;
     const object = insertUiAuthoringObject(project, pageId, kind, { parentId: rowId, childLayer: 'foreground', ...options });
@@ -56,6 +57,7 @@ export function addUiRepeatContent(project: Project, rowId: string): string[] {
         add('text', { ...content, x: .35, y: .58, width: .62, height: .38 });
       }
     }
+    requireProjectFormat(project, pageAndBindingFormat(project));
     return componentIds;
   } catch (error) {
     page.local.splice(componentStart);

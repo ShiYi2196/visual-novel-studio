@@ -10,7 +10,14 @@ import { actionName } from './ui-names';
 import { uiRepeatSource } from './ui-repeat';
 import { gameListEntry } from './game-data';
 import { uiComponentEvents } from './ui-component-registry';
-import { uiClickHandlers, findUiControlEvent, uiEventAuthoringGraph, ownsUiEventGraph, ensureUiClickEvent, ensureUiButtonEvent, ensureUiValueChangedEvent, ensureUiTextCommittedEvent, ensureUiImageEvent, ensureUiVideoEvent, ensureUiSpineEvent } from './ui-logic';
+import { uiClickHandlers, findUiControlEvent, uiEventAuthoringGraph, ownsUiEventGraph, ensureUiClickEvent, ensureUiButtonEvent, ensureUiValueChangedEvent, ensureUiTextCommittedEvent, ensureUiImageEvent, ensureUiVideoEvent, ensureUiSpineEvent, type UiClickHandler } from './ui-logic';
+
+export function uiClickHandlerHasContent(project: Project, handler: Pick<UiClickHandler, 'source' | 'graphId' | 'nodeId'>): boolean {
+  if (handler.source !== 'event' || !handler.nodeId) return true;
+  const graph = projectGraphs(project).find(graph => graph.id === handler.graphId);
+  const node = graph?.nodes.find(node => node.id === handler.nodeId);
+  return !graph || node?.type !== 'eventClick' || graph.links.some(link => link.fromNodeId === node.id);
+}
 
 export function uiInspectorPageId(project: Project, component: UiComponent, pageId?: string): string | undefined {
   return pageId ?? (component.page === 'custom' ? project.ui.customPages.find(page => page.components.some(item => item.id === component.id))?.id : 'ui:' + component.page);
@@ -79,7 +86,7 @@ export function uiInspectorInteractionSummary(project: Project, component: UiCom
     return [component.visibleWhen ? '按条件显示' : '始终显示', component.readOnly && '只读', events.length ? events.length + ' 项事件' : undefined].filter(Boolean).join(' · ');
   }
   const handlers = owner ? uiClickHandlers(project, owner, component.id) : [];
-  const events = handlers.filter(handler => handler.source !== 'action');
+  const events = handlers.filter(handler => handler.source !== 'action' && uiClickHandlerHasContent(project, handler));
   const missing = handlers.some(handler => !projectGraphs(project).some(graph => graph.id === handler.graphId));
   const action = component.action === 'blueprint' ? component.blueprintId ? '执行蓝图' : '蓝图未选择' : component.action ? actionName(component.action) : undefined;
   const steps = [events.length ? events.length === 1 ? '执行事件' : events.length + ' 项事件' : undefined, action].filter(Boolean);

@@ -32,5 +32,5 @@ for (const file of targets) {
   try { await fs.writeFile(backup, original, { flag: 'wx' }); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
   try { await fs.copyFile(`${file}.autosave`, `${file}.autosave.before-chapter-mask-update.bak`, fs.constants.COPYFILE_EXCL); } catch (error) { if (!['ENOENT', 'EEXIST'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error; }
   await saveProject(file, parsed);
-  console.log(JSON.stringify({ file: path.resolve(file), backup: path.resolve(backup), recoveredLatestAutosave: session.recovered, menuMusic: parsed.ui.menuMusicId, chapters: parsed.nodes.filter(n => n.kind === 'chapterTitle').length }));
+  console.log(JSON.stringify({ file: path.resolve(file), backup: path.resolve(backup), recoveredLatestAutosave: session.recovered, chapters: parsed.nodes.filter(n => n.kind === 'chapterTitle').length }));
 }

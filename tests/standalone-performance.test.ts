@@ -87,7 +87,6 @@ test('编辑独立演出时创建并复用七秒时间轴，文本和存档保�
   assert.deepEqual(editablePerformanceTarget(edited.project, { nodeId: chapter.id }), target);
   assert.equal(projectGraphs(edited.project).length, count);
   const saved = parseProject(JSON.parse(JSON.stringify(edited.project)));
-  assert.equal(saved.migrated, false);
   const replay = applyTextScript(saved.project, edited.source);
   assert.deepEqual(replay.issues, []);
   const restored = replay.project.nodes.find(node => node.id === chapter.id)!;
@@ -147,23 +146,6 @@ test('a legacy chapter draft retains its preview line identity when playback is 
   const reopened = performanceWorkspaceDraft(edited, { nodeId: 'legacy_chapter' });
   assert.equal(reopened.project, edited);
   assert.equal(reopened.target?.graphId, workspace.target?.graphId);
-});
-
-test('旧工程加载自动迁移章节并标记备份，重复加载不生成重复演出', () => {
-  const project = createProject('旧工程');
-  const legacy = { id: 'old_chapter', name: '第一章', kind: 'chapterTitle' as const, sceneId: project.scenes[0].id, x: 415, y: -70, textHeading: false, title: '章名', subtitle: '副标题', duration: 7, next: project.entryId };
-  project.nodes.push(legacy);
-  const loaded = parseProject(project);
-  assert.equal(loaded.migrated, true);
-  const chapter = loaded.project.nodes.find(node => node.id === legacy.id)!;
-  assert.ok(isStandaloneNode(chapter));
-  assert.deepEqual([chapter.name, chapter.sceneId, chapter.x, chapter.y, chapter.next, chapter.textHeading], [legacy.name, legacy.sceneId, 415, -70, legacy.next, false]);
-  assert.equal(performanceTimeline(loaded.project, projectGraphs(loaded.project).find(graph => chapter.lines[0].actions[0].kind === 'blueprint' && graph.id === chapter.lines[0].actions[0].blueprintId)!).until, 7);
-  assert.equal(loaded.project.nodes.length, project.nodes.length);
-  assert.equal(project.nodes.at(-1)?.kind, 'chapterTitle');
-  const reloaded = parseProject(loaded.project);
-  assert.equal(reloaded.migrated, false);
-  assert.deepEqual(reloaded.project.nodes, loaded.project.nodes);
 });
 
 test('独立演出与同段后续台词在文本回写和舞台编辑后仍分别执行', () => {

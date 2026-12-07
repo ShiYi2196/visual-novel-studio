@@ -1,12 +1,10 @@
 /**
  * 游戏数据: what the running game itself knows, offered to pages and blueprints
- * as read-only parameters. Adding one creates an ordinary parameter of the work
- * with a `source`, so every place that already reads a parameter (display
- * conditions, property sources, blueprint reads) works with it unchanged. Its
- * `initial` is only the sample shown while designing; the game supplies the
- * real value and nothing can write it.
+ * through direct property sources and blueprint reads. These sources never
+ * create author parameters. Existing parameters with a `source` still resolve
+ * the same engine value; their `initial` is only a design sample.
  *
- * To offer another value: add its key to `gameDataKeys` in model.ts, describe
+ * To offer another value: add its key to game-data-keys.ts, describe
  * it here, and return it from `vn_game_data` in runtime/game-data-runtime.ts.
  *
  * 数据列表: what the game keeps many of. A panel repeated for a list
@@ -18,6 +16,8 @@
 import { gameDataKeys, gameListKeys, makeId, type GameDataKey, type GameListKey, type Project, type Variable, type VariableValue } from './model';
 import { requireProjectFormat, uiControllerReuseProjectFormat } from './project-format';
 import { systemRowData } from './ui-system-list-schema';
+import { isGlobalGameDataKey } from './game-data-keys';
+import type { UiValueStack } from './ui-value-stack-schema';
 
 export interface GameDataEntry {
   key: GameDataKey;
@@ -57,6 +57,31 @@ const typeNames = { number: '数值', boolean: '开关', string: '文字' } as c
 /** Every value the game offers, in the order authors see them. */
 export const gameData: readonly GameDataEntry[] = gameDataKeys.map(key => ({ key, ...described[key] }));
 export function gameDataEntry(key: GameDataKey): GameDataEntry { return { key, ...described[key] }; }
+
+export function gameDataCategory(key: GameDataKey): string {
+  const entry = gameDataEntry(key);
+  if (entry.list) return gameListEntry(entry.list).name;
+  if (key === 'chapter' || key === 'scene') return '剧情位置';
+  if (key === 'skipping' || key === 'autoForward') return '播放状态';
+  return '当前对白';
+}
+
+export function gameDataGroups(entries: readonly GameDataEntry[] = gameData) {
+  const groups = new Map<string, GameDataEntry[]>();
+  for (const entry of entries) {
+    const category = gameDataCategory(entry.key);
+    const members = groups.get(category) ?? [];
+    members.push(entry);
+    groups.set(category, members);
+  }
+  return [...groups].map(([name, entries]) => ({ name, entries }));
+}
+
+export function gameDataStack(key: GameDataKey, text = false): UiValueStack {
+  const entry = gameDataEntry(key);
+  return { version: 1, type: text ? 'string' : entry.type, base: isGlobalGameDataKey(key) ? { kind: 'gameData', field: key } : { kind: 'row', field: key },
+    ...(text && entry.type !== 'string' ? { modifiers: [{ id: 'game_data_text', kind: 'format', format: { version: 1 } }] } : {}) };
+}
 
 export interface GameListEntry {
   key: GameListKey;

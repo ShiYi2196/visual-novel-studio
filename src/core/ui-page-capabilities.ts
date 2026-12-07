@@ -17,6 +17,7 @@ import { uiProperties, type UiProperty } from './ui-properties';
 import { uiPropertyControlFor } from './ui-property-control';
 import { collectReferences, componentShape } from './project-references';
 import { projectGraphs } from './project-resources';
+import { pageSystemRoles } from './ui-system-presenters';
 import { declaredUiComponents, effectiveUiTheme, type Asset, type BlueprintGraph, type BlueprintNode, type Project, type UiComponent, type UiPageInterface, type UiPageParameter, type UiPageSettings } from './model';
 
 const services = {
@@ -103,8 +104,8 @@ function systemActions(project: Project, kind: BuiltinUiPage, content: UiPageCap
   const replaced = components.some(component => ['galleryGrid', 'musicTrackList', 'voiceCollection', 'chapterList', 'historyList', 'flowchart', 'pauseMenu', 'staffRoll'].includes(component.kind))
     || kind === 'save' && (components.some(component => component.kind === 'saveSlots') || uiHasSystemRepeat(components, 'saveSlots', 'save') && uiHasSystemRepeat(components, 'saveSlots', 'load'))
     || kind === 'gallery' && uiHasSystemRepeat(components, 'galleryEntries')
-    || kind === 'preferences' && replacesStandardPreferences(components)
-    || kind === 'voiceSettings' && [...project.characters.map(character => character.id), undefined].every(id => components.some(component => replacesVoiceSlider(component, id)));
+    || kind === 'preferences' && replacesStandardPreferences(components, project)
+    || kind === 'voiceSettings' && [...project.characters.map(character => character.id), undefined].every(id => components.some(component => replacesVoiceSlider(component, id, project)));
   return replaced ? navigation : [...nativeHosts[kind].actions, ...navigation];
 }
 
@@ -137,6 +138,15 @@ function inspectPage(project: Project, pageId: string, content: UiPageCapability
   const hostData = host.data.map(id => ({ id, name: services[id][0], detail: services[id][1] }));
   const hostActions = kind ? systemActions(project, kind, content) : [...host.actions];
   const data = inventory(), actions = inventory(), notes = new Set<string>();
+  if (!kind && live) {
+    const roles = pageSystemRoles(project, pageId), known = new Set<Service>(hostData.map(item => item.id));
+    for (const role of roles) for (const id of nativeHosts[role].data) {
+      if (known.has(id)) continue;
+      known.add(id);
+      hostData.push({ id, name: services[id][0], detail: services[id][1] });
+    }
+    if (roles.some(role => ['say', 'choice', 'save', 'keyboard', 'messageBox', 'chapterTitle'].includes(role))) notes.add('对白、选项、存读档、输入和确认等数据由对应的系统请求提供；普通打开本页不会发起这些请求。');
+  }
   const portAddress = (parameterId: string, direction: 'inputs' | 'outputs') => `${definition?.[direction].find(parameter => parameter.id === parameterId)?.name ?? parameterId}（页面 ${pageId}）`;
   for (const problem of resolved.problems) {
     const owner = authored.find(component => component.id === problem.ownerId);

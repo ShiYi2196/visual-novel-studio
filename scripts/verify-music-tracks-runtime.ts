@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { configureSampleBackgroundMusic } from './lib/sample-audio-source';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { blueprintFromPerformance } from '../src/core/blueprint-authoring';
@@ -16,8 +17,7 @@ const previousSaves = process.env.RENPY_PATH_TO_SAVES;
 const project = createProject('背景音乐轨验收');
 project.id = 'music_tracks_native_fixture';
 project.schemaVersion = latestProjectFormat;
-project.ui.menuMusicId = 'title';
-project.ui.menuMusicFade = 0;
+configureSampleBackgroundMusic(project, 'ui:main', 'title', 0);
 const assets = ['title', 'opening', 'primary', 'layer', 'replacement'];
 project.assets = assets.map(id => ({ id, name: id, kind: 'audio', category: 'bgm', path: `assets/${id}.wav` }));
 const opening = blueprintFromPerformance(project, [

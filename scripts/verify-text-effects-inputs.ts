@@ -51,6 +51,7 @@ try {
   await parameters.getByLabel('章节标题垂直对齐', { exact: true }).selectOption('bottom');
   await parameters.getByLabel('章节标题描边宽度', { exact: true }).fill('6');
   await parameters.getByLabel('章节标题描边颜色', { exact: true }).fill('#00ff00');
+  await parameters.getByLabel('章节标题描边颜色', { exact: true }).press('Enter');
   await parameters.getByLabel('章节标题描边透明度', { exact: true }).fill('0.5');
   await parameters.getByLabel('章节标题阴影横向偏移', { exact: true }).fill('-8');
   await parameters.getByLabel('章节标题阴影纵向偏移', { exact: true }).fill('6');

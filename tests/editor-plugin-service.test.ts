@@ -151,23 +151,24 @@ test('missing or blocked editor context rejects a run before loading code', asyn
   }
 });
 
-test('未保存的作品阻止运行和领取旧预览，拒绝时不加载或执行工具', async () => {
-  const state = fixture(), original = structuredClone(state.project);
-  const unsaved = { ...state.initial, canSave: true };
+test('编辑器工具读取未保存的当前副本，作品内容改变后不能领取旧预览', async () => {
+  const state = fixture();
+  const project = { ...state.project, name: '尚未保存的项目名称' };
+  const unsaved = { ...state.initial, project, canSave: true };
   state.setContext(unsaved);
-  await assert.rejects(state.run(), /先保存作品与界面草稿/);
-  assert.deepEqual(state.loads, []);
-  assert.deepEqual(state.executions, []);
-
-  state.setContext(state.initial);
   const preview = await state.run();
   assert.equal(preview.changed, true);
+  assert.equal(state.executions[0].input.project.name, project.name);
+  assert.notStrictEqual(state.executions[0].input.project, project);
   const loadCount = state.loads.length, executionCount = state.executions.length;
-  state.setContext(unsaved);
-  await assert.rejects(state.service.take(preview.token, state.identity), /先保存作品与界面草稿/);
+  state.setContext({ ...unsaved, revision: unsaved.revision + 1 });
+  await assert.rejects(state.service.take(preview.token, state.identity), /作品已变化/);
   assert.equal(state.loads.length, loadCount);
   assert.equal(state.executions.length, executionCount);
-  assert.deepEqual(state.project, original);
+  state.setContext(unsaved);
+  const applied = await state.service.take(preview.token, state.identity);
+  assert.equal(applied.project.name, project.name);
+  assert.equal(project.nodes, state.project.nodes);
 });
 
 test('a modification preview leaves the source unchanged and can be taken exactly once', async () => {

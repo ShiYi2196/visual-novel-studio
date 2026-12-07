@@ -7,7 +7,7 @@ import { componentFieldValueProblem, componentInitialState, componentV2Definitio
 import { componentV2ProjectFormat, pageAndBindingFormat, usesComponentV2Features, withAuthorWorkflowFormat } from '../src/core/project-format';
 import { componentShape, graphShape, projectReferences, projectShape, rewriteReferences } from '../src/core/project-references';
 import { createProject, minigameDefinitionSchema, type BlueprintGraph, type UiComponent } from '../src/core/model';
-import { inspectUiBehaviorBindings, uiScriptArguments } from '../src/core/ui-script-behaviors';
+import { inspectUiBehaviorBindings } from '../src/core/ui-script-behaviors';
 import { uiBehaviorPageDispatch } from '../src/core/ui-behavior-dispatch';
 import { captureUiSelection, pasteUiSelection } from '../src/core/ui-component-clipboard';
 import { removeUiComponentBehaviors } from '../src/core/ui-component-removal';
@@ -49,8 +49,8 @@ function fixture() {
   return { project, graph, owner, text, mount };
 }
 
-test('component v2 keeps v1 schema distinct and rejects invalid metadata or unsafe values', () => {
-  assert.deepEqual(uiBehaviorDefinitionSchema.parse({ version: 1 }), { version: 1 });
+test('current components reject retired definitions, invalid metadata and unsafe values', () => {
+  assert.equal(uiBehaviorDefinitionSchema.safeParse({ version: 1 }).success, false);
   assert.equal(uiBehaviorDefinitionSchema.safeParse({ version: 1, state: [] }).success, false);
   assert.equal(uiBehaviorDefinitionSchema.safeParse({ version: 2, events: [{ id: 'shown', event: 'show', scriptFunction: 'onShow' }] }).success, true);
   assert.equal(componentFieldSchema.safeParse({ type: 'enum' }).success, false);
@@ -83,7 +83,7 @@ test('multi-event bindings share one private instance but retain separate graph 
   assert.match(inspectUiBehaviorBindings(project, project.ui.components).problems.map(problem => problem.message).join('；'), /当前页面/);
 });
 
-test('typed arguments preserve transforms and lists without enlarging legacy scalar arguments', () => {
+test('typed arguments preserve transforms and lists', () => {
   const { graph, mount, owner } = fixture();
   graph.exposedInputs.push({ id: 'motion', name: '变换', direction: 'input', dataType: 'uiTransform', required: false }, { id: 'items', name: '列表', direction: 'input', dataType: 'list', required: false });
   if (graph.componentDefinition?.version !== 2) assert.fail('fixture v2');
@@ -93,18 +93,6 @@ test('typed arguments preserve transforms and lists without enlarging legacy sca
   const values = uiComponentArguments(graph, mount, owner.id, {}, { parameter: () => undefined });
   assert.deepEqual(values.motion, { x: .2, scaleX: .8 });
   assert.deepEqual(values.items, [1, 2]);
-  assert.equal(uiScriptArguments(graph, mount, owner.id, {}, () => undefined).motion, undefined);
-  assert.equal(uiScriptArguments(graph, mount, owner.id, {}, () => undefined).items, undefined);
-});
-
-test('legacy scalar argument handling preserves existing uncapped strings and missing event payloads', () => {
-  const graph = createBlueprintGraph('function', '旧版脚本');
-  graph.exposedInputs = [{ id: 'text', name: '文字', direction: 'input', dataType: 'string', defaultValue: '默认', required: false }];
-  const behavior: UiScriptBehavior = { id: 'legacy', graphId: graph.id, event: 'show', inputs: { text: { source: 'parameter', parameterId: 'story_text' } } };
-  const text = '长'.repeat(40000);
-  assert.equal(uiScriptArguments(graph, behavior, 'owner', {}, () => text).text, text);
-  behavior.inputs.text = { source: 'value' };
-  assert.deepEqual(uiScriptArguments(graph, behavior, 'owner', {}, () => undefined), {});
 });
 
 test('explicit variable access is recorded for packaging and rejects engine data writes', () => {

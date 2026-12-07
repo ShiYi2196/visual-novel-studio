@@ -3,11 +3,13 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { createStorageFixture, storageMetadata, storageTreeHashes } from '../scripts/lib/extension-storage-fixture';
+import { readSavedProjectSource } from '../scripts/lib/saved-project-data';
 import { createProject } from '../src/core/model';
 import { ExtensionLibrary } from '../src/desktop/extension-library';
 import { prepareExtensionDraft } from '../src/desktop/extension-prepare';
 import { saveNewProject } from '../src/desktop/project-first-save';
-import { autosaveProject, loadProject, saveProject } from '../src/desktop/project-store';
+import { autosaveProject, loadProject, parseProject, saveProject } from '../src/desktop/project-store';
+import { pageBlueprintDiskFormat } from '../src/desktop/ui-page-asset-store';
 import { resolveSharedExtensionMedia } from '../src/desktop/shared-extension-media';
 
 async function setup(context: TestContext) {
@@ -33,12 +35,20 @@ async function setup(context: TestContext) {
 
 test('新作首次保存校验共享扩展素材，保存后可重开且不复制包库', async context => {
   const { project, target } = await setup(context);
+  const marker = '首次保存的页面正文不能留在主文件内';
+  project.ui.customPages.push({ id: 'first_page', name: '旅行手记', modal: false, components: [{ id: 'first_text', kind: 'text', page: 'custom', text: marker, x: .1, y: .2, width: .3, height: .1 }] });
   const snapshot = structuredClone(project);
   const saved = await saveNewProject(target, project);
   assert.equal(saved.path, target);
   assert.equal(saved.recovered, false);
   assert.ok(saved.project.schemaVersion >= 10);
   assert.deepEqual(project, snapshot);
+  const published = await readSavedProjectSource(target), index = JSON.parse(published.bytes.toString('utf8'));
+  assert.equal(index.schemaVersion, pageBlueprintDiskFormat);
+  assert.equal(index.pageBlueprints.contentVersion, saved.project.schemaVersion);
+  assert.equal(published.externalPages, true);
+  assert.equal(published.bytes.includes(Buffer.from(marker)), false);
+  assert.deepEqual(parseProject(published.value).project, saved.project);
   assert.deepEqual((await loadProject(target)).project.extensions, project.extensions);
   for (const asset of project.assets) await assert.rejects(fs.stat(path.join(path.dirname(target), asset.path)), { code: 'ENOENT' });
 });

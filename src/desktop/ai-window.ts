@@ -4,7 +4,9 @@ import { aiEditorTargetSchema } from '../core/ai-editor-targets';
 import { aiDraftProjectSchema } from '../core/ai-draft-schema';
 import { aiEditorCommandSchema, aiEditorResultSchema, type AiEditorResult } from '../core/ai-editor-commands';
 import { conversationId } from '../core/ai-conversations';
-import { BrowserWindow, ipcMain, screen, type IpcMainInvokeEvent } from 'electron';
+import { BrowserWindow, screen, type IpcMainInvokeEvent } from 'electron';
+import { desktopIpc as ipcMain } from './desktop-ipc';
+import { desktopWindows, secureDesktopWindow } from './desktop-window-security';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -26,9 +28,11 @@ export class AiWindowController {
   constructor(private options: { editor: () => BrowserWindow; desktopDir: string; devUrl?: string }) {}
 
   private requireEditor(event: IpcMainInvokeEvent) {
+    desktopWindows.assert(event, ['editor']);
     if (event.sender !== this.options.editor().webContents) throw new Error('此操作需要从主编辑器发起。');
   }
   private requireAssistant(event: IpcMainInvokeEvent) {
+    desktopWindows.assert(event, ['assistant']);
     if (!this.window || event.sender !== this.window.webContents) throw new Error('此操作需要从 AI 助手窗口发起。');
   }
   private update(raw: AiWorkspaceContext) {
@@ -106,7 +110,7 @@ export class AiWindowController {
       else this.waitingForWindowClose = true;
     });
     assistant.setMenuBarVisibility(false);
-    assistant.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    secureDesktopWindow(assistant, 'assistant', this.options);
     assistant.on('closed', () => { if (this.window === assistant) { this.window = undefined; this.closeReadyProject = undefined; this.rejectPending(); this.signal(false); } });
     const loading = this.loading = this.options.devUrl ? assistant.loadURL(new URL('#ai-assistant', this.options.devUrl).toString()) : assistant.loadFile(path.join(this.options.desktopDir, '..', 'dist', 'index.html'), { hash: 'ai-assistant' });
     try { await loading; if (!assistant.isDestroyed()) { assistant.show(); assistant.focus(); this.signal(true); } }

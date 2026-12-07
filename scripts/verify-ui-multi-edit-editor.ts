@@ -321,15 +321,16 @@ try {
     await reveal('textColor'); await color().fill(''); await color().pressSequentially('#445566', { delay: 40 }); await liveColor('#445566'); await expect(color()).toBeFocused();
     await color().pressSequentially('8', { delay: 750 }); await expect(color()).toHaveValue('#4455668'); await expect(color()).toHaveAttribute('aria-invalid', 'true');
     await expectPaint(['multi_a', 'multi_b'], { color: await computedColor('#445566') });
-    await color().pressSequentially('0', { delay: 40 }); await liveColor('#44556680'); await expect(color()).toBeFocused(); await changedDraft();
+    await color().pressSequentially('0', { delay: 40 }); await liveColor('#44556680'); await expect(color()).toBeFocused();
     await screenshot('04-color-eight-digit-focused');
+    await color().press('Enter'); await changedDraft();
     await undoKey(color()); await liveColor('#cfd8e0'); await samePaint(originalPaint); await unchanged(saved); await expect(button('撤销')).toBeDisabled();
     await redoKey(color()); await liveColor('#44556680'); await undoKey(color()); await liveColor('#cfd8e0');
     await color().fill('#77889980'); await color().press('Escape'); await liveColor('#cfd8e0'); await samePaint(originalPaint); await expect(button('重做')).toBeEnabled();
     await color().fill('#77889980'); await color().fill('#bad'); await color().press('Escape'); await liveColor('#cfd8e0'); await samePaint(originalPaint); await unchanged(saved);
     await select(['multi_a', 'multi_c']); await reveal('textColor'); const mixed = await paint(['multi_a', 'multi_c']);
     await expect(color()).toHaveValue(''); await expect(color()).toHaveAttribute('placeholder', '多个值');
-    await color().fill('#11223380'); await liveColor('#11223380', ['multi_a', 'multi_c']); await undoKey(color());
+    await color().fill('#11223380'); await liveColor('#11223380', ['multi_a', 'multi_c']); await color().press('Enter'); await undoKey(color());
     await expect(color()).toBeFocused(); await expect(color()).toHaveValue(''); await samePaint(mixed); await unchanged(saved);
     await redoKey(color()); await liveColor('#11223380', ['multi_a', 'multi_c']); await undoKey(color());
     await redoKey(color(), 'Control+y'); await liveColor('#11223380', ['multi_a', 'multi_c']); await undoKey(color());
@@ -453,7 +454,7 @@ try {
   await check('覆盖名额不足时整项拒绝，合法颜色及越界数值失焦拖动后回到真实值', async () => {
     await openPage('main'); await switchScheme('multi_capacity'); saved = await save(); const before = saved;
     await select(['multi_a', 'multi_b']); const beforePaint = await paint(); await reveal('textColor');
-    await color().fill('#aabbcc80'); await samePaint(beforePaint); await color().press('Tab'); await liveColor('#cfd8e0');
+    await color().fill('#aabbcc80'); await liveColor('#aabbcc80'); await color().press('Tab'); await liveColor('#cfd8e0');
     await expect(button('撤销')).toBeDisabled(); await unchanged(saved);
     await reveal('fontSize'); await size().fill('0'); await size().press('Tab'); await expect(size()).toHaveValue(''); await samePaint(beforePaint); await unchanged(saved);
     await reveal('opacity'); await opacity().fill('200'); await opacity().press('Tab'); await expect(opacity()).toHaveValue('65'); await samePaint(beforePaint); await unchanged(saved);

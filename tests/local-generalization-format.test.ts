@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createProject, projectSchema, type Project, type UiComponent, type UiPrefab } from '../src/core/model';
-import { projectRecoveryOptionsSchema } from '../src/core/project-draft-schema';
+import { projectDraftSchema, projectRecoveryOptionsSchema } from '../src/core/project-draft-schema';
 import { checkProjectFormatError, localGeneralizationVersionMessage, pageAndBindingFormat, UnsupportedProjectFormatError } from '../src/core/project-format';
 import { collectReferences, projectShape, rewriteReferences } from '../src/core/project-references';
 import { parseProject } from '../src/desktop/project-store';
@@ -29,13 +29,13 @@ function rejectedVersion(project: Project) {
   const before = JSON.stringify(project);
   assert.equal(pageAndBindingFormat(project), 12);
   assert.throws(() => parseProject(project), error => error instanceof UnsupportedProjectFormatError && error.message === localGeneralizationVersionMessage);
-  const draft = projectRecoveryOptionsSchema.safeParse({ uiDraft: project });
+  const draft = projectDraftSchema.safeParse(project);
   assert.equal(draft.success, false);
   if (!draft.success) assert.throws(() => checkProjectFormatError(draft.error), UnsupportedProjectFormatError);
   assert.equal(JSON.stringify(project), before);
   project.schemaVersion = 12;
   assert.equal(projectSchema.safeParse(project).success, true);
-  assert.equal(projectRecoveryOptionsSchema.safeParse({ uiDraft: project }).success, true);
+  assert.equal(projectDraftSchema.safeParse(project).success, true);
 }
 
 test('new display settings in live pages, definitions and inactive instance baselines reject older project formats', () => {
@@ -93,7 +93,7 @@ test('unknown format and package versions in recovery drafts are refused without
   const invalidPackage = { ...fixture(), schemaVersion: 12, runtimeExtensions: [{ format: 'vns-runtime-extension', formatVersion: 2 }] };
   for (const project of [invalidText, invalidPackage]) {
     assert.throws(() => parseProject(project), UnsupportedProjectFormatError);
-    const result = projectRecoveryOptionsSchema.safeParse({ uiDraft: project });
+    const result = projectDraftSchema.safeParse(project);
     assert.equal(result.success, false);
     if (!result.success) assert.throws(() => checkProjectFormatError(result.error), UnsupportedProjectFormatError);
   }

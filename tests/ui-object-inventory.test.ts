@@ -41,21 +41,60 @@ test('层级按内置组件描述显示名称，不把空蓝图编号显示为�
   assert.deepEqual(row.entries.map(entry => [entry.id, entry.kind, entry.hostId]), [['badge', 'component', host.id]]);
 });
 
-test('页面控制器与旧版脚本挂载按真实资源命名，兼容历史搜索词', () => {
+test('常驻专页按关联根合并可视和逻辑挂载，停用仍计数，解除关联不留残项', () => {
+  const project = createProject(), pageId = 'persistent_canvas';
+  const host = component('sound', { page: 'custom', objectRoot: true, name: '声音' });
+  const empty = component('empty', { page: 'custom', objectRoot: true });
+  const child = component('child', { page: 'custom', objectRoot: true, parentId: host.id });
+  const peers = [host, component('art', { page: 'custom', kind: 'image', objectId: host.id }), empty, child];
+  project.ui.customPages = [{ id: pageId, name: '常驻', modal: false, components: peers }];
+  const counter = createBlueprintGraph('function', '计时定义');
+  counter.script = { version: 2, language: 'vns-ts', source: '' };
+  project.blueprints = [counter];
+  const behavior = (id: string) => ({ id, graphId: counter.id, name: '计时器', event: 'show' as const, inputs: {}, definition: true as const, version: 2 as const });
+  project.gameRuntime = { version: 1, id: 'game_runtime', name: '常驻', pageId, objects: [
+    { id: 'system_sound', name: '声音', uiObjectId: host.id, enabled: false, components: [
+      { id: 'audio', builtin: { type: 'audioSettings', version: 1, fields: {} } },
+      { id: 'first', behavior: behavior('first') }, { id: 'second', behavior: behavior('second'), enabled: false },
+    ] }, { id: 'unlinked', name: '未关联', components: [{ id: 'unlinked_mount', behavior: behavior('unlinked_mount') }] },
+    { id: 'invalid_nested', name: '错误关联', uiObjectId: child.id, components: [{ id: 'nested_mount', behavior: behavior('nested_mount') }] },
+  ] };
+  const read = (page = pageId) => buildUiObjectInventory(project, page, peers);
+  const original = structuredClone(project), row = read().get(host.id)!;
+  assert.equal(row.summary, '图像 · 音频设置 · 计时器 ×2');
+  assert.deepEqual(row.entries.filter(entry => entry.kind === 'component').map(entry => entry.id), ['art']);
+  assert.deepEqual(row.entries.filter(entry => entry.kind === 'runtimeComponent').map(entry => [entry.id, entry.hostId, entry.definitionId]), [
+    ['audio', host.id, undefined], ['first', host.id, counter.id], ['second', host.id, counter.id],
+  ]);
+  assert.ok(matches(row, '常驻组件 audioSettings 计时定义 脚本实现'));
+  assert.equal(read('other_page').get(host.id)?.summary, '图像');
+  assert.equal(read().get(child.id)?.summary, '未添加组件');
+  assert.equal(read().get(empty.id)?.summary, '未添加组件');
+  assert.deepEqual(project, original);
+  const owner = project.gameRuntime.objects[0];
+  owner.components.pop(); delete owner.components[1].behavior!.name;
+  counter.name = '退出监听';
+  assert.equal(read().get(host.id)?.summary, '图像 · 音频设置 · 退出监听');
+  delete owner.uiObjectId;
+  assert.equal(read().get(host.id)?.summary, '图像');
+  assert.equal(matches(read().get(host.id)!, '退出监听'), false);
+});
+
+test('页面接线与组件实例按真实资源命名，缺失定义保留可定位身份', () => {
   const project = createProject(), pageId = 'profile';
   project.ui.customPages = [{ id: pageId, name: '人物面板', modal: true, components: [] }];
   const script = createBlueprintGraph('function', '刷新好感度'), other = createBlueprintGraph('function', '不是行为脚本');
-  script.script = { version: 1, language: 'vns-ts', source: '' };
+  script.script = { version: 2, language: 'vns-ts', source: '' }; script.componentDefinition = { version: 2 };
   project.blueprints = [script, other];
-  const behavior = { id: 'onshow', event: 'show' as const, graphId: script.id, inputs: {} };
+  const behavior = { id: 'onshow', event: 'show' as const, graphId: script.id, definition: true as const, version: 2 as const, inputs: {} };
   const owner = component('logic', { page: 'custom', objectRoot: true, name: '资料逻辑', controller: { version: 1, routes: [], openSlots: [{ kind: 'stageDisplay' }] }, scriptBehaviors: [behavior] });
   const member = component('value', { page: 'custom', objectId: owner.id, kind: 'progress', scriptBehaviors: [{ ...behavior, id: 'missing', graphId: other.id }] });
   const row = buildUiObjectInventory(project, pageId, [owner, member]).get(owner.id)!;
   assert.equal(uiObjectControllerName(project, pageId), '人物面板控制器');
   assert.equal(row.entries.find(entry => entry.kind === 'controller')?.name, '人物面板控制器');
-  assert.deepEqual(row.entries.filter(entry => entry.kind === 'script').map(entry => [entry.name, entry.hostId]), [['缺失的脚本', member.id], [script.name, owner.id]]);
-  assert.equal(matches(row, '刷新好感度 页面控制器 行为脚本'), true);
-  assert.equal(matches(row, '刷新好感度 旧版脚本挂载'), true);
+  assert.deepEqual(row.entries.filter(entry => entry.kind === 'customComponent').map(entry => entry.hostId), [member.id, owner.id]);
+  assert.equal(matches(row, '刷新好感度 页面控制器 自定义组件'), true);
+  assert.equal(matches(row, '旧版脚本挂载'), false);
   assert.equal(matches(row, '演出显示'), false);
   assert.equal(matches(row, other.name), false);
   project.ui.customPages[0].name = '人物详情'; script.name = '更新资料';
@@ -64,7 +103,7 @@ test('页面控制器与旧版脚本挂载按真实资源命名，兼容历史�
   assert.equal(matches(updated, '刷新好感度'), false);
   script.name = '进度条';
   const collision = buildUiObjectInventory(project, pageId, [owner, member]).get(owner.id)!;
-  assert.match(collision.summary, /进度条（旧版脚本挂载）/);
+  assert.match(collision.summary, /进度条（脚本实现）/);
   assert.doesNotMatch(collision.summary, /进度条 ×2/);
 });
 

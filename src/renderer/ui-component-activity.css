@@ -20,6 +20,10 @@
 #root .ui-inspector .ui-card-shell > .ui-inline-component-card > summary .ui-group-value { flex: 1 1 0; }
 .ui-card-header-menu { display: flex; align-items: center; gap: 4px; }
 .ui-logic-active-control { position: absolute; top: 10px; right: 10px; z-index: 1; }
+.ui-definition-card .ui-logic-active-control { right: 36px; }
+#root .ui-inspector-shell .ui-inspector .ui-definition-card > fieldset > details.ui-inspector-group > summary { padding-right: 36px; }
+#root .ui-inspector-shell .ui-inspector[data-ui-component-switches] .ui-definition-card > fieldset > details.ui-inspector-group > summary { padding-right: 60px; }
+.ui-definition-card:has(> fieldset > details[data-ui-inspector-group][hidden]) { display: none; }
 #root .ui-inspector-shell .ui-inspector .ui-logic-activity-shell > details.ui-inspector-group > summary { gap: 4px; }
 #root .ui-inspector .ui-logic-activity-shell > details.ui-inspector-group > summary .ui-group-title { flex: 0 0 auto; min-width: 0; max-width: calc(100% - 40px); white-space: normal; overflow-wrap: anywhere; }
 #root .ui-inspector .ui-logic-activity-shell > details.ui-inspector-group > summary .ui-group-value { flex: 1 1 0; }

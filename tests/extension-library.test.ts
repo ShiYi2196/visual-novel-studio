@@ -339,25 +339,22 @@ test('a newer extension registry is never recovered from an older compatible bac
   await fs.copyFile(file, file + '.previous');
   const future = JSON.stringify({ ...old, schemaVersion: 4, extensions: { formatVersion: 3, customFutureData: '必须保留' } });
   await fs.writeFile(file, future);
-  await assert.rejects(loadProject(file), /扩展记录.*版本/);
+  await assert.rejects(loadProject(file), /扩展记录.*格式/);
   assert.equal(await fs.readFile(file, 'utf8'), future);
   assert.equal(JSON.parse(await fs.readFile(file + '.previous', 'utf8')).name, '旧版');
 });
 
-test('a work saved by the first format opens, keeps the file as it was, and saves in the current format', async t => {
+test('a retired extension registry is rejected without rewriting the work or its backup', async t => {
   const { projectRoot } = await fixture(t);
   const file = path.join(projectRoot, 'project.vns.json');
   const original = await fs.readFile(new URL('./fixtures/extension-state-v1/adopted.json', import.meta.url));
   await fs.writeFile(file, original);
-  const session = await loadProject(file);
-  assert.equal(session.project.extensions?.formatVersion, 2);
-  assert.deepEqual(await fs.readFile(file), original, 'opening does not rewrite the work');
-  assert.deepEqual(await fs.readFile(file + '.before-migration'), original);
-  await saveProject(file, session.project, projectRoot);
-  assert.equal(JSON.parse(await fs.readFile(file, 'utf8')).extensions.formatVersion, 2);
-  const reopened = await loadProject(file);
-  assert.deepEqual(reopened.project, session.project);
-  assert.deepEqual(await fs.readFile(file + '.before-migration'), original);
+  const backup = Buffer.from(JSON.stringify(createProject('恢复备份')));
+  await fs.writeFile(file + '.previous', backup);
+  await assert.rejects(loadProject(file), /扩展记录必须使用当前格式/);
+  assert.deepEqual(await fs.readFile(file), original);
+  assert.deepEqual(await fs.readFile(file + '.previous'), backup);
+  await assert.rejects(fs.stat(file + '.before-migration'), { code: 'ENOENT' });
 });
 
 test('rechecks the disk version before committing after an external edit', async t => {
@@ -410,13 +407,13 @@ test('recovery content and unfinished UI drafts stay locked until explicitly sav
   await fs.rm(file + '.autosave');
   const uiDraft = structuredClone(primaryProject);
   uiDraft.ui.fontSize = 51;
-  await autosaveProject(file, primaryProject, true, { projectDirty: false, uiDraft });
+  await autosaveProject(file, uiDraft);
   const uiRecovery = await loadProject(file);
-  assert.equal(uiRecovery.recoveredProjectDirty, false);
-  assert.ok(uiRecovery.uiDraft);
+  assert.equal(uiRecovery.recoveredProjectDirty, true);
+  assert.equal(uiRecovery.project.ui.fontSize, 51);
   await assert.rejects(saveProject(file, primaryProject, projectRoot, async () => {
     const latest = await loadProject(file);
-    if (latest.uiDraft) throw new Error('存在未确认的界面恢复草稿');
+    if (latest.recovered && latest.recoveredProjectDirty !== false) throw new Error('存在未确认的界面恢复草稿');
   }), /未确认的界面恢复草稿/);
   assert.deepEqual(await fs.readFile(file), original);
 });
@@ -478,31 +475,36 @@ async function assertLibraryInstallation(library: ExtensionLibrary, manifests: E
       return [binding.id, id];
     }));
     const added = expectCandidate(planExtension(recipient, { kind: 'install', packageId: manifest.id, bindings }, source));
-    const cover = extensionCoverFile(manifest);
-    if (cover) assert.ok(!added.assets.flatMap(assetFiles).includes(extensionMediaPath(cover.sha256, cover.path)), manifest.id);
+    const requiredMedia = packageContents(source).resources.flatMap(resource => resource.kind === 'asset' ? assetFiles(resource.asset) : []);
+    const expectedMedia = requiredMedia.map(file => {
+      const declared = manifest.files.find(item => item.path === file);
+      assert.ok(declared, `${manifest.id}: ${file}`);
+      return extensionMediaPath(declared.sha256, file);
+    });
+    assert.deepEqual([...new Set(added.assets.flatMap(assetFiles))].sort(), [...new Set(expectedMedia)].sort(), manifest.id);
   }
 }
 
-test('the bundled catalog lists only gameplay packages and can add them to a new work', async context => {
+test('the bundled catalog lists the official base and gameplay packages and can add them to a new work', async context => {
   const { cache } = await fixture(context);
   const bundled = path.join(root, 'resources', 'extensions'), library = new ExtensionLibrary(cache, bundled);
   const manifests = await library.list();
-  assert.deepEqual([...new Set(manifests.map(manifest => manifest.id))].sort(), ['studio.attribute-check', 'studio.martial-growth', 'studio.tide-archive']);
+  assert.deepEqual([...new Set(manifests.map(manifest => manifest.id))].sort(), ['studio.base', 'studio.tide-archive']);
   assert.deepEqual(await library.getProblems(), []);
-  await assertLibraryCovers(library, manifests, [['studio.martial-growth', '1.1.1', '1.1.2']]);
   for (const manifest of manifests) assert.deepEqual(await readExtensionFolder(await library.getDirectory(manifest.id, manifest.version)), await library.source(manifest.id, manifest.version));
   await assertLibraryInstallation(library, manifests, bundled);
 });
 
-test('retired interface folders are skipped before reading, while explicit imports preserve compatibility', async context => {
+test('retired bundled folders are skipped before reading, while explicitly imported current-format packages remain usable', async context => {
   const { cache, bundled, library } = await fixture(context);
-  for (const folder of [...retiredExtensionFixtures, 'studio.wayfarer-2.0.1']) {
+  for (const folder of [...retiredExtensionFixtures, 'studio.wayfarer-2.0.1', 'studio.attribute-check-2.0.0', 'studio.martial-growth-1.1.1']) {
     const directory = path.join(bundled, folder);
     await fs.mkdir(directory, { recursive: true });
     await fs.writeFile(path.join(directory, extensionManifestFile), '本文件不是 JSON，随附扫描不得读取。');
   }
-  const folder = retiredExtensionFixtureDirectory(root, 'studio.wayfarer');
-  await fs.cp(folder, path.join(bundled, 'alias-retired-interface'), { recursive: true });
+  for (const id of ['studio.wayfarer', 'studio.attribute-check', 'studio.martial-growth']) {
+    await fs.cp(retiredExtensionFixtureDirectory(root, id), path.join(bundled, `alias-${id}`), { recursive: true });
+  }
   const similarId = 'studio.wayfarer-gameplay';
   await writePackage(path.join(bundled, similarId), { id: similarId });
   assert.deepEqual((await library.list()).map(item => item.id), [similarId]);
@@ -517,7 +519,7 @@ test('retired interface folders are skipped before reading, while explicit impor
   const manifests = (await library.list()).filter(item => item.id !== similarId);
   assert.deepEqual(manifests.map(item => `${item.id}@${item.version}`).sort(), imported.map(item => `${item.id}@${item.version}`).sort());
   assert.deepEqual(await library.getProblems(), []);
-  await assertLibraryCovers(library, manifests, [['studio.wayfarer-kit', '1.0.1', '1.0.2'], ['studio.neutral', '1.0.2', '1.0.3']]);
+  await assertLibraryCovers(library, manifests, [['studio.wayfarer-kit', '1.0.1', '1.0.2'], ['studio.neutral', '1.0.2', '1.0.3'], ['studio.martial-growth', '1.1.1', '1.1.2']]);
   await assertLibraryInstallation(library, manifests, cache);
 });
 

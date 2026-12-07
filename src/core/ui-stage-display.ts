@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { UiComponent } from './model';
 
-export const uiStageDisplaySchema = z.strictObject({ version: z.literal(1), fit: z.enum(['contain', 'cover']) });
+export const uiStageDisplaySchema = z.strictObject({ version: z.literal(1), fit: z.enum(['contain', 'cover']), source: z.literal('story').optional() });
 export type UiStageDisplay = z.infer<typeof uiStageDisplaySchema>;
 
 const activeStageDisplay = Symbol('activeStageDisplay');

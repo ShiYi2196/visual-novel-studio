@@ -5,22 +5,25 @@ import { fileURLToPath } from 'node:url';
 import { expect, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import { ensureAssetAssignments } from '../src/core/asset-library';
 import { createExtensionDevelopmentProject } from '../src/core/extension-development';
+import { extensionCoverFile } from '../src/core/extension-cover';
 import { assetFiles, type Project } from '../src/core/model';
 import { sameProjectValue } from '../src/core/project-history';
 import { withStoredTextFormat } from '../src/core/project-format';
 import { extensionManifestFile, readExtensionFolder } from '../src/desktop/extension-library';
 import { containedPath, parseProject, PROJECT_FILENAME } from '../src/desktop/project-store';
+import { readPublishedProjectSource } from '../src/desktop/published-project-source';
+import { currentTemplateSuffix } from '../src/desktop/template-library';
 import { installedExecutable, launchDesktopFixture } from './lib/desktop-fixture';
 import { missing, plainDirectory, projectFiles, readPlain, samePath, serialized, sha256, templateOptions } from './lib/game-template-files';
 import { openUiPreviewWindow } from './lib/ui-preview-window';
 import { cleanVerificationDirectories } from './lib/verification-cleanup';
 
 assert.ok(!installedExecutable, '此次验收只能运行开发构建。');
-const { source, templates } = templateOptions();
+const { source, templates, version } = templateOptions();
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 await plainDirectory(root); await plainDirectory(source); await plainDirectory(templates);
 let output = root;
-for (const segment of ['artifacts', 'code-review-fixes-2026-11-29', 'templates']) {
+for (const segment of ['artifacts', version === '1.1.3' ? 'list-components-and-templates-2026-12-02' : 'code-review-fixes-2026-11-29', 'templates']) {
   output = path.join(output, segment);
   await fs.mkdir(output).catch(error => { if (error.code !== 'EEXIST') throw error; }); await plainDirectory(output);
 }
@@ -31,7 +34,7 @@ const env = { TEMP: temporary, TMP: temporary, TMPDIR: temporary, TEMPDIR: tempo
 const previous = new Map(Object.keys(env).map(key => [key, process.env[key]]));
 const specs = [
   { id: 'aihong', folder: 'aihong', name: '哀鸿模板', work: '哀鸿模板独立作品' },
-  { id: 'builtin:hungry-lamb', folder: 'builtin-hungry-lamb', name: '饿殍模板', work: '饿殍模板独立作品' },
+  { id: 'builtin:hungry-lamb', folder: 'builtin-hungry-lamb' + (version === '1.1.3' ? currentTemplateSuffix : ''), name: '饿殍模板', work: '饿殍模板独立作品' },
 ] as const;
 type Spec = typeof specs[number];
 type Snapshot = { project: Project; projectSha256: string; media: Record<string, string> };
@@ -40,7 +43,6 @@ const report = { checks: [] as string[], screenshots: [] as string[], errors: []
 const record = (check: string) => { report.checks.push(check); console.log('通过：' + check); };
 const button = (area: Page | Locator, name: string) => area.getByRole('button', { name, exact: true });
 const workDir = (spec: Spec) => path.join(projects, spec.work);
-const diskProject = (bytes: Buffer) => parseProject(JSON.parse(bytes.toString('utf8'))).project;
 const same = (left: unknown, right: unknown, message: string) => assert.ok(sameProjectValue(left, right), message);
 const sorted = (items: string[]) => [...items].sort();
 let owned: ElectronApplication | undefined, page: Page | undefined, metadataHash: string | undefined;
@@ -57,7 +59,10 @@ async function snapshot(directory: string, copyTo?: string): Promise<Snapshot> {
     }
     return bytes;
   };
-  const bytes = await capture(PROJECT_FILENAME), project = diskProject(bytes), media: Record<string, string> = {};
+  const bytes = await capture(PROJECT_FILENAME);
+  const published = await readPublishedProjectSource(path.join(directory, PROJECT_FILENAME));
+  assert.deepEqual(published.bytes, bytes);
+  const project = parseProject(published.value).project, media: Record<string, string> = {};
   for (const relative of projectFiles(project)) media[relative] = sha256(await capture(relative));
   return { project, projectSha256: sha256(bytes), media };
 }
@@ -140,17 +145,21 @@ async function previewPages(theme: string) {
   const editor = page!;
   await button(editor.getByRole('navigation', { name: '工作区' }), '界面').click();
   const picker = editor.getByLabel('设计页面', { exact: true });
-  const pages = { main: 'hl_title_town', say: 'hl_say_backdrop', messageBox: 'hl_confirm_backdrop' };
+  const pages: Record<string, string[]> = { main: ['hl_title_town', 'hl_title_logo'], say: ['hl_say_backdrop'], messageBox: ['hl_confirm_backdrop'] };
+  if (version === '1.1.3') pages.voiceSettings = ['hl_voice_background_image', 'hl_voice_system_title_image', 'hl_voice_close_image'];
   const project = saved.get('builtin:hungry-lamb')!.project;
-  for (const [kind, roleId] of Object.entries(pages)) {
-    const resource = project.ui.components.find(item => item.id === roleId)?.assetId;
-    assert.ok(resource);
+  for (const [kind, roleIds] of Object.entries(pages)) {
+    const resources = roleIds.map(roleId => {
+      const assetId = project.ui.components.find(item => item.id === roleId)?.assetId;
+      assert.ok(assetId, roleId);
+      return assetId;
+    });
     await picker.selectOption(kind);
     const canvas = editor.locator('.ui-canvas.page-' + kind);
     const loaded = async (area: Locator) => {
       await expect(area).toBeVisible();
       const probes = area.locator('img[data-ui-image-probe]');
-      await expect.poll(() => probes.evaluateAll((nodes, id) => nodes.some(node => node.getAttribute('data-ui-image-probe') === id) && nodes.every(node => node instanceof HTMLImageElement && node.complete && node.naturalWidth > 0 && node.naturalHeight > 0), resource), { timeout: 30_000 }).toBe(true);
+      await expect.poll(() => probes.evaluateAll((nodes, ids) => ids.every(id => nodes.some(node => node.getAttribute('data-ui-image-probe') === id)) && nodes.every(node => node instanceof HTMLImageElement && node.complete && node.naturalWidth > 0 && node.naturalHeight > 0), resources), { timeout: 30_000 }).toBe(true);
     };
     await loaded(canvas);
     await shot(canvas, `${theme}-hungry-${kind}-canvas`);
@@ -158,9 +167,10 @@ async function previewPages(theme: string) {
     await expect(preview.locator('html')).toHaveAttribute('data-editor-theme', await editor.locator('html').getAttribute('data-editor-theme') ?? '');
     await loaded(preview.locator(`[data-preview-page="ui:${kind}"]:visible`).last());
     await shot(preview, `${theme}-hungry-${kind}-preview`);
-    await preview.close();
+    await button(preview, '关闭预览').click();
+    await expect.poll(() => preview.isClosed()).toBe(true);
   }
-  record(theme + '：饿殍标题、对话、确认三页真实画布及独立预览均加载正确的来源图像。');
+  record(`${theme} 的 ${Object.keys(pages).length} 张饿殍界面均已在设计画布及独立预览中载入来源图像。`);
 }
 async function setLight() {
   const editor = page!, settings = editor.getByRole('dialog', { name: '作品设置', exact: true });
@@ -184,11 +194,17 @@ try {
     assert.equal(captured.project.name, spec.name); originals.set(spec.id, captured);
     report.sources[spec.id] = { projectSha256: captured.projectSha256, fileCount: Object.keys(captured.media).length, mediaSha256: sha256(serialized(captured.media)) };
   }
+  if (version === '1.1.3') {
+    const folder = 'builtin-hungry-lamb';
+    const legacy = await snapshot(path.join(templates, folder), path.join(profile, 'templates', folder));
+    assert.notEqual(legacy.project.id, originals.get('builtin:hungry-lamb')!.project.id);
+    report.sources.previousHungryLamb = { projectSha256: legacy.projectSha256, fileCount: Object.keys(legacy.media).length };
+  }
   const library = await readExtensionFolder(source), hungry = originals.get('builtin:hungry-lamb')!;
   const transformed = createExtensionDevelopmentProject(library, hungry.project.id);
   transformed.project.name = '饿殍模板';
   same(hungry.project, withStoredTextFormat(transformed.project), '本机饿殍模板与原包内容或来源有变化。');
-  assert.notEqual(hungry.project.id, library.project.id); assert.equal(library.manifest.version, '1.1.2');
+  assert.notEqual(hungry.project.id, library.project.id); assert.equal(library.manifest.version, version);
   packageHashes.set(PROJECT_FILENAME, library.manifest.project);
   packageHashes.set(extensionManifestFile, sha256(await readPlain(source, extensionManifestFile)));
   const metaBytes = await readPlain(path.join(templates, specs[1].folder), 'metadata.json');
@@ -199,7 +215,9 @@ try {
   assert.equal(meta.source.manifestSha256, packageHashes.get(extensionManifestFile)); assert.equal(meta.source.projectSha256, library.manifest.project);
   const expectedMedia = [];
   for (const entry of library.manifest.files) {
-    const relative = transformed.files.get(entry.path)!, bytes = await readPlain(source, entry.path);
+    const mapped = transformed.files.get(entry.path)!;
+    const relative = version === '1.1.3' && entry.path === extensionCoverFile(library.manifest)?.path && !Object.hasOwn(hungry.media, mapped) ? entry.path : mapped;
+    const bytes = await readPlain(source, entry.path);
     assert.equal(sha256(bytes), entry.sha256); packageHashes.set(entry.path, entry.sha256);
     const local = await readPlain(path.join(templates, specs[1].folder), relative); assert.equal(sha256(local), entry.sha256);
     expectedMedia.push({ source: entry.path, target: relative, sha256: entry.sha256, bytes: bytes.length });

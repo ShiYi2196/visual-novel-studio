@@ -3,6 +3,7 @@ import titleTwoEmissionMesh from './aihong-title-two-mesh.json';
 import type { EmissionMesh } from '../../src/core/emission-mesh';
 import type { Project } from '../../src/core/model';
 import { chapterSource } from '../../src/core/chapter';
+import { configureSampleBackgroundMusic, samplePageAudio } from './sample-audio-source';
 
 export const aihongPresentationAssets = [
   { id: 'ai_presentation_music_main', name: '哀鸿 · 标题音乐 Main', kind: 'audio' as const, source: 'Resources/starveling/sound/BGM/Main.ogg' },
@@ -18,8 +19,7 @@ export const aihongPresentationAssets = [
 /** Add presentation defaults to the known template while retaining authored overrides. */
 export function addAihongPresentation(project: Project) {
   for (const asset of aihongPresentationAssets) if (!project.assets.some(a => a.id === asset.id)) project.assets.push({ id: asset.id, name: asset.name, kind: asset.kind, path: `assets/${asset.id}.${asset.source.split('.').at(-1)}` });
-  project.ui.menuMusicId ??= 'ai_presentation_music_main';
-  project.ui.menuMusicFade ??= 0.3;
+  if (!samplePageAudio(project)) configureSampleBackgroundMusic(project, 'ui:main', 'ai_presentation_music_main');
   const titleMeshAsset = project.assets.find(asset => asset.id === 'ai_presentation_title_one');
   if (titleMeshAsset) titleMeshAsset.emissionMesh ??= structuredClone(titleEmissionMesh) as EmissionMesh;
   const secondTitleMeshAsset = project.assets.find(asset => asset.id === 'ai_presentation_title_two');

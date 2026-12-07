@@ -44,7 +44,10 @@ export function collectUiBehaviorRoutes(graphs: ReadonlyMap<string, BlueprintGra
       if (invalid) { problems.push({ ...where, message: invalid }); continue; }
       const pin = graph.exposedInputs.find(pin => pin.id === pinId)!;
       const input = behavior.inputs[pinId];
-      if (!input) continue;
+      if (!input) {
+        if (pin.required && behavior.enabled !== false && graph.componentDefinition.version === 2) problems.push({ ...where, message: `请选择“${pin.name}”的同页目标。` });
+        continue;
+      }
       if (input.source !== 'component') {
         problems.push({ ...where, message: `“${pin.name}”只能连接当前页面的具体组件。` });
         continue;

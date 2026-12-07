@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { blueprintNodeDefaults, createBlueprintGraph, synchronizeBlueprintNodeValuePins } from '../src/core/blueprint';
+import { blueprintNodeDefaults, createBlueprintGraph, synchronizeBlueprintNodeValuePins, synchronizeBlueprintSignatures } from '../src/core/blueprint';
 import { captureBlueprintFragment, parseBlueprintFragment, serializeBlueprintFragment } from '../src/core/blueprint-clipboard';
 import { blueprintFragmentWarnings } from '../src/core/blueprint-clipboard-references';
 import { buildExtension, type ExtensionMetadata } from '../src/core/extension-authoring';
@@ -9,7 +9,7 @@ import { createConfirmationPage, removeCustomUiPage } from '../src/core/game-flo
 import { createAuthoringProject, createProject, projectSchema, type UiPageParameter } from '../src/core/model';
 import { projectIdentities, projectReferences, projectShape, referenceContext, rewriteReferences } from '../src/core/project-references';
 import { captureUiSelection, pasteUiSelection } from '../src/core/ui-component-clipboard';
-import { defaultConfirmationPageId } from '../src/core/ui-confirmation';
+import { dataDialogActions, defaultConfirmationPageId } from '../src/core/ui-confirmation';
 import { systemConfirmationProblems } from '../src/core/ui-confirmation-validation';
 import { uiObjectRemovalProblem } from '../src/core/ui-objects';
 import { uiPageInterface } from '../src/core/ui-page-interface';
@@ -37,7 +37,7 @@ function sample() {
   const graph = createBlueprintGraph('function', '确认调用'), node = blueprintNodeDefaults('confirmMessage');
   node.properties = { pageId: page.id, message: 'cover', arg_icon: 'cover', arg_target: windowRootId, arg_copy: 'cover', arg_geometry: { x: .2 }, arg_destination: 'load' };
   project.blueprints.push(graph); graph.nodes.push(node);
-  synchronizeBlueprintNodeValuePins(project, graph, node);
+  synchronizeBlueprintSignatures(project);
   return { project, page, windowRootId, definition, launcher, graph, node };
 }
 
@@ -162,6 +162,8 @@ test('分享外部入口会闭包携带自定义确认页，并重映射其控�
   const window = idFor(`${page.id}/control/${windowRootId}`);
   assert.equal(placedPage.baseline.page.dialogMotion?.windowId, window);
   assert.equal(placedPage.baseline.page.components.find(component => component.id === window)?.transformInput?.pageId, idFor(page.id));
+  assert.deepEqual(placedPage.baseline.pageInterface?.confirmationAdapter, { version: 1, messageInputId: 'message' });
+  assert.deepEqual(placedPage.baseline.pageInterface?.outputs.map(port => [port.id, port.defaultValue]), [['chosen', window]]);
   assert.deepEqual(main.baseline.components[0].confirmBeforeClick, { pageId: idFor(page.id), inputs: { icon: idFor('cover'), target: window, copy: 'cover', geometry: { x: .17, rotation: 24 }, destination: 'load' } });
   const call = module.baseline.nodes.find(item => item.id === idFor(`${graph.id}/node/${node.id}`))!;
   assert.equal(call.properties.arg_icon, idFor('cover'));
@@ -203,7 +205,7 @@ test('整页扩展携带预制体实例还原记录的确认页和图标，不�
   });
 });
 
-test('旧式默认确认节点可单独分享；同工程跨页粘贴不静默迁移整卡关联', () => {
+test('旧式默认确认节点可单独分享；同工程跨页粘贴保留属性、结果和整卡关联保护', () => {
   const { project, graph, node, page, windowRootId } = sample();
   node.properties = { message: '继续？' };
   synchronizeBlueprintNodeValuePins(project, graph, node);
@@ -213,35 +215,54 @@ test('旧式默认确认节点可单独分享；同工程跨页粘贴不静默�
   assert.equal(built.project?.ui.customPages.length, 0);
   const clip = captureUiSelection(project, page.id, [windowRootId]);
   const before = structuredClone(project);
-  assert.throws(() => pasteUiSelection(project, clip, 'ui:main'), /位置与大小的整卡关联/);
+  assert.throws(() => pasteUiSelection(project, clip, 'ui:main'), /属性来源依赖原页面/);
   assert.deepEqual(project, before);
+  for (const component of page.components) delete component.propertyControls;
+  const withoutTextSource = captureUiSelection(project, page.id, [windowRootId]);
+  assert.ok(withoutTextSource.events.some(event => event.nodes.some(node => node.type === 'finishDataDialog')));
+  const beforeResultPaste = structuredClone(project);
+  assert.throws(() => pasteUiSelection(project, withoutTextSource, 'ui:main'), /提交结果必须属于当前弹窗页面/);
+  assert.deepEqual(project, beforeResultPaste);
+  withoutTextSource.events = [];
+  const beforeTransformPaste = structuredClone(project);
+  assert.throws(() => pasteUiSelection(project, withoutTextSource, 'ui:main'), /位置与大小的整卡关联/);
+  assert.deepEqual(project, beforeTransformPaste);
   assert.match(uiObjectRemovalProblem(project, windowRootId) ?? '', /仍引用/);
 });
 
-test('新工程的系统确认页分享时保留窗口控制器和基础接口，不填充主题背景或旧版动效', () => {
+test('新工程的系统确认页分享时保留组件来源、可编辑接口和结果动作，不填充旧固定输出或外观', () => {
   const project = createAuthoringProject('原生确认');
   project.ui.background = '#765432';
   const content = selfContainedPage(project, undefined, 'messageBox');
   assert.equal(content.settings.background, undefined);
   assert.equal(content.settings.dialogMotion, undefined);
-  assert.ok(content.components.some(component => component.name === '弹窗窗口' && component.objectRoot && component.controller?.routes.some(route => route.kind === 'pageInput' && route.parameterId === 'message')));
+  assert.ok(content.components.some(component => component.name === '弹窗窗口' && component.objectRoot && !component.controller));
+  assert.ok(content.components.some(component => component.propertyControls?.text?.stack?.base.kind === 'pageInput'
+    && component.propertyControls.text.stack.base.parameterId === 'message'));
   assert.deepEqual(content.pageInterface?.inputs.map(port => port.id), ['message']);
-  assert.deepEqual(content.pageInterface?.outputs.map(port => port.id), ['confirmed']);
+  assert.deepEqual(content.pageInterface?.outputs, []);
+  assert.deepEqual(content.pageInterface?.confirmationAdapter, { version: 1, messageInputId: 'message' });
+  assert.deepEqual(content.pageInterface?.dialogActions?.map(action => [action.id, action.role]), [['confirm', 'accept'], ['cancel', 'cancel']]);
   const built = buildExtension(project, { pages: ['messageBox'], blueprints: [] }, metadata, {});
   assert.deepEqual(built.problems, []);
 });
 
-test('恢复扩展确认页会移除未用扩展端口，但保留二次确认已用的输入和系统基础契约', () => {
+test('恢复扩展确认页移除未用端口，有保留调用时保持可编辑映射，无保留调用时恢复旧基础契约', () => {
   const project = createAuthoringProject();
-  project.ui.pageInterfaces!['ui:messageBox'].inputs.push(input('title', 'string'));
+  project.ui.pageInterfaces!['ui:messageBox'].inputs.push(input('title', 'string'), input('unused', 'string'));
   const built = buildExtension(project, { pages: ['messageBox'], blueprints: [] }, metadata, {});
   assert.deepEqual(built.problems, []);
   const serialized = JSON.stringify(built.project), source = { manifest: { ...built.manifest!, project: sha256(serialized) }, project: projectSchema.parse(JSON.parse(serialized)) };
   const before = expectCandidate(install(createProject(), source));
   const pageId = 'page_messagebox', adopted = adopt(before, source.manifest.id, pageId);
-  assert.equal(restore(adopted, source.manifest.id, pageId).ui.pageInterfaces, undefined);
+  const legacyRestored = restore(adopted, source.manifest.id, pageId);
+  assert.equal(legacyRestored.ui.pageInterfaces, undefined);
+  assert.deepEqual(uiPageInterface(legacyRestored, 'ui:messageBox')?.inputs.map(port => port.id), ['message']);
+  assert.deepEqual(uiPageInterface(legacyRestored, 'ui:messageBox')?.outputs.map(port => port.id), ['confirmed']);
   adopted.ui.components.push(control('guarded', 'main', 'button', { action: 'start', confirmBeforeClick: { inputs: { title: '检查' } } }));
   const restored = restore(adopted, source.manifest.id, pageId);
   assert.deepEqual(uiPageInterface(restored, 'ui:messageBox')?.inputs.map(port => port.id), ['message', 'title']);
-  assert.deepEqual(uiPageInterface(restored, 'ui:messageBox')?.outputs.map(port => port.id), ['confirmed']);
+  assert.deepEqual(uiPageInterface(restored, 'ui:messageBox')?.outputs, []);
+  assert.deepEqual(uiPageInterface(restored, 'ui:messageBox')?.confirmationAdapter, { version: 1, messageInputId: 'message' });
+  assert.deepEqual(dataDialogActions(restored, 'ui:messageBox').map(action => [action.id, action.role]), [['confirm', 'accept'], ['cancel', 'cancel']]);
 });

@@ -1,4 +1,6 @@
-import { BrowserWindow, ipcMain, screen, type IpcMainEvent, type IpcMainInvokeEvent, type Rectangle } from 'electron';
+import { BrowserWindow, screen, type IpcMainEvent, type IpcMainInvokeEvent, type Rectangle } from 'electron';
+import { desktopIpc as ipcMain } from './desktop-ipc';
+import { desktopWindows, secureDesktopWindow } from './desktop-window-security';
 import path from 'node:path';
 import { checkedBrowserResourceSelection, type BrowserResourceSelection } from '../core/resource-session';
 import { assertContentWindowRevision, contentWindowRequestSchema, contentWindowResultSchema, type ContentWindowContext, type ContentWindowResult } from '../core/content-window';
@@ -15,7 +17,7 @@ export class ContentWindowController {
   constructor(private options: Options) {}
 
   private owns(event: IpcMainInvokeEvent | IpcMainEvent, owner?: BrowserWindow) {
-    return !!owner && !owner.isDestroyed() && event.sender === owner.webContents && event.senderFrame === owner.webContents.mainFrame;
+    return !!owner && !owner.isDestroyed() && event.sender === owner.webContents && desktopWindows.allows(event, ['editor', 'content']);
   }
   private assertOwner(event: IpcMainInvokeEvent, owner?: BrowserWindow) {
     if (!this.owns(event, owner)) throw new Error('请从当前作品的资源管理器执行此操作。');
@@ -46,8 +48,7 @@ export class ContentWindowController {
       webPreferences: { preload: path.join(this.options.desktopDir, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
     this.window = resource;
     resource.setMenuBarVisibility(false);
-    resource.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    resource.webContents.on('will-navigate', event => event.preventDefault());
+    secureDesktopWindow(resource, 'content', this.options);
     resource.webContents.on('render-process-gone', () => { if (!resource.isDestroyed()) resource.destroy(); });
     resource.on('page-title-updated', event => event.preventDefault());
     resource.on('close', event => {
@@ -68,6 +69,8 @@ export class ContentWindowController {
   }
   dispose() { if (this.window && !this.window.isDestroyed()) this.window.destroy(); this.context = undefined; }
 
+  ownsResourceRequest(event: IpcMainInvokeEvent) { return !!this.context && this.owns(event, this.window); }
+
   registerHandlers() {
     ipcMain.on('studio:content-window-selection', (event, packet: BrowserResourceSelection | null) => {
       const current = this.context, editor = this.options.editor();
@@ -84,7 +87,7 @@ export class ContentWindowController {
       if (!this.context || editor.isDestroyed() || editor.webContents.isCrashed()) throw new Error('主编辑器未就绪。');
       assertContentWindowRevision(this.context, request);
       if (this.pending) throw new Error('请先完成上一个资源操作。');
-      if (['edit', 'remove', 'open', 'create', 'import', 'dock'].includes(request.operation.kind)) {
+      if (['edit', 'remove', 'open', 'create', 'import', 'dock', 'duplicateUiPage'].includes(request.operation.kind)) {
         if (editor.isMinimized()) editor.restore();
         editor.show(); editor.focus();
       }

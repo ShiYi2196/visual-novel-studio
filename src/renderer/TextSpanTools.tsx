@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { SharedColorInput } from './SharedColorPicker';
 import { RotateCcw, Trash2 } from 'lucide-react';
 import { textEntranceEffects, type Project, type StoryLine, type TextSpanStyle } from '../core/model';
 import { defaultEntranceTime, defaultLoopSpeed, defaultLoopStrength, textEntranceNames, textLoopNames } from '../core/text-presentation';
@@ -19,10 +20,10 @@ export function TextSpanControls({ project, style, onChange, assetUrl }: { proje
   const loop = style.loop && style.loop !== 'none' ? style.loop : undefined;
   const entrance = style.entrance && style.entrance !== 'none' ? style.entrance : undefined;
   return <div className="text-span-controls">
-    <label className="text-span-field"><span>颜色</span><span className="text-span-color">
-      <input aria-label="局部文字颜色" type="color" value={style.color ?? '#ffffff'} onChange={event => onChange({ color: event.target.value })} />
+    <div className="text-span-field"><span>颜色</span><span className="text-span-color">
+      <SharedColorInput label="局部文字颜色" hexLabel="局部文字颜色" value={style.color ?? '#ffffff'} allowAlpha={false} revision={project.id} onChange={color => onChange({ color })} />
       {style.color && <IconButton title="恢复这句的颜色" onClick={() => onChange({ color: undefined })}><RotateCcw size={12} /></IconButton>}
-    </span></label>
+    </span></div>
     <SpanNumber label="大小 %" name="局部大小百分比" value={+((style.sizeScale ?? 1) * 100).toFixed(2)} min={{ above: 0 }} onChange={value => onChange({ sizeScale: value === 100 ? undefined : value / 100 })} />
     <div className="text-span-field"><span>字形</span><span className="text-span-toggles">
       <button type="button" className="small-button" aria-label="局部粗体" aria-pressed={!!style.bold} onClick={() => onChange({ bold: style.bold ? undefined : true })}><b>粗</b></button>

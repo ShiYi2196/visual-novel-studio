@@ -1,37 +1,28 @@
 import { createReadStream, promises as fs, type BigIntStats } from 'node:fs';
+import { parseTimedGif } from '../core/timed-gif';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { assetFiles, blueprintNodeSchema, projectSchema, type Asset, type AssetCategory, type Project } from '../core/model';
 import { assetCategoryNames, ensureAssetAssignments, ensureResourceFolders, inferAssetCategory } from '../core/asset-library';
 import type { ProjectDiskRevision, ProjectRecoveryOptions, ProjectRecoverySnapshot, ProjectRecoveryStamp, ProjectSession } from '../core/bridge';
-import { projectDraftSchema, projectRecoveryOptionsSchema } from '../core/project-draft-schema';
+import { parseRecoveryProjectData, projectDraftSchema, projectRecoveryOptionsSchema } from '../core/project-draft-schema';
 import { checkProjectFormatError, projectFormatVersion, requireProjectFormat, UnsupportedProjectFormatError, withStoredTextFormat } from '../core/project-format';
 import { copyProjectRuntimeExtensions } from './runtime-extension-library';
-import { applyUiDraft } from '../core/ui-draft';
 import { sameProjectValue } from '../core/project-history';
 import { pngMetadataAsync, withPortraitMetadata } from './image-metadata';
-import { repairTemplateFlow, repairTemplateFlowDraft, repairTemplateVoiceCollection, restoreTemplateVoiceArtwork } from '../core/template-repairs';
-import { repairTemplateHistory } from '../core/template-history';
-import { migrateStandaloneNames, normalizeChapterPerformances } from '../core/standalone-performance';
-import { normalizeChapterCompositions } from '../core/chapter-composition';
-import { migrateLegacyEndings } from '../core/ending-migration';
-import { normalizeGeneratedChapterBlueprints, normalizeChapterBlueprintEntrypoints } from '../core/chapter-performances';
-import { migrateLegacyChapters } from '../core/chapter-migration';
-import { migrateImplicitPerformances } from '../core/performance-syntax-migration';
-import { migratePlaybackSyntax } from '../core/playback-syntax-migration';
 import { planResourceLayout } from './resource-layout';
 import { relativeResourcePath, resolveResourcePath, storedResourceName } from './resource-paths';
-import { relocateProjectAssets } from '../core/asset-relocation';
-import { upgradeChapterPresetSlots } from '../core/chapter-preset-slots';
-import { upgradeChapterPresetTypography } from '../core/chapter-preset-typography';
-import { consolidateChapterPresets } from '../core/chapter-preset-catalog';
-import { normalizeProjectResources } from '../core/project-resources';
-import { migrateLegacyUiPagePins } from '../core/ui-page-pin-migration';
-import { upgradeExtensionState } from '../core/extension-state';
+import { relocateProjectAssets, type AssetRelocation } from '../core/asset-relocation';
 import { extensionMediaDigest, isExtensionMediaPath } from '../core/extension-package';
-import { repairLegacyTemplateAssets, type LegacyTemplateCompatibilitySources } from './legacy-template-compatibility';
 import { isResolvedSharedMedia } from './shared-extension-media';
+import { indexedProjectDocuments, isPageAssetIndex, readPageAssetProject } from './ui-page-asset-store';
+import { prepareResourceAssetProject } from './resource-asset-store';
+import { stageProjectAssetFiles } from './project-asset-files';
+import { prepareResourceDirectory, verifyPublishedResourceDirectory } from './resource-directory-publish';
+import { resourceFolderPaths } from '../core/resource-directory';
+import { checkResourceLinksAsync } from './asset-local-path';
+import { planManagedImportAssets } from './managed-import-assets';
 import { assertProjectDiskRevision, assertProjectSize, MAX_PROJECT_RECOVERY_BYTES, projectDiskRevision, projectFileToken, ProjectSaveConflictError, ProjectSizeError, publishedProjectFileStat, readProjectDiskRevision, readProjectFileBytes, readProjectFileToken, removeOwnedProjectRecovery, stillAtProjectRevision } from './project-disk-revision';
 
 export const PROJECT_FILENAME = 'project.vns.json';
@@ -81,7 +72,7 @@ async function publishNewAtomicFile(temporary: string, file: string) {
   await fs.unlink(temporary).catch(() => undefined);
 }
 
-export async function atomicWrite(file: string, contents: string, createDirectory = true, guard?: () => Promise<void>): Promise<void> {
+export async function atomicWrite(file: string, contents: string, createDirectory = true, guard?: AtomicFileGuard): Promise<void> {
   await writeAtomicFile(file, contents, createDirectory, guard);
 }
 
@@ -122,69 +113,37 @@ function checkBlueprintFormat(source: Record<string, unknown>) {
   }
 }
 
-/** Never overwrite the first recovery copy; a later distinct migration keeps
- * its own content-addressed copy, including autosave/previous-file envelopes. */
-async function preserveMigrationSource(file: string) {
-  const source = await fs.readFile(file), first = `${file}.before-migration`;
-  const preserve = async (destination: string) => {
-    try { await fs.writeFile(destination, source, { flag: 'wx' }); return true; }
-    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; return (await fs.readFile(destination)).equals(source); }
-  };
-  if (await preserve(first)) return;
-  const digest = createHash('sha256').update(source).digest('hex').slice(0, 16);
-  if (!await preserve(`${first}-${digest}`)) throw new Error('迁移恢复副本标识冲突，请先手动备份原工程。');
-}
 function checkProjectFormat(input: unknown): Record<string, unknown> {
   if (!input || typeof input !== 'object') throw new Error('项目文件不是有效的对象。');
   const source = input as Record<string, unknown>;
-  if (source.schemaVersion !== 0 && !projectFormatVersion.safeParse(source.schemaVersion).success) throw new UnsupportedProjectFormatError('项目由不兼容的版本创建，请使用支持该格式的编辑器；原文件保持不变，不会自动使用旧备份。');
-  if (source.extensions !== undefined && ((source.schemaVersion as number) < 4 || !source.extensions || typeof source.extensions !== 'object' || !('formatVersion' in source.extensions) || ![1, 2].includes(source.extensions.formatVersion as number))) throw new UnsupportedProjectFormatError('不支持此项目扩展记录的版本。请使用支持该格式的编辑器，原文件和备份保持不变。');
+  if (isPageAssetIndex(input)) throw new UnsupportedProjectFormatError('这是分文件保存的工程。请从原目录打开 project.vns.json，便携导出需包含完整工程数据。');
+  if (!projectFormatVersion.safeParse(source.schemaVersion).success) throw new UnsupportedProjectFormatError('工程格式不受支持，请手动更新工程或使用原编辑器导出当前格式；原文件和备份保持不变。');
+  if (source.extensions !== undefined && (!source.extensions || typeof source.extensions !== 'object' || !('formatVersion' in source.extensions) || source.extensions.formatVersion !== 2)) throw new UnsupportedProjectFormatError('扩展记录必须使用当前格式 2，请手动更新扩展；原文件和备份保持不变。');
   checkBlueprintFormat(source);
   return source;
 }
-export function parseProject(input: unknown): { project: Project; migrated: boolean } {
-  const stored = checkProjectFormat(input), source = upgradeExtensionState(stored);
-  const original = source.schemaVersion === 0;
-  // Rewritten extension records also count as a migration, so the file as it was is kept beside the upgraded one.
-  const migrated = original || source !== stored;
-  const candidate = original ? { ...source, schemaVersion: 1, name: source.name ?? source.title, version: source.version ?? '1.0.0' } : source;
-  const result = projectSchema.safeParse(candidate);
+export function parseProject(input: unknown, mode: 'save' | 'recovery' = 'save'): { project: Project } {
+  const source = checkProjectFormat(input);
+  const result = mode === 'recovery' ? parseRecoveryProjectData(source) : projectSchema.safeParse(source);
   if (!result.success) {
     checkProjectFormatError(result.error);
     const first = result.error.issues[0];
     throw new Error(`项目数据无效：${first.path.join('.')} ${first.message}`);
   }
-  repairTemplateFlow(result.data);
-  repairTemplateVoiceCollection(result.data);
-  restoreTemplateVoiceArtwork(result.data);
-  repairTemplateHistory(result.data);
-  const endingsConverted = migrateLegacyEndings(result.data, candidate);
-  const chaptersConverted = normalizeChapterPerformances(result.data).length > 0;
-  const standaloneNamesConverted = migrateStandaloneNames(result.data);
-  const performanceSyntaxConverted = migrateImplicitPerformances(result.data);
-  const chapterCompositionsConverted = normalizeChapterCompositions(result.data);
-  const chapterBlueprintsConverted = normalizeGeneratedChapterBlueprints(result.data);
-  const chapterCallsConverted = migrateLegacyChapters(result.data);
-  const chapterEntrypointsConverted = normalizeChapterBlueprintEntrypoints(result.data);
-  const chapterSlotsConverted = upgradeChapterPresetSlots(result.data);
-  const chapterTypographyConverted = upgradeChapterPresetTypography(result.data);
-  const chapterCatalogConverted = consolidateChapterPresets(result.data);
-  const playbackSyntaxConverted = migratePlaybackSyntax(result.data);
-  const resourcesSeparated = normalizeProjectResources(result.data);
-  const pagePinsConverted = migrateLegacyUiPagePins(result.data);
-  return { project: result.data, migrated: migrated || endingsConverted || chaptersConverted || standaloneNamesConverted || performanceSyntaxConverted || chapterCompositionsConverted || chapterBlueprintsConverted || chapterCallsConverted || chapterEntrypointsConverted || chapterSlotsConverted || chapterTypographyConverted || chapterCatalogConverted || playbackSyntaxConverted || resourcesSeparated || pagePinsConverted };
+  return { project: result.data };
 }
 
-async function readJson(file: string): Promise<unknown> {
+async function readJson(file: string, includePages = false): Promise<unknown> {
   const source = await readProjectFileBytes(file);
   if (!source) throw new Error('项目文件不存在。');
-  return JSON.parse(source.bytes.toString('utf8'));
+  const raw: unknown = JSON.parse(source.bytes.toString('utf8'));
+  return includePages ? readPageAssetProject(file, raw, source.bytes.length) : raw;
 }
 
 export interface StoredProjectRecovery {
   savedAt: number;
+  modified: string;
   project: unknown;
-  uiDraft?: unknown;
   projectDirty?: unknown;
   stamp: ProjectRecoveryStamp;
 }
@@ -193,9 +152,9 @@ export async function readStoredProjectRecovery(file: string): Promise<StoredPro
   const source = await readProjectFileBytes(`${file}.autosave`, MAX_PROJECT_RECOVERY_BYTES);
   if (!source) return null;
   const candidate = JSON.parse(source.bytes.toString('utf8')) as StoredProjectRecovery | null;
-  return candidate && typeof candidate.savedAt === 'number' && Number.isFinite(candidate.savedAt)
-    ? { ...candidate, stamp: { file: path.resolve(file + '.autosave'), token: projectFileToken(source.stat) } }
-    : null;
+  if (!candidate || typeof candidate !== 'object' || typeof candidate.savedAt !== 'number' || !Number.isFinite(candidate.savedAt) || candidate.savedAt < 0 || candidate.projectDirty !== undefined && typeof candidate.projectDirty !== 'boolean') throw new Error('工程恢复副本的时间或状态无效。');
+  if ('uiDraft' in candidate) throw new UnsupportedProjectFormatError('独立界面草稿格式已停用，请手动处理原恢复文件。');
+  return { ...candidate, modified: source.stat.mtimeNs.toString(), stamp: { file: path.resolve(file + '.autosave'), token: projectFileToken(source.stat) } };
 }
 
 export function storedRecoveryProjectId(recovery: StoredProjectRecovery | null): string | undefined {
@@ -203,76 +162,81 @@ export function storedRecoveryProjectId(recovery: StoredProjectRecovery | null):
   return typeof recovery.project.id === 'string' ? recovery.project.id : undefined;
 }
 
-function parseStoredProjectRecovery(recovery: StoredProjectRecovery) {
-  const candidate = parseProject(recovery.project);
-  if (recovery.uiDraft !== undefined) checkProjectFormat(recovery.uiDraft);
-  const draft = recovery.uiDraft === undefined ? undefined : projectDraftSchema.parse(upgradeExtensionState(recovery.uiDraft));
-  if (draft && draft.id !== candidate.project.id) throw new Error('界面恢复草稿不属于此工程。');
-  return { candidate, draft };
-}
-
 export function storedRecoveryStampForProject(recovery: StoredProjectRecovery | null, projectId: string): ProjectRecoveryStamp | undefined {
   if (!recovery || storedRecoveryProjectId(recovery) !== projectId) return undefined;
-  try { parseStoredProjectRecovery(recovery); return recovery.stamp; }
+  try { parseProject(recovery.project, 'recovery'); return recovery.stamp; }
   catch { return undefined; }
 }
 
-export async function loadProject(file: string, compatibilitySources: LegacyTemplateCompatibilitySources = [], expectedProjectId?: string, storedRecovery?: StoredProjectRecovery | null): Promise<ProjectSession> {
+export async function loadProject(file: string, expectedProjectId?: string, storedRecovery?: StoredProjectRecovery | null): Promise<ProjectSession> {
   let project: Project | undefined;
+  let resourceDirectoryNotice: string | undefined;
   let originalError: unknown;
-  let migrated = false, migrationSource = file;
+  let indexProjectId: string | undefined;
   let diskRevision: ProjectDiskRevision | null | undefined;
   try {
     const source = await readProjectFileBytes(file);
     diskRevision = source ? projectDiskRevision(source.stat, source.bytes) : null;
     if (!source) throw new Error('项目文件不存在。');
-    ({ project, migrated } = parseProject(JSON.parse(source.bytes.toString('utf8'))));
+    const data: unknown = JSON.parse(source.bytes.toString('utf8'));
+    if (isPageAssetIndex(data) && typeof data.id === 'string') indexProjectId = data.id;
+    ({ project } = parseProject(await readPageAssetProject(file, data, source.bytes.length)));
+    if (isPageAssetIndex(data) && data.pageBlueprintStorageVersion === 6) {
+      try {
+        if (!await verifyPublishedResourceDirectory(path.dirname(file), project.id, source.bytes.toString('utf8'))) resourceDirectoryNotice = '工程内容已完整读取；资源目录上次未同步完成，再次保存可重试。';
+      } catch { resourceDirectoryNotice = '磁盘资源文件已被外部修改或缺失，当前使用最后保存的内部版本。原文件保持不变，保存前请解决冲突或另存。'; }
+    }
   } catch (error) {
     if (error instanceof UnsupportedProjectFormatError) throw error;
     if (error instanceof ProjectSizeError) diskRevision = await readProjectDiskRevision(file).catch(() => undefined);
     originalError = error;
   }
   let recovered = false;
-  let recoveredDraft: { base: Project; value: Project } | undefined;
+  let undoDisk: Project | undefined, recoveryNotice: string | undefined;
+  let undoDirty = false;
   let recoveredProjectDirty: boolean | undefined;
   let recoveryStamp: ProjectRecoveryStamp | undefined;
-  const autoFile = `${file}.autosave`;
   try {
     const auto = storedRecovery === undefined ? await readStoredProjectRecovery(file) : storedRecovery;
     const savedMtime = diskRevision?.mtimeMs ?? (diskRevision === undefined ? (await fs.stat(file).catch(() => ({ mtimeMs: 0 }))).mtimeMs : 0);
-    const id = project?.id ?? expectedProjectId;
+    const id = project?.id ?? indexProjectId ?? expectedProjectId;
     const sameProject = !id || storedRecoveryProjectId(auto) === id;
     // Old or unrelated recovery data must not block the valid primary file.
-    if (auto && sameProject && auto.savedAt > savedMtime) {
-      // Validate the complete envelope before accepting either half. Incomplete
-      // UI bindings are recoverable, but cannot weaken normal save validation.
-      const { candidate, draft } = parseStoredProjectRecovery(auto);
-      const repairedDraft = draft ? repairTemplateFlowDraft(projectDraftSchema.parse(upgradeExtensionState(auto.project)), draft) : undefined;
-      recoveredProjectDirty = auto.projectDirty !== false || candidate.migrated || (project ? !sameProjectValue(project, candidate.project) : diskRevision !== null);
-      recoveredDraft = repairedDraft ? { base: structuredClone(candidate.project), value: repairedDraft } : undefined;
-      project = candidate.project; migrated = candidate.migrated; migrationSource = autoFile; recovered = true;
+    const currentSidecar = !diskRevision || !auto || savedMtime > Date.now() || BigInt(auto.modified) >= BigInt(diskRevision.modified);
+    if (auto && sameProject && currentSidecar && auto.savedAt > savedMtime) {
+      const candidate = parseProject(auto.project, 'recovery');
+      const different = project ? !sameProjectValue(project, candidate.project) : diskRevision !== null;
+      undoDirty = auto.projectDirty !== false || different;
+      if (project && different) undoDisk = project;
+      recoveredProjectDirty = undoDirty;
+      project = candidate.project; recovered = true;
       recoveryStamp = auto.stamp;
     } else if (id) recoveryStamp = storedRecoveryStampForProject(auto, id);
   } catch (error) {
     checkProjectFormatError(error);
-    // A partial recovery file never replaces valid project data.
+    recoveryNotice = '自动恢复文件无法完整读取，已保留原件；当前打开的是可用的工程副本。';
   }
   if (!project) {
-    try { const candidate = parseProject(await readJson(`${file}.previous`)); project = candidate.project; migrated = candidate.migrated; migrationSource = `${file}.previous`; recovered = true; }
+    try {
+      const previous = `${file}.previous`;
+      const candidate = parseProject(await readJson(previous, true));
+      if (indexProjectId && candidate.project.id !== indexProjectId) throw new Error('旧备份属于另一部作品。');
+      project = candidate.project; recovered = true;
+      if (indexProjectId) recoveryNotice = '当前工程资源未能完整读取，已打开上一份完整工程备份。请核对工程文件，或将恢复内容另存。';
+    }
     catch (error) { if (error instanceof UnsupportedProjectFormatError) throw error; throw originalError ?? new Error('无法读取项目及其备份。'); }
   }
   if (expectedProjectId && project.id !== expectedProjectId) throw new Error('选择的文件属于另一个工程，请选择原工程移动后的文件。');
-  if (migrated) await preserveMigrationSource(migrationSource);
   const root = path.dirname(file);
-  const compatibilityNotice = await repairLegacyTemplateAssets(project, root, compatibilitySources);
+  const compatibilityNotice = [recoveryNotice, resourceDirectoryNotice].filter(Boolean).join('\n');
   project = relocateProjectAssets(project, project.assets.filter(asset => !asset.externalPath && !Object.keys(asset.externalFiles ?? {}).length).map(asset => ({ assetId: asset.id, files: Object.fromEntries(assetFiles(asset).map(relative => [relative, storedResourceName(root, relative, asset.id)])) })));
   ensureAssetAssignments(project);
   project = await withPortraitMetadata(project, root);
-  return { project, path: file, recovered: recovered || migrated,
+  return { project, path: file, recovered,
     diskRevision,
     ...(recoveryStamp ? { recoveryStamp } : {}),
     ...(compatibilityNotice ? { compatibilityNotice } : {}),
-    ...(recoveredDraft ? { uiDraft: applyUiDraft(project, recoveredDraft) } : {}),
+    ...(undoDisk ? { recoveryUndo: { project: undoDisk, dirty: false } } : {}),
     ...(recoveredProjectDirty !== undefined ? { recoveredProjectDirty } : {}),
   };
 }
@@ -329,6 +293,14 @@ export function serializeProjectForSave(project: Project): string {
   return contents;
 }
 
+function parseProjectForWrite(input: unknown, mode: 'save' | 'recovery' = 'save'): Project {
+  const source = checkProjectFormat(input), text = source.scriptText;
+  const schemaVersion = text && typeof text === 'object' && 'content' in text && typeof text.content === 'string'
+    ? withStoredTextFormat({ schemaVersion: source.schemaVersion as Project['schemaVersion'], scriptText: { content: text.content } }).schemaVersion
+    : source.schemaVersion;
+  return parseProject(schemaVersion === source.schemaVersion ? source : { ...source, schemaVersion }, mode).project;
+}
+
 export async function publishProjectFile(file: string, contents: string, guard?: () => Promise<void>, createOnly = false): Promise<ProjectDiskRevision> {
   const staged = (await writeAtomicFile(file, contents, false, guard, true, createOnly).catch(async error => {
     if (!createOnly || (error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
@@ -340,8 +312,10 @@ export async function publishProjectFile(file: string, contents: string, guard?:
   return verified ? revision : { ...revision, changed: undefined };
 }
 
-export async function saveProject(file: string, project: Project, sourceDir?: string, beforeCommit?: () => Promise<void>, expectedRevision?: ProjectDiskRevision | null, expectedRecovery?: ProjectRecoveryStamp): Promise<ProjectSession> {
-  let valid = withStoredTextFormat(parseProject(project).project);
+export interface ProjectSaveOptions { portable?: boolean; managedSourceDirectory?: string }
+
+export async function saveProject(file: string, project: Project, sourceDir?: string, beforeCommit?: () => Promise<void>, expectedRevision?: ProjectDiskRevision | null, expectedRecovery?: ProjectRecoveryStamp, options: ProjectSaveOptions = {}): Promise<ProjectSession & { deferRecoveryCleanup?: true }> {
+  let valid = parseProjectForWrite(project);
   const dir = path.dirname(path.resolve(file));
   const original = sourceDir && path.resolve(sourceDir) !== dir ? path.resolve(sourceDir) : undefined;
   const guard = expectedRevision === undefined ? undefined : () => assertProjectDiskRevision(file, expectedRevision);
@@ -351,7 +325,9 @@ export async function saveProject(file: string, project: Project, sourceDir?: st
   }
   ensureAssetAssignments(valid);
   const copies = original ? await planProjectFiles(valid, original, dir) : undefined;
-  const layout = valid.resourceSettings?.syncFolders === false ? undefined : await planResourceLayout(dir, valid, original, copies?.sources);
+  const managed = await planManagedImportAssets(valid, dir, options.managedSourceDirectory);
+  if (managed) valid = managed.project;
+  const layout = valid.resourceSettings?.syncFolders === false ? undefined : await planResourceLayout(dir, valid, original, copies?.sources, managed?.sources);
   if (layout) valid = layout.project;
   if (valid.schemaVersion < 10) {
     const baselineFiles = valid.extensions?.installed.flatMap(extension => extension.resources.flatMap(resource => resource.kind === 'asset' ? assetFiles(resource.baseline) : [])) ?? [];
@@ -361,34 +337,55 @@ export async function saveProject(file: string, project: Project, sourceDir?: st
       catch { continue; }
     }
   }
-  const contents = serializeProjectForSave(valid);
+  const portableContents = serializeProjectForSave(valid);
+  const { contents, files } = options.portable ? { contents: portableContents, files: [] } : prepareResourceAssetProject(valid);
   await guard?.();
-  await fs.mkdir(dir, { recursive: true });
-  if (original) {
-    await copies?.copy();
-    await copyProjectRuntimeExtensions(valid, original, dir);
-  }
-  await createResourceDirectories(dir, valid);
-  const prepared = await layout?.prepare();
-  await beforeCommit?.();
   const backup = `${file}.previous.${randomUUID()}.bak`;
   let stagedBackup = false, diskRevision: ProjectDiskRevision;
+  let prepared: Awaited<ReturnType<NonNullable<typeof layout>['prepare']>> | undefined;
+  let documents: Awaited<ReturnType<typeof stageProjectAssetFiles>> | undefined;
+  let visible: Awaited<ReturnType<typeof prepareResourceDirectory>> | undefined;
   try {
+    await fs.mkdir(dir, { recursive: true });
+    if (!options.portable) visible = await prepareResourceDirectory(dir, valid.id, contents, files, file);
+    if (original) {
+      await copies?.copy();
+      await copyProjectRuntimeExtensions(valid, original, dir);
+    }
+    await createResourceDirectories(dir, valid);
+    await managed?.copy();
+    prepared = await layout?.prepare();
+    await beforeCommit?.();
     if (expectedRevision !== null) {
       try { await fs.copyFile(file, backup, fs.constants.COPYFILE_EXCL); stagedBackup = true; }
       catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
     }
-    await beforeCommit?.();
     if (expectedRevision && (!stagedBackup || await fileDigest(backup) !== expectedRevision.sha256)) throw new ProjectSaveConflictError(file, await readProjectDiskRevision(file));
-    diskRevision = await publishProjectFile(file, contents, guard, expectedRevision === null);
+    const previous = stagedBackup ? await readProjectFileBytes(backup).then(source => source && { value: JSON.parse(source.bytes.toString('utf8')) as unknown, bytes: source.bytes.length })
+      .catch(error => { if (error instanceof SyntaxError || error instanceof ProjectSizeError) return null; throw error; }) : null;
+    const indexToken = files.length ? await readProjectFileToken(file) : null;
+    const stagedDocuments = await stageProjectAssetFiles(dir, files, indexedProjectDocuments(previous?.value, previous?.bytes), async () => await readProjectFileToken(file) === indexToken);
+    documents = stagedDocuments;
+    await guard?.();
+    await beforeCommit?.();
+    diskRevision = await publishProjectFile(file, contents, async () => { await stagedDocuments.verify(); await managed?.verify(); await visible?.verify(); await guard?.(); }, expectedRevision === null);
   } catch (error) {
     if (stagedBackup) await fs.rm(backup, { force: true }).catch(() => undefined);
+    await documents?.rollback();
+    await managed?.rollback();
     throw error;
   }
   const notices: string[] = [];
+  try {
+    const retained = await visible?.publish(async () => {
+      if (!await stillAtProjectRevision(file, diskRevision)) throw new Error('同步资源目录期间主工程已被外部修改。');
+    });
+    if (retained?.length) notices.push(`工程已保存，部分旧资源文件被外部修改，未清除：${retained.join('、')}`);
+  } catch (error) { notices.push(`工程内容已安全保存，但可见资源目录尚未同步完成。再次保存可重试；内部备份保持完整。${error instanceof Error ? error.message : String(error)}`); }
+  let deferRecoveryCleanup = false;
   if (stagedBackup) {
     try { await replaceAtomicFile(backup, `${file}.previous`); }
-    catch { notices.push(`工程已保存，但无法轮换旧备份。保存前的原文件保留在：${backup}。自动恢复稿也未清理。`); }
+    catch { deferRecoveryCleanup = true; notices.push(`工程已保存，但无法轮换旧备份。保存前的原文件保留在：${backup}。自动恢复稿也未清理。`); }
   }
   if (!notices.length) {
     try {
@@ -398,32 +395,37 @@ export async function saveProject(file: string, project: Project, sourceDir?: st
       if (!removed) {
         notices.push(`工程已保存；外部或未核对的自动恢复稿保持原样：${file}.autosave。`);
       }
-    } catch { notices.push(`工程已保存，但未能清理自动恢复稿：${file}.autosave。`); }
+    } catch { deferRecoveryCleanup = true; notices.push(`工程已保存，但未能清理自动恢复稿：${file}.autosave。`); }
   }
   const retained = await prepared?.finish().catch(() => {
     notices.push('工程已保存，但未能完成旧素材路径清理。请先核对资源位置。');
     return [];
   }) ?? [];
-  return { project: valid, path: file, recovered: false, diskRevision, ...(notices.length ? { compatibilityNotice: notices.join('\n') } : {}), ...(prepared?.relocations.length || prepared?.skipped.length ? { assetRelocations: prepared.relocations, resourceReport: { moved: prepared.relocations.length, skipped: prepared.skipped, retained } } : {}) };
+  const byAsset = new Map<string, AssetRelocation>();
+  for (const relocation of [...managed?.relocations ?? [], ...prepared?.relocations ?? []]) {
+    const before = byAsset.get(relocation.assetId);
+    byAsset.set(relocation.assetId, { ...before, ...relocation, files: { ...before?.files, ...relocation.files } });
+  }
+  const relocations = [...byAsset.values()];
+  return { project: valid, path: file, recovered: false, diskRevision, ...(deferRecoveryCleanup ? { deferRecoveryCleanup: true } : {}), ...(notices.length ? { compatibilityNotice: notices.join('\n') } : {}), ...(relocations.length ? { assetRelocations: relocations } : {}), ...(prepared?.relocations.length || prepared?.skipped.length ? { resourceReport: { moved: prepared.relocations.length, skipped: prepared.skipped, retained } } : {}) };
 }
 
 const preparedProjectRecovery = Symbol('validated project recovery');
 export type PreparedProjectRecovery = Readonly<ProjectRecoverySnapshot> & { readonly clear: boolean; readonly [preparedProjectRecovery]: true };
 
-export function prepareProjectRecovery(input: unknown, rawOptions: unknown = {}, validation?: (stage: 'project' | 'uiDraft', milliseconds: number) => void): PreparedProjectRecovery {
+export function prepareProjectRecovery(input: unknown, rawOptions: unknown = {}, validation?: (stage: 'project' | 'options', milliseconds: number) => void): PreparedProjectRecovery {
   let started = performance.now();
-  const project = withStoredTextFormat(parseProject(input).project);
+  const project = parseProjectForWrite(input, 'recovery');
   validation?.('project', performance.now() - started);
   started = performance.now();
   const options = projectRecoveryOptionsSchema.parse(rawOptions ?? {});
-  const uiDraft = options.uiDraft && withStoredTextFormat(options.uiDraft);
-  if (uiDraft && uiDraft.id !== project.id) throw new Error('界面恢复草稿不属于此工程。');
-  validation?.('uiDraft', performance.now() - started);
-  return { project, uiDraft, projectDirty: options.projectDirty ?? true, clear: options.clear === true, [preparedProjectRecovery]: true };
+  if (options.clear && options.projectDirty === true) throw new Error('恢复内容仍有未保存的修改，不能同时清除。');
+  validation?.('options', performance.now() - started);
+  return { project, projectDirty: options.projectDirty ?? true, clear: options.clear === true, [preparedProjectRecovery]: true };
 }
 
-export function serializeProjectRecovery({ project, uiDraft, projectDirty }: PreparedProjectRecovery, savedAt = Date.now()) {
-  const contents = JSON.stringify({ savedAt, project, uiDraft, projectDirty });
+export function serializeProjectRecovery({ project, projectDirty }: PreparedProjectRecovery, savedAt = Date.now()) {
+  const contents = JSON.stringify({ savedAt, project, projectDirty });
   assertProjectSize(Buffer.byteLength(contents), MAX_PROJECT_RECOVERY_BYTES);
   return { contents, savedAt };
 }
@@ -457,12 +459,18 @@ export async function ensureResourceDirectories(dir: string, project: Project) {
 }
 
 async function createResourceDirectories(dir: string, project: Project) {
-  for (const name of Object.values(assetCategoryNames)) await fs.mkdir(containedPath(dir, `${project.resourceSettings?.directory ?? 'assets'}/${name}`), { recursive: true });
+  for (const relative of resourceFolderPaths(project.contentBrowser?.folders ?? []).values()) {
+    const directory = containedPath(dir, `${project.resourceSettings?.directory ?? 'assets'}/${relative}`);
+    await checkResourceLinksAsync(directory);
+    const existing = await fs.stat(directory).catch(error => { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; });
+    if (!existing) await fs.mkdir(directory, { recursive: true });
+    else if (!existing.isDirectory()) throw new Error('资源目录已被同名文件占用：' + relative);
+  }
 }
 
 export function assetKindForFile(source: string): Asset['kind'] {
   const extension = path.extname(source).toLowerCase();
-  const image = ['.png', '.jpg', '.jpeg', '.webp', '.avif'].includes(extension);
+  const image = ['.png', '.jpg', '.jpeg', '.webp', '.avif', '.gif'].includes(extension);
   const audio = ['.ogg', '.opus', '.wav', '.mp3', '.flac'].includes(extension);
   const font = ['.ttf', '.otf'].includes(extension);
   const video = ['.webm', '.mp4', '.ogv'].includes(extension);
@@ -471,18 +479,20 @@ export function assetKindForFile(source: string): Asset['kind'] {
   return image ? 'image' : font ? 'font' : video ? 'video' : script ? 'script' : 'audio';
 }
 
-export async function importAsset(dir: string, source: string, options: { mode?: 'copy' | 'reference'; directory?: string; subdirectory?: string; category?: AssetCategory } = {}): Promise<Asset> {
+export async function importAsset(dir: string, source: string, options: { mode?: 'copy' | 'reference'; directory?: string; subdirectory?: string; category?: AssetCategory; existingIds?: ReadonlySet<string> } = {}): Promise<Asset> {
   const extension = path.extname(source).toLowerCase(), kind = assetKindForFile(source);
   const category = options.category ?? inferAssetCategory({ kind, name: path.basename(source), sourcePath: source });
   const contents = await fs.readFile(source);
   const digest = createHash('sha256').update(contents).digest('hex').slice(0, 24);
   const id = `asset_${digest}`;
-  const relative = `${options.directory ?? 'assets'}/${options.subdirectory ?? assetCategoryNames[category]}/${id}${extension}`;
+  const relative = [options.directory ?? 'assets', options.subdirectory ?? assetCategoryNames[category], `${id}${extension}`].filter(Boolean).join('/');
+  if (options.existingIds?.has(id)) return { id, name: path.basename(source, extension), kind, category, path: relative };
   const destination = containedPath(dir, relative);
   // Reject unreadable images before copying so metadata failures cannot leave
   // an unregistered asset on disk. Decode without rewriting the original bytes.
-  const dimensions = extension === '.png' && contents.length >= 24 && contents.subarray(1, 4).toString() === 'PNG'
-    ? await pngMetadataAsync(contents) : {};
+  let dimensions: Pick<Asset, 'width' | 'height' | 'visibleBounds'> = {};
+  if (extension === '.png' && contents.length >= 24 && contents.subarray(1, 4).toString() === 'PNG') dimensions = await pngMetadataAsync(contents);
+  if (extension === '.gif') { const { width, height } = parseTimedGif(contents); dimensions = { width, height }; }
   if (options.mode !== 'reference') {
     await fs.mkdir(path.dirname(destination), { recursive: true });
     try { await fs.writeFile(destination, contents, { flag: 'wx' }); }

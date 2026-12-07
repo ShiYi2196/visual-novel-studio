@@ -12,7 +12,6 @@ import { checkProjectFormatError, latestProjectFormat, pageAndBindingFormat, req
 import { componentShape, collectReferences, projectReferences, rewriteReferences } from '../src/core/project-references';
 import { captureUiSelection, pasteUiSelection } from '../src/core/ui-component-clipboard';
 import { uiControllerRouteLimit, uiControllerRouteSchema, uiControllerSchema } from '../src/core/ui-controller-schema';
-import { mergeUiDraft } from '../src/core/ui-draft';
 import { duplicateUiSubtree } from '../src/core/ui-hierarchy';
 import { hideInheritedUiObject, removeUiObject, removeUiObjects } from '../src/core/ui-hierarchy-edit';
 import { uiObjectRemovalProblem } from '../src/core/ui-objects';
@@ -58,10 +57,10 @@ test('format 14 keeps controller data and route order; older pages are not migra
   const wrongHeader = { ...project, schemaVersion: 13 };
   assert.throws(() => parseProject(wrongHeader), error => error instanceof UnsupportedProjectFormatError && error.message === uiControllerVersionMessage);
   assert.throws(() => parseProject({ ...project, schemaVersion: latestProjectFormat + 1 }), UnsupportedProjectFormatError);
-  const recovery = projectRecoveryOptionsSchema.safeParse({ uiDraft: wrongHeader });
-  assert.ok(!recovery.success && recovery.error.issues.some(issue => issue.path.join('.') === 'uiDraft.schemaVersion'));
+  const recovery = projectDraftSchema.safeParse(wrongHeader);
+  assert.ok(!recovery.success && recovery.error.issues.some(issue => issue.path.join('.') === 'schemaVersion'));
   if (!recovery.success) assert.throws(() => checkProjectFormatError(recovery.error), UnsupportedProjectFormatError);
-  assert.deepEqual(projectRecoveryOptionsSchema.parse({ uiDraft: project }).uiDraft!.ui.components[0].controller, root.controller);
+  assert.deepEqual(projectDraftSchema.parse(project).ui.components[0].controller, root.controller);
   root.controller = { version: 1, routes: [] };
   assert.equal(pageAndBindingFormat(project), 14);
   assert.deepEqual(projectSchema.parse(project).ui.components[0].controller?.routes, []);
@@ -89,21 +88,6 @@ test('format guards reject future controller shapes, illegal owners and oversize
     assert.ok(!parsed.success && parsed.error.issues.some(issue => issue.path.at(-1) === 'controller'));
   }
   assert.equal(uiControllerSchema.safeParse({ version: 1, routes: Array(uiControllerRouteLimit + 1).fill(root.controller!.routes[0]) }).success, false);
-});
-
-test('concurrent drafts never merge unordered or competing route identities by index', () => {
-  const { project } = fixture(), draft = structuredClone(project), current = structuredClone(project);
-  draft.ui.components[0].controller!.routes.reverse();
-  current.ui.components[0].controller!.routes[0].targetId = 'separate_target';
-  const result = mergeUiDraft(current, { base: project, value: draft });
-  assert.equal(result.conflicts.length, 1);
-  assert.deepEqual(result.conflicts[0].path.slice(-2), ['controller', 'routes']);
-  assert.deepEqual(result.project.ui.components[0].controller, current.ui.components[0].controller);
-  assert.deepEqual(mergeUiDraft(current, { base: project, value: draft }, { [result.conflicts[0].key]: 'draft' }).project.ui.components[0].controller, draft.ui.components[0].controller);
-  delete draft.ui.components[0].controller;
-  const removal = mergeUiDraft(current, { base: project, value: draft });
-  assert.equal(removal.conflicts.length, 1);
-  assert.equal(removal.conflicts[0].path.at(-1), 'controller');
 });
 
 test('the reference index types controller targets, read/write parameters, and character IDs; typed rewrites keep route order', () => {

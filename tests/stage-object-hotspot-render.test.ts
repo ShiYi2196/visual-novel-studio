@@ -193,7 +193,7 @@ test('screen widget ids point directly to native stage buttons and mount enumera
   assert.match(screen, /for _vn_stage_item in vn_minigame_stage_object_mounts\.get\(minigame_id, \(\)\):/);
   assert.match(screen, /add VnStageObjectButton\([^\n]+\) id \("vn_stage_object_" \+ _vn_stage_item\["id"\]\)/);
   assert.match(screen, /action=Function\(vn_stage_object_click, _vn_stage_item\["id"\]\)/);
-  assert.match(screen, /hover_sound=vn_ui_page_sound_path\(/);
-  assert.match(screen, /activate_sound=vn_ui_page_sound_path\(/);
+  assert.match(screen, /hover_sound=vn_ui_hover_sound/);
+  assert.match(screen, /activate_sound=style.button.activate_sound/);
   assert.doesNotMatch(screen, /vn_stage_object_hotspots\(minigame_id\)/);
 });

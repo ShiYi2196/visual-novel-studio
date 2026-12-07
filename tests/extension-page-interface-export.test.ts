@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildExtension, draftExtension, shareablePages, type ExtensionMetadata } from '../src/core/extension-authoring';
 import { packageContents, placePackage } from '../src/core/extension-package';
-import { createProject, projectSchema, type Project, type UiPageInterface, type UiPageParameter } from '../src/core/model';
+import { createProject, projectSchema, uiPageParameterSchema, type Project, type UiPageInterface, type UiPageParameter } from '../src/core/model';
+import { validateBlueprints } from '../src/core/blueprint-validation';
+import { addUiObjectComponent } from '../src/core/ui-objects';
 import { control, graphOf, pageGraphOf, pageProject, sha256 } from './helpers/extension-packages';
 
 const selection = { pages: ['preferences' as const], blueprints: [] };
@@ -13,6 +15,42 @@ const parameter = (id: string, direction: UiPageParameter['direction'], dataType
 const definition = (): UiPageInterface => ({ version: 1, inputs: [parameter('heading', 'input', 'string')], outputs: [parameter('answer', 'output', 'string')] });
 const portProject = (ports = definition()) => pageProject([control('caption', 'preferences', 'text')], project => { project.ui.pageInterfaces = { [address]: ports }; });
 const reason = (project: Project) => draftExtension(project, selection, metadata).problems.join('\n');
+
+test('本页对象获取及成员线可随页面分享；安装时改写设计标识，不写入运行实例或引脚默认值', () => {
+  const project = pageProject([control('package_root', 'preferences', 'panel', { objectRoot: true })]);
+  const caption = addUiObjectComponent(project, address, 'package_root', 'text');
+  pageGraphOf(project, 'owned_lookup', '对象取值', [
+    { id: 'root_lookup', type: 'getUiObject', properties: { pageId: address, objectId: 'package_root' } },
+    { id: 'member_lookup', type: 'getUiObjectComponent', properties: { pageId: address, memberId: caption.id, memberKind: 'text' } },
+    { id: 'member_read', type: 'getUiProperty', properties: { property: 'text' } },
+  ], [['root_lookup', 'object', 'member_lookup', 'object'], ['member_lookup', 'component', 'member_read', 'componentId']], address).uiInstanceId = 'base';
+  const built = buildExtension(project, selection, metadata, {}); assert.deepEqual(built.problems, []);
+  const source = { manifest: { ...built.manifest!, project: sha256(JSON.stringify(built.project)) }, project: projectSchema.parse(built.project) };
+  const contents = packageContents(source); assert.deepEqual(contents.problems, []);
+  const idFor = (key: string) => 'copy_' + key.replaceAll('/', '_');
+  const [placed] = placePackage(source, contents, { idFor, variables: new Map() }); assert.equal(placed.kind, 'page');
+  const graph = placed.baseline.logic!.graphs[0], [owner, member, read] = graph.nodes;
+  assert.deepEqual(owner.properties, { pageId: address, objectId: idFor('page_preferences/control/package_root') });
+  assert.deepEqual(member.properties, { pageId: address, memberId: idFor('page_preferences/control/' + caption.id), memberKind: 'text' });
+  assert.equal(member.pins.find(pin => pin.id === 'object')?.defaultValue, undefined);
+  assert.deepEqual(graph.links.map(link => [link.fromNodeId, link.fromPinId, link.toNodeId, link.toPinId]), [[owner.id, 'object', member.id, 'object'], [member.id, 'component', read.id, 'componentId']]);
+});
+
+test('瞬时对象类型不能成为扩展公开参数、页面接口或伪造的页面参数节点', () => {
+  const project = portProject(), callable = graphOf(project, 'lookup_function', '公开函数', [{ id: 'lookup_entry', type: 'event' }]);
+  for (const direction of ['input', 'output'] as const) {
+    const ports = direction === 'input' ? callable.exposedInputs : callable.exposedOutputs;
+    ports.push({ id: 'instance_ref', name: '当前实例', direction, dataType: 'uiObject', required: false });
+    assert.match(draftExtension(project, { pages: [], blueprints: [callable.id] }, metadata).problems.join(), /当前实例.*不能用作公开接口/);
+    assert.ok(validateBlueprints(project).some(issue => issue.message.includes('当前实例') && issue.message.includes('不能用作公开接口')));
+    assert.equal(uiPageParameterSchema.safeParse(ports[0]).success, false); ports.pop();
+  }
+  const page = pageGraphOf(project, 'forged_page_reader', '页面参数读取', [{ id: 'forged_reader', type: 'getPageInput', properties: { pageId: address, parameterId: 'heading' } }], [], address);
+  const value = page.nodes[0].pins.find(pin => pin.id === 'value')!; value.dataType = 'uiObject';
+  assert.match(reason(project), /不能作为普通值/);
+  value.dataType = 'string'; Object.assign(project.ui.pageInterfaces![address].inputs[0], { dataType: 'uiObject' });
+  assert.match(reason(project), /输入“heading”.*不是页面接口支持的类型/);
+});
 
 test('整页重读及跨作品放置：公开编号、实参与连线稳定，引用型默认值跟随素材和控件', () => {
   const ports: UiPageInterface = { version: 1, inputs: [

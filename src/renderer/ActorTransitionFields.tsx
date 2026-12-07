@@ -12,18 +12,19 @@ const describeRule = (rule: ActorTransitionRule) => rule.mode === 'none' ? '立�
 
 /** Omit sources in the character library: display effective values without
  * materializing missing overrides just because the editor was opened. */
-export function ActorTransitionFields({ value, defaults = actorTransitionDefaults(), onChange, label = '角色过渡', sources }: {
+export function ActorTransitionFields({ value, defaults = actorTransitionDefaults(), onChange, label = '角色过渡', sources, phases, compact = false }: {
   value?: ActorTransitions; defaults?: Required<ActorTransitions>;
   onChange: (value: ActorTransitions | undefined) => void; label?: string;
   sources?: TransitionSource | TransitionSources;
+  phases?: Phase[]; compact?: boolean;
 }) {
   const sourceFor = (phase: Phase) => sources && ('label' in sources ? sources : sources[phase]);
   const reset = (phase: Phase) => {
     const next = { ...value }; delete next[phase];
     onChange(Object.keys(next).length ? next : undefined);
   };
-  return <fieldset className="actor-transition-fields compact-parameters" aria-label={label}><legend>{label}</legend>
-    {Object.entries(actorTransitionPhases).map(([id, name]) => {
+  return <fieldset className={`actor-transition-fields compact-parameters${compact ? ' actor-transition-compact' : ''}`} aria-label={label}>{!compact && <legend>{label}</legend>}
+    {Object.entries(actorTransitionPhases).filter(([id]) => !phases || phases.includes(id as Phase)).map(([id, name]) => {
       const phase = id as Phase, rule = value?.[phase] ?? defaults[phase], source = sourceFor(phase);
       const unresolved = !!source?.unresolved && !value?.[phase];
       const sourceText = source && (source.unresolved ? `跟随${source.label}` : `${describeRule(defaults[phase])}（${source.label}）`);
@@ -36,8 +37,8 @@ export function ActorTransitionFields({ value, defaults = actorTransitionDefault
         {!source && <IconButton className="actor-transition-reset" title={`还原${name}：${describeRule(defaults[phase])}`} disabled={!value?.[phase]} onClick={() => reset(phase)}><RotateCcw size={13} /></IconButton>}
       </div>;
     })}
-    {Object.keys(actorTransitionPhases).some(phase => sourceFor(phase as Phase)?.unresolved && !value?.[phase as Phase]) && <p className="muted">未单独设置的过渡在执行时，按实际角色和演出设置确定。</p>}
-    <p className="muted">换人时离场与入场同时进行；相同角色、表情和站位保持不变。自动离场沿用显示时的设置；手动隐藏按隐藏指令设置。</p>
+    {!compact && Object.keys(actorTransitionPhases).some(phase => sourceFor(phase as Phase)?.unresolved && !value?.[phase as Phase]) && <p className="muted">未单独设置的过渡在执行时，按实际角色和演出设置确定。</p>}
+    {!compact && <p className="muted">换人时离场与入场同时进行；相同角色、表情和站位保持不变。自动离场沿用显示时的设置；手动隐藏按隐藏指令设置。</p>}
   </fieldset>;
 }
 

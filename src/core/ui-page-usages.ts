@@ -9,7 +9,8 @@ import { projectGraphs } from './project-resources';
 import { uiClickHandlers, uiPageShowGraphIds, uiPageLifecycleHandlers, uiPageComponents } from './ui-logic';
 import { projectUiControllersForPlayback } from './ui-controller-project';
 import { uiPageLifecyclePhases, uiPageNodePageId } from './ui-page-interface';
-import { uiPages, uiGameOverEnabled } from './ui-pages';
+import { presentedUiPageId, uiPages, uiGameOverEnabled, systemPageDisplayName } from './ui-pages';
+import { systemPageTarget } from './ui-system-presenters';
 import { builtinUiPageId, builtinUiPages, uiActionPages, uiMainButtons, uiMenuButtons, uiQuickButtons, uiPauseButtons, uiPauseWidgetButtons, type BuiltinUiPage } from './ui-page-catalog';
 import { uiActionAvailable, uiMenuShortcut } from './ui-availability';
 import { preferenceInfo, replacesPreferenceAction, replacesStandardPreferences } from './preferences';
@@ -28,7 +29,7 @@ export interface UiPageUsage {
   phase?: GameFlowPhase; stepId?: string; graphId?: string; nodeId?: string;
   storyNodeId?: string; lineId?: string; componentId?: string; pageId?: string; instanceId?: string;
   /** References alone do not open a page. Unknown runtime targets stay explicit. */
-  reference?: boolean; dynamic?: boolean; inactive?: boolean; system?: boolean; setting?: 'menuShortcut';
+  reference?: boolean; dynamic?: boolean; inactive?: boolean; system?: boolean; setting?: 'menuShortcut' | 'systemPages';
 }
 
 export function pageButtonProject(project: Project, instanceId?: string): Project {
@@ -53,7 +54,7 @@ function pageConnectionButtonSources(project: Project, includeDisabled: boolean)
   return [
     ...[{ id: 'base', name: '基础界面' }, ...(project.ui.instances ?? [])].flatMap(scheme =>
       sources(effectiveUiComponents(pageButtonProject(project, scheme.id).ui), component => ({
-        pageId: 'ui:' + component.page, instanceId: scheme.id, label: scheme.name + ' / ' + (builtinUiPages[component.page as BuiltinUiPage]?.name ?? component.page),
+        pageId: 'ui:' + component.page, instanceId: scheme.id, label: scheme.name + ' / ' + (component.page === 'custom' ? component.page : systemPageDisplayName(project, component.page)),
       }))),
     ...project.ui.customPages.flatMap(page => sources(page.components, () => ({ pageId: page.id, label: page.name }))),
   ];
@@ -72,16 +73,19 @@ export function collectUiPageUsages(authoredProject: Project): Map<string, UiPag
   const enabled = (page: BuiltinUiPage) => !project.ui.disabledPages?.includes(page);
   const theme = effectiveUiTheme(project.ui), components = effectiveUiComponents(theme);
   const authored = (page: BuiltinUiPage) => components.filter(c => c.page === page);
-  const native = (page: BuiltinUiPage) => enabled(page) && theme.pages?.[page]?.layout !== 'custom';
+  const native = (page: BuiltinUiPage) => enabled(page) && systemPageTarget(project, page) === 'ui:' + page && theme.pages?.[page]?.layout !== 'custom';
   const system = (page: BuiltinUiPage, key: string, label: string, extra: Partial<UiPageUsage> = {}) => {
-    if (enabled(page)) add('ui:' + page, { key: 'system:' + key, label, system: true, ...extra });
+    if (enabled(page)) add(systemPageTarget(project, page), { key: 'system:' + key, label, system: true, ...extra });
   };
+  for (const [role, target] of Object.entries(project.ui.systemPageDefaults ?? {})) {
+    if (target) add(target, { key: 'setting:systemPage:' + role, label: `全局界面 · ${builtinUiPages[role as BuiltinUiPage].name}默认界面`, reference: true, setting: 'systemPages' });
+  }
   system('main', 'launch', '游戏启动 → 标题', { phase: 'beforeTitle' });
   system('say', 'dialogue', '剧情对白时自动显示');
   system('choice', 'choice', '剧情出现选项时自动显示');
   const confirmationRoutes = theme.confirmation?.routes;
   for (const key of systemConfirmationKeys) {
-    const route = confirmationRoutes?.[key], target = route?.pageId ?? defaultConfirmationPageId;
+    const route = confirmationRoutes?.[key], target = presentedUiPageId(project, route?.pageId ?? defaultConfirmationPageId);
     const inactive = route?.enabled === false;
     if (inactive && !route?.pageId) continue;
     const detail = inactive ? '（确认已关闭）' : !route && key === 'loadSave' ? '（沿用系统：标题直接读档，游戏中询问）' : '';
@@ -98,11 +102,11 @@ export function collectUiPageUsages(authoredProject: Project): Map<string, UiPag
     }
   };
   if (native('main')) nativeButtons('main', uiMainButtons, '系统菜单按钮', true);
-  if (enabled('say') && theme.pages?.say?.showQuickMenu !== false) nativeButtons('say', uiQuickButtons, '底部快捷菜单');
+  if (enabled('say') && systemPageTarget(project, 'say') === 'ui:say' && theme.pages?.say?.showQuickMenu !== false) nativeButtons('say', uiQuickButtons, '底部快捷菜单');
   for (const [page, definition] of Object.entries(builtinUiPages)) if (definition.menu && native(page as BuiltinUiPage)) nativeButtons(page as BuiltinUiPage, uiMenuButtons, '系统导航按钮');
   if (native('pause') && !authored('pause').some(c => c.kind === 'pauseMenu')) nativeButtons('pause', uiPauseButtons, '暂停菜单按钮');
   for (const page of Object.keys(builtinUiPages) as BuiltinUiPage[]) if (enabled(page) && authored(page).some(c => c.kind === 'pauseMenu')) nativeButtons(page, uiPauseWidgetButtons, '暂停菜单控件');
-  if (native('preferences') && !replacesStandardPreferences(authored('preferences')) && preferenceInfo(project, 'characterVolume').visible) nativeButtons('preferences', [['voiceSettings', '角色音量']], '角色音量入口', true);
+  if (native('preferences') && !replacesStandardPreferences(authored('preferences'), project) && preferenceInfo(project, 'characterVolume').visible) nativeButtons('preferences', [['voiceSettings', '角色音量']], '角色音量入口', true);
 
   const plans = new Map((project.ui.clickPlans ?? []).map(plan => [plan.id, plan]));
   const planRoutes = new Map<string, ReturnType<typeof projectUiClickPlanFlow>>();
@@ -149,6 +153,7 @@ export function collectUiPageUsages(authoredProject: Project): Map<string, UiPag
       }
       if (callee && byId.has(callee)) calls.set(node.id, callee);
       if (target) {
+        target = presentedUiPageId(project, target);
         targets.set(node.id, target); direct.push({ graphId: graph.id, node, pageId: target });
       }
     }
@@ -176,7 +181,7 @@ export function collectUiPageUsages(authoredProject: Project): Map<string, UiPag
       if (node.type === 'runClickPlan') {
         const plan = plans.get(String(node.properties.planId ?? ''));
         const projection = plan?.reusable ? projectPlan(plan, graph.uiPageId ?? pageId, caller) : undefined;
-        for (const route of projection?.routes ?? []) if (route.target.kind === 'page') found.pages.add(route.target.pageId);
+        for (const route of projection?.routes ?? []) if (route.target.kind === 'page') found.pages.add(presentedUiPageId(project, route.target.pageId));
         if (!projection?.mayComplete) outputs = outputs.filter(output => output !== 'exec_out');
       }
       for (const link of index.links.get(node.id) ?? []) if (outputs.includes(link.fromPinId)) queue.push({ id: link.toNodeId, pin: link.toPinId });
@@ -206,12 +211,12 @@ export function collectUiPageUsages(authoredProject: Project): Map<string, UiPag
     for (const step of gameFlowSteps(project, phase)) {
       const next = connections[flowStepNodeId(step.id)], inactive = !connected.has(step.id);
       const use = { key: step.id, label: '流程蓝图 · ' + gameFlowPhaseNames[phase] + ' → ' + (inactive ? '尚未连接入口，不会执行' : next ? '完成后进入 ' + flowNodeName(project, next) : '尚未连接完成出口'), phase, stepId: step.id, inactive };
-      if (step.kind === 'page') add(step.pageId, use);
+      if (step.kind === 'page') add(presentedUiPageId(project, step.pageId), use);
       else if (step.kind === 'blueprint') call(step.graphId, use);
     }
   }
   for (const node of project.nodes) {
-    if (node.kind === 'chapterTitle') add('ui:chapterTitle', { key: 'chapter:' + node.id, label: '旧章节 · ' + node.name, storyNodeId: node.id });
+    if (node.kind === 'chapterTitle') add(systemPageTarget(project, 'chapterTitle'), { key: 'chapter:' + node.id, label: '旧章节 · ' + node.name, storyNodeId: node.id });
     if (node.kind === 'minigame' && node.template === 'preset') {
       const preset = project.gamePresets?.find(item => item.id === node.presetId);
       if (preset) add(preset.pageId, { key: 'preset:' + node.id, label: `剧情 · ${node.name} / ${preset.name}`, storyNodeId: node.id });
@@ -219,7 +224,7 @@ export function collectUiPageUsages(authoredProject: Project): Map<string, UiPag
     if (node.kind === 'passage') for (const line of node.lines) line.actions.forEach((action, index) => {
       const use = { key: line.id + ':' + index, label: '剧情 · ' + node.name + ' / ' + (line.text.slice(0, 24) || '演出'), storyNodeId: node.id, lineId: line.id };
       if (action.kind === 'blueprint') call(action.blueprintId, { ...use, graphId: action.blueprintId });
-      if (action.kind === 'chapter') add('ui:chapterTitle', use);
+      if (action.kind === 'chapter') add(systemPageTarget(project, 'chapterTitle'), use);
     });
   }
   for (const scene of project.scenes) {
@@ -234,16 +239,16 @@ export function collectUiPageUsages(authoredProject: Project): Map<string, UiPag
     const attachment = uiButtonClickPlan(scoped.ui, target.component);
     const buttonDisabled = target.disabled || !attachment && target.component.action && !uiActionAvailable(theme, target.component.action);
     const use = { key: target.key, label: '按钮 · ' + target.label + (disabled ? '（来源页面已停用）' : other ? '（其他方案）' : buttonDisabled ? '（按钮已停用）' : ''), componentId: target.component.id, pageId: target.pageId, instanceId: target.instanceId, inactive: !!(disabled || other || buttonDisabled) };
-    if (target.component.confirmBeforeClick) add(target.component.confirmBeforeClick.pageId ?? defaultConfirmationPageId, { ...use, key: target.key + ':confirm', label: use.label + ' / 执行前二次确认' });
+    if (target.component.confirmBeforeClick) add(presentedUiPageId(project, target.component.confirmBeforeClick.pageId ?? defaultConfirmationPageId), { ...use, key: target.key + ':confirm', label: use.label + ' / 执行前二次确认' });
     const actionPage = !attachment && target.component.action && uiActionPages[target.component.action];
-    if (actionPage) add('ui:' + actionPage, { ...use, key: target.key + ':action' });
+    if (actionPage) add(systemPageTarget(project, actionPage), { ...use, key: target.key + ':action' });
     for (const handler of uiClickHandlers(scoped, target.pageId, target.component.id, [target.component])) {
       if (attachment && handler.source === 'action') continue;
       call(handler.graphId, { ...use, key: target.key + ':' + handler.graphId + ':' + (handler.nodeId ?? handler.source), graphId: handler.graphId, nodeId: handler.nodeId }, scoped);
     }
     if (attachment?.plan && attachment.mount.enabled !== false) {
       for (const route of projectPlan(attachment.plan, target.pageId, scoped).routes) if (route.target.kind === 'page') {
-        add(route.target.pageId, { ...use, key: target.key + ':steps', label: use.label + ' / 点击步骤' });
+        add(presentedUiPageId(project, route.target.pageId), { ...use, key: target.key + ':steps', label: use.label + ' / 点击步骤' });
       }
     }
   }
@@ -255,19 +260,35 @@ export function collectUiPageUsages(authoredProject: Project): Map<string, UiPag
       for (const graphId of uiPageShowGraphIds(scoped, page.id)) call(graphId, { ...use, key: use.key + ':show:' + graphId, label: label + ' / 显示时', graphId }, scoped);
       for (const [phase, info] of Object.entries(uiPageLifecyclePhases)) for (const handler of uiPageLifecycleHandlers(scoped, page.id, phase)) call(handler.graphId, { ...use, key: use.key + ':' + handler.nodeId, label: label + ' / ' + info.name, graphId: handler.graphId, nodeId: handler.nodeId }, scoped);
       if (!page.template && uiPageComponents(scoped, page.id).some(c => c.kind === 'pauseMenu')) {
-        for (const [action] of uiPauseWidgetButtons) if (uiActionPages[action] && uiActionAvailable(theme, action)) add('ui:' + uiActionPages[action], { ...use, key: use.key + ':pause:' + action, label: page.name + ' · 暂停菜单控件' });
+        for (const [action] of uiPauseWidgetButtons) if (uiActionPages[action] && uiActionAvailable(theme, action)) add(systemPageTarget(project, uiActionPages[action]!), { ...use, key: use.key + ':pause:' + action, label: page.name + ' · 暂停菜单控件' });
       }
     }
   }
   for (const { graphId, node, pageId } of direct) add(pageId, { key: graphId + ':' + node.id, label: '蓝图引用 · ' + byId.get(graphId)!.name + ' / ' + node.name, graphId, nodeId: node.id, reference: true });
   for (const plan of plans.values()) for (const step of uiClickPlanRows(plan)) if (step.kind === 'dialog') {
-    add(step.pageId, { key: 'steps:' + plan.id + ':' + step.id, label: '点击步骤引用 · ' + plan.name, reference: true });
+    add(presentedUiPageId(project, step.pageId), { key: 'steps:' + plan.id + ':' + step.id, label: '点击步骤引用 · ' + plan.name, reference: true });
   }
   for (const graph of graphs) for (const node of graph.nodes) {
     if (!['getVariable', 'setVariable'].includes(node.type) || blueprintStateScope(project, node) !== 'page') continue;
     const pageId = blueprintStatePageId(graph, node);
     if (!pageId || graph.uiPageId === pageId) continue;
-    add(pageId, { key: 'state:' + graph.id + ':' + node.id, label: '页面状态 · ' + graph.name + ' / ' + node.name, graphId: graph.id, nodeId: node.id, reference: true });
+    add(pageId, { key: 'state:' + graph.id + ':' + node.id, label: '页面变量 · ' + graph.name + ' / ' + node.name, graphId: graph.id, nodeId: node.id, reference: true });
+  }
+  for (const graph of graphs) for (const node of graph.nodes) {
+    if (node.type !== 'playStory' || typeof node.properties.dialoguePageId !== 'string' || !node.properties.dialoguePageId) continue;
+    add(node.properties.dialoguePageId, {
+      key: 'story-dialogue:' + graph.id + ':' + node.id,
+      label: '蓝图引用 · ' + graph.name + ' / 播放剧情对白页面',
+      graphId: graph.id, nodeId: node.id, reference: true,
+    });
+  }
+  for (const plan of plans.values()) for (const step of uiClickPlanRows(plan)) {
+    if (step.kind !== 'playStory' || typeof step.dialoguePageId !== 'string' || !step.dialoguePageId) continue;
+    add(step.dialoguePageId, {
+      key: 'story-dialogue-step:' + plan.id + ':' + step.id,
+      label: '点击步骤引用 · ' + plan.name + ' / 播放剧情对白页面',
+      reference: true,
+    });
   }
   for (const pageId of result.keys()) for (const use of dynamic) add(pageId, use);
   return result;
@@ -291,14 +312,23 @@ export function confirmationPageRemovalProblem(project: Project, pageId: string)
   for (const { kind, id, role, path } of projectReferences(project)) {
     if (kind !== 'customPage' || id !== pageId || role !== 'use') continue;
     const owned = path[0] === 'ui' && path[1] === 'customPages' && path[2] === pageIndex;
+    if (!owned && path.includes('transformInput') && path.includes('stack')) return '对象的位置与大小整卡来源仍引用此页面。请先更换或解除来源。';
     if (!owned && path.includes('confirmBeforeClick')) return '按钮的执行前二次确认仍引用此页面。请先更换目标或清除对应实参。';
     if (path[0] === 'ui' && path[1] === 'clickPlans' && path.at(-1) === 'pageId' && referenceOwner(project, path.slice(0, -1))?.kind === 'dialog') {
       const plan = referenceOwner(project, path.slice(0, 3));
       return `点击步骤「${plan?.name ?? plan?.id ?? '步骤预设'}」仍打开此弹窗。请先更换目标或移除此步骤。`;
     }
+    if (path[0] === 'ui' && path[1] === 'clickPlans' && path.at(-1) === 'dialoguePageId' && referenceOwner(project, path.slice(0, -1))?.kind === 'playStory') {
+      const plan = referenceOwner(project, path.slice(0, 3));
+      return `点击步骤「${plan?.name ?? plan?.id ?? '按钮操作'}」的播放剧情仍指定此对白页面。请先更换页面或清除对白页面设置。`;
+    }
     const nodesIndex = path.findIndex((key, index) => key === 'nodes' && typeof path[index + 1] === 'number');
     if (nodesIndex < 0) continue;
     const nodeType = referenceOwner(project, path.slice(0, nodesIndex + 2))?.type;
+    if (nodeType === 'playStory' && path.at(-1) === 'dialoguePageId') {
+      const graph = referenceOwner(project, path.slice(0, nodesIndex));
+      return `蓝图「${graph?.name ?? graph?.id ?? '播放剧情'}」的播放剧情仍指定此对白页面。请先更换页面或清除对白页面设置。`;
+    }
     if (nodeType === 'confirmMessage' || nodeType === 'openDataDialog' && path.at(-1) === 'pageId') {
       const graph = referenceOwner(project, path.slice(0, nodesIndex));
       const nodeName = nodeType === 'confirmMessage' ? '确认框' : '打开数据弹窗';

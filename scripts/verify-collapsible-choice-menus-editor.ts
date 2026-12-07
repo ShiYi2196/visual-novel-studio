@@ -1,0 +1,205 @@
+import assert from 'node:assert/strict';
+import { expect } from '@playwright/test';
+import { pageCallableFixture } from './lib/page-callable-fixture';
+import { editableDialogIds as ids } from './lib/editable-dialog-fixture';
+import { runDesktopAcceptance } from './lib/modular-desktop-runner';
+import { openDisclosureAncestors } from './lib/ui-disclosures';
+import { assertPopoverItemsReachable } from './lib/popover-acceptance';
+import { updateUiButtonActionSlot } from '../src/core/ui-click-steps-authoring';
+import { projectSchema } from '../src/core/model';
+import { validateProject } from '../src/core/validate';
+
+let fixture: ReturnType<typeof pageCallableFixture>;
+await runDesktopAcceptance({ artifactFolder: 'collapsible-choice-menus-2026-12-07', label: '分类选项菜单', modules: { menus: {
+  fixture: ({ name }) => {
+    fixture = pageCallableFixture(name);
+    updateUiButtonActionSlot(fixture.project, ids.hub, ids.open, plan => { plan.steps = [{ id: 'qa_empty_action', kind: 'noop' }]; });
+    projectSchema.parse(fixture.project);
+    assert.deepEqual(validateProject(fixture.project).filter(issue => issue.severity === 'error'), []);
+    return fixture.project;
+  },
+  async run(context) {
+    let page = context.page;
+    const menu = () => page.getByRole('dialog', { name: '可添加的点击步骤', exact: true });
+    const search = () => menu().getByLabel('搜索步骤名称或说明');
+    const caller = async () => {
+      await context.design(ids.hub); await context.selectObject(ids.open);
+      const interaction = page.locator('.ui-inspector [data-ui-inspector-group="interaction"]');
+      await openDisclosureAncestors(interaction);
+      if (await interaction.getAttribute('open') === null) await interaction.locator(':scope > summary').click();
+      const operations = page.locator(`[data-ui-click-steps="${ids.open}"]`);
+      await openDisclosureAncestors(operations); await expect(operations).toBeVisible(); return operations;
+    };
+    const openActions = async () => {
+      const operations = page.locator(`[data-ui-click-steps="${ids.open}"]`);
+      await operations.getByRole('button', { name: '选择点击时动作', exact: true }).click();
+      await expect(menu()).toBeVisible(); await expect(search()).toBeFocused(); return operations;
+    };
+    await context.check('按钮功能分类独立折叠、批量操作、左右导航、重开记忆与取消不写工程', async () => {
+      await caller(); const before = await context.save();
+      await openActions();
+      const headings = menu().locator('[data-choice-group-heading]');
+      assert.ok(await headings.count() >= 5);
+      await menu().getByRole('button', { name: '折叠所有分类', exact: true }).click();
+      await expect(menu().locator('[data-ui-click-add-option]')).toHaveCount(0);
+      const store = menu().getByRole('button', { name: '商店', exact: true });
+      await store.click(); await expect(store).toHaveAttribute('aria-expanded', 'true');
+      await expect(menu().getByRole('button', { name: '领取赠品', exact: true })).toBeVisible();
+      await store.press('ArrowRight'); await expect(menu().getByRole('button', { name: '领取赠品', exact: true })).toBeFocused();
+      await page.keyboard.press('ArrowLeft'); await expect(store).toBeFocused();
+      await page.keyboard.press('ArrowLeft'); await expect(store).toHaveAttribute('aria-expanded', 'false');
+      await context.assertPopoverFits('全部收起的功能菜单', menu()); await context.capture('01-collapsed-actions');
+      await page.keyboard.press('Escape'); await expect(menu()).toBeHidden();
+      await openActions(); await expect(menu().locator('[data-ui-click-add-option]')).toHaveCount(0);
+      await search().press('ArrowDown'); await expect(headings.first()).toBeFocused();
+      await page.keyboard.press('ArrowRight'); await expect(headings.first()).toHaveAttribute('aria-expanded', 'true');
+      await page.keyboard.press('Escape'); assert.deepEqual(await context.save(), before);
+    });
+    await context.check('搜索展开匹配、清空恢复折叠；说明随焦点显示，回车选动作且一次撤销重做', async () => {
+      await openActions(); await menu().getByRole('button', { name: '折叠所有分类', exact: true }).click();
+      await search().fill('领取赠品');
+      const store = menu().getByRole('button', { name: '商店', exact: true });
+      await expect(store).toHaveAttribute('aria-expanded', 'true');
+      const choice = menu().getByRole('button', { name: '领取赠品', exact: true });
+      await choice.hover(); await expect(menu().locator('.ui-click-steps-menu-description')).toContainText('选择赠品并返回数量');
+      await expect(choice).toContainText('本项目 · 界面蓝图');
+      await context.capture('02-searched-page-call');
+      await store.click(); await expect(choice).toHaveCount(0);
+      await search().fill(''); await expect(menu().locator('[data-ui-click-add-option]')).toHaveCount(0);
+      await search().fill('领取赠品'); await expect(choice).toBeVisible();
+      await search().fill('不会存在的功能'); await expect(menu().getByRole('status')).toHaveText('没有匹配的步骤。');
+      await search().press('Escape');
+      const before = await context.save(), plan = before.ui.clickPlans!.find(item => item.steps.some(step => step.id === 'qa_empty_action'))!;
+      assert.ok(plan);
+      await openActions(); await search().fill('打开剧情流程图');
+      await expect(menu().locator('[data-ui-click-add-option]:not(:disabled)')).toHaveCount(1);
+      await search().press('Enter'); await expect(menu()).toBeHidden();
+      const changed = await context.save();
+      assert.deepEqual(changed.ui.clickPlans!.find(item => item.id === plan.id)!.steps.map(step => [step.kind, step.kind === 'builtin' ? step.action : '']), [['builtin', 'flowchart']]);
+      await page.getByRole('button', { name: '撤销', exact: true }).click(); assert.deepEqual((await context.save()).ui.clickPlans, before.ui.clickPlans);
+      await page.getByRole('button', { name: '重做', exact: true }).click(); assert.deepEqual((await context.save()).ui.clickPlans, changed.ui.clickPlans);
+    });
+    await context.check('添加组件按来源折叠和搜索，取消不挂载，末项能滚动触达', async () => {
+      await context.design(fixture.pageId); await context.selectObject(fixture.one.objectId!);
+      const before = await context.save();
+      const trigger = page.getByRole('button', { name: '为当前对象添加组件', exact: true });
+      await trigger.click();
+      const popup = page.getByRole('group', { name: '可添加的对象组件', exact: true });
+      const input = popup.getByLabel('搜索对象组件');
+      await expect(input).toBeFocused();
+      await popup.getByRole('button', { name: '折叠所有分类', exact: true }).click();
+      await expect(popup.locator('[data-ui-add-option]')).toHaveCount(0);
+      await input.fill('图像');
+      await expect(popup.getByRole('button', { name: '内置组件', exact: true })).toHaveAttribute('aria-expanded', 'true');
+      assert.ok(await popup.locator('[data-ui-add-option]').count() > 0);
+      await input.fill(''); await expect(popup.locator('[data-ui-add-option]')).toHaveCount(0);
+      await popup.getByRole('button', { name: '展开所有分类', exact: true }).click();
+      const options = popup.locator('[data-ui-add-option]:not(:disabled)');
+      await assertPopoverItemsReachable(popup, [options.first(), options.last()]);
+      await popup.getByRole('button', { name: '折叠所有分类', exact: true }).click();
+      await popup.getByRole('button', { name: '内置组件', exact: true }).click();
+      await context.assertPopoverFits('添加组件分类', popup); await context.capture('03-component-categories');
+      await input.press('Escape'); await expect(popup).toBeHidden(); await expect(trigger).toBeFocused();
+      await trigger.click(); await expect(popup.getByRole('button', { name: '我的组件', exact: true })).toHaveAttribute('aria-expanded', 'false');
+      await popup.getByLabel('搜索对象组件').press('Escape'); assert.deepEqual(await context.save(), before);
+    });
+    await context.check('深浅主题199像素栏与屏幕边缘菜单，首末项可点且名称和说明清晰', async () => {
+      for (const theme of ['codexDark', 'codexLight'] as const) {
+        await context.setTheme(theme); await caller();
+        const inspector = page.locator('.ui-inspector-shell .inspector-scroll:visible');
+        await context.narrowTo199(inspector); await openActions();
+        await menu().getByRole('button', { name: '展开所有分类', exact: true }).click();
+        const options = menu().locator('[data-ui-click-add-option]:not(:disabled)');
+        await assertPopoverItemsReachable(menu(), [options.first(), options.last()]);
+        await menu().getByRole('button', { name: '折叠所有分类', exact: true }).click();
+        await menu().getByRole('button', { name: '商店', exact: true }).click();
+        await menu().getByRole('button', { name: '领取赠品', exact: true }).hover();
+        await context.assertPopoverFits('199像素属性栏菜单 ' + theme, menu());
+        await context.assertNoHorizontalOverflow('属性栏 ' + theme, inspector, 199);
+        await context.capture('04-' + theme + '-actions');
+        await search().press('Escape');
+      }
+      await context.restoreWidth(); await context.setTheme('codexDark');
+    });
+    const probeId = 'qa-choice-groups';
+    const popup = () => page.locator('[data-editor-select-search]');
+    await context.check('1505项公共下拉保持虚拟滚动、同名分类身份，分类只展开不提交', async () => {
+      await page.evaluate(id => {
+        const host = document.createElement('div'); host.id = id; host.dataset.changes = '0';
+        Object.assign(host.style, { position: 'fixed', right: '18px', bottom: '26px', zIndex: '100', padding: '12px', background: 'var(--editor-panel)', color: 'var(--editor-text)', border: '1px solid var(--editor-border)' });
+        const heading = document.createElement('div'); heading.textContent = '公共分类选择器边界验收';
+        const select = document.createElement('select'); select.setAttribute('aria-label', '分组选项边界验收'); select.style.width = '245px';
+        const group = (name: string, disabled = false) => { const element = document.createElement('optgroup'); element.label = name; element.disabled = disabled; select.append(element); return element; };
+        const many = group('大量选项'); for (let index = 0; index < 1500; index++) many.append(new Option('条目' + index, 'value-' + index));
+        group('锁定分类', true).append(new Option('禁用项', 'disabled'));
+        group('同名分类').append(new Option('重复选项', 'same'), new Option('重复选项', 'same'));
+        group('同名分类').append(new Option('重复选项', 'same'), new Option('即将移除', 'stale'));
+        select.addEventListener('change', () => { host.dataset.changes = String(Number(host.dataset.changes) + 1); host.dataset.index = String(select.selectedIndex); });
+        host.append(heading, select); document.body.append(host);
+      }, probeId);
+      const host = page.locator('#' + probeId), field = host.locator('select');
+      await field.click(); await expect(popup().getByRole('tree')).toBeVisible();
+      const rendered = await popup().locator('[data-editor-select-option]').count();
+      assert.ok(rendered > 0 && rendered < 45); context.evidence.virtualRows = { source: 1505, rendered };
+      await popup().getByRole('button', { name: '折叠所有分类', exact: true }).click();
+      await expect(popup().locator('[data-editor-select-option]')).toHaveCount(0);
+      await expect(popup().getByRole('treeitem', { name: '同名分类', exact: true })).toHaveCount(2);
+      const first = popup().getByRole('treeitem', { name: '大量选项', exact: true });
+      await first.click(); await expect(first).toHaveAttribute('aria-expanded', 'true');
+      await popup().getByRole('combobox').press('ArrowRight');
+      await expect(popup().locator('[data-editor-select-option="value-0"]')).toHaveAttribute('data-active', 'true');
+      await popup().getByRole('combobox').press('ArrowLeft'); await popup().getByRole('combobox').press('ArrowLeft');
+      await expect(first).toHaveAttribute('aria-expanded', 'false');
+      await expect(host).toHaveAttribute('data-changes', '0');
+      await context.assertPopoverFits('右下边界分类菜单', popup()); await context.capture('05-grouped-dropdown');
+      await popup().getByRole('combobox').press('Escape'); await expect(field).toBeFocused();
+      await field.click(); await expect(popup().locator('[data-editor-select-option]')).toHaveCount(0);
+      await popup().getByRole('combobox').fill('条目1499');
+      await expect(popup().locator('[data-editor-select-option]')).toHaveCount(1);
+      await popup().getByRole('combobox').press('Enter'); await expect(field).toHaveValue('value-1499'); await expect(host).toHaveAttribute('data-changes', '1');
+    });
+    await context.check('分组选择保留禁用、重复值索引、IME与源失效保护，普通下拉保持原行为', async () => {
+      const host = page.locator('#' + probeId), field = host.locator('select');
+      await field.click(); await popup().getByRole('combobox').fill('禁用项');
+      await expect(popup().getByRole('treeitem', { name: '禁用项', exact: true })).toBeDisabled();
+      await popup().getByRole('combobox').press('Enter'); await expect(host).toHaveAttribute('data-changes', '1');
+      await popup().getByRole('combobox').fill('重复选项');
+      const duplicates = popup().locator('[data-editor-select-option="same"]');
+      await expect(duplicates).toHaveCount(3);
+      await popup().getByRole('combobox').dispatchEvent('keydown', { key: 'Enter', isComposing: true, keyCode: 229 });
+      await expect(host).toHaveAttribute('data-changes', '1');
+      const indexes = await duplicates.evaluateAll(elements => elements.map(element => element.getAttribute('data-option-index')));
+      assert.deepEqual(indexes, ['1501', '1502', '1503']);
+      const details = await duplicates.locator('small').evaluateAll(elements => elements.map(element => ({ text: element.textContent, clipped: element.scrollWidth > element.clientWidth })));
+      assert.equal(new Set(details.map(detail => detail.text)).size, 3);
+      assert.ok(details.every(detail => !detail.clipped), JSON.stringify(details));
+      await context.capture('06-duplicate-groups');
+      await popup().getByRole('combobox').press('Escape'); await context.setTheme('codexLight');
+      await field.click(); await popup().getByRole('combobox').fill('重复选项');
+      await context.assertPopoverFits('浅色重复分组菜单', popup()); await context.capture('06-light-duplicate-groups');
+      await duplicates.nth(1).click(); await expect(host).toHaveAttribute('data-index', '1502'); await expect(host).toHaveAttribute('data-changes', '2');
+      await context.setTheme('codexDark');
+      await field.click(); await popup().getByRole('combobox').fill('即将移除'); await expect(popup().locator('[data-editor-select-option]')).toHaveCount(1);
+      await field.evaluate(element => element.remove()); await expect(popup()).toHaveCount(0); await expect(host).toHaveAttribute('data-changes', '2');
+      await host.evaluate(element => {
+        const select = document.createElement('select'); select.setAttribute('aria-label', '无分类长列表');
+        for (let index = 0; index < 12; index++) select.append(new Option('常规' + index, String(index)));
+        const short = document.createElement('select'); short.setAttribute('aria-label', '原生短列表'); short.append(new Option('一', '1'), new Option('二', '2'));
+        element.append(select, short);
+      });
+      const plain = host.getByLabel('无分类长列表'); await plain.click();
+      await expect(popup().getByRole('listbox')).toBeVisible(); await expect(popup().locator('[data-editor-select-group]')).toHaveCount(0);
+      await popup().getByRole('combobox').fill('常规11'); await popup().getByRole('combobox').press('Enter'); await expect(plain).toHaveValue('11');
+      const short = host.getByLabel('原生短列表'); await short.focus(); await short.press('ArrowDown'); await expect(short).toHaveValue('2'); await expect(popup()).toHaveCount(0);
+      await host.evaluate(element => element.remove());
+    });
+    await context.check('保存重开动作不丢失，菜单浏览和搜索没有写入折叠数据到工程', async () => {
+      const saved = await context.save(); await context.reopen(); page = context.page;
+      assert.deepEqual(await context.read(), saved);
+      await caller(); await openActions(); await search().fill('打开剧情流程图');
+      await expect(menu().getByRole('button', { name: '打开剧情流程图', exact: true })).toBeVisible();
+      await context.capture('07-reopened-actions');
+      await search().press('Escape'); assert.deepEqual(await context.save(), saved);
+    });
+  },
+} } });

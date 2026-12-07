@@ -4,15 +4,22 @@ import type { Diagnostic, Project } from './model';
 import type { TextParseResult } from './text-script';
 import { componentName, uiPageNames } from './ui-names';
 import { gameFlowPhaseNames } from './game-flow-schema';
-import { textDocumentContainsLine, visibleTextLine, type TextDocument } from './text-document';
+import { textDocumentContainsLine, textFoldAt, visibleLineNumberAt, visibleTextLine, type TextDocument } from './text-document';
 import { textChapterAtLine, type TextChapter } from './text-chapters';
 
 type SourceLocations = Pick<TextParseResult, 'sourceMap' | 'nodeLocations'>;
 
+export function diagnosticVisibleTextLine(document: TextDocument, sourceLine: number): number | undefined {
+  if (!textDocumentContainsLine(document, sourceLine)) return;
+  const folding = document.folding, original = folding?.document.projection[sourceLine - 1];
+  const range = original && folding ? textFoldAt(folding.ranges, original.start) : undefined;
+  return range ? visibleLineNumberAt(document, range.visibleHeading) : visibleTextLine(document, sourceLine);
+}
+
 /** Match the chapter editor's gutter while keeping navigation in full-source coordinates. */
 export function diagnosticTextLine(document: TextDocument, sourceLine: number, chapters: TextChapter[]): number | undefined {
-  if (!textDocumentContainsLine(document, sourceLine)) return undefined;
-  const line = visibleTextLine(document, sourceLine);
+  const line = diagnosticVisibleTextLine(document, sourceLine);
+  if (line === undefined) return;
   if (document.scope) return line;
   const chapter = textChapterAtLine(chapters, sourceLine);
   return line - (chapter ? visibleTextLine(document, chapter.firstLine) - 1 : 0);

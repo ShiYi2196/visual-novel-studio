@@ -1,0 +1,6 @@
+.parameter-context-menu.keyframe-context-menu {
+  max-height: min(26rem, calc(100dvh - 16px));
+  max-width: calc(100vw - 16px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}

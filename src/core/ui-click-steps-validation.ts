@@ -1,6 +1,6 @@
 import { uiActionModuleProblem } from './ui-action-module';
 import { blueprintTaskProblems } from './blueprint-tasks';
-import { gameDataWriteProblem, parameterSuits } from './game-data';
+import { gameDataEntry, gameDataWriteProblem, parameterSuits } from './game-data';
 import { effectiveUiTheme, variableAssetKind, type Project, type UiComponent } from './model';
 import { playerPreferences, validPlayerPreference } from './preferences';
 import { projectGraphs } from './project-resources';
@@ -14,6 +14,8 @@ import { uiPageComponents } from './ui-logic';
 import { uiPageInterface } from './ui-page-interface';
 import { uiPage } from './ui-pages';
 import { uiRepeatRow } from './ui-repeat';
+import { uiStoryPlaybackProblems } from './ui-story-playback-target';
+import { newGameProblems } from './new-game';
 import { uiValueResourceTypes, uiValueTypeMatches, type UiStackInputs, type UiValueAtom, type UiValueStack } from './ui-value-stack-schema';
 
 export interface UiClickPlanContext {
@@ -29,6 +31,7 @@ export interface UiClickPlanProblem {
 }
 
 function portTypeMatches(expected: Pick<UiClickPort, 'type' | 'itemType'>, actual: Pick<UiClickPort, 'type' | 'itemType'>) {
+  if (expected.type === 'story') return actual.type === 'story';
   if (expected.type === 'any' || actual.type === 'any') return true;
   if (expected.type !== actual.type) return false;
   return expected.type !== 'list' || !expected.itemType || !actual.itemType || expected.itemType === actual.itemType;
@@ -38,9 +41,12 @@ function syntaxProblems(plan: UiClickPlan): UiClickPlanProblem[] {
   const parsed = uiClickPlanSchema.safeParse(plan);
   return parsed.success ? [] : parsed.error.issues.map(issue => {
     const path = issue.path.map(part => typeof part === 'symbol' ? String(part) : part);
-    const root = path[0] === 'steps' && typeof path[1] === 'number' ? plan.steps?.[path[1]] : undefined;
-    const branch = root && path[2] === 'branches' && typeof path[3] === 'number' ? uiClickStepBranches(root)[path[3]] : undefined;
-    const row = branch && path[4] === 'steps' && typeof path[5] === 'number' ? branch.steps?.[path[5]] ?? root : root;
+    let current: unknown = plan, row: UiClickStep | undefined;
+    for (const part of path) {
+      if (!current || typeof current !== 'object') break;
+      current = (current as Record<string | number, unknown>)[part];
+      if (current && typeof current === 'object' && 'kind' in current && 'id' in current) row = current as UiClickStep;
+    }
     return { planId: plan.id, path, stepId: row?.id, message: issue.message };
   });
 }
@@ -59,6 +65,7 @@ export function uiClickPlanProblems(project: Project, plan: UiClickPlan, context
   const resourceFound = (type: typeof uiValueResourceTypes[number], id: string) => {
     if (type === 'asset') return project.assets.some(asset => asset.id === id);
     if (type === 'scene') return project.scenes.some(scene => scene.id === id);
+    if (type === 'story') return project.nodes.some(node => node.kind === 'passage' && node.id === id);
     if (type === 'character') return project.characters.some(character => character.id === id);
     if (type === 'variable') return project.variables.some(variable => variable.id === id);
     if (type === 'ui') return !!uiPage(project, id);
@@ -85,6 +92,8 @@ export function uiClickPlanProblems(project: Project, plan: UiClickPlan, context
       const atom = (source: UiValueAtom): { port?: Pick<UiClickPort, 'type' | 'itemType'>; problem?: string } => {
         if (source.kind === 'design') return { problem: '点击步骤没有属性设计值。' };
         if (source.kind === 'row' || source.kind === 'system') return { problem: '点击步骤不能读取列表行或系统确认的临时上下文。' };
+        if (source.kind === 'content') return { port: { type: 'string' } };
+        if (source.kind === 'gameData') return { port: { type: gameDataEntry(source.field).type } };
         if (source.kind === 'stepOutput') {
           const found = visible.get(source.stepId)?.find(port => port.id === source.outputId);
           return found ? { port: found } : { problem: `该路径上没有可用的前序结果「${source.stepId} / ${source.outputId}」。` };
@@ -122,7 +131,8 @@ export function uiClickPlanProblems(project: Project, plan: UiClickPlan, context
         return port(typeof value === 'number' ? 'number' : 'boolean');
       };
       const modifierProblem = (from: Pick<UiClickPort, 'type' | 'itemType'> | undefined) => {
-        if (!from || from.type === 'any') return;
+        if (!from) return;
+        if (from.type === 'any') return stack.type === 'story' ? '剧情位置需要类型明确的来源。' : undefined;
         let type = from.type;
         for (const modifier of stack.modifiers ?? []) {
           if (modifier.enabled === false) continue;
@@ -171,10 +181,14 @@ export function uiClickPlanProblems(project: Project, plan: UiClickPlan, context
           const problem = dataDialogTransferProblem(project, step.pageId);
           if (problem) report(owner, [...path, 'pageId'], problem, step);
           const actions = uiClickDialogActions(project, step.pageId);
+          if (step.confirms && !actions.some(action => action.role === 'accept')) report(owner, [...path, 'confirms'], '操作确认需要弹窗声明一个确认结果。', step);
           if (branches.length) {
             branches.forEach((branch, branchIndex) => { if (!actions.some(action => action.id === branch.value)) report(owner, [...path, 'branches', branchIndex, 'value'], '该弹窗没有声明此结果。', step); });
           } else if (!uiClickDialogPassOption(project, step.pageId, step.passActionId)) report(owner, [...path, 'passActionId'], '请选择此弹窗声明的可放行结果。', step);
           verifyPorts(step, path, step.inputs, ports, 'inputs', true);
+        } else if (step.kind === 'playStory') {
+          for (const issue of uiStoryPlaybackProblems(project, step)) report(owner, [...path, issue.field], issue.message, step);
+          if (step.target?.base.kind === 'literal' && step.target.base.value === '') report(owner, [...path, 'target'], '请选择要播放的剧情段落。', step);
         } else if (step.kind === 'finishDialog') {
           if (context.pageId) {
             if (dataDialogTransferProblem(project, context.pageId) || !uiClickDialogActions(project, context.pageId).some(action => action.id === step.actionId)) report(owner, [...path, 'actionId'], '原按钮必须位于声明此结果的弹窗页面。', step);
@@ -199,6 +213,7 @@ export function uiClickPlanProblems(project: Project, plan: UiClickPlan, context
           if (assetId && !project.assets.some(asset => asset.id === assetId && asset.kind === 'audio')) report(owner, [...path, 'asset'], '此步骤需要声音素材。', step);
           if (step.asset.base.kind === 'literal' && step.asset.base.value === '') report(owner, [...path, 'asset'], '请指定要播放的音效。', step);
         } else if (step.kind === 'builtin') {
+          if (step.newGame) for (const problem of newGameProblems(project, step.newGame)) report(owner, [...path, 'newGame'], problem, step);
           const problem = context.pageId && sourcePage ? uiActionHostProblem(step.action, sourcePage.kind, isConfirmationPage(project, context.pageId)) : undefined;
           if (problem) report(owner, [...path, 'action'], problem, step);
           if (!uiActionAvailable(effectiveUiTheme(project.ui), step.action)) report(owner, [...path, 'action'], '该内置操作指向已停用的页面。', step);
@@ -232,7 +247,11 @@ export function uiClickPlanProblems(project: Project, plan: UiClickPlan, context
           if (problem) report(owner, [...path, ...field], problem, step);
         }
         visible.set(step.id, uiClickStepOutputPorts(project, step));
-        if (branchDepth >= 1 && branches.length) report(owner, [...path, 'branches'], '展开步骤预设后最多保留一层分支。', step);
+        if (step.kind === 'sequence') {
+          if (branchDepth >= 16 && step.steps.length) report(owner, [...path, 'steps'], '动作嵌套最多 16 层。', step);
+          else checkRows(step.steps, new Map(visible), [...path, 'steps'], branchDepth + 1);
+        }
+        if (branchDepth >= 16 && branches.length) report(owner, [...path, 'branches'], '动作嵌套最多 16 层。', step);
         else branches.forEach((branch, branchIndex) => checkRows(branch.steps, new Map(visible), [...path, 'branches', branchIndex, 'steps'], branchDepth + 1));
       });
     };

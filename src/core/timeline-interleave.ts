@@ -87,7 +87,7 @@ export function interleaveTimeline(project:Project,root:BlueprintGraph,helpers:B
     walk(child,path+'/'+node.id,at,childArgs,active,layerBase+Number(node.properties.__timelineLayerOffset??0),callOverrides ? { ...actorOverrides, ...callOverrides } : actorOverrides);
    }else if(node.type!=='event'){
     const saved=node.type==='savedAction'?savedBlueprintAction(node):undefined;
-    if(node.type==='savedAction'? !saved||!['audioClip','visual','show','animate','camera'].includes(saved.kind)||!('wait' in saved)||saved.wait!==false : !['startDialogue','showBackground','showCharacter','hideCharacter','showChapter','camera','shake','playMusic','playSound','stopMusic','setMusicVolume'].includes(node.type)||!['startDialogue','playMusic','playSound','stopMusic','setMusicVolume'].includes(node.type)&&node.properties.wait!==false)throw Error('unsupported action');
+    if(node.type==='savedAction'? !saved||!['audioClip','visual','show','animate','playActorMotion','camera'].includes(saved.kind)||!('wait' in saved)||saved.wait!==false : !['startDialogue','showBackground','showCharacter','hideCharacter','showChapter','camera','shake','playMusic','playSound','stopMusic','setMusicVolume'].includes(node.type)||!['startDialogue','playMusic','playSound','stopMusic','setMusicVolume'].includes(node.type)&&node.properties.wait!==false)throw Error('unsupported action');
     if(graph.links.some(l=>l.toNodeId===node!.id&&l.toPinId==='wait'))throw Error('dynamic wait');
     const copy=cloneData(node);copy.id=mapped.get(node.id)!.node;retainTimelineSource(copy,graph,node);
     if (actorOverrides && (node.type === 'showCharacter' || saved?.kind === 'show')) {

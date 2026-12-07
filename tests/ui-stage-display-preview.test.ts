@@ -9,6 +9,7 @@ import { blueprintNodeDefaults, connectBlueprintPins, synchronizeBlueprintSignat
 import { connectPageToButton, createCustomUiPage } from '../src/core/game-flow';
 import { createUiEventGraph, ensureUiClickEvent } from '../src/core/ui-logic';
 import { addUiObjectStageDisplay, insertUiObject } from '../src/core/ui-objects';
+import { addUiSystemPresenter } from '../src/core/ui-system-presenter-authoring';
 
 function fixture() {
   const project = createProject('接收舞台样例');
@@ -81,8 +82,10 @@ test('a title-host receiver renders only its own page-instance event and reopeni
   const button: UiComponent = { id: 'open', kind: 'button', page: 'main', text: '打开', x: 0, y: 0, width: .1, height: .1 };
   project.ui.components = [button];
   const play = { ...button, page: 'custom' as const, id: 'show' }; page.components.push(play);
-  const host = insertUiObject(project, page.id), target = addUiObjectStageDisplay(project, page.id, host.id);
-  insertUiObject(project, page.id).controller = { version: 1, routes: [{ kind: 'stageDisplay', targetId: target.id }] };
+  const host = insertUiObject(project, page.id);
+  addUiSystemPresenter(project, page.id, host.id, 'say', false);
+  const target = addUiObjectStageDisplay(project, page.id, host.id);
+  assert.equal(target.stageDisplay?.source, 'story');
   project.assets.push({ id: 'curtain', name: '幕布', kind: 'image', path: 'curtain.png' });
   connectPageToButton(project, page.id, 'ui:main', button.id, 'replace', false, true);
   const graph = createUiEventGraph(project, page.id, '舞台事件'), event = ensureUiClickEvent(project, graph, play.id, page.id);

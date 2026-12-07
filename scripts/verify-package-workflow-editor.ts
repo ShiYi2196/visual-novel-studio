@@ -14,6 +14,7 @@ import { parseProject, saveProject } from '../src/desktop/project-store';
 import { installedExecutable, launchDesktopFixture } from './lib/desktop-fixture';
 import { openExtensionDisclosure } from './lib/extension-disclosure';
 import { containedStoragePath, createStorageFixture, storageDigest, storageHash, storageIds, storageImageSize, storageNames, storageNarrative, storageTreeHashes } from './lib/extension-storage-fixture';
+import { saveWorkbenchProject, workbenchSaveButton, workbenchSaveState } from './lib/ui-design-controls';
 import { cleanVerificationDirectories } from './lib/verification-cleanup';
 
 if (installedExecutable) throw new Error('只使用统一构建后的隔离源码开发版，不运行安装版。');
@@ -325,7 +326,7 @@ try {
     assert.equal((await fs.realpath(path.dirname(conflictFile))).toLowerCase(), path.resolve(targetRoot, path.dirname(relativeMedia)).toLowerCase());
     await fs.writeFile(conflictFile, invalidMedia, { flag: 'wx' });
     await choose('save', firstSave);
-    await button(main!, '保存工程').click();
+    await workbenchSaveButton(main!).click();
     const saveStatus = main!.locator('.status-message');
     await expect(saveStatus).toContainText(/保存工程失败：.*扩展素材缺失、已改变或不可读取/);
     await expect(saveStatus).toContainText(relativeMedia);
@@ -353,10 +354,9 @@ try {
     assert.deepEqual(await fs.readFile(conflictFile), invalidMedia);
     await fs.unlink(conflictFile);
     await choose('save', firstSave);
-    await button(main!, '保存工程').click();
+    await saveWorkbenchProject(main!);
     await expect.poll(async () => (await main!.evaluate(() => window.studio!.getInitial())).path).toBe(firstSave);
     assert.deepEqual(await saveCalls(), [firstSave]);
-    await expect(main!.locator('.project-title .dirty-dot')).toBeHidden();
     await fileMissing(recovery);
     assert.equal(installed(await parseFile(firstSave))?.version, manifest.version);
     evidence.firstSaveRecovered = { projectId: recovered.project.id, packageVersion: manifest.version, attempts: 2 };
@@ -368,7 +368,7 @@ try {
     await visibleImage('studio-asset://project/');
   });
 
-  await check('主作品和界面草稿并存时，旧影响预览失效；刷新后添加仍不保存', async () => {
+  await check('作品设置与界面修改均未保存时，旧影响预览失效；刷新后添加仍不保存', async () => {
     await main!.bringToFront(); await choose('open', fixture.recipientFile); await button(main!, '打开工程').click();
     await expect(main!.locator('.project-title strong')).toHaveText(originalRecipient.name);
     await waitProject(item => item.id, originalRecipient.id);
@@ -387,7 +387,7 @@ try {
     await main!.bringToFront();
     await main!.getByRole('textbox', { name: '文字', exact: true }).fill(ownDraftText);
     await main!.getByRole('textbox', { name: '控件显示名称', exact: true }).click();
-    await expect(main!.locator('.ui-save-status')).toHaveText('未保存');
+    await expect(workbenchSaveState(main!)).toHaveAttribute('data-unsaved', 'true');
     await waitProject(ownText, ownDraftText);
     assert.ok((await context()).revision > oldContext.revision);
     await extension!.bringToFront();
@@ -424,7 +424,7 @@ try {
     await main!.locator(`[data-hierarchy-id="${ownTextId}"] .ui-hierarchy-caption`).click();
     await main!.getByRole('textbox', { name: '文字', exact: true }).fill(ownBundleDraft);
     await main!.getByRole('textbox', { name: '控件显示名称', exact: true }).click();
-    await expect(main!.locator('.ui-save-status')).toHaveText('未保存');
+    await expect(workbenchSaveState(main!)).toHaveAttribute('data-unsaved', 'true');
     await waitProject(ownText, ownBundleDraft);
     await selectInstalled();
     const replace = button(bundle(), '一键替换界面与素材');
@@ -489,9 +489,8 @@ try {
     await button(bundle(), '一键替换界面与素材').click(); await confirmAction('确认整套替换');
     await waitProject(adoptions, ['main', 'say']);
     await main!.bringToFront();
-    await button(main!, '保存工程').click();
+    await expect(workbenchSaveState(main!)).toHaveAttribute('data-unsaved', 'true'); await saveWorkbenchProject(main!);
     await expect.poll(async () => (await parseFile(fixture.recipientFile)).name).toBe(dirtyName);
-    await expect(main!.locator('.project-title .dirty-dot')).toBeHidden();
     const saved = await parseFile(fixture.recipientFile);
     assert.deepEqual(adoptions(saved), ['main', 'say']); assert.equal(saved.ui.dialogueOpacity, themeValue);
     assert.deepEqual(storageNarrative(saved), storageNarrative(originalRecipient));

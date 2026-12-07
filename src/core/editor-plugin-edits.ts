@@ -7,6 +7,7 @@ import { applyTextScript, projectToText } from './text-script';
 import { setLineText } from './text-spans';
 import { validateProject } from './validate';
 import { saveGamePreset } from './game-presets';
+import { preserveTextComments } from './text-comments';
 
 type RenameChange = Extract<EditorPluginResult['changes'][number], { kind: 'renameResource' }>;
 const resourceFields = { asset: 'assets', character: 'characters', chapter: 'chapters', scene: 'scenes', node: 'nodes' } as const;
@@ -161,7 +162,7 @@ export function planEditorPluginEdits(project: Project, result: EditorPluginResu
   const issueKey = (issue: ReturnType<typeof schemaErrors>[number]) => JSON.stringify([issue.code, issue.path, issue.message]);
   assertNoAddedIssues(schemaErrors(before), schemaErrors(candidate), issueKey, issue => issue.message);
   assertNoAddedIssues(validateProject(before).filter(issue => issue.severity === 'error'), validateProject(candidate).filter(issue => issue.severity === 'error'), diagnosticKey, issue => issue.message);
-  const content = projectToText(candidate);
+  const content = preserveTextComments(before.scriptText?.content ?? '', projectToText(candidate));
   assertNoAddedIssues(serializedStoryProblems(before, projectToText(before)), serializedStoryProblems(candidate, content), issue => issue, () => '修改后的剧本文本无法完整保留段落、演出或引用，请检查重名资源及台词内容。');
   if (candidate.scriptText) candidate.scriptText = { ...candidate.scriptText, ...currentScriptText(content, candidate.scriptText.sourceName) };
   return { project: shareProjectBranches(project, candidate), impacts, changed: true };

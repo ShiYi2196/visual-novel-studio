@@ -4,6 +4,7 @@ import type { Project, UiComponent } from '../core/model';
 import { reparentUiComponent, reorderUiList, uiHierarchyDepthLimit, uiListOrder, uiSubtreeIds } from '../core/ui-hierarchy';
 import { buildUiObjectInventory, uiInventoryMatches, uiInventorySearchTerms } from '../core/ui-object-inventory';
 import { setUiAuthorState, type UiAuthorStateProperty } from '../core/ui-author-state';
+import { UI_EVENT_OBJECT_MIME, uiEventObjectDragReference } from '../core/ui-event-object-drag';
 import type { UiControllerPage } from '../core/ui-controller-routes';
 import { uiHierarchyStateIndex } from './ui-hierarchy-state';
 import type { UiParentDrop } from './UiParentGuide';
@@ -75,12 +76,14 @@ export function UiHierarchy({ project, pageId, components, previewComponents, pr
   const visible: { component: UiComponent; depth: number; lockedBy?: UiComponent }[] = [];
   const visit = (parentId?: string, depth = 1, parentLock?: UiComponent) => { for (const c of children(parentId)) { if (matching && !matching.has(c.id)) continue; const lockedBy = c.editor?.locked ? c : parentLock; visible.push({ component: c, depth, lockedBy }); if ((!collapsed.has(c.id) || matching) && depth < uiHierarchyDepthLimit) visit(c.id, depth + 1, lockedBy); } };
   visit();
+  const rootHasChildren = visible.length > 0;
+  const rootExpanded = expanded || !!matching;
   useEffect(() => {
     setCollapsed(previous => { const next = new Set(previous); for (const id of ancestorIds.split('/')) next.delete(id); return next.size === previous.size ? previous : next; });
     const frame = requestAnimationFrame(() => rows.current.get(selectedId ?? '')?.scrollIntoView({ block: 'nearest' }));
     return () => cancelAnimationFrame(frame);
   }, [selectedId, ancestorIds]);
-  useEffect(() => { setQuery(''); setExpanded(true); setCollapsed(new Set()); setRenaming(undefined); setDragging(undefined); setDropTarget(undefined); setDropError(''); setNotice(undefined); }, [title]);
+  useEffect(() => { setQuery(''); setExpanded(true); setCollapsed(new Set()); setRenaming(undefined); setDragging(undefined); setDropTarget(undefined); setDropError(''); setNotice(undefined); }, [pageId, project.ui.activeInstanceId]);
   useEffect(() => {
     previewDrop(dragging && dropTarget && dropParent !== sourceParent ? { sourceId: dragging, parentId: dropParent } : undefined);
     return () => previewDrop(undefined);
@@ -145,10 +148,15 @@ export function UiHierarchy({ project, pageId, components, previewComponents, pr
       <IconButton title="定位所选对象" disabled={!selected || selected.editor?.hidden} onClick={() => selected && locate(selected.id)}><Scan size={15} /></IconButton><span>整理列表顺序</span>
     </div>
     <div className="ui-hierarchy-tree" role="tree" aria-multiselectable="true" aria-label="界面对象树">
-      <div role="treeitem" aria-expanded={expanded || !!matching} aria-selected={!selectedId} className={`ui-hierarchy-root${dropTarget?.targetId === null ? ' drop-target' : ''}`} tabIndex={selectedId ? -1 : 0} onClick={() => select(undefined)} onDragOver={e => dragOver(e, { targetId: null, placement: 'inside' })} onDragLeave={dragLeave} onDrop={e => drop(e, { targetId: null, placement: 'inside' })}>
-        <button type="button" disabled={!!matching} aria-label={expanded || matching ? '折叠画布层级' : '展开画布层级'} onClick={e => { e.stopPropagation(); setExpanded(!expanded); }}>{expanded || matching ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</button><Layers size={14} /><span title={title}>{title}</span>
+      <div role="treeitem" aria-level={1} aria-label={title + ' · 页面根级'} aria-expanded={rootHasChildren ? rootExpanded : undefined} aria-selected={!selectedId} className={`ui-hierarchy-root${dropTarget?.targetId === null ? ' drop-target' : ''}`} tabIndex={selectedId && rootExpanded ? -1 : 0} onClick={() => select(undefined)} onDragOver={e => dragOver(e, { targetId: null, placement: 'inside' })} onDragLeave={dragLeave} onDrop={e => drop(e, { targetId: null, placement: 'inside' })} onKeyDown={event => {
+        if (event.target !== event.currentTarget) return;
+        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); select(undefined); }
+        else if (!matching && rootHasChildren && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) { event.preventDefault(); setExpanded(event.key === 'ArrowRight'); }
+        else if (event.key === 'ArrowDown' && rootHasChildren && rootExpanded) { event.preventDefault(); select(visible[0].component.id); rows.current.get(visible[0].component.id)?.focus(); }
+      }}>
+        {rootHasChildren && <button type="button" disabled={!!matching} aria-expanded={rootExpanded} aria-label={rootExpanded ? '折叠画布层级' : '展开画布层级'} title={rootExpanded ? '收起本页全部对象' : '展开本页全部对象'} onClick={e => { e.stopPropagation(); setExpanded(!expanded); }}>{rootExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</button>}<Layers size={14} /><span title={title}>{title}</span><small>页面根级</small>
       </div>
-      {(expanded || matching) && <div role="group">{visible.map(({ component: c, depth, lockedBy }, i) => {
+      {(rootExpanded || !rootHasChildren) && <div role="group">{visible.map(({ component: c, depth, lockedBy }, i) => {
         const hasChildren = children(c.id).length > 0;
         const item = inventory.get(c.id)!;
         const provenance = origin(c.id);
@@ -163,7 +171,14 @@ export function UiHierarchy({ project, pageId, components, previewComponents, pr
         return <div key={c.id} role="treeitem" aria-level={depth + 1} aria-expanded={hasChildren ? isExpanded : undefined} aria-selected={selectedIds.includes(c.id)} tabIndex={c.id === selectedId || !selectedId && i === 0 ? 0 : -1}
           ref={element => { if (element) rows.current.set(c.id, element); else rows.current.delete(c.id); }} data-hierarchy-id={c.id} data-parent-id={c.parentId} data-game-active={gameState?.active} data-game-visible={gameState?.visible} style={{ paddingLeft: `min(${8 + (depth - 1) * 16}px, 18%)` }}
           className={`ui-hierarchy-row ${selectedIds.includes(c.id) ? 'selected' : ''} ${c.editor?.hidden ? 'hidden-preview' : ''} ${dropTarget?.placement === 'inside' && dropTarget.targetId === c.id ? 'drop-target' : ''} ${dragging === c.id ? 'drag-source' : ''}`}
-          draggable={selectedIds.length < 2 && canReorder && canEdit(c.id) && !matching && !renaming} onDragStart={e => { if (pressedControl.current === c.id || hierarchyControl(e.target) || e.ctrlKey || e.metaKey || e.shiftKey) { e.preventDefault(); return; } setDragging(c.id); setNotice(undefined); highlight(undefined); e.dataTransfer.setData('application/x-vns-ui-layer', c.id); e.dataTransfer.effectAllowed = 'move'; }}
+          draggable={selectedIds.length < 2 && !renaming} onDragStart={event => {
+            if (pressedControl.current === c.id || hierarchyControl(event.target) || event.ctrlKey || event.metaKey || event.shiftKey) { event.preventDefault(); return; }
+            event.dataTransfer.setData(UI_EVENT_OBJECT_MIME, JSON.stringify(uiEventObjectDragReference(project, pageId, c.id)));
+            const movable = canReorder && canEdit(c.id) && !lockedBy && !matching;
+            event.dataTransfer.effectAllowed = movable ? 'copyMove' : 'copy';
+            if (movable) { event.dataTransfer.setData('application/x-vns-ui-layer', c.id); setDragging(c.id); }
+            setNotice(undefined); highlight(undefined);
+          }}
           onPointerDownCapture={e => { pressedControl.current = hierarchyControl(e.target) ? c.id : undefined; }} onPointerDown={e => { if ((e.ctrlKey || e.metaKey || e.shiftKey) && !hierarchyControl(e.target)) e.preventDefault(); }}
           onDragOver={e => dragOver(e, rowDrop(e, c.id))} onDragLeave={dragLeave} onDrop={e => drop(e, rowDrop(e, c.id))} onDragEnd={endDrag}
           onContextMenu={e => { if (hierarchyControl(e.target)) e.preventDefault(); else contextMenu?.(e, c.id); }} onMouseEnter={() => { if (!dragging) highlight(c.id); }} onMouseLeave={() => highlight(undefined)} onClick={e => { if (!hierarchyControl(e.target)) { select(c.id, e.ctrlKey || e.metaKey || e.shiftKey); e.currentTarget.focus(); } }} onDoubleClick={e => { if (!hierarchyControl(e.target)) rename(c); }}

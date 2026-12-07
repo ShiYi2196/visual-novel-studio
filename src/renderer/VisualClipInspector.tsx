@@ -1,9 +1,10 @@
 import { useId, useLayoutEffect, useMemo, useState } from 'react';
 import { Layers, Sparkles } from 'lucide-react';
-import type { BlueprintGraph, Project, VariableValue, VisualObject } from '../core/model';
+import type { BlueprintGraph, Project, VariableValue, VisualObject, VisualVariableMode } from '../core/model';
 import { compositionParticleSourceImpact, insideCompositionResource, type CompositionObjectView } from '../core/composition-timeline';
-import type { VisualClipPatch, VisualInputField, VisualTransformProperty } from '../core/visual-object';
-import { visualInputPoseKey } from '../core/visual-object';
+import type { VisualClipPatch, VisualCurveProperty, VisualInputField, VisualTransformProperty } from '../core/visual-object';
+import { visualInputPoseKey, visualVariableModeAtPath } from '../core/visual-object';
+import { visualEffectCurveForField, visualEffectValueCurveForField } from '../core/visual-effect-variables';
 import { clipVariableBlockReason } from './timeline-variable-authoring';
 import { chapterSource } from '../core/chapter';
 import { TimelineVisualClipEditor } from './TimelineVisualClipEditor';
@@ -50,14 +51,16 @@ export function useClipParticleRegion(view: CompositionObjectView | undefined, c
   return { particleRegion, onRegionChange, onRegionTabChange };
 }
 
-export function VisualClipInspector({ project, graph, view, parameterIndex, variableAction, assetUrl, clock, showLocate = true, onSeek, onChange, onPose, onKeyframe, onEffects, onRegionTabChange, onRegionChange, onExpose, onParameterValue, onRemoveParameter, onRenameParameter, onOpen, onSave, onResource, onDetach, onGlyphParticles }: {
+export function VisualClipInspector({ project, graph, view, parameterIndex, variableAction, assetUrl, clock, showLocate = true, onSeek, onChange, onPose, onKeyframe, onEditCurve, onEffects, onRegionTabChange, onRegionChange, onExpose, onParameterValue, onVariableMode, onRemoveParameter, onRenameParameter, onOpen, onSave, onResource, onDetach, onGlyphParticles }: {
   project: Project; graph: BlueprintGraph; view: CompositionObjectView; assetUrl: AssetUrl; clock: TimelinePreviewClock;
   parameterIndex: ReturnType<typeof visualClipParameterIndex>; variableAction: TimelineVariableActionFor;
   showLocate?: boolean; onSeek: (time: number) => void; onChange: (patch: VisualClipPatch) => void;
   onPose: (key: VisualTransformProperty, value: number) => void; onKeyframe: (key: VisualTransformProperty) => void;
-  onEffects: (object: VisualObject) => void;
+  onEditCurve: (key: VisualTransformProperty, frames: NonNullable<NonNullable<VisualObject['curves']>['x']>) => boolean;
+  onEffects: (object: VisualObject, separate?: boolean) => void;
   onRegionTabChange: (active: boolean) => void; onRegionChange: (patch: Partial<ParticleEmissionRect>) => void;
   onExpose: (field: VisualInputField, existingId?: string) => void; onParameterValue: (field: VisualInputField, value: VariableValue | undefined) => void;
+  onVariableMode: (field: VisualInputField, mode: VisualVariableMode | undefined) => void;
   onRemoveParameter?: (id: string) => void; onRenameParameter?: (id: string, name: string) => void;
   onOpen?: () => void; onSave?: () => void; onResource?: () => void; onDetach?: () => void; onGlyphParticles?: () => void;
 }) {
@@ -74,12 +77,19 @@ export function VisualClipInspector({ project, graph, view, parameterIndex, vari
   }, [tab, isParticle, onRegionTabChange]);
   const { fields, computed } = parameterIndex;
   const lockedPose = new Set<VisualTransformProperty>();
-  const boundEffects = new Set<string>();
+  const lockedEffectCurves = new Set<VisualCurveProperty>();
+  const boundEffects = new Set<'dissolve' | 'ripple'>();
   for (const field of fields) {
     const key = visualInputPoseKey(field.path), binding = parameterIndex.bindings.get(field.key);
-    if (binding?.link || binding?.publicPath) { if (key) lockedPose.add(key); else boundEffects.add(field.key); }
+    if (binding?.link || binding?.publicPath) { if (key && !visualVariableModeAtPath(object, field.path)) lockedPose.add(key); }
+    const effect = field.path[0];
+    if ((effect === 'dissolve' || effect === 'ripple') && binding?.pinId && (binding.link || binding.publicPath || Object.hasOwn(view.node.properties, binding.pinId))) {
+      boundEffects.add(effect);
+      const curve = visualEffectCurveForField(field.key);
+      if (curve && visualEffectValueCurveForField(field.key) && !visualVariableModeAtPath(object, field.path)) lockedEffectCurves.add(curve);
+    }
   }
-  const inkLocked = lockedPose.has('x') || [...boundEffects].some(key => key.startsWith('dissolve_'));
+  const inkLocked = lockedPose.has('x') || lockedEffectCurves.has('dissolveStrength');
   const tabs = isParticle ? [['particles', '粒子'], ['basic', '基础'], ['animation', '动画'], ['parameters', '变量']] as const
     : [['basic', '基础'], ['animation', '动画'], ['parameters', '变量']] as const;
   const animate = (kind: 'fade' | 'slide' | 'ink') => {
@@ -117,16 +127,16 @@ export function VisualClipInspector({ project, graph, view, parameterIndex, vari
       <TimelineVisualClipEditor project={project} object={object} linked={computed} lockedPose={lockedPose} variableAction={variableAction} assetUrl={assetUrl} onChange={onChange} onTextEffectChange={(key, value) => {
         const field = fields.find(item => item.key === 'textEffects_' + key);
         if (field && !computed.has('object_' + field.key)) onParameterValue(field, value);
-      }} time={local} keyframesEnabled={enabled} onPoseChange={onPose} onToggleKeyframe={onKeyframe} onSeek={at => onSeek(view.at + at)} />
+      }} time={local} keyframesEnabled={enabled} onPoseChange={onPose} onToggleKeyframe={onKeyframe} onEditCurve={onEditCurve} onSeek={at => onSeek(view.at + at)} />
       <label className="visual-retime"><input type="checkbox" aria-label="同步缩放动画" checked={object.retimeOnDuration ?? false} onChange={event => onChange({ retimeOnDuration: event.target.checked })} />调整时长时同步缩放动画</label>
     </>}
     {tab === 'animation' && <div className="visual-effects">
       {object.content === 'group' && <label className="visual-retime"><input type="checkbox" aria-label="快进时跳过此演出" checked={object.chapterPresentation ?? false} onChange={event => onChange({ chapterPresentation: event.target.checked })} />快进时跳过此演出</label>}
       <div className="visual-animation-presets" aria-label="添加动画"><button disabled={lockedPose.has('opacity')} title={lockedPose.has('opacity') ? '不透明度由变量或蓝图连线控制' : undefined} onClick={() => animate('fade')}><Sparkles size={14} />淡入淡出</button><button disabled={lockedPose.has('x')} title={lockedPose.has('x') ? '水平位置由变量或蓝图连线控制' : undefined} onClick={() => animate('slide')}>滑入</button>{['text', 'image'].includes(object.content) && <button disabled={inkLocked} title={inkLocked ? '水平位置或消散属性由变量或蓝图连线控制' : undefined} onClick={() => animate('ink')}>笔触消散</button>}</div>
       {onGlyphParticles && ['text', 'image'].includes(object.content) && <button className="visual-glyph-create" onClick={onGlyphParticles}>从此{object.content === 'text' ? '文字' : '图片'}生成粒子</button>}
-      <VisualObjectEditor project={project} object={object} effectsOnly lockedPose={lockedPose} variableAction={variableAction} computed={computed} boundEffects={boundEffects} textAppearanceInBasics onChange={onEffects} start={view.at} onSeek={onSeek} />
+      <VisualObjectEditor project={project} object={object} effectsOnly lockedPose={lockedPose} lockedEffectCurves={lockedEffectCurves} boundEffects={boundEffects} variableAction={variableAction} computed={computed} textAppearanceInBasics onChange={onEffects} start={view.at} onSeek={onSeek} />
     </div>}
-    {tab === 'parameters' && <VisualClipParameters project={project} graph={graph} view={view} index={parameterIndex} variableAction={variableAction} onExpose={onExpose} onParameterValue={onParameterValue}
+    {tab === 'parameters' && <VisualClipParameters project={project} graph={graph} view={view} index={parameterIndex} variableAction={variableAction} onExpose={onExpose} onParameterValue={onParameterValue} onVariableMode={onVariableMode}
       onRemoveParameter={object.compositionId ? undefined : onRemoveParameter} onRenameParameter={object.compositionId ? undefined : onRenameParameter} />}
     </div>
   </div>;

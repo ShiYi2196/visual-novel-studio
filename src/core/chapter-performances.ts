@@ -1,11 +1,9 @@
 import { cloneData } from "./project-mutation";
-import { projectGraphs, addProjectGraphs } from './project-resources';
+import { projectGraphs } from './project-resources';
 import { effectiveUiTheme, type BlueprintGraph, type BlueprintPin, type Project, type StageAction } from './model';
-import { blueprintCallName } from './blueprint-names';
-import { blueprintNodeDefaults, callablePins, connectBlueprintPins, createBlueprintGraph, synchronizeBlueprintSignatures } from './blueprint';
+import { blueprintNodeDefaults, callablePins, connectBlueprintPins, createBlueprintGraph } from './blueprint';
 import { chapterCompositionBlueprint } from './chapter-composition-blueprint';
 import type { ChapterTextLayout } from './chapter-composition';
-import { performanceTimeline, timelineNodeActions } from './performance-timeline';
 import { useTimelineDefault } from './timeline-component';
 
 type Chapter = Extract<StageAction, { kind: 'chapter' }>;
@@ -85,56 +83,4 @@ export function chapterBlueprintPair(source: BlueprintGraph, occupied: string[] 
     previous = output;
   });
   return [graph, timeline];
-}
-
-export function normalizeChapterBlueprintEntrypoints(project: Project): boolean {
-  let changed = false;
-  for (const graph of [...projectGraphs(project)]) {
-    if (!graph.chapterVariant || !graph.timeline) continue;
-    const [owner, timeline] = chapterBlueprintPair(graph, projectGraphs(project).map(item => item.id));
-    // Preserve any additional metadata on the public graph and all authored tracks in the child.
-    Object.assign(graph, owner); delete graph.timeline; delete graph.timelineComponent;
-    addProjectGraphs(project, timeline); changed = true;
-  }
-  if (changed) synchronizeBlueprintSignatures(project);
-  return changed;
-}
-
-/** Expand only generated, static chapter wrappers; authored logic and dynamic modes stay intact. */
-export function normalizeGeneratedChapterBlueprints(project: Project): boolean {
-  let changed = false;
-  for (const graph of projectGraphs(project)) {
-    const chapterNode = graph.nodes.find(node => node.type === 'showChapter');
-    if (!chapterNode || !graph.timeline || graph.timeline.clips.length !== 1 || graph.timeline.clips[0].nodeId !== chapterNode.id
-      || graph.nodes.some(node => !['event', 'showChapter', 'getInput', 'delay'].includes(node.type))
-      || graph.nodes.filter(node => node.type === 'showChapter').length !== 1 || graph.exposedOutputs.length) continue;
-    const oldPins: Record<string, BlueprintPin> = {};
-    for (const link of graph.links.filter(link => link.toNodeId === chapterNode.id)) {
-      const reader = graph.nodes.find(node => node.id === link.fromNodeId && node.type === 'getInput');
-      const pin = graph.exposedInputs.find(pin => pin.id === reader?.properties.inputId);
-      if (pin) oldPins[link.toPinId] = pin;
-    }
-    let source: Chapter | undefined;
-    try { source = timelineNodeActions(project, graph, chapterNode).find(action => action.kind === 'chapter'); } catch { continue; }
-    // Existing custom text needs browser font measurement before conversion.
-    if (!source?.titleImageId) continue;
-    const model = performanceTimeline(project, graph);
-    if (model.reason || model.clips[0]?.at !== 0 || model.until !== source.duration || graph.nodes.some(node => node.type === 'delay' && node.id !== graph.timeline!.tailNodeId)) continue;
-    const unsupported = [oldPins.title, oldPins.subtitle, oldPins.effect].filter((pin): pin is BlueprintPin => !!pin).map(pin => pin.id);
-    const references = JSON.stringify({ nodes: project.nodes, scenes: project.scenes, characters: project.characters, effects: project.effects, graphs: projectGraphs(project).filter(item => item !== graph) });
-    if (unsupported.some(id => references.includes('"' + id + '"') || references.includes('"arg_' + id + '"'))) continue;
-    // Keep draft argument lists unchanged. They may use positional parameters.
-    const names = [graph.name, blueprintCallName(graph), `${blueprintCallName(graph)}【${graph.id}】`];
-    if (project.scriptText?.content.split(/\r?\n/).some(line => {
-      const match = line.match(/^\s*[@／/]\s*([^:：]+)[:：]\s*(.+)$/);
-      return match && (names.includes(match[1].trim()) || match[2].includes(graph.id));
-    })) continue;
-    const replacement = createChapterPerformance(project, 'image', source, undefined, oldPins);
-    const { id, name, callName, playback, ...metadata } = graph;
-    // Preserve the graph identity, library assignment and playback policy.
-    Object.assign(graph, metadata, replacement, { id, name, callName, playback });
-    changed = true;
-  }
-  if (changed) synchronizeBlueprintSignatures(project);
-  return changed;
 }

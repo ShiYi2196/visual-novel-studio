@@ -1,6 +1,7 @@
 import type { Project, UiComponent } from '../../src/core/model';
 import type { HungryLambAssetLoader } from './hungry-lamb-source';
 import { hungryLambCoverFile, hungryLambCoverPlacement } from './hungry-lamb-cover';
+import { configureSampleBackgroundMusic } from './sample-audio-source';
 
 const buttons = [
   { action: 'start', name: '从头开始', sprite: 'start', suffix: '_1', rect: [193, 576, 263, 94] },
@@ -51,6 +52,6 @@ export async function applyHungryLambTitle(project: Project, load: HungryLambAss
     ...bounds(1695.79, 0, 206.69, 50), style: { fontAssetId: font.id, fontSize: 36, textColor: '#ffffff', align: 'left' },
   });
   (project.ui.pages ??= {}).main = { layout: 'custom', background: '#000000', backgroundOpacity: 1 };
-  project.ui.menuMusicId = music.id;
   project.ui.components = [...project.ui.components.filter(component => component.page !== 'main'), ...controls];
+  configureSampleBackgroundMusic(project, 'ui:main', music.id);
 }

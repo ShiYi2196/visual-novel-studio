@@ -94,7 +94,7 @@ test('重命名段落时保留隐藏编号与所有已有连接', () => {
   assert.equal(result.project.nodes.find(item => item.id === node.id)?.name, '改名后的段落');
   assert.equal(result.project.nodes.find(item => item.kind === 'start')?.next, node.id);
   const refreshed = refreshTextReferenceNames(result.project, edited);
-  assert.ok(textDocument(refreshed).text.includes('@跳转：改名后的段落'));
+  assert.ok(textDocument(refreshed).text.includes('@剧本跳转：改名后的段落'));
   assert.deepEqual(applyTextScript(result.project, refreshed).project.nodes, result.project.nodes);
 });
 

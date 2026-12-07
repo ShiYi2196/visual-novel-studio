@@ -7,9 +7,8 @@
 .ui-page-header-menu { display: grid; gap: 5px; }
 .ui-page-header-menu .small-button { display: flex; align-items: center; gap: 6px; min-inline-size: 0; text-align: start; }
 .ui-page-header-menu .small-button > svg { flex: none; }
-.ui-page-data-summary, .ui-page-feature-index, .ui-page-event-links, .ui-page-linked-graphs { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; }
-.ui-page-feature-entry, .ui-page-controller-index { min-width: 0; }
-.ui-page-data-summary { margin-block-end: 9px; padding: 4px 6px; border: 1px solid var(--editor-border); border-radius: 6px; background: var(--editor-panel); }
+.ui-page-feature-index, .ui-page-event-links, .ui-page-linked-graphs { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; }
+.ui-page-feature-entry { min-width: 0; }
 .ui-page-linked-graphs { margin-block: 7px; }
 .ui-page-settings .ui-page-index-row { display: flex; align-items: center; gap: 5px; width: 100%; min-width: 0; min-height: 27px; height: auto; padding: 4px 5px; border: 0; border-radius: 3px; background: transparent; color: var(--editor-text); text-align: start; font-size: 11px; line-height: 1.5; }
 .ui-page-settings .ui-page-index-row:not(:disabled):hover { background: var(--editor-selection); color: var(--editor-selection-text); }
@@ -24,7 +23,6 @@
 .ui-page-settings .ui-page-secondary > summary { min-inline-size: 0; padding-block: 5px; font-size: 11px; line-height: 1.5; color: var(--editor-muted); cursor: pointer; overflow-wrap: anywhere; }
 .ui-page-settings .ui-page-secondary > summary:hover { color: var(--editor-text); }
 .ui-page-settings .ui-page-secondary ul { padding-inline-start: 15px; margin-block: 5px; color: var(--editor-muted); font-size: 11px; overflow-wrap: anywhere; }
-.ui-page-settings .ui-page-secondary .ui-page-help select { display: block; width: 100%; min-width: 0; }
 .ui-page-settings .ui-page-fieldset { padding: 0; margin: 0; min-inline-size: 0; border: 0; }
 .ui-page-settings .ui-page-fieldset :is(select, input:not([type=checkbox]), textarea) { min-inline-size: 0; max-inline-size: 100%; }
 .ui-page-settings .ui-page-fieldset :is(.text-button, .small-button) { min-inline-size: 0; max-inline-size: 100%; height: auto; white-space: normal; overflow-wrap: anywhere; }

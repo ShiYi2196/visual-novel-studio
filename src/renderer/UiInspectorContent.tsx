@@ -1,9 +1,11 @@
-import type { Project, UiComponent } from '../core/model';
+import type { Project, UiButtonState, UiComponent } from '../core/model';
+import type { UiHierarchyRow } from '../core/ui-hierarchy';
 import { uiAssetBindable, uiAssetBinding, uiAssetBindingCandidates } from '../core/ui-asset-binding';
 import { uiControlBindingName } from '../core/ui-control-authoring';
 import { uiControlDefinition, uiControlPrimaryProperty } from '../core/ui-control-properties';
 import { uiInspectorSearchLabels } from '../core/ui-inspector-search';
 import { uiFitNames } from '../core/ui';
+import { setUiImageMode, uiImageAuthoringMode, uiImageModeNames, uiLegacyImageFill, type UiImageMode } from '../core/ui-image';
 import { uiRepeatRow, uiSystemRepeat } from '../core/ui-repeat';
 import { requireProjectFormat, uiCaptionProjectFormat, uiControllerReuseProjectFormat } from '../core/project-format';
 import { uiPropertyControlFor, uiPropertyControlSourceName } from '../core/ui-property-control';
@@ -16,6 +18,7 @@ import { UiCollectionInspector } from './UiCollectionInspector';
 import { UiPropertyControlSummary } from './UiPropertyControl';
 import { UiPropertyGroup } from './UiPropertyGroup';
 import { UiInteractionIcons } from './UiInteractionIcons';
+import { UiImageScaleFields } from './UiImageScaleFields';
 import { SpinePlaybackFields } from './SpinePreview';
 import type { AssetUrl } from './StageEditor';
 import type { Commit, EditUiComponent } from './editor';
@@ -26,6 +29,7 @@ export const inspectorCollectionKinds = new Set<UiComponent['kind']>([
 ]);
 
 export function uiInspectorContentSummary(project: Project, component: UiComponent): string {
+  if (component.kind === 'image' && uiImageAuthoringMode(component) === 'color') return uiImageModeNames.color;
   const control = uiControlDefinition(project, component);
   const property = control ? uiControlPrimaryProperty(control) : component.kind === 'text' || component.kind === 'button' ? 'text' : component.kind === 'image' ? 'image' : component.kind === 'video' ? 'video' : component.kind === 'progress' ? 'value' : undefined;
   const source = property && uiPropertyControlFor(project, component, property);
@@ -37,7 +41,7 @@ export function uiInspectorContentSummary(project: Project, component: UiCompone
   if (component.recordImage) return '本行缩略图';
   if (component.assetParameterId) return uiAssetBinding(project, component)?.name ?? '素材参数失效';
   if (component.assetId) return project.assets.find(asset => asset.id === component.assetId)?.name ?? '素材已移除';
-  if (component.kind === 'image') return component.style?.background && !/^#(?:[a-f0-9]{6}00)$/i.test(component.style.background) ? `纯色 · ${component.style.background}` : '透明图像';
+  if (component.kind === 'image') return '未设置图片';
   if (component.kind === 'progress') return `${Math.round((component.value ?? 0) * 100)}%`;
   if (inspectorCollectionKinds.has(component.kind)) return component.kind === 'saveSlots' ? '存档与读档条目' : '列表来源与显示内容';
   return component.text || '内容来源';
@@ -64,7 +68,7 @@ export function UiLegacyTextBinding({ project, component, label, edit }: {
     <Field label={label} uiProperty="text"><span>{name}</span></Field>
     <p className="ui-inspector-source" role="note">
       {uiPropertyControlFor(project, component, 'text') ? `文字属性关联优先；解除属性关联后仍使用旧绑定「${name}」。` : '此文字沿用旧绑定。'}
-      可在「页面设置 → 页面控制器」查看能否接管。{' '}
+      {(binding === 'speaker' || binding === 'dialogue') && '可在「对白显示」组件中接入这段文字。'}{' '}
       <button type="button" className="text-button" title="只移除旧绑定，保留原文字、样式和属性关联。" onClick={() => edit(target => {
         if (target.binding === binding) delete target.binding;
       }, { separate: true })}>解除旧绑定</button>
@@ -72,17 +76,32 @@ export function UiLegacyTextBinding({ project, component, label, edit }: {
   </>;
 }
 
+export function UiImageModeFields({ component, edit }: { component: UiComponent; edit: EditUiComponent }) {
+  const imageMode = uiImageAuthoringMode(component);
+  const changeImageMode = (mode: UiImageMode) => edit(target => setUiImageMode(target, mode), { separate: true });
+  return <>
+    <div className="segmented ui-image-modes" role="group" aria-label="图像类型">
+      {(Object.keys(uiImageModeNames) as UiImageMode[]).map(mode => <button type="button" key={mode} aria-pressed={imageMode === mode} className={imageMode === mode ? 'active' : undefined} onClick={() => { if (imageMode !== mode) changeImageMode(mode); }}>{uiImageModeNames[mode]}</button>)}
+    </div>
+    {imageMode === 'image' && uiLegacyImageFill(component) && <UiPropertyGroup id="legacy-image-fill" title="旧版图片底色" searchKeywords="兼容 图片 背景 颜色">
+      <button type="button" className="text-button" onClick={() => changeImageMode('image')}>仅显示图片</button>
+    </UiPropertyGroup>}
+  </>;
+}
+
 /** Source editing is separate from appearance: changing a state never changes text or an asset binding. */
-export function UiInspectorContent({ project, component, peers, edit, commit, assetUrl, pageId, onOpenGraph, onParameter, includeBindings = true, controllerLinks = [], controlledInput }: {
+export function UiInspectorContent({ project, component, peers, edit, commit, assetUrl, pageId, onOpenGraph, onParameter, includeBindings = true, controllerLinks = [], controlledInput, previewRows, state = 'idle' }: {
   project: Project; component: UiComponent; peers: UiComponent[]; edit: EditUiComponent;
   commit: Commit; assetUrl: AssetUrl; pageId?: string; onOpenGraph?: (id: string, nodeId?: string) => void; onParameter?: (id: string) => void;
   includeBindings?: boolean;
   controllerLinks?: readonly UiPageControllerLink[]; controlledInput?: UiComponent;
+  previewRows?: readonly UiHierarchyRow[]; state?: UiButtonState;
 }) {
   const textDriven = !!uiPageControllerTextLink(controllerLinks);
   const mediaDriven = controllerLinks.some(({ route }) => (route.kind === 'display' || route.kind === 'pageInput') && route.property === 'asset');
   const valueDriven = controllerLinks.some(({ route }) => (route.kind === 'display' || route.kind === 'pageInput') && route.property === 'value');
   const isControl = component.kind === 'preference' || component.kind === 'preferenceChoice';
+  const imageMode = component.kind === 'image' ? uiImageAuthoringMode(component) : undefined;
   const objectImage = component.kind === 'image' && !!component.objectId;
   const candidates = !objectImage && uiAssetBindable(component) ? uiAssetBindingCandidates(project, component) : [];
   const boundAsset = uiAssetBinding(project, component);
@@ -108,10 +127,11 @@ export function UiInspectorContent({ project, component, peers, edit, commit, as
     {component.kind === 'staffRoll' && <Field label="名单文字" hint="保留换行、空行和缩进；游戏中可滚动查看。">
       <textarea aria-label="名单文字" rows={6} value={component.text} onChange={event => edit(c => { c.text = event.target.value; })} />
     </Field>}
-    {assetKind && <>
+    {imageMode && <UiImageModeFields component={component} edit={edit} />}
+    {assetKind && imageMode !== 'color' && <>
       {!mediaDriven && (component.recordImage || canUseRecordThumbnail) && <Field label="本行缩略图" hint="游戏中显示这个条目的截图或已解锁图片；没有缩略图时使用下方备用图片。"><input aria-label="使用本行缩略图" type="checkbox" checked={!!component.recordImage} disabled={!component.recordImage && (!!component.assetParameterId || !!mediaControl)} onChange={event => edit((target, draft) => { target.recordImage = event.target.checked ? 'thumbnail' : undefined; if (target.recordImage) requireProjectFormat(draft, uiControllerReuseProjectFormat); }, { separate: true })} /></Field>}
       {!mediaDriven && !component.recordImage && objectImage && component.assetParameterId && <p className="ui-inspector-source" role="note">
-        {mediaControl ? '图片属性关联优先；保留的旧素材参数' : '旧素材参数'}：{boundAsset?.name ?? '已失效'}。解除后可由页面控制器指定这个组件。
+        {mediaControl ? '图片属性关联优先；保留的旧素材参数' : '旧素材参数'}：{boundAsset?.name ?? '已失效'}。
         {boundAsset && onParameter && <button type="button" className="text-button" onClick={() => onParameter(boundAsset.id)}>查看来源参数</button>}
         <button type="button" className="text-button" onClick={() => edit(target => { if (target.assetParameterId === component.assetParameterId) delete target.assetParameterId; }, { separate: true })}>解除旧素材关联</button>
       </p>}
@@ -129,13 +149,13 @@ export function UiInspectorContent({ project, component, peers, edit, commit, as
           if (c.kind === 'spine') c.spine = { ...c.spine, animation: project.assets.find(asset => asset.id === value)?.spine?.animations[0]?.name, skin: undefined };
         })} />
       </Field>
-      {objectImage && !component.recordImage && !component.assetParameterId && !component.assetId && <p className="ui-object-help">不选图片时显示背景颜色、边框和圆角。也可由页面控制器或蓝图为这个图像赋值。</p>}
     </>}
-    {component.kind === 'image' && <>
+    {imageMode === 'image' && <>
       {!objectImage && <UiInteractionIcons project={project} component={component} peers={peers} assetUrl={assetUrl} edit={edit} />}
       <Field label="图片缩放" uiProperty="imageFit"><select aria-label="图片缩放" value={component.style?.imageFit ?? 'contain'} onChange={event => edit(c => { c.style = { ...c.style, imageFit: event.target.value as NonNullable<UiComponent['style']>['imageFit'] }; })}>
         {Object.entries(uiFitNames).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
       </select></Field>
+      <UiImageScaleFields project={project} component={component} peers={peers} previewRows={previewRows} state={state} edit={edit} assetUrl={assetUrl} />
       {component.style?.imageFit === 'nineSlice' && <UiPropertyGroup id="image-slicing" title="九宫格边距" defaultOpen summary="源图像素" searchKeywords="四角 切片 左 右 上 下">
         <div className="ui-inspector-transform">{(['left', 'top', 'right', 'bottom'] as const).map(edge => <Field key={edge} label={`${{ left: '左', top: '上', right: '右', bottom: '下' }[edge]}边距 px`}>
           <NumberInput aria-label={`图片${{ left: '左', top: '上', right: '右', bottom: '下' }[edge]}边距`} min={0} value={component.skin?.borders?.[edge] ?? 12} onChange={event => edit(c => { c.skin = { ...c.skin, borders: { left: 12, top: 12, right: 12, bottom: 12, ...c.skin?.borders, [edge]: Number(event.target.value) } }; })} />

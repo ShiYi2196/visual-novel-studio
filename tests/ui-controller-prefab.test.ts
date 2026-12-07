@@ -143,14 +143,15 @@ test('page interface references cannot escape a standalone logic prefab or be gu
   assert.equal(projectSchema.safeParse(project).success, false);
 });
 
-test('placing a controller with a page-specific slot on the wrong page makes no changes', () => {
+test('placing a controller on another page keeps its declared slot and source intact', () => {
   const project = createProject('页面限定的控制器');
   project.ui.components = [control('dialogue_controller', 'say', 'panel', { objectRoot: true,
     controller: { version: 1, routes: [], openSlots: [{ kind: 'action', action: 'advanceDialogue' }] } })];
   const prefab = createUiControllerPrefab(project, 'ui:say', 'dialogue_controller', '对白逻辑');
-  const before = structuredClone(project);
-  assert.throws(() => instantiateUiPrefab(project, prefab.id, main, {}), /请切换到适用页面/);
-  assert.deepEqual(project, before);
+  const before = structuredClone(prefab);
+  const generic = instantiateUiPrefab(project, prefab.id, main, {});
+  assert.deepEqual(project.ui.components.find(component => component.id === generic)?.controller?.openSlots, [{ kind: 'action', action: 'advanceDialogue' }]);
+  assert.deepEqual(prefab, before);
   const placed = instantiateUiPrefab(project, prefab.id, 'ui:say', {});
   assert.deepEqual(project.ui.components.find(component => component.id === placed)?.controller?.openSlots, [{ kind: 'action', action: 'advanceDialogue' }]);
 });
@@ -225,7 +226,7 @@ test('来源增加槽位时保留本地停用和已连接目标，恢复启用�
   assert.equal(project.ui.components.find(component => component.id === inheritedId)?.controller?.enabled, false);
 });
 
-test('确认槽位可在系统和自定义叠加确认页双向复用，不允许放入独立页、HUD 或其他系统页面', () => {
+test('确认槽位可在任意页面复用；没有确认请求时由运行上下文禁用，而不是改变页面打开方式', () => {
   const project = createProject('确认页逻辑复用'), slots = [{ kind: 'action', action: 'confirmYes' }, { kind: 'action', action: 'confirmNo' }] as const;
   const owner = control('confirm_logic', 'messageBox', 'panel', { objectRoot: true, controller: { version: 1, routes: [], openSlots: [...slots] } });
   project.ui.components = [owner];
@@ -236,19 +237,19 @@ test('确认槽位可在系统和自定义叠加确认页双向复用，不允�
   ];
   const prefab = createUiControllerPrefab(project, 'ui:messageBox', owner.id, '确认与取消');
   for (const pageId of ['independent', 'hud', main]) {
-    const before = structuredClone(project);
-    assert.throws(() => instantiateUiPrefab(project, prefab.id, pageId, {}), /叠加弹窗/); assert.deepEqual(project, before);
+    const opening = structuredClone(project.ui.customPages.find(page => page.id === pageId)?.opening);
+    instantiateUiPrefab(project, prefab.id, pageId, {});
+    assert.deepEqual(project.ui.customPages.find(page => page.id === pageId)?.opening, opening);
   }
   const placed = instantiateUiPrefab(project, prefab.id, 'risk_dialog', {});
-  const instanceId = project.ui.prefabInstances![0].id;
+  const instanceId = project.ui.prefabInstances!.find(instance => instance.rootId === placed)!.id;
   assert.deepEqual(planUiPrefabUpdate(project, instanceId).problems, []);
   const captured = createUiControllerPrefab(project, 'risk_dialog', placed, '弹窗内保存');
   const builtin = instantiateUiPrefab(project, captured.id, 'ui:messageBox', {});
   assert.deepEqual(project.ui.components.find(component => component.id === builtin)?.controller?.openSlots, slots);
   project.ui.customPages[0].opening = uiPageOpeningPresets.hud.value;
-  const before = structuredClone(project);
-  assert.match(planUiPrefabUpdate(project, instanceId).problems.join('；'), /叠加弹窗/);
-  assert.throws(() => createUiControllerPrefab(project, 'risk_dialog', placed, '非法来源'), /叠加弹窗/);
-  assert.throws(() => updateUiPrefabFromInstance(project, instanceId), /叠加弹窗/);
-  assert.deepEqual(project, before);
+  assert.deepEqual(planUiPrefabUpdate(project, instanceId).problems, []);
+  assert.doesNotThrow(() => createUiControllerPrefab(project, 'risk_dialog', placed, '普通页面来源'));
+  assert.doesNotThrow(() => updateUiPrefabFromInstance(project, instanceId));
+  assert.deepEqual(project.ui.customPages[0].opening, uiPageOpeningPresets.hud.value);
 });

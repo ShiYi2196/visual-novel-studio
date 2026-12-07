@@ -14,7 +14,7 @@ import { blueprintMemberTypes } from './blueprint-member-types';
 import { useUiEventDraft } from './UiEventSidebar';
 import './blueprint-interface.css';
 
-const interfaceTypes = (Object.keys(blueprintTypeNames) as BlueprintDataType[]).filter(type => type !== 'exec');
+const interfaceTypes = (Object.keys(blueprintTypeNames) as BlueprintDataType[]).filter(type => type !== 'exec' && type !== 'uiObject');
 const referenceTypes: readonly BlueprintDataType[] = ['asset', 'scene', 'character', 'ui', 'component'];
 const editedDefault = (type: BlueprintDataType, value: BlueprintValue | undefined) => value === undefined && referenceTypes.includes(type) ? '' : value;
 type InterfacePatch = Extract<BlueprintInterfaceChange, { kind: 'update' }>['patch'];

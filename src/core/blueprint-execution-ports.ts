@@ -4,6 +4,7 @@ import { blueprintFlowControlInputs, isBlueprintFlowControl } from './blueprint-
 /** Operations on a controller do not execute its enter outputs. Node-only
  * reachability incorrectly treats a finite reset-after-work route as a cycle. */
 export function blueprintExecutionOutputs(node: BlueprintNode, entry = 'exec_in'): string[] {
+  if (node.type === 'startGame' || node.type === 'playStory' && node.properties.mode === 'jump') return [];
   const outputs = node.pins.filter(pin => pin.direction === 'output' && pin.dataType === 'exec').map(pin => pin.id);
   if (node.type === 'throttle') return outputs.filter(id => entry === 'exec_in' ? id === 'exec_out' || id === 'blocked' : entry === 'reset' && id === 'updated');
   if (!isBlueprintFlowControl(node.type)) return outputs;

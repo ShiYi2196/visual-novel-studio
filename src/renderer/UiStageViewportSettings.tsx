@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Scan } from 'lucide-react';
+import { UiReferenceSelect } from './UiReferenceSelect';
 import { effectiveUiTheme, type Project, type StageViewport, type UiComponent } from '../core/model';
 import { hasStageViewport, setStageViewport, setStageViewportObject, stageController, stageViewport, stageViewportProblems } from '../core/stage-viewport';
 import { fullControllerStage } from '../core/ui-controller-project';
@@ -57,11 +58,7 @@ export function UiStageViewportSettings({ project, components, commit, canvas }:
       {hasRegion && <button type="button" className="small-button" aria-label="演出区域使用全屏" onClick={() => setRegion(scheme ? null : undefined)}>整幅画面</button>}
       {scheme && local !== undefined && <button type="button" className="small-button" aria-label="恢复继承演出区域" onClick={() => setRegion(undefined)}>恢复继承</button>}
     </div>}
-    {assignment ? <p className="ui-page-help">演出区域由“{componentName(assignment.owner)}”指定。{canvas?.locateObject && <button type="button" className="small-button" onClick={() => canvas.locateObject?.(assignment.owner.id)}>定位页面控制器</button>}</p> : hasRegion && <Field label="区域对象"><select aria-label="演出区域引用对象" value={region.objectId ?? ''} onChange={event => selectObject(event.target.value || undefined)}>
-      <option value="">不引用对象{region.objectId ? '（保留当前区域）' : ''}</option>
-      {region.objectId && !object && <option value={region.objectId}>引用对象已失效</option>}
-      {objectChoices.map(({ component, label }) => <option key={component.id} value={component.id}>{label}</option>)}
-    </select></Field>}
+    {assignment ? <p className="ui-page-help">演出区域由“{componentName(assignment.owner)}”指定。{canvas?.locateObject && <button type="button" className="small-button" onClick={() => canvas.locateObject?.(assignment.owner.id)}>定位页面控制器</button>}</p> : hasRegion && <Field label="区域对象"><UiReferenceSelect label="演出区域引用对象" value={region.objectId} empty={`不引用对象${region.objectId ? '（保留当前区域）' : ''}`} missing="引用对象已失效" options={objectChoices.map(({ component, label }) => ({ id: component.id, name: label }))} onChange={id => selectObject(id || undefined)} /></Field>}
     {hasRegion && !objects.length && <p className="ui-page-help">旧演出区域也可以沿用对话页中已有空对象的布局。</p>}
     {region.objectId && <>
       <p className="ui-page-help">区域跟随对象及父级的静态布局。请在左侧层级选择“{object ? componentName(object) : region.objectId}”调整位置和尺寸；下方为计算值。暂不支持旋转、斜切、滚动或运行时变形。</p>

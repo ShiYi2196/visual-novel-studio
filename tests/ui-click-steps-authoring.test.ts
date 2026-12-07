@@ -136,7 +136,7 @@ test('继承方案编辑生成私有副本；预设更新显式影响调用者�
   const preset = saveUiClickPlanPreset(project, adopted, '付款预设');
   assert.ok(preset.reusable);
   assert.notEqual(preset.id, adopted.id);
-  updateUiButtonClickPlan(project, main, buttonId, plan => { plan.steps.push({ id: 'run', kind: 'plan', planId: preset.id }); });
+  adopted.steps.push({ id: 'run', kind: 'plan', planId: preset.id });
   project.ui.instances = [{ id: 'night', name: '夜间方案', components: [] }];
   project.ui.activeInstanceId = 'night';
   const night = updateUiButtonClickPlan(project, main, buttonId, plan => { plan.steps.push(write('at_night')); }, adopted.id);
@@ -151,12 +151,13 @@ test('继承方案编辑生成私有副本；预设更新显式影响调用者�
   assert.equal(findUiClickPlan(project.ui, preset.id)?.steps[0].id, 'first');
 });
 
-test('转图产生真实执行线、弹窗结果分支和版本化局部来源，保留原点击入口与撤销快照', () => {
+test('转图产生真实执行线、参数读取和弹窗结果分支，保留原点击入口与撤销快照', () => {
   const project = fixture(), page = dialogPage(project);
   const callback = createBlueprintGraph('ui', '原点击回调'); project.blueprints.push(callback);
+  project.variables.push({ id: 'ready', name: '允许购买', type: 'boolean', initial: true, persistent: false });
   project.ui.components[0].events = { onClick: callback.id };
   updateUiButtonClickPlan(project, main, buttonId, plan => { plan.steps = [
-    { id: 'source', kind: 'condition', condition: { version: 1, type: 'boolean', base: { kind: 'variable', variableId: 'seen' } } },
+    { id: 'source', kind: 'condition', condition: { version: 1, type: 'boolean', base: { kind: 'variable', variableId: 'ready' } } },
     { id: 'choose', kind: 'dialog', pageId: page.id, branches: [{ value: 'buy', steps: [write('purchase', prior('choose', 'price'))] }, { value: 'leave', steps: [{ id: 'stop', kind: 'stop' }] }] },
     write('done', number(42)),
   ]; });
@@ -169,7 +170,7 @@ test('转图产生真实执行线、弹窗结果分支和版本化局部来源�
   assert.deepEqual(next.ui.components[0].events, { onClick: callback.id });
   assert.equal(next.ui.components[0].blueprintId, graphId);
   const graph = next.blueprints.find(graph => graph.id === graphId)!;
-  assert.deepEqual(graph.nodes.map(node => node.type), ['event', 'runClickPlan', 'branch', 'openDataDialog', 'selectByKey', 'branch', 'switchValue', 'setVariable', 'return', 'setVariable']);
+  assert.deepEqual(graph.nodes.map(node => node.type), ['event', 'getVariable', 'branch', 'openDataDialog', 'selectByKey', 'branch', 'switchValue', 'setVariable', 'return', 'setVariable']);
   assert.ok(graph.links.some(link => graph.nodes.find(node => node.id === link.fromNodeId)?.type === 'openDataDialog' && link.fromPinId === 'out_price' && link.toPinId === 'value'));
   const [dialog, check, gate, choose] = graph.nodes.slice(3, 7);
   assert.ok(graph.links.some(link => link.fromNodeId === dialog.id && link.fromPinId === 'reason' && link.toNodeId === check.id && link.toPinId === 'key'));
@@ -179,9 +180,32 @@ test('转图产生真实执行线、弹窗结果分支和版本化局部来源�
     const result = evaluateBlueprintChoice(check, pin => pin === 'key' ? reason : check.properties[pin]);
     assert.equal(result.ok && result.value, expected);
   }
-  assert.equal(next.ui.clickPlans?.length, 1);
-  assert.deepEqual(next.ui.clickPlans?.[0].steps, []);
+  assert.equal(next.ui.clickPlans, undefined);
   assert.equal(projectSchema.safeParse(next).success, true);
+});
+
+test('转图保留前序动态结果的取值时点，不会在变量改变后重新读取来源', () => {
+  const project = fixture();
+  project.ui.pages = { ...project.ui.pages, main: { layout: 'custom' } };
+  project.variables.push({ id: 'ready', name: '允许记录', type: 'boolean', initial: true, persistent: false },
+    { id: 'record', name: '记录的条件', type: 'boolean', initial: false, persistent: false },
+    { id: 'stored', name: '记录的数值', type: 'number', initial: 0, persistent: false });
+  updateUiButtonClickPlan(project, main, buttonId, plan => { plan.steps = [
+    { id: 'ready_check', kind: 'condition', condition: { version: 1, type: 'boolean', base: { kind: 'variable', variableId: 'ready' } } },
+    write('capture_score', { version: 1, type: 'number', base: { kind: 'select', condition: { kind: 'variable', variableId: 'ready' },
+      whenTrue: { kind: 'variable', variableId: 'score' }, whenFalse: { kind: 'literal', value: -1 } } }, 'stored'),
+    write('clear_ready', uiClickLiteral('boolean', false), 'ready'), write('change_score', number(99)),
+    write('record_ready', prior('ready_check', 'value', 'boolean'), 'record'), write('record_score', prior('capture_score'), 'stored'),
+  ]; });
+  const converted = mutateProject(project, draft => { convertUiClickStepsToBlueprint(draft, main, buttonId); });
+  assert.deepEqual(converted.blueprints[0].localVariables?.map(variable => variable.type), ['boolean', 'number']);
+  assert.ok(converted.blueprints[0].nodes.some(node => node.type === 'select'));
+  assert.equal(converted.ui.clickPlans, undefined);
+  for (const source of [project, converted]) {
+    const result = previewUiLogic(source, source.ui.components, main, { score: 12 }, [{ kind: 'click', componentId: buttonId }], { host: 'title', timed: true });
+    assert.deepEqual([result.variables.ready, result.variables.record, result.variables.score, result.variables.stored], [false, true, 99, 12]);
+    assert.equal(result.incomplete, false);
+  }
 });
 
 test('直线弹窗转图只在正常完成且匹配所选动作时放行', () => {
@@ -250,29 +274,57 @@ test('未声明取消角色时，兼容取消标识也只能用于分支，不�
   assert.ok(flow(project).routes.some(route => route.target.kind === 'system' && route.target.action === 'quit'));
 });
 
-test('引用可能不存在的动作模块输出不能无损转图；移除读取后可保留一个单步来源', () => {
+test('动作模块的放行协议不能无损展开，转图不会生成隐藏步骤预设', () => {
   const project = fixture(), graphId = createUiActionModule(project, 'blueprint');
   const module = project.blueprints.find(graph => graph.id === graphId)!;
   module.exposedOutputs.push(blueprintPin('price', '价格', 'output', 'number'));
   updateUiButtonClickPlan(project, main, buttonId, plan => { plan.steps = [{ id: 'module', kind: 'module', graphId }, write('record', prior('module', 'price'))]; });
   const snapshot = structuredClone(project);
-  assert.match(uiClickStepsBlueprintProblem(project, main, buttonId)!, /可能没有写入.*价格/);
-  assert.throws(() => convertUiClickStepsToBlueprint(project, main, buttonId), /可能没有写入/);
+  assert.match(uiClickStepsBlueprintProblem(project, main, buttonId)!, /调用动作模块.*中止协议/);
+  assert.throws(() => convertUiClickStepsToBlueprint(project, main, buttonId), /调用动作模块.*中止协议/);
   assert.deepEqual(project, snapshot);
   updateUiButtonClickPlan(project, main, buttonId, plan => { plan.steps.pop(); });
-  const converted = convertUiClickStepsToBlueprint(project, main, buttonId);
-  const graph = project.blueprints.find(graph => graph.id === converted.graphId)!;
-  assert.deepEqual(graph.nodes.map(node => node.type), ['event', 'runClickPlan']);
-  assert.deepEqual(findUiClickPlan(project.ui, String(graph.nodes[1].properties.planId))?.steps, [{ id: 'module', kind: 'module', graphId }]);
+  const unused = structuredClone(project);
+  assert.throws(() => convertUiClickStepsToBlueprint(project, main, buttonId), /调用动作模块.*中止协议/);
+  assert.deepEqual(project, unused);
+});
+
+test('没有可等价展开的动态来源时，转图保留原值规则和步骤', () => {
+  const project = fixture();
+  updateUiButtonClickPlan(project, main, buttonId, draft => { draft.steps = [write('calculate', {
+    version: 1, type: 'number', base: { kind: 'literal', value: 5 }, modifiers: [{ id: 'add', kind: 'number', operation: 'add', value: 2 }],
+  })]; });
+  assert.deepEqual(uiClickPlanComponentProblems(project, main, project.ui.components[0]), []);
+  const snapshot = structuredClone(project);
+  assert.match(uiClickStepsBlueprintProblem(project, main, buttonId)!, /动态来源或叠加无损展开/);
+  assert.throws(() => convertUiClickStepsToBlueprint(project, main, buttonId), /动态来源或叠加无损展开/);
+  assert.deepEqual(project, snapshot);
+});
+
+test('转图拒绝等待动画或直接写入原按钮的启用条件，不丢失任何步骤', () => {
+  const project = fixture();
+  const plan = updateUiButtonClickPlan(project, main, buttonId, draft => { draft.steps = [
+    { id: 'animate', kind: 'animation', presetId: 'builtin_fade_in', wait: true }, write('done'),
+  ]; });
+  let snapshot = structuredClone(project);
+  assert.throws(() => convertUiClickStepsToBlueprint(project, main, buttonId), /等待动画.*存活检查/);
+  assert.deepEqual(project, snapshot);
+
+  project.ui.components[0].enabledWhen = { kind: 'compare', variableId: 'score', operator: 'eq', value: 0 };
+  updateUiButtonClickPlan(project, main, buttonId, draft => { draft.steps.shift(); }, plan.id);
+  snapshot = structuredClone(project);
+  assert.throws(() => convertUiClickStepsToBlueprint(project, main, buttonId), /可用状态.*存活检查/);
+  assert.deepEqual(project, snapshot);
 });
 
 test('流程只读投影保留前置页面、已声明的弹窗分支和可复用预设；中止后无出口', () => {
   const project = fixture(), popup = dialogPage(project), before = createCustomUiPage(project, '原页面接入');
   project.ui.components[0].events = { beforeClick: createPageCall(project, before.id).id };
   const child = saveUiClickPlanPreset(project, { version: 1, id: 'child', name: '读取存档', steps: [{ id: 'load', kind: 'builtin', action: 'load' }] }, '打开读取页');
-  updateUiButtonClickPlan(project, main, buttonId, plan => { plan.steps = [{ id: 'pick', kind: 'dialog', pageId: popup.id, branches: [
+  const existing = ensureUiClickPlan(project, main, buttonId, 'empty');
+  existing.steps = [{ id: 'pick', kind: 'dialog', pageId: popup.id, branches: [
     { value: 'buy', steps: [{ id: 'invoke', kind: 'plan', planId: child.id }] }, { value: 'leave', steps: [{ id: 'halt', kind: 'stop' }, { id: 'unreachable', kind: 'builtin', action: 'quit' }] },
-  ] }]; });
+  ] }];
   const original = structuredClone(project), event = flow(project);
   assert.equal(event.editable, false);
   assert.deepEqual(event.routes.map(route => route.target), [
@@ -312,7 +364,7 @@ test('直接弹窗与步骤预设分别定位到两个按钮，转图仍保留�
   const open: Extract<UiClickStep, { kind: 'dialog' }> = { id: 'pick', kind: 'dialog', pageId: popup.id };
   const preset = saveUiClickPlanPreset(project, { version: 1, id: 'shared', name: '选择方案', steps: [open] }, '共享弹窗步骤');
   updateUiButtonClickPlan(project, main, buttonId, plan => { plan.steps = [open]; });
-  updateUiButtonClickPlan(project, main, second, plan => { plan.steps = [{ id: 'shared', kind: 'plan', planId: preset.id }]; });
+  ensureUiClickPlan(project, main, second, 'empty').steps = [{ id: 'shared', kind: 'plan', planId: preset.id }];
   project.ui.instances = [{ id: 'night', name: '夜间方案', baseUiId: 'base', components: [] }];
   const positions = () => uiPageUsages(project, popup.id).filter(use => use.componentId && !use.reference);
   const expected = [['base', buttonId, false], ['base', second, false], ['night', buttonId, true], ['night', second, true]];
@@ -325,6 +377,9 @@ test('直接弹窗与步骤预设分别定位到两个按钮，转图仍保留�
   const direct = convertUiClickStepsToBlueprint(project, main, buttonId), shared = convertUiClickStepsToBlueprint(project, main, second);
   assert.deepEqual(positions().map(use => [use.instanceId, use.componentId, use.inactive]), expected);
   assert.deepEqual(positions().map(use => use.graphId), [direct.graphId, shared.graphId, direct.graphId, shared.graphId]);
+  assert.deepEqual(project.ui.clickPlans, [preset]);
+  assert.ok(project.blueprints.find(graph => graph.id === shared.graphId)?.nodes.some(node => node.type === 'openDataDialog'));
+  assert.ok(!project.blueprints.find(graph => graph.id === shared.graphId)?.nodes.some(node => node.type === 'runClickPlan'));
   assert.ok(uiPageUsages(project, popup.id).some(use => use.reference && use.graphId === direct.graphId && use.nodeId));
 });
 

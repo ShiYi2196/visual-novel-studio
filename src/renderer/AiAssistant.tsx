@@ -9,6 +9,7 @@ import { AiChatContent, AiUsageLabel } from './AiChatContent';
 import { uiAnimationPropertyNames } from '../core/ui-animation';
 import { aiSelectedUiPage, aiSelectedUiComponent, aiSelectedUiAnimation, aiSelectedBlueprint } from '../core/ai-selection';
 import type { UiPageSelection, UiAnimationSelection, BlueprintSelection } from '../core/ai-selection';
+import { uiPageContentViewNames } from '../core/content-browser';
 import { readEditorLayouts, editorLayoutDescription, editorLayoutLabel, type EditorLayoutAction } from '../core/editor-layout';
 import { aiEditorTargetLabel, type AiEditorTarget } from '../core/ai-editor-targets';
 import { savedBlueprintAction } from '../core/blueprint-authoring';
@@ -365,7 +366,7 @@ export function AiAssistant({ selectedUiPage, selectedUiAnimation, selectedParam
   const referenceIsObject = !!(animationSelection || selectedSet || selectedCharacter || selectedContentKeys?.length || selectedGraph || uiPageSelection || selectedUiComponent);
   const referenceDetails = <div className="ai-workspace-context" aria-label="当前工程上下文">
     <strong>{project.name}</strong><span>{selectionLabel}</span>
-    {uiPageSelection && <span className="ai-ui-page-context" aria-label="当前界面页面">{uiPageSelection.selectionUnavailable ? '界面选择已失效' : `界面：${uiPageSelection.name}${uiPageSelection.schemeName ? ' · ' + uiPageSelection.schemeName : ' · 自定义页面'} · ${uiPageSelection.mode === 'events' ? '事件图' : '设计'}`}</span>}
+    {uiPageSelection && <span className="ai-ui-page-context" aria-label="当前界面页面">{uiPageSelection.selectionUnavailable ? '界面选择已失效' : `界面：${uiPageSelection.name}${uiPageSelection.schemeName ? ' · ' + uiPageSelection.schemeName : ' · 自定义页面'} · ${uiPageContentViewNames[uiPageSelection.mode]}`}</span>}
     {!referenceIsObject && <p className="ai-current-line">{currentLine ? `${effectiveCharacter(project, currentLine.speakerId ?? '')?.name ?? '旁白'}：${currentLine.text || '（空台词）'}` : '在主编辑器中选择要讨论的内容。'}</p>}
     <label className="ai-scope-field"><span>台词范围</span><select aria-label="AI 处理范围" value={scope} disabled={busy || sessionBusy} onChange={event => setScope(event.target.value)}><option value="line" disabled={!lineId}>当前台词</option><option value="scene">当前小章节</option><option value="all">全部台词</option></select><small>{lines.length} 句</small></label>
     <small>跟随主编辑器的选择。台词范围限制对白修改，其他内容以请求和方案为准。</small>

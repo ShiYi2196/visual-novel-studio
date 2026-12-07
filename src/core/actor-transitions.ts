@@ -1,7 +1,7 @@
 import { projectGraphs } from './project-resources';
 import { actorTransitionsSchema, effectiveCharacter, type ActorTransitions, type ActorTransitionRule, type Project, type StageAction } from './model';
 
-export const actorTransitionPhases = { enter: '入场过渡', exit: '离场过渡', expression: '表情切换过渡' } as const;
+export const actorTransitionPhases = { enter: '入场过渡', expression: '更新过渡', exit: '离场过渡' } as const;
 export const actorTransitionModes = { none: '立即', dissolve: '渐变', fade: '先淡出再淡入', move: '移动' } as const;
 export function parseActorTransitions(value: unknown): ActorTransitions | undefined {
   if (value === undefined || value === null || value === '') return undefined;
@@ -23,5 +23,5 @@ export function graphShowsActors(project: Project, id: string, seen = new Set<st
   return !!projectGraphs(project).find(g => g.id === id)?.nodes.some(n => ['showCharacter'].includes(n.type) || ['callFunction', 'callMacro'].includes(n.type) && graphShowsActors(project, String(n.properties.graphId), seen) || n.type === 'savedAction' && String(n.properties.action).includes('"kind":"show"'));
 }
 export function sameActorPose(a: Extract<StageAction, { kind: 'show' }>, b: Extract<StageAction, { kind: 'show' }>) {
-  return a.characterId === b.characterId && a.expressionId === b.expressionId && a.x === b.x && a.y === b.y && a.scale === b.scale && a.layer === b.layer && !b.moveOffsets && !b.afterOffsets;
+  return a.characterId === b.characterId && a.expressionId === b.expressionId && a.x === b.x && a.y === b.y && a.scale === b.scale && (a.rotation ?? 0) === (b.rotation ?? 0) && a.layer === b.layer && !b.moveOffsets && !b.afterOffsets;
 }

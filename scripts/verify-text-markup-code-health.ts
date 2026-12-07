@@ -315,7 +315,7 @@ try {
     await capture('module-whole-span');
   });
   await check('两个字面括号独立设置效果，旧引号和反斜杠正文维持原解析含义', async () => {
-    let toolbar = await selectWords(bracketId, 1, 2); await toolbar.getByLabel('局部文字颜色', { exact: true }).fill('#00ff00');
+    let toolbar = await selectWords(bracketId, 1, 2); await toolbar.getByLabel('局部文字颜色', { exact: true }).fill('#00ff00'); await toolbar.getByLabel('局部文字颜色', { exact: true }).press('Enter');
     toolbar = await selectWords(bracketId, 3, 4); await toolbar.getByLabel('局部粗体', { exact: true }).click();
     await preview(bracketId, originalWords, [{}, { color: 'rgb(0, 255, 0)' }, {}, { weight: '700' }, {}]);
     const saved = await save(); assertValid(saved);

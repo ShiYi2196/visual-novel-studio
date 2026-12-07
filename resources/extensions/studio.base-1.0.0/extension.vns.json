@@ -1,0 +1,211 @@
+{
+  "format": "vns-extension",
+  "formatVersion": 2,
+  "id": "studio.base",
+  "name": "内置",
+  "version": "1.0.0",
+  "author": "叙事工坊",
+  "license": "可在作品中使用、修改和再分发；请保留内置资源来源及版本。",
+  "description": "可复制编辑的基础组件与完整对象预制体，无外部素材。包含对白、确认框、按钮、快捷菜单、设置、画廊、音乐与角色音量列表。渲染、输入、存档及名单数据填充仍由引擎提供。",
+  "dependencies": [],
+  "bindings": [],
+  "provides": [
+    {
+      "kind": "component",
+      "id": "studio_dialogue_display",
+      "name": "对白显示"
+    },
+    {
+      "kind": "component",
+      "id": "studio_confirmation_controls",
+      "name": "确认框接线"
+    },
+    {
+      "kind": "component",
+      "id": "studio_project_title",
+      "name": "作品名称显示"
+    },
+    {
+      "kind": "component",
+      "id": "studio_hover_hint",
+      "name": "悬停提示显示"
+    },
+    {
+      "kind": "component",
+      "id": "studio_stage_display",
+      "name": "演出区域接线"
+    },
+    {
+      "kind": "component",
+      "id": "studio_preference_textspeed",
+      "name": "文字速度接线"
+    },
+    {
+      "kind": "component",
+      "id": "studio_preference_autoforwardtime",
+      "name": "自动播放间隔接线"
+    },
+    {
+      "kind": "component",
+      "id": "studio_preference_dialogueopacity",
+      "name": "对话框不透明度接线"
+    },
+    {
+      "kind": "component",
+      "id": "studio_preference_mastervolume",
+      "name": "总音量接线"
+    },
+    {
+      "kind": "component",
+      "id": "studio_preference_musicvolume",
+      "name": "音乐音量接线"
+    },
+    {
+      "kind": "component",
+      "id": "studio_preference_soundvolume",
+      "name": "音效音量接线"
+    },
+    {
+      "kind": "component",
+      "id": "studio_preference_ambientvolume",
+      "name": "环境音量接线"
+    },
+    {
+      "kind": "component",
+      "id": "studio_preference_voicevolume",
+      "name": "语音音量接线"
+    },
+    {
+      "kind": "component",
+      "id": "studio_preference_fullscreen",
+      "name": "全屏显示接线"
+    },
+    {
+      "kind": "component",
+      "id": "studio_preference_skipall",
+      "name": "跳过未读内容接线"
+    },
+    {
+      "kind": "component",
+      "id": "studio_preference_voicesustain",
+      "name": "语音持续到下一段配音接线"
+    },
+    {
+      "kind": "component",
+      "id": "studio_preference_windowsize",
+      "name": "窗口分辨率接线"
+    },
+    {
+      "kind": "component",
+      "id": "studio_click_counter",
+      "name": "点击计数"
+    },
+    {
+      "kind": "component",
+      "id": "studio_countdown",
+      "name": "倒计时"
+    },
+    {
+      "kind": "prefab",
+      "id": "studio_system_quickmenu",
+      "name": "对白快捷菜单"
+    },
+    {
+      "kind": "prefab",
+      "id": "studio_system_navigationbutton",
+      "name": "普通导航按钮"
+    },
+    {
+      "kind": "prefab",
+      "id": "studio_system_main",
+      "name": "标题布局"
+    },
+    {
+      "kind": "prefab",
+      "id": "studio_system_say",
+      "name": "对话布局"
+    },
+    {
+      "kind": "prefab",
+      "id": "studio_system_choice",
+      "name": "选项布局"
+    },
+    {
+      "kind": "prefab",
+      "id": "studio_system_save",
+      "name": "存读档布局"
+    },
+    {
+      "kind": "prefab",
+      "id": "studio_system_preferences",
+      "name": "设置布局"
+    },
+    {
+      "kind": "prefab",
+      "id": "studio_system_history",
+      "name": "对话历史布局"
+    },
+    {
+      "kind": "prefab",
+      "id": "studio_system_confirmationmask",
+      "name": "确认框全屏遮罩"
+    },
+    {
+      "kind": "prefab",
+      "id": "studio_system_confirmationwindow",
+      "name": "确认框窗口"
+    },
+    {
+      "kind": "prefab",
+      "id": "studio_system_gallery",
+      "name": "画廊布局"
+    },
+    {
+      "kind": "prefab",
+      "id": "studio_system_musicroom",
+      "name": "音乐室布局"
+    },
+    {
+      "kind": "prefab",
+      "id": "studio_system_voicecollection",
+      "name": "语音收藏布局"
+    },
+    {
+      "kind": "prefab",
+      "id": "studio_system_flowchart",
+      "name": "剧情流程图布局"
+    },
+    {
+      "kind": "prefab",
+      "id": "studio_system_gameover",
+      "name": "游戏结束布局"
+    },
+    {
+      "kind": "prefab",
+      "id": "studio_base_gallery_list",
+      "name": "画廊列表"
+    },
+    {
+      "kind": "prefab",
+      "id": "studio_base_music_list",
+      "name": "音乐列表"
+    },
+    {
+      "kind": "prefab",
+      "id": "studio_base_voice_list",
+      "name": "角色音量列表"
+    },
+    {
+      "kind": "prefab",
+      "id": "studio_base_counter_button",
+      "name": "计数按钮"
+    },
+    {
+      "kind": "prefab",
+      "id": "studio_base_countdown_label",
+      "name": "倒计时文字"
+    }
+  ],
+  "project": "6bb9ef140de4a80070b2039ff94c0f13028d57f9f770fd51af5306dbea401011",
+  "files": []
+}

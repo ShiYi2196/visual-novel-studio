@@ -1,6 +1,5 @@
 import { createProject, makeId, type Project } from './model';
-import { endingPerformanceNodes } from './ending-migration';
-import type { LegacyUiMigrationPlan } from './ui-project-migration';
+import { endingPerformanceNodes } from './ending-performance';
 
 export type ProjectTemplate = 'blank' | 'aihong' | `builtin:${string}` | `user:${string}`;
 export interface ProjectTemplateInfo {
@@ -11,21 +10,6 @@ export interface ProjectTemplateInfo {
   customized: boolean;
   updatedAt: number;
   available: boolean;
-  legacyUiCount?: number;
-}
-
-export interface ProjectTemplateUpgrade {
-  id: ProjectTemplateInfo['id'];
-  revision: string;
-  project: Project;
-  summary: LegacyUiMigrationPlan;
-}
-
-export function legacyTemplateUiCount(project: Project): number {
-  const components = [...project.ui.components, ...(project.ui.instances ?? []).flatMap(item => item.components),
-    ...project.ui.customPages.flatMap(item => item.components), ...(project.ui.prefabs ?? []).flatMap(item => item.components),
-    ...(project.ui.prefabInstances ?? []).flatMap(item => item.baseline.components)];
-  return new Set(components.filter(item => !item.objectRoot && !item.objectId).map(item => item.id)).size;
 }
 
 /** An editable, self-contained example using ordinary story nodes. */

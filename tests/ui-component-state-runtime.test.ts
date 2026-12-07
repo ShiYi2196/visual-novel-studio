@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import test from 'node:test';
+import { blueprintNodeDefaults, createBlueprintGraph } from '../src/core/blueprint';
 import { createProject, declaredUiComponents, type Project, type UiComponent } from '../src/core/model';
 import { projectUiControllersForPlayback } from '../src/core/ui-controller-project';
 import { uiPropertyDefaults } from '../src/core/ui-properties';
@@ -41,7 +42,7 @@ def vn_ui_cancel_pointer(identities): cancels.append(set(identities))
 def vn_ui_image_invalidate(identity, recover=False): stopped.append(("image", identity))
 def vn_ui_video_release(identity): stopped.append(("video", identity))
 def vn_ui_spine_release(identity): stopped.append(("spine", identity))
-def vn_ui_page_audio_components_changed(identities): music.append(set(identities))
+def vn_audio_source_prune(): music.append(True)
 def vn_bp_async_prune(): pass
 def vn_audio_clip_tick(): pass
 def vn_ui_feedback_disable(identities): pass
@@ -69,10 +70,29 @@ function hierarchy() {
   return project;
 }
 
+test('点击事件记录实际来源及父级代次，调用动作模块前后保留同一来源', () => {
+  const project = hierarchy(), graph = createBlueprintGraph('ui', '点击来源');
+  const event = blueprintNodeDefaults('eventClick');
+  event.properties.componentId = 'button';
+  graph.nodes.push(event); project.blueprints.push(graph);
+  exercise(project, `
+task = vn_ui_component_event_task({}, ${pythonLiteral(graph.id)}, ${pythonLiteral(event.id)})
+assert dict(task["componentLeases"]) == {"button": 0, "group": 0, "parent": 0}
+assert vn_bp_task_alive(task)
+vn_ui_overrides["group"] = {"active": False}
+vn_ui_component_state_change("group")
+assert not vn_bp_task_alive(task)
+vn_ui_overrides["group"].clear()
+vn_ui_component_state_change("group")
+assert not vn_bp_task_alive(task)
+assert vn_bp_task_alive(vn_ui_component_event_task({}, ${pythonLiteral(graph.id)}, ${pythonLiteral(event.id)}))
+`);
+});
+
 test('纯音频没有显示属性，内部可见性查询沿用父级，隐藏不停止音频', () => {
   const project = hierarchy();
-  project.ui.components.push(component('sound', 'panel', { objectId: 'group', pageSound: { version: 1 } }),
-    component('music', 'panel', { objectId: 'group', pageAudio: { version: 1, loop: true, volume: 1, fadeIn: 0, fadeOut: 0, onClose: 'keep' } }));
+  project.ui.components.push(component('sound', 'panel', { objectId: 'group', audioSource: { version: 1, mixer: 'sound', autoplay: false, loop: false, volume: 1, fadeIn: 0, fadeOut: 0 } }),
+    component('music', 'panel', { objectId: 'group', audioSource: { version: 1, mixer: 'music', autoplay: false, loop: true, volume: 1, fadeIn: 0, fadeOut: 0 } }));
   exercise(project, `
 for identity in ("music", "sound"):
     assert "visible" not in vn_ui_allowed_properties[identity] and vn_ui_component_visual(identity)
@@ -126,12 +146,12 @@ ${runtimeFunction(runtime, 'vn_ui_reset')}
 ${runtimeFunction(runtime, 'vn_ui_reset_property')}
 ${runtimeFunction(blueprintTaskRuntime, 'vn_bp_task_create')}
 vn_custom_pages, vn_ui_native_page_screens, vn_flow_active_step = {"dialog"}, {}, None
-current = dict(token=31)
+current = dict(page="dialog", token=31)
 def vn_ui_confirmation_current(page): return current if page == "dialog" else None
 def vn_ui_native_page_alive(native): return native is current
 old_page = vn_ui_component_bind_task(vn_bp_task_create("dialog"), "picture")
 assert vn_bp_task_alive(old_page) and old_page["pageToken"] == 31
-current = dict(token=32)
+current = dict(page="dialog", token=32)
 assert not vn_bp_task_alive(old_page) and vn_bp_task_create("dialog")["pageToken"] == 32
 def check_reset(reset):
     before = vn_ui_component_bind_task({}, "picture")

@@ -18,10 +18,7 @@ export const uiBehaviorDefinitionV2Schema = z.strictObject({
   messages: z.array(componentMessageSchema).max(128).optional(),
   capabilities: componentCapabilitiesSchema.optional(),
 });
-export const uiBehaviorDefinitionSchema = z.union([z.strictObject({
-  ...definitionBase,
-  version: z.literal(1),
-}), uiBehaviorDefinitionV2Schema]);
+export const uiBehaviorDefinitionSchema = uiBehaviorDefinitionV2Schema;
 export const behaviorScriptSchema = z.object({ language: z.literal('vns-ts'), version: z.literal([1, 2]), source: z.string().max(32768) });
 export const uiScriptInputSchema = z.discriminatedUnion('source', [
   z.object({ source: z.enum(['value', 'previous', 'self', 'message', 'count', 'elapsed', 'source', 'messageName']) }),
@@ -50,6 +47,7 @@ export const uiScriptBehaviorSchema = z.object({
   inputs: z.record(identity, uiScriptInputSchema),
 }).superRefine((behavior, context) => {
   if (!behavior.graphId && !behavior.builtin) context.addIssue({ code: 'custom', path: ['graphId'], message: '自定义组件必须选择组件定义。' });
+  if (!behavior.builtin && (!behavior.definition || behavior.version !== 2)) context.addIssue({ code: 'custom', path: ['version'], message: '自定义组件必须使用当前组件定义和实例格式，请重新添加组件。' });
   if (behavior.builtin && (behavior.graphId || behavior.definition || Object.keys(behavior.inputs).length)) context.addIssue({ code: 'custom', path: ['builtin'], message: '内置组件的字段必须保存在描述中，不能同时引用自定义定义。' });
 });
 export type BehaviorScript = z.infer<typeof behaviorScriptSchema>;

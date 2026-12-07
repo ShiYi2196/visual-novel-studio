@@ -12,8 +12,10 @@ const fail = (message: string): never => { throw new Error(message); };
 
 function sourcePort(project: Project, atom: UiValueAtom, scope: UiValueSourceScope): Port {
   switch (atom.kind) {
+    case 'gameData': return { type: gameDataEntry(atom.field).type };
     case 'literal': return { type: Array.isArray(atom.value) ? 'list' : typeof atom.value === 'object' ? 'uiTransform' : typeof atom.value === 'boolean' ? 'boolean' : typeof atom.value === 'number' ? 'number' : 'string', literal: atom.value };
     case 'design': return scope.designType ? { type: scope.designType } : fail('此处没有属性设计值。');
+    case 'content': return atom.binding === 'confirmation' && !scope.pageId ? fail('本次弹窗提示需要当前页面实例。') : { type: 'string' };
     case 'resource': return uiValueResourceExists(project, atom.resource, atom.id) ? { type: atom.resource, assetKind: atom.resource === 'asset' ? project.assets.find(item => item.id === atom.id)?.kind : undefined } : fail('来源资源已不存在：' + atom.id);
     case 'variable': {
       const variable = project.variables.find(item => item.id === atom.variableId);
@@ -26,7 +28,7 @@ function sourcePort(project: Project, atom: UiValueAtom, scope: UiValueSourceSco
       if (atom.pageId !== scope.pageId) return fail('只能读取当前页面实例的输入或状态。');
       if (atom.kind === 'pageState') {
         const state = project.ui.pageVariables?.[atom.pageId]?.find(item => item.id === atom.variableId);
-        return state ? { type: state.type } : fail('所选页面状态已不存在：' + atom.variableId);
+        return state ? { type: state.type } : fail('所选页面变量已不存在：' + atom.variableId);
       }
       const definition = scope.confirmation ? confirmationPageInterface(project, atom.pageId) : uiPageInterface(project, atom.pageId);
       if (!uiPageInterfaceKnown(definition)) return fail('页面接口版本不受支持。');

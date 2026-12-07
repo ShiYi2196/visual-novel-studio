@@ -1,0 +1,40 @@
+{
+  "format": "vns-extension",
+  "formatVersion": 2,
+  "id": "studio.tide-archive",
+  "name": "潮痕档案 · 场景交互玩法",
+  "version": "1.3.0",
+  "author": "叙事工坊",
+  "license": "CC0-1.0；原创场景底图、对象、蓝图与文案，可使用、改写和分享。",
+  "description": "随扩展附带「场景交互」编辑页。安装后在主编辑器顶部点 ＋ 添加页面，即可选择底图、布置互动点、填写互动结果并在剧本调用。适合场景探索、找物和点击互动，含可复制的原创场景和旧版表单。",
+  "dependencies": [],
+  "bindings": [],
+  "provides": [
+    {
+      "kind": "gamePreset",
+      "id": "tide_quay_scene",
+      "name": "信号室的夜潮"
+    },
+    {
+      "kind": "gamePreset",
+      "id": "tide_quay_case",
+      "name": "信号室的夜潮 · 旧版表单"
+    },
+    {
+      "kind": "editorPage",
+      "id": "tide_investigation_editor",
+      "name": "场景交互"
+    }
+  ],
+  "project": "9969b55017d939a7dcda71c2b086b1b3e27e1c6ebcf5d0c350546161710106cf",
+  "files": [
+    {
+      "path": "assets/investigation-room.png",
+      "sha256": "96b25885bfa7527aa0d3a4bf847749371370ef8369c4dd3651d1a9b4325d9473"
+    },
+    {
+      "path": "preview/cover.png",
+      "sha256": "96b25885bfa7527aa0d3a4bf847749371370ef8369c4dd3651d1a9b4325d9473"
+    }
+  ]
+}

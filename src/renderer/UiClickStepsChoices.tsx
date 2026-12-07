@@ -1,18 +1,25 @@
-import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { Plus, Search } from 'lucide-react';
+import { useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { ChevronDown, Plus, Search } from 'lucide-react';
 import { effectiveUiTheme, makeId, type BlueprintGraph, type Project, type UiComponent } from '../core/model';
 import { preferenceInfo } from '../core/preferences';
 import { blueprintResources } from '../core/project-resources';
 import { isUiActionModule, uiActionModuleOptions, type UiActionModuleImplementation } from '../core/ui-action-module';
 import { uiActionGroups, uiActionInfo } from '../core/ui-action-authoring';
 import { uiAnimationPresets } from '../core/ui-animation-presets';
-import { uiClickDialogActions, uiClickDialogPageOptions, uiClickDialogPassAction, uiClickStepBranches, uiClickStepInfo } from '../core/ui-click-steps';
+import { uiClickEventDescription } from '../core/ui-button-events';
+import { defaultConfirmationPageId } from '../core/ui-confirmation';
+import { uiClickDialogActions, uiClickDialogPageOptions, uiClickDialogPassAction, uiClickStepInfo } from '../core/ui-click-steps';
 import type { ComponentValue } from '../core/component-v2-schema';
 import { dataDialogTransferProblem } from '../core/ui-interaction-transfer';
-import type { UiClickLeafStep, UiClickPlan } from '../core/ui-interaction-stack-schema';
+import type { UiClickLeafStep } from '../core/ui-interaction-stack-schema';
 import { uiInspectorSearchMatches } from '../core/ui-inspector-session';
 import type { UiValueItemType, UiValueStack, UiValueType } from '../core/ui-value-stack-schema';
 import { uiValueLiteral } from './UiValueSourceEditor';
+import { StoryEntryFields } from './StoryPlaybackFields';
+import type { StoryEntryTarget } from '../core/new-game-schema';
+import { resolveStoryEntry } from '../core/story-entry';
+import { uiCallablePageOptions } from '../core/ui-page-callable';
+import { ChoiceGroupHeading, ChoiceGroupTools, navigateChoiceMenu, useChoiceGroups } from './ChoiceGroups';
 
 export function stepLiteral(type: UiValueType, value?: ComponentValue, itemType?: UiValueItemType): UiValueStack {
   return { version: 1, type, ...(itemType ? { itemType } : {}), base: uiValueLiteral(type, value, itemType) };
@@ -43,82 +50,64 @@ export function stepForDialog(project: Project, pageId: string, id: string): Ext
   return { id, kind: 'dialog', pageId, ...(passActionId ? { passActionId } : {}) };
 }
 
-export function clickStepPlans(project: Project, planId?: string, inBranch = false) {
-  const library = project.ui.clickPlans ?? [];
-  const byId = new Map(library.map(plan => [plan.id, plan])), visited = new Set<string>(), memo = new Map<string, number>();
-  const height = (plan: UiClickPlan): number => {
-    if (plan.id === planId || visited.has(plan.id) || visited.size >= 32) return Infinity;
-    const known = memo.get(plan.id);
-    if (known !== undefined) return known;
-    visited.add(plan.id);
-    let depth = 0;
-    const inspect = (step: UiClickLeafStep, nested: number) => {
-      if (step.kind !== 'plan') return;
-      const target = byId.get(step.planId);
-      depth = Math.max(depth, target?.reusable ? nested + height(target) : Infinity);
-    };
-    for (const step of plan.steps) {
-      inspect(step, 0);
-      for (const branch of uiClickStepBranches(step)) {
-        depth = Math.max(depth, 1);
-        branch.steps.forEach(child => inspect(child, 1));
-      }
-    }
-    visited.delete(plan.id); memo.set(plan.id, depth);
-    return depth;
-  };
-  return library.filter(plan => plan.reusable && height(plan) <= Number(!inBranch));
-}
-
 type Selection = { id: string; name: string; description?: string; create: (id: string) => UiClickLeafStep };
 type Group = 'builtin' | 'local' | 'extension';
 type Choice = {
-  id: string; name: string; description: string; group: Group; detail?: string; problem?: string;
+  id: string; name: string; description: string; group: Group; category?: string; detail?: string; problem?: string;
   create?: (id: string) => UiClickLeafStep; choices?: readonly Selection[]; newModule?: UiActionModuleImplementation;
+  storyPicker?: boolean;
+  first?: boolean; run?: () => boolean;
 };
-const groupNames: Record<Group, string> = { builtin: '内置步骤', local: '我的步骤', extension: '扩展里的步骤' };
+const groupNames: Record<Group, string> = { builtin: '内置', local: '本项目', extension: '扩展' };
+const stepCategories: Partial<Record<UiClickLeafStep['kind'], string>> = { noop: '流程控制', sequence: '流程控制', condition: '流程控制', stop: '流程控制', dialog: '界面弹窗', finishDialog: '弹窗结果', playStory: '剧情播放', sound: '音乐播放', animation: '显示与设置', setVariable: '参数', blueprint: '自定义逻辑' };
 
-function planExtensionNames(project: Project, planId: string) {
-  return (project.extensions?.installed ?? []).filter(extension => extension.resources.some(resource => resource.kind === 'clickPlan' && resource.projectId === planId)).map(extension => extension.name);
-}
-
-function availableChoices(project: Project, component: UiComponent, pageId: string, planId: string | undefined, inBranch: boolean): Choice[] {
-  const dialogs = clickStepDialogPages(project, pageId), dialogActions = !dataDialogTransferProblem(project, pageId) ? uiClickDialogActions(project, pageId) : [];
+function availableChoices(project: Project, component: UiComponent, pageId: string, quickConfirm: boolean): Choice[] {
+  const dialogActions = !dataDialogTransferProblem(project, pageId) ? uiClickDialogActions(project, pageId) : [];
   const variables = project.variables.filter(variable => !variable.source);
   const actions = uiActionGroups(project, component, pageId).flatMap(group => group.actions).filter(action => action !== 'blueprint');
   const graphs = clickStepBlueprints(project);
   const presets = uiAnimationPresets(effectiveUiTheme(project.ui));
-  const builtin = (kind: UiClickLeafStep['kind'], value: Partial<Choice>): Choice => ({ id: kind, ...uiClickStepInfo[kind], group: 'builtin', ...value });
+  const builtin = (kind: UiClickLeafStep['kind'], value: Partial<Choice>): Choice => ({ id: kind, ...uiClickStepInfo[kind], group: 'builtin', category: stepCategories[kind] ?? '自定义逻辑', ...value });
   return [
-    builtin('condition', { create: id => ({ id, kind: 'condition', condition: stepLiteral('boolean', true) }) }),
-    builtin('dialog', { choices: dialogs.map(page => ({ ...page, create: id => stepForDialog(project, page.id, id) })), problem: dialogs.length ? undefined : '此处没有可等待结果的弹窗。' }),
+    ...(quickConfirm ? [{ id: 'quick-confirm', group: 'builtin' as const, name: '添加执行前确认', description: '在主操作前显示系统确认对话框，不改变独立点击事件与音效的顺序。', first: true, create: (id: string) => stepForDialog(project, defaultConfirmationPageId, id) }] : []),
+    builtin('noop', { create: id => ({ id, kind: 'noop' }) }),
+    builtin('sequence', { create: id => ({ id, kind: 'sequence', steps: [] }) }),
+    builtin('condition', { create: id => ({ id, kind: 'condition', condition: stepLiteral('boolean', true), branches: [{ value: true, steps: [] }, { value: false, steps: [{ id: makeId('step'), kind: 'stop' }] }] }) }),
+    ...uiCallablePageOptions(project, pageId).map(page => ({ ...page, id: 'dialog:' + page.id, create: (id: string) => stepForDialog(project, page.id, id) })),
+    builtin('playStory', { storyPicker: true, problem: project.nodes.some(node => node.kind === 'passage') ? undefined : '请先在剧本中添加一个段落。' }),
     builtin('setVariable', { choices: variables.map(variable => ({ id: variable.id, name: variable.name, create: id => ({ id, kind: 'setVariable', variableId: variable.id, value: stepLiteral(variable.type, variable.initial) }) })), problem: variables.length ? undefined : '请先在参数集中添加可写参数。' }),
     builtin('animation', { choices: presets.map(preset => ({ id: preset.id, name: preset.name, create: id => ({ id, kind: 'animation', presetId: preset.id }) })) }),
     builtin('sound', { choices: project.assets.filter(asset => asset.kind === 'audio').map(asset => ({ id: asset.id, name: asset.name, create: id => ({ id, kind: 'sound', asset: stepLiteral('asset', asset.id) }) })), problem: project.assets.some(asset => asset.kind === 'audio') ? undefined : '请先导入音频素材。' }),
-    builtin('builtin', { choices: actions.map(action => ({ id: action, name: uiActionInfo[action].name, description: uiActionInfo[action].description, create: id => stepForAction(project, action, id) })), problem: actions.length ? undefined : '当前页面没有可用的系统操作。' }),
+    ...actions.map(action => ({ id: 'builtin:' + action, name: uiActionInfo[action].name, description: uiActionInfo[action].description, category: uiActionInfo[action].group, group: 'builtin' as const, create: (id: string) => stepForAction(project, action, id) })),
     builtin('blueprint', { choices: graphs.map(graph => ({ id: graph.id, name: graph.name, description: graph.description, create: id => ({ id, kind: 'blueprint', graphId: graph.id }) })), problem: graphs.length ? undefined : '请先新建可独立调用的蓝图。' }),
     ...(dialogActions.length ? [builtin('finishDialog', { choices: dialogActions.map(action => ({ id: action.id, name: action.label, create: id => ({ id, kind: 'finishDialog', actionId: action.id }) })) })] : []),
     builtin('stop', { create: id => ({ id, kind: 'stop' }) }),
-    ...clickStepPlans(project, planId, inBranch).map(preset => {
-      const sources = planExtensionNames(project, preset.id);
-      return { id: 'plan:' + preset.id, name: preset.name, description: preset.description || '执行已保存的步骤组合。', detail: ['步骤预设', ...sources].join(' · '), group: sources.length ? 'extension' : 'local', create: id => ({ id, kind: 'plan', planId: preset.id }) } satisfies Choice;
-    }),
     ...uiActionModuleOptions(project).map(module => ({ ...module, id: 'module:' + module.id, create: (id: string) => ({ id, kind: 'module', graphId: module.id }) } satisfies Choice)),
     ...(['blueprint', 'script'] as const).map(kind => ({ id: 'create:' + kind, name: `新建动作模块（${kind === 'script' ? '脚本实现' : '蓝图实现'}）`, description: '创建并添加可复用的模块；在模块中声明输入、放行和输出。', group: 'local', newModule: kind } satisfies Choice)),
   ];
 }
 
-export function UiClickStepsMenu({ project, component, pageId, planId, inBranch = false, onAdd, onCreate }: {
-  project: Project; component: UiComponent; pageId: string; planId?: string; inBranch?: boolean;
-  onAdd: (step: (id: string) => UiClickLeafStep) => boolean;
+export function UiClickStepsMenu({ project, component, pageId, quickConfirm = false, operationProblem, onAdd, onCreate, onAddEvent, label, caption, icon, hideCreation = false }: {
+  project: Project; component: UiComponent; pageId: string; quickConfirm?: boolean; operationProblem?: string;
+  onAdd: (step: (id: string) => UiClickLeafStep, first?: boolean) => boolean;
   onCreate: (implementation: UiActionModuleImplementation) => boolean;
+  onAddEvent?: () => boolean;
+  label?: string; caption?: string; icon?: ReactNode; hideCreation?: boolean;
 }) {
   const id = useId(), trigger = useRef<HTMLButtonElement>(null), menu = useRef<HTMLDivElement>(null), search = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false), [query, setQuery] = useState(''), [picker, setPicker] = useState(''), [target, setTarget] = useState('');
-  const options = useMemo(() => open ? availableChoices(project, component, pageId, planId, inBranch) : [], [open, project, component, pageId, planId, inBranch]);
+  const [storyTarget, setStoryTarget] = useState<StoryEntryTarget>();
+  const groups = useChoiceGroups(query);
+  const [highlight, setHighlight] = useState('');
+  const options = useMemo<Choice[]>(() => open ? [
+    ...(onAddEvent ? [{ id: 'click-event', name: '添加点击时事件', description: uiClickEventDescription, group: 'builtin' as const, run: onAddEvent }] : []),
+    ...(operationProblem ? [] : availableChoices(project, component, pageId, quickConfirm).filter(choice => !hideCreation || !choice.newModule)),
+  ] : [], [open, project, component, pageId, quickConfirm, operationProblem, onAddEvent, hideCreation]);
   const picked = options.find(option => option.id === picker), selected = picked?.choices?.find(option => option.id === target);
-  const matches = options.filter(option => uiInspectorSearchMatches(query, [groupNames[option.group], option.name, option.description, option.detail ?? '', ...(option.choices ?? []).flatMap(choice => [choice.name, choice.description ?? ''])]));
-  const closeOnSuccess = (success: boolean) => { if (success) menu.current?.hidePopover(); };
+  const matches = options.filter(option => uiInspectorSearchMatches(query, [groupNames[option.group], option.category ?? '自定义逻辑', option.name, option.description, option.detail ?? '', ...(option.choices ?? []).flatMap(choice => [choice.name, choice.description ?? ''])]));
+  const categories = [...new Set(matches.map(option => option.category ?? '自定义逻辑'))];
+  const highlighted = matches.find(option => option.id === highlight && groups.expanded(option.category ?? '自定义逻辑'));
+  const closeOnSuccess = (success: boolean) => { if (success && menu.current?.matches(':popover-open')) menu.current.hidePopover(); };
   const dismissOnEscape = (event: KeyboardEvent<HTMLElement>) => {
     const popover = menu.current;
     if (event.key !== 'Escape' || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || !popover?.matches(':popover-open')) return;
@@ -128,45 +117,45 @@ export function UiClickStepsMenu({ project, component, pageId, planId, inBranch 
     trigger.current?.focus({ preventScroll: true });
   };
   return <>
-    <button ref={trigger} className="small-button" type="button" aria-expanded={open} aria-haspopup="dialog" aria-controls={id} popoverTarget={id} onKeyDown={dismissOnEscape} onClick={event => {
+    <button ref={trigger} className={caption ? 'ui-action-slot-select' : 'small-button ui-click-steps-add'} type="button" aria-label={label ?? '添加操作'} aria-expanded={open} aria-haspopup="dialog" aria-controls={id} popoverTarget={id} disabled={!!operationProblem && !onAddEvent} title={operationProblem ?? caption ?? '添加操作'} onKeyDown={dismissOnEscape} onClick={event => {
       if (open || !menu.current) return;
       const bounds = event.currentTarget.getBoundingClientRect(), width = Math.min(330, window.innerWidth - 16), height = Math.min(420, window.innerHeight - 16);
       Object.assign(menu.current.style, { width: `${width}px`, maxHeight: `${height}px`, left: `${Math.max(8, Math.min(bounds.right - width, window.innerWidth - width - 8))}px`, top: `${Math.max(8, Math.min(bounds.bottom + 4, window.innerHeight - height - 8))}px` });
-      setPicker(''); setTarget(''); setQuery('');
-    }}><Plus size={13} aria-hidden="true" />添加步骤</button>
+      setPicker(''); setTarget(''); setStoryTarget(undefined); setQuery(''); setHighlight('');
+    }}>{caption ? <>{icon && <span className="ui-action-kind-icon">{icon}</span>}<span>{caption}</span><ChevronDown size={12} aria-hidden="true" /></> : <><Plus size={13} aria-hidden="true" />添加</>}</button>
     <div id={id} ref={menu} className="ui-click-steps-menu" popover="auto" role="dialog" aria-label="可添加的点击步骤" onToggle={event => {
       const visible = event.currentTarget.matches(':popover-open'); setOpen(visible);
       if (visible) search.current?.focus({ preventScroll: true });
-    }} onKeyDownCapture={dismissOnEscape} onKeyDown={event => {
-      if (event.nativeEvent.isComposing || event.keyCode === 229 || event.target instanceof HTMLSelectElement || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
-      const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('input:not(:disabled), select:not(:disabled), button:not(:disabled)'));
-      const index = controls.indexOf(document.activeElement as HTMLElement);
-      if (index < 0 || !controls.length) return;
-      event.preventDefault(); event.stopPropagation(); controls[(index + (event.key === 'ArrowDown' ? 1 : controls.length - 1)) % controls.length]?.focus();
-    }}>
+    }} onKeyDownCapture={dismissOnEscape} onKeyDown={navigateChoiceMenu}>
       {picked ? <div className="ui-click-steps-menu-pick">
         <button type="button" className="text-button" onClick={() => { setPicker(''); requestAnimationFrame(() => search.current?.focus({ preventScroll: true })); }}>返回步骤列表</button>
-        <label>{picked.name}<select aria-label="选择步骤目标" autoFocus value={target} onChange={event => setTarget(event.currentTarget.value)}>
+        {picked.storyPicker ? <StoryEntryFields project={project} value={storyTarget} onChange={setStoryTarget} /> : <label>{picked.name}<select aria-label="选择步骤目标" autoFocus value={target} onChange={event => setTarget(event.currentTarget.value)}>
           <option value="" disabled>请选择</option>{picked.choices?.map(choice => <option key={choice.id} value={choice.id}>{choice.name}</option>)}
-        </select></label>
+        </select></label>}
         {selected?.description && <small>{selected.description}</small>}
-        <button type="button" className="small-button" disabled={!selected} onClick={() => { if (selected) closeOnSuccess(onAdd(selected.create)); }}>添加选定步骤</button>
+        <button type="button" className="small-button" disabled={picked.storyPicker ? !storyTarget || !resolveStoryEntry(project, storyTarget).node : !selected} onClick={() => {
+          if (picked.storyPicker && storyTarget && resolveStoryEntry(project, storyTarget).node) closeOnSuccess(onAdd(id => ({ id, kind: 'playStory', entry: storyTarget, mode: 'jump' })));
+          else if (selected) closeOnSuccess(onAdd(selected.create));
+        }}>添加选定步骤</button>
       </div> : <>
-        <label className="ui-click-steps-menu-search"><Search size={14} aria-hidden="true" /><input ref={search} type="search" aria-label="搜索步骤名称或说明" placeholder="搜索名称或说明…" value={query} onChange={event => setQuery(event.currentTarget.value)} /></label>
-        {(Object.keys(groupNames) as Group[]).map(group => {
-          const items = matches.filter(option => option.group === group);
-          if (query.trim() && !items.length) return null;
-          return <section key={group} aria-label={groupNames[group]} data-ui-click-add-group={group}>
-            <h4>{groupNames[group]}</h4>
-            {!items.length && <p className="muted">暂无可用步骤。</p>}
-            {items.map(option => <button key={option.id} type="button" aria-label={option.name} disabled={!!option.problem} title={option.problem ?? option.description} data-ui-click-add-option={option.id} onClick={() => {
-              if (option.choices?.length) { setPicker(option.id); setTarget(option.choices.length === 1 ? option.choices[0].id : ''); }
+        <div className="ui-click-steps-menu-search"><Search size={14} aria-hidden="true" /><input ref={search} type="search" aria-label="搜索步骤名称或说明" placeholder="搜索名称或说明…" value={query} onChange={event => { setQuery(event.currentTarget.value); setHighlight(''); }} /><ChoiceGroupTools onChange={expanded => groups.setExpanded(categories, expanded)} /></div>
+        <div className="ui-click-steps-menu-results">
+        {categories.map(category => {
+          const items = matches.filter(option => (option.category ?? '自定义逻辑') === category);
+          if (!items.length) return null;
+          return <section key={category} aria-label={category} data-ui-click-add-group={category}>
+            <ChoiceGroupHeading name={category} count={items.length} expanded={groups.expanded(category)} onChange={expanded => groups.setExpanded([category], expanded)} />
+            {groups.expanded(category) && items.map(option => <button key={option.id} type="button" aria-label={option.name} aria-description={option.problem ?? option.description} disabled={!!option.problem} title={option.problem ?? option.description} data-choice-group-item data-ui-click-add-option={option.id} onPointerMove={() => setHighlight(option.id)} onFocus={() => setHighlight(option.id)} onClick={() => {
+              if (option.run) closeOnSuccess(option.run());
+              else if (option.storyPicker || option.choices?.length) { setPicker(option.id); setTarget(option.choices?.length === 1 ? option.choices[0].id : ''); }
               else if (option.newModule) closeOnSuccess(onCreate(option.newModule));
-              else if (option.create) closeOnSuccess(onAdd(option.create));
-            }}><span>{option.name}</span>{option.detail && <small>{option.detail}</small>}<small>{option.problem ?? option.description}</small></button>)}
+              else if (option.create) closeOnSuccess(onAdd(option.create, option.first));
+            }}><span>{option.name}</span><small>{option.detail ?? groupNames[option.group]}</small></button>)}
           </section>;
         })}
         {!matches.length && <p role="status" className="muted">没有匹配的步骤。</p>}
+        </div>
+        <div className="ui-click-steps-menu-description" aria-live="polite">{highlighted ? <><strong>{highlighted.name}</strong><span>{highlighted.problem ?? highlighted.description}</span></> : <span>选择功能查看说明；点击分类展开或收起。</span>}</div>
       </>}
     </div>
   </>;

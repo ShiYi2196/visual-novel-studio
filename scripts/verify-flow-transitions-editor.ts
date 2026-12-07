@@ -424,15 +424,15 @@ async function expectSource(id: string, port: string, target?: string) {
   await expect(inspector()).toHaveAttribute('data-flow-transition-port', port);
   if (target) await expect(inspector()).toHaveAttribute('data-flow-transition-target', target);
 }
-async function setMode(mode: Mode) { await field('过渡方式').selectOption({ label: mode }); }
-async function modeIs(mode: Mode) { await expect(field('过渡方式').locator('option:checked')).toHaveText(mode); }
+const modeLabel = (mode: Mode) => ['淡黑', '淡白', '经过颜色'].includes(mode) ? '经过纯色' : mode;
+async function setMode(mode: Mode) { await field('过渡方式').selectOption({ label: modeLabel(mode) }); if (mode === '淡黑' || mode === '淡白') await field('过渡颜色').fill(mode === '淡黑' ? '#000000' : '#ffffff'); }
+async function modeIs(mode: Mode) { await expect(field('过渡方式').locator('option:checked')).toHaveText(modeLabel(mode)); }
 async function number(name: string, value: number) {
   const input = field(name); await input.fill(String(value)); await input.press('Tab');
   await expect.poll(async () => Number(await input.inputValue())).toBeCloseTo(value, 6);
 }
 async function details() {
-  const summary = inspector().locator('summary').filter({ hasText: '分段时间与颜色' });
-  if (!await summary.locator('..').evaluate(element => (element as HTMLDetailsElement).open)) await summary.click();
+  await expect(field('过渡颜色')).toBeVisible(); await expect(field('总时长（秒）')).toHaveCount(0);
 }
 async function undo() { await page!.getByRole('button', { name: /^撤销/ }).first().click(); await settle(); }
 async function redo() { await page!.getByRole('button', { name: /^重做/ }).first().click(); await settle(); }
@@ -498,7 +498,7 @@ try {
     await expectSource('alpha', 'next', 'branch');
   });
 
-  await check('淡黑淡白和自定义颜色可保存，修改总时长按原比例分配三段', async () => {
+  await check('黑色白色和自定义颜色可保存，三段时长可独立编辑', async () => {
     for (const [mode, hex] of [['淡黑', '#000000'], ['淡白', '#ffffff']] as const) {
       await setMode(mode); const saved = transition(await save(), 'alpha');
       assert.ok(saved?.mode === 'color'); assert.equal(saved.color.toLowerCase(), hex);
@@ -506,7 +506,7 @@ try {
     await setMode('经过颜色'); await details(); await field('过渡颜色').fill('#345678'); await field('过渡颜色').press('Tab');
     await number('淡出（秒）', .25); await number('停留（秒）', .1); await number('淡入（秒）', .65);
     assert.deepEqual(transition(await save(), 'alpha'), color('#345678'));
-    await number('总时长（秒）', 2);
+    await number('淡出（秒）', .5); await number('停留（秒）', .2); await number('淡入（秒）', 1.3);
     const saved = transition(await save(), 'alpha'); assert.ok(saved?.mode === 'color');
     assert.equal(saved.color.toLowerCase(), '#345678');
     expect(saved.outDuration).toBeCloseTo(.5, 8); expect(saved.hold).toBeCloseTo(.2, 8); expect(saved.inDuration).toBeCloseTo(1.3, 8);
@@ -554,7 +554,7 @@ try {
     const saved = await save(); assert.deepEqual(transition(saved, 'branch', 'yes'), dissolve(.35));
     const no = transition(saved, 'branch', 'no'); assert.ok(no?.mode === 'color'); assert.equal(no.color.toLowerCase(), '#ffffff');
     await selectEdge('branch:yes', true); await modeIs('叠化'); await expect.poll(async () => Number(await field('总时长（秒）').inputValue())).toBe(.35);
-    await selectEdge('alpha:next', true); await modeIs('经过颜色'); await expect.poll(async () => Number(await field('总时长（秒）').inputValue())).toBe(2);
+    await selectEdge('alpha:next', true); await modeIs('经过颜色'); await expect.poll(async () => Number(await field('淡入（秒）').inputValue())).toBe(1.3);
   });
 
   await check('保存并退出独立进程后重开，连线标记与设置保持', async () => {
@@ -730,7 +730,7 @@ try {
         });
         assert.ok(layout.width > 200); assert.ok(layout.scrollWidth <= layout.clientWidth + 1, 'Inspector must not require horizontal scrolling.');
         for (const control of layout.controls) { assert.ok(control.width > 0); assert.ok(control.left >= layout.left - 1 && control.right <= layout.right + 1, JSON.stringify(control)); }
-        await field('总时长（秒）').focus(); await expect(field('总时长（秒）')).toBeFocused(); await field('总时长（秒）').press('Tab');
+        await field('淡出（秒）').focus(); await expect(field('淡出（秒）')).toBeFocused(); await field('淡出（秒）').press('Tab');
         layouts.push({ theme, requestedWindowWidth: width, ...layout }); await screenshot(`08-${theme === '浅色' ? 'light' : 'dark'}-${width}`);
       }
     }

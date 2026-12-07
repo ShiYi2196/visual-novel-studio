@@ -2,8 +2,8 @@ import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, 
 import { createPortal } from 'react-dom';
 import { Check, Link2 } from 'lucide-react';
 import { blueprintInputValue } from '../core/blueprint';
-import type { GameDataKey, ParameterDefaults, Project, UiComponent, UiPropertyControl, VariableValue } from '../core/model';
-import { addGameDataParameter, gameDataEntry } from '../core/game-data';
+import type { GameDataKey, ParameterDefaults, Project, UiComponent, UiPropertyControl, UiTransformInput, VariableValue } from '../core/model';
+import { gameDataEntry, gameDataGroups, gameDataStack } from '../core/game-data';
 import { addParameter, parameterDisplayValue, parameterKindNames, parameterNameProblem, parameterSetDefaults, parameterSetFor, parameterSets, storyParametersId, type ParameterKind } from '../core/parameter-sets';
 import { projectGraphs } from '../core/project-resources';
 import { uiEventInActiveInstance } from '../core/ui-logic';
@@ -17,6 +17,7 @@ import type { UiTextFormat } from '../core/ui-text-format';
 import { UiTextFormatFields } from './UiTextFormatFields';
 import { uiPropertyControlDesignSnapshot, type UiPropertyControlSnapshot } from '../core/ui-property-control-snapshot';
 import { uiRepeatSource } from '../core/ui-repeat';
+import { setUiTransformInput } from '../core/ui-transform-binding';
 import type { UiValueAtom, UiValueStack } from '../core/ui-value-stack-schema';
 import { UiValueSourceUnavailableError } from '../core/ui-value-source';
 import { assertUnlocked, templatePage } from '../core/ui-component-templates';
@@ -28,7 +29,9 @@ import { UiPropertyGroup } from './UiPropertyGroup';
 import { useUiInspectorGroupActive } from './UiInspectorContext';
 import { ParameterBehaviorFields } from './ParameterBehaviorFields';
 import { AssetReferenceInput } from './AssetReferenceInput';
+import { UiLayoutTransformSource } from './UiLayoutTransformSource';
 import { UiValueSourceEditor, uiValueSourceCommand, uiValueSourceOptions, uiValueStackSourceLabel } from './UiValueSourceEditor';
+import { uiDesignColorPreviewKey } from './UiDesignColorPreview';
 import type { Commit } from './editor';
 import './ui-property-control.css';
 
@@ -38,8 +41,6 @@ type FocusReturn = { returnFocus?: HTMLElement; returnFallback?: HTMLElement };
 type DialogRequest = FocusReturn & { property?: string; label?: string; fieldId?: string };
 type MenuRequest = DialogRequest & { label: string; x: number; y: number };
 type NewParameter = { name: string; initial: VariableValue; setId: string; kind: ParameterKind; behavior: ParameterDefaults };
-/** A game value the work has no parameter for yet; choosing it adds one. */
-type NewGameData = { gameData: GameDataKey };
 const gameDataChoice = 'gamedata:';
 const preferenceChoice = 'preference:';
 type DisplayOptions = Pick<UiPropertyControl, 'preference' | 'preferenceCharacterId' | 'format'>;
@@ -54,7 +55,8 @@ type ControlContext = {
   openStack: (request: DialogRequest) => void;
   closeStack: (restore?: boolean) => void;
   applyStack: (property: UiProperty, stack: UiValueStack | undefined) => boolean;
-  apply: (property: string, mode: Mode, parameterId: string, create?: NewParameter | NewGameData, display?: DisplayOptions) => boolean;
+  applyTransform: (binding?: UiTransformInput) => boolean;
+  apply: (property: string, mode: Mode, parameterId: string, create?: NewParameter, display?: DisplayOptions) => boolean;
   onOpenGraph?: (id: string, nodeId?: string) => void; onParameter?: (id: string) => void;
 };
 const Context = createContext<ControlContext | null>(null);
@@ -91,7 +93,7 @@ function propertyFieldOrigin(event: MouseEvent<HTMLElement> | KeyboardEvent<HTML
   // menus. Only the field physically owning this value may handle the event.
   if (event.defaultPrevented || !(target instanceof Element) || !event.currentTarget.contains(target)
     || target.closest('[data-ui-property-stack]') || target.closest('.field, .ui-design-color-field') !== event.currentTarget) return;
-  const action = target.closest('.field-help, a, summary, button:not(.ui-asset-thumbnail, .ui-property-source-badge), [role="button"]:not(.ui-asset-thumbnail, .ui-property-source-badge)');
+  const action = target.closest('.field-help, a, summary, button:not(.ui-asset-thumbnail, .ui-property-source-badge, .shared-color-trigger), [role="button"]:not(.ui-asset-thumbnail, .ui-property-source-badge, .shared-color-trigger)');
   if (action && event.currentTarget.contains(action)) return;
   return target;
 }
@@ -185,15 +187,24 @@ export function UiPropertyControlProvider({ project, component, pageId, commit, 
     }, { separate: true });
     return result !== false && applied;
   };
+  const applyTransform: ControlContext['applyTransform'] = binding => {
+    if (!canWrite() || !component.objectRoot) return false;
+    let applied = false;
+    const result = commit(binding ? '设置界面变换来源与叠加' : '恢复界面变换设计值', draft => {
+      if (!canWrite() || draft.id !== project.id || draft.ui.activeInstanceId !== project.ui.activeInstanceId) return;
+      setUiTransformInput(draft, pageId, component.id, binding);
+      applied = true;
+    }, { separate: true });
+    return result !== false && applied;
+  };
   const apply: ControlContext['apply'] = (property, mode, parameterId, create, display) => {
     if (!canWrite() || driven(property)) return false;
     let applied = false;
-    const result: unknown = commit(create ? 'gameData' in create ? '添加游戏数据并关联属性' : '新建参数与属性关联' : mode === 'default' ? '恢复属性默认控制' : '更改属性控制来源', draft => {
+    const result: unknown = commit(create ? '新建参数与属性关联' : mode === 'default' ? '恢复属性默认控制' : '更改属性控制来源', draft => {
       if (!canWrite() || driven(property) || draft.id !== project.id || draft.ui.activeInstanceId !== project.ui.activeInstanceId) return;
       let source = parameterId;
       if (mode !== 'default' && create) {
-        if ('gameData' in create) source = addGameDataParameter(draft, create.gameData);
-        else {
+        {
           const problem = parameterNameProblem(draft, create.name);
           if (problem) throw new Error(problem);
           source = addParameter(draft, create.setId, create.kind, create.behavior);
@@ -205,10 +216,10 @@ export function UiPropertyControlProvider({ project, component, pageId, commit, 
       applied = true;
     }, { separate: true });
     if (result === false) applied = false;
-    if (applied) setNotice(mode === 'default' ? '已恢复默认设置，原设计值与内容来源保留。' : '已更新此属性的控制来源，保存界面后生效。');
+    if (applied) setNotice(mode === 'default' ? '已恢复默认设置，原设计值与内容来源保留。' : '已更新此属性的控制来源。');
     return applied;
   };
-  const context: ControlContext = { project, component, pageId, disabled, properties, stackProperties, externallyDriven, preview, references, apply, applyStack, openDialog, openStack, closeStack, stackTarget, onOpenGraph, onParameter,
+  const context: ControlContext = { project, component, pageId, disabled, properties, stackProperties, externallyDriven, preview, references, apply, applyStack, applyTransform, openDialog, openStack, closeStack, stackTarget, onOpenGraph, onParameter,
     openMenu: request => { if (canWrite() && !driven(request.property)) { setMenu(request); setDialog(undefined); } },
   };
   const closeMenu = (focus = false) => {
@@ -229,9 +240,14 @@ export function useUiPropertyControlPreview(component: UiComponent) {
   return context?.component === component ? context.preview.component : component;
 }
 
+export function useUiLayoutTransformApply(component: UiComponent) {
+  const context = useContext(Context);
+  return context?.component === component && component.objectRoot && !context.disabled ? context.applyTransform : undefined;
+}
+
 export function useUiPropertySourceCardCommand() {
   const context = useContext(Context);
-  if (!context?.stackProperties.length) return undefined;
+  if (!context || !context.stackProperties.length && !context.component.objectRoot) return undefined;
   return {
     key: 'property-sources', label: uiValueSourceCommand, disabled: context.disabled,
     onSelect: () => context.openStack({ returnFocus: document.activeElement instanceof HTMLElement ? document.activeElement : undefined }),
@@ -243,6 +259,7 @@ export function useUiPropertyControlField(property?: UiProperty, label?: string,
   enabled: boolean; bound: boolean; disabled: boolean; replacement: ReactNode | null; layer: ReactNode | null; fieldId?: string;
   onContextMenu: (event: MouseEvent<HTMLElement>) => void; onFieldKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
   labelTabIndex: 0 | undefined; sourceDescription: string | undefined;
+  colorPreviewTarget?: string;
 } {
   const context = useContext(Context);
   const fieldId = useId();
@@ -268,6 +285,7 @@ export function useUiPropertyControlField(property?: UiProperty, label?: string,
   };
   return {
     enabled, bound: !!entry, disabled, fieldId: enabled && inline ? fieldId : undefined, labelTabIndex: enabled && !disabled ? 0 : undefined, sourceDescription,
+    colorPreviewTarget: context && property && uiProperties[property].color && !externallyDriven && !entry ? uiDesignColorPreviewKey(context.project, context.component.id) : undefined,
     replacement: entry && context ? <PropertyStackBadge context={context} control={entry.control} name={name} description={sourceDescription} problem={problem} fieldId={inline ? fieldId : undefined} property={property!} expanded={expanded} disabled={disabled} compact={!inline} /> : null,
     layer: expanded && context && key && !disabled ? <div id={fieldId} className="ui-property-stack-layer" data-ui-property-stack={key} onKeyDown={event => {
       if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229) return;
@@ -361,6 +379,8 @@ function PropertyStackDialog({ context, request }: { context: ControlContext; re
   const composing = useRef(false);
   const [picked, setPicked] = useState(request.property);
   const properties = context.stackProperties;
+  const canTransform = context.component.objectRoot;
+  const transform = !!canTransform && (picked === 'transformInput' || !properties.length);
   const property = picked && isProperty(picked) && properties.includes(picked) ? picked : properties[0];
   useLayoutEffect(() => {
     const element = dialog.current;
@@ -374,11 +394,13 @@ function PropertyStackDialog({ context, request }: { context: ControlContext; re
     if (!event.nativeEvent.isComposing && event.keyCode !== 229 && ['F5', 'F6'].includes(event.key)) event.preventDefault();
   }}>
     <h2>属性来源与叠加</h2><p className="ui-property-control-owner">{componentName(context.component)}</p>
-    {property ? <>
-      <label className="ui-property-control-form-row">属性<select autoFocus aria-label="选择来源属性" value={property} onChange={event => setPicked(event.currentTarget.value)}>
+    {property || transform ? <>
+      <label className="ui-property-control-form-row">属性<select autoFocus aria-label="选择来源属性" value={transform ? 'transformInput' : property} onChange={event => setPicked(event.currentTarget.value)}>
         {properties.map(item => <option key={item} value={item}>{propertyName(item)}</option>)}
+        {canTransform && <option value="transformInput">位置与大小（整卡）</option>}
       </select></label>
-      <PropertyStackFields key={property} context={context} property={property} name={propertyName(property)} request={request} />
+      {transform ? <UiLayoutTransformSource {...{ project: context.project, component: context.component, pageId: context.pageId, disabled: context.disabled }} apply={context.applyTransform} />
+        : property && <PropertyStackFields key={property} context={context} property={property} name={propertyName(property)} request={request} />}
     </> : <p className="ui-property-control-notice">当前组件没有可配置来源的属性。</p>}
     <footer><button type="button" className="primary" onClick={() => context.closeStack()}>完成</button></footer>
   </dialog>, document.body);
@@ -445,9 +467,10 @@ function PropertyDialog({ context, request, close }: { context: ControlContext; 
   const [property, setProperty] = useState(request.property ?? context.properties[0] ?? 'visible');
   const entry = isProperty(property) ? uiPropertyControlFor(project, component, property) : undefined;
   const saved = entry?.control ?? component.propertyControls?.[property];
-  const [mode, setMode] = useState<Mode>(!saved?.stack && (saved?.mode === 'sync' || saved?.mode === 'follow') ? saved.mode : 'default');
-  const [parameterId, setParameterId] = useState(saved?.preference ? preferenceChoice + saved.preference : saved?.parameterId ?? '');
-  const [format, setFormat] = useState<UiTextFormat | undefined>(saved?.format);
+  const directData = saved?.stack?.base.kind === 'gameData' || saved?.stack?.base.kind === 'row' ? saved.stack.base.field : undefined;
+  const [mode, setMode] = useState<Mode>(directData ? 'follow' : !saved?.stack && (saved?.mode === 'sync' || saved?.mode === 'follow') ? saved.mode : 'default');
+  const [parameterId, setParameterId] = useState(directData ? gameDataChoice + directData : saved?.preference ? preferenceChoice + saved.preference : saved?.parameterId ?? '');
+  const [format, setFormat] = useState<UiTextFormat | undefined>(saved?.format ?? saved?.stack?.modifiers?.find(row => row.kind === 'format')?.format);
   const [preferenceCharacterId, setPreferenceCharacterId] = useState(saved?.preferenceCharacterId ?? '');
   const [creating, setCreating] = useState(false), [name, setName] = useState(''), [initial, setInitial] = useState<VariableValue>(''), [setId, setSetId] = useState(storyParametersId), [error, setError] = useState('');
   const [behavior, setBehavior] = useState<ParameterDefaults>({ persistent: false, resetWithSettings: false });
@@ -457,7 +480,7 @@ function PropertyDialog({ context, request, close }: { context: ControlContext; 
   const key = isProperty(property) ? uiPropertyControlKey(project, component, property) : undefined;
   const info = key ? uiProperties[key] : undefined, kind = key ? parameterKindFor(key) : undefined;
   const applicable = !!key && context.properties.includes(key);
-  const candidates = key ? uiPropertyControlCandidates(project, component, key) : [];
+  const candidates = key ? uiPropertyControlCandidates(project, component, key).filter(variable => !variable.source || variable.id === saved?.parameterId) : [];
   const offers = key ? uiPropertyGameDataOffers(project, component, key) : [];
   const offered = offers.find(entry => gameDataChoice + entry.key === parameterId);
   const chosen = project.variables.find(item => item.id === parameterId);
@@ -473,9 +496,11 @@ function PropertyDialog({ context, request, close }: { context: ControlContext; 
   let previewParameterId = 'var_property_control_preview';
   while (project.variables.some(item => item.id === previewParameterId)) previewParameterId += '_';
   const display: DisplayOptions = { ...(preference && !creating ? { preference, ...(preference === 'characterVolume' ? { preferenceCharacterId } : {}) } : {}), ...(key === 'text' && mode === 'follow' && format ? { format } : {}) };
-  const proposed: UiPropertyControl | undefined = mode !== 'default' ? { mode, ...(!display.preference ? { parameterId: creating || offered ? previewParameterId : parameterId } : {}), ...display } : undefined;
+  const directStack = offered && !creating ? gameDataStack(offered.key, key === 'text') : undefined;
+  if (directStack && key === 'text' && format) directStack.modifiers = [{ id: 'game_data_text', kind: 'format', format }];
+  const proposed: UiPropertyControl | undefined = mode !== 'default' ? directStack ? { mode, stack: directStack } : { mode, ...(!display.preference ? { parameterId: creating ? previewParameterId : parameterId } : {}), ...display } : undefined;
   const candidateProject = creating && kind ? { ...project, variables: [...project.variables, { id: previewParameterId, name, type: info!.resource ? 'asset' as const : info!.type, assetKind: info!.resource as 'image' | 'audio' | 'video' | undefined, initial, ...behavior, parameterSetId: setId }] }
-    : offered ? { ...project, variables: [...project.variables, { id: previewParameterId, name: offered.name, type: offered.type, initial: offered.sample, persistent: false, source: offered.key }] } : project;
+    : project;
   const problem = proposed && (!applicable || !key) ? '这项属性目前不能关联参数。可以恢复默认设置，原有关联记录会被解除。'
     : uiPropertyControlChange(candidateProject, component, mode === 'default' ? property : key ?? property, proposed).problem;
   const savedProblem = saved ? uiPropertyControlProblem(project, component, property, saved) : undefined;
@@ -484,7 +509,8 @@ function PropertyDialog({ context, request, close }: { context: ControlContext; 
   const originalSource = key ? designSource(project, component, key) : undefined;
   const pickProperty = (next: string) => {
     const control = isProperty(next) ? uiPropertyControlFor(project, component, next)?.control : undefined;
-    setProperty(next); setMode(!control?.stack ? control?.mode ?? 'default' : 'default'); setParameterId(control?.preference ? preferenceChoice + control.preference : control?.parameterId ?? ''); setFormat(control?.format); setPreferenceCharacterId(control?.preferenceCharacterId ?? ''); setCreating(false); setError('');
+    const field = control?.stack?.base.kind === 'gameData' || control?.stack?.base.kind === 'row' ? control.stack.base.field : undefined;
+    setProperty(next); setMode(field ? 'follow' : !control?.stack ? control?.mode ?? 'default' : 'default'); setParameterId(field ? gameDataChoice + field : control?.preference ? preferenceChoice + control.preference : control?.parameterId ?? ''); setFormat(control?.format ?? control?.stack?.modifiers?.find(row => row.kind === 'format')?.format); setPreferenceCharacterId(control?.preferenceCharacterId ?? ''); setCreating(false); setError('');
   };
   useEffect(() => {
     const element = dialog.current; element?.showModal();
@@ -500,7 +526,9 @@ function PropertyDialog({ context, request, close }: { context: ControlContext; 
   const apply = () => {
     if (problem || nameProblem || setProblem) return;
     try {
-      if (context.apply(mode === 'default' ? property : key ?? property, mode, parameterId, creating && mode !== 'default' && kind ? { name, initial, setId, kind, behavior } : offered && mode !== 'default' ? { gameData: offered.key } : undefined, display)) close();
+      if (directStack && mode === 'follow' && key) {
+        if (context.applyStack(key, directStack)) close();
+      } else if (context.apply(mode === 'default' ? property : key ?? property, mode, parameterId, creating && mode !== 'default' && kind ? { name, initial, setId, kind, behavior } : undefined, display)) close();
     } catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)); }
   };
   return createPortal(<dialog ref={dialog} className="dialog ui-property-control-dialog" aria-label="属性控制设置"
@@ -517,14 +545,14 @@ function PropertyDialog({ context, request, close }: { context: ControlContext; 
       <h2>值的来源设置</h2><p className="ui-property-control-owner">{componentName(component)} · {request.label ?? propertyName(property)}</p>
       {savedProblem && <p className="ui-property-control-error" role="note">原关联需要修复：{savedProblem}</p>}
       {!request.property && <label className="ui-property-control-form-row">属性<select aria-label="关联属性" value={property} onChange={event => pickProperty(event.target.value)}>{context.properties.map(item => <option key={item} value={item}>{propertyName(item)}</option>)}</select></label>}
-      <label className="ui-property-control-form-row">值的来源<select autoFocus aria-label="控制方式" value={mode} onChange={event => { setMode(event.target.value as Mode); setError(''); }}>{(Object.keys(uiPropertyControlModes) as Mode[]).map(value => <option key={value} value={value} disabled={value !== 'default' && !applicable}>{modeDisplayLabel[value]}</option>)}</select></label>
-      <p className="ui-property-control-explanation">{modeDescription[mode]}</p>
+      <label className="ui-property-control-form-row">值的来源<select autoFocus aria-label="控制方式" value={mode} onChange={event => { setMode(event.target.value as Mode); setError(''); }}>{(Object.keys(uiPropertyControlModes) as Mode[]).map(value => <option key={value} value={value} disabled={value !== 'default' && !applicable || value === 'sync' && !!offered && !creating}>{value === 'follow' && offered && !creating ? '跟随游戏数据' : modeDisplayLabel[value]}</option>)}</select></label>
+      <p className="ui-property-control-explanation">{mode === 'follow' && offered && !creating ? '显示所选游戏数据的当前值。数据由游戏提供，只能读取，不能写回。' : modeDescription[mode]}</p>
       {mode !== 'default' && !creating && <>
-        <label className="ui-property-control-form-row">{key === 'text' ? '数据来源' : '来源参数'}<select aria-label="来源参数" value={parameterId} onChange={event => { setParameterId(event.target.value); setError(''); }}>
-          <option value="">{candidates.length || offers.length ? '选择参数' : '暂无类型匹配的参数'}</option>
+        <label className="ui-property-control-form-row">数据来源<select aria-label="来源参数" value={parameterId} onChange={event => { setParameterId(event.target.value); setError(''); }}>
+          <option value="">{candidates.length || offers.length ? '选择数据来源' : '暂无类型匹配的数据来源'}</option>
           {parameterId && !offered && !preferenceData && !candidates.some(item => item.id === parameterId) && <option value={parameterId}>参数已删除或类型不符</option>}
           {parameterSets(project).map(set => <optgroup key={set.id} label={set.name}>{candidates.filter(item => parameterSetFor(project, item).id === set.id).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</optgroup>)}
-          {offers.length > 0 && <optgroup label="游戏数据（选中后自动添加）">{offers.map(entry => <option key={entry.key} value={gameDataChoice + entry.key}>{entry.name}</option>)}</optgroup>}
+          {gameDataGroups(offers).map(group => <optgroup key={group.name} label={'游戏数据 · ' + group.name}>{group.entries.map(entry => <option key={entry.key} value={gameDataChoice + entry.key}>{entry.name}</option>)}</optgroup>)}
           {key === 'text' && <optgroup label="玩家设置">{playerPreferenceKeys.map(preference => <option key={preference} value={preferenceChoice + preference}>{preferenceInfo(project, preference).name}</option>)}</optgroup>}
         </select></label>
         {preference === 'characterVolume' && <label className="ui-property-control-form-row">角色<select aria-label="显示音量的角色" value={preferenceCharacterId} onChange={event => setPreferenceCharacterId(event.target.value)}><option value="">选择角色</option>{project.characters.map(character => <option key={character.id} value={character.id}>{character.name}</option>)}</select></label>}

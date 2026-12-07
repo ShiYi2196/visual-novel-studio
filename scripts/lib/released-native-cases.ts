@@ -46,8 +46,6 @@ export function releasedNativeCases(project: Project, authored?: Authored): Rele
   return cases;
 }
 
-/** Probe code is byte-identical across old and upgraded games. It only observes
- * engine state and drives real hosts; no legacy save records are fabricated. */
 export function releasedProbeSource(project: Project) {
   const variables = pythonLiteral(project.variables.map(variable => variable.id));
   const anchor = project.nodes.find(node => node.id === 'release_anchor') ?? project.nodes.find(node => node.kind === 'passage');
@@ -58,7 +56,7 @@ export function releasedProbeSource(project: Project) {
     'default release_native_input = ""', 'init python:',
     '    def release_snapshot(key):',
     '        import json, os',
-    '        result = dict(engine=renpy.version_string, variables={identity: getattr(renpy.store, "vn_var_" + identity, None) for identity in ' + variables + '}, overrides=vn_ui_overrides, openPages=vn_ui_open_pages, screens=[name for name in ' + screens + ' if renpy.get_screen(name) is not None], contexts=len(renpy.game.contexts), pageSchema=getattr(renpy.store, "vn_ui_page_schema", None), migrations=getattr(renpy.store, "vn_ui_page_migration_log", []))',
+    '        result = dict(engine=renpy.version_string, variables={identity: getattr(renpy.store, "vn_var_" + identity, None) for identity in ' + variables + '}, overrides=vn_ui_overrides, openPages=vn_ui_open_pages, screens=[name for name in ' + screens + ' if renpy.get_screen(name) is not None], contexts=len(renpy.game.contexts))',
     '        directory = os.environ["VNS_RELEASE_SNAPSHOT_DIR"]',
     '        os.makedirs(directory, exist_ok=True)',
     '        with open(os.path.join(directory, key + ".json"), "w", encoding="utf-8") as target: json.dump(result, target, ensure_ascii=False, indent=2)',
@@ -66,33 +64,4 @@ export function releasedProbeSource(project: Project) {
     '', 'label release_host_chapter:', '    call screen vn_chapter_title("历史章节", duration=120)', '    "章节宿主已返回。"', '    jump vn_node_' + anchor.id,
     '', 'label release_host_input:', '    $ release_native_input = renpy.input("历史输入宿主", default="旧输入", length=8)', '    "输入宿主已返回。"', '    jump vn_node_' + anchor.id, '',
   ].join('\n');
-}
-export function releasedProducerTests(cases: ReleasedNativeCase[], authored?: Authored) {
-  const lines: string[] = [];
-  for (const row of cases) lines.push('testcase produce_' + row.key + ':', ...row.setup,
-    '    assert eval (FileSave(' + q('v080_' + row.key) + ', slot=True).get_sensitive())',
-    '    run FileSave(' + q('v080_' + row.key) + ', confirm=False, slot=True)',
-    '    run FileLoad(' + q('v080_' + row.key) + ', confirm=False, slot=True)', ...row.afterLoad,
-    '    run Function(release_snapshot, ' + q(row.key) + ')', ...(row.continuation ?? []), '');
-  if (authored) {
-    const main = authored.native.find(row => row.key === 'main')!;
-    lines.push('testcase released_title_is_not_saveable:', '    pause until screen "main_menu"', nativeClick(main.touchId),
-      '    assert eval (vn_ui_get(' + q(main.valueId) + ', "text") == "touched:main")', '    assert eval (not FileSave("title_forbidden", slot=True).get_sensitive())',
-      '    run Function(release_snapshot, "title_not_saveable")', '',
-      'testcase released_ending_has_no_game_over_host:', ...releaseStart, '    run Jump("vn_end_return")', '    pause until screen "main_menu"',
-      '    assert eval (renpy.get_screen("vn_game_over") is None)', '    run Function(release_snapshot, "ending_returns_title")', '');
-  }
-  return lines.join('\n');
-}
-export function releasedConsumerTests(cases: ReleasedNativeCase[]) {
-  const lines: string[] = [];
-  for (const row of cases) lines.push('testcase consume_' + row.key + ':', '    pause until screen "main_menu"',
-    '    run FileLoad(' + q('v080_' + row.key) + ', confirm=False, slot=True)', ...row.afterLoad,
-    '    assert eval (vn_ui_page_schema == 1 and vn_ui_page_migration_source == 0)',
-    '    run Function(release_snapshot, ' + q(row.key) + ')',
-    '    run FileSave(' + q('v081_' + row.key) + ', confirm=False, slot=True)',
-    '    run FileLoad(' + q('v081_' + row.key) + ', confirm=False, slot=True)', ...row.afterLoad,
-    '    assert eval (vn_ui_page_schema == 1)', '    run Function(release_snapshot, ' + q(row.key + '_resaved') + ')',
-    ...(row.continuation ?? []), '');
-  return lines.join('\n');
 }

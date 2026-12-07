@@ -5,11 +5,13 @@ import { uiProperties, uiPropertyApplies, uiPropertyDefault, uiPropertyValueProb
 import { uiSpineSkinProblem } from './ui-spine';
 import { templateTitleDefault } from './ui-component-templates';
 import { uiButtonTooltipFollowsText } from './ui-button-behavior-state';
+import { uiComponentRegionDefaults } from './ui-component-region';
 
 /** Design fields are deliberate: runtime observations, transient values and
  * ranges/source changes that must be edited atomically keep dedicated editors. */
 export const uiDesignProperties = [
   'text', 'layer', 'x', 'y', 'width', 'height', 'opacity', 'value',
+  'regionX', 'regionY', 'regionWidth', 'regionHeight',
   'anchorX', 'anchorY', 'pivotX', 'pivotY', 'layoutRotation', 'scaleX', 'scaleY',
   'layoutFlow', 'layoutOrder', 'childGap', 'paddingLeft', 'paddingTop', 'paddingRight', 'paddingBottom',
   'clipChildren', 'scrollMode', 'scrollX', 'scrollY',
@@ -19,6 +21,7 @@ export const uiDesignProperties = [
   'idleImage', 'hoverImage', 'pressedImage', 'selectedImage', 'disabledImage', 'tooltip', 'hoverSound', 'clickSound',
   'image', 'imageFit', 'imageCropX', 'imageCropY', 'imageCropWidth', 'imageCropHeight', 'imageFlipX', 'imageFlipY', 'imageTint',
   'video', 'videoPoster', 'videoLoop',
+  'audioAsset', 'audioLoop', 'audioVolume', 'audioFadeIn', 'audioFadeOut',
   'spineSkin', 'spineLoop', 'spineSpeed', 'spineFit', 'spineScale', 'spineOriginX', 'spineOriginY', 'spineRotation', 'spineFlipX', 'spineFlipY',
   'readOnly', 'placeholder', 'maxLength',
   'sliderTrackImage', 'sliderFillImage', 'sliderThumbImage', 'sliderHoverThumbImage', 'sliderPressedThumbImage', 'sliderDisabledThumbImage',
@@ -26,7 +29,7 @@ export const uiDesignProperties = [
 ] as const satisfies readonly UiProperty[];
 
 const designProperties: ReadonlySet<string> = new Set(uiDesignProperties);
-const requiredFields: ReadonlySet<UiProperty> = new Set(['text', 'x', 'y', 'width', 'height']);
+const requiredFields: ReadonlySet<UiProperty> = new Set(['text', 'x', 'y', 'width', 'height', 'regionX', 'regionY', 'regionWidth', 'regionHeight']);
 const staticFontKinds: readonly UiComponent['kind'][] = [
   'choiceList', 'saveSlots', 'preference', 'preferenceChoice', 'pauseMenu', 'historyList', 'galleryGrid',
   'musicTrackList', 'voiceCollection', 'chapterList', 'chapterTitle', 'staffRoll',
@@ -94,7 +97,7 @@ function fieldContainer(component: UiComponent, path: readonly string[], create:
     let child = Object.hasOwn(target, key) ? target[key] : undefined;
     if (child === undefined) {
       if (!create) return undefined;
-      child = index === 0 && key === 'layout' ? { version: 1 } : {};
+      child = index === 0 && key === 'layout' ? { version: 1 } : index === 0 && key === 'region' ? { mode: 'custom', ...uiComponentRegionDefaults } : {};
       target[key] = child;
     }
     if (!isRecord(child)) throw new Error('此控件的属性分组数据无效，请先修复该分组。');

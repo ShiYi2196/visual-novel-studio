@@ -1,0 +1,35 @@
+{
+  "format": "vns-extension",
+  "formatVersion": 2,
+  "id": "studio.tide-archive",
+  "name": "潮痕档案 · 调查场景",
+  "version": "1.2.0",
+  "author": "叙事工坊",
+  "license": "CC0-1.0；原创场景底图、对象、蓝图与文案，可使用、改写和分享。",
+  "description": "在专用场景编辑页上选择底图、添加和拖动互动点、填写点击后内容。示例含三处可编辑互动点，可反复查看物件、读完线索后结束或取消调查，再将结果交还剧本。旧版表单继续供已有剧情使用。",
+  "dependencies": [],
+  "bindings": [],
+  "provides": [
+    {
+      "kind": "gamePreset",
+      "id": "tide_quay_scene",
+      "name": "信号室的夜潮"
+    },
+    {
+      "kind": "gamePreset",
+      "id": "tide_quay_case",
+      "name": "信号室的夜潮 · 旧版表单"
+    }
+  ],
+  "project": "2746e8e3869a120a238dab12e8809fe8ec8bfc4eacae2bee103bf4a5e1978554",
+  "files": [
+    {
+      "path": "assets/investigation-room.png",
+      "sha256": "96b25885bfa7527aa0d3a4bf847749371370ef8369c4dd3651d1a9b4325d9473"
+    },
+    {
+      "path": "preview/cover.png",
+      "sha256": "96b25885bfa7527aa0d3a4bf847749371370ef8369c4dd3651d1a9b4325d9473"
+    }
+  ]
+}

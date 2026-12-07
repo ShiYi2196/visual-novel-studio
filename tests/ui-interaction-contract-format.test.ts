@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { blueprintGraphSchema, createProject, projectSchema, uiComponentSchema, uiPropertyControlSchema, type BlueprintGraph, type UiClickPlan, type UiClickStep, type UiComponent, type UiValueStack } from '../src/core/model';
-import { projectRecoveryOptionsSchema } from '../src/core/project-draft-schema';
+import { projectDraftSchema, projectRecoveryOptionsSchema } from '../src/core/project-draft-schema';
 import { checkProjectFormatError, pageAndBindingFormat, uiInteractionProjectFormat, UnsupportedProjectFormatError, withAuthorWorkflowFormat } from '../src/core/project-format';
 import { uiClickPlanLibrarySchema, uiClickPlanSchema, uiDialogActionsSchema, uiInteractionConfirmationSchema } from '../src/core/ui-interaction-stack-schema';
 import { uiValueStackSchema, uiValueTypeMatches } from '../src/core/ui-value-stack-schema';
@@ -35,12 +35,12 @@ test('空目录、旧确认与直连设置不使用格式 25；新的确认路�
     const project = { ...legacy, ui: { ...legacy.ui, ...additions } };
     assert.equal(pageAndBindingFormat(project), uiInteractionProjectFormat);
     assert.equal(projectSchema.safeParse(project).success, false);
-    assert.equal(projectRecoveryOptionsSchema.safeParse({ uiDraft: project }).success, false);
+    assert.equal(projectDraftSchema.safeParse(project).success, false);
     const upgraded = withAuthorWorkflowFormat(project, legacy);
     assert.equal(upgraded.schemaVersion, 25);
     assert.equal(upgraded.ui, project.ui);
     assert.deepEqual(projectSchema.parse(upgraded).ui, upgraded.ui);
-    assert.equal(projectRecoveryOptionsSchema.parse({ uiDraft: upgraded }).uiDraft?.schemaVersion, 25);
+    assert.equal(projectDraftSchema.parse(upgraded).schemaVersion, 25);
   }
 });
 
@@ -87,16 +87,17 @@ test('只允许读取当前分支及主线先前已执行步骤的输出，弹�
   assert.equal(uiClickPlanSchema.safeParse(plan('ask', [{ ...writeValue('off'), enabled: false }, writeValue('leak', priorValue('off'))])).success, false);
 });
 
-test('预设依赖拒绝循环、间接二层分支和超长调用链，结果不依赖资源顺序', () => {
+test('预设依赖允许嵌套分支，拒绝循环和超长调用链，结果不依赖资源顺序', () => {
   const call = (planId: string): UiClickStep => ({ id: 'invoke', kind: 'plan', planId });
   const conditional = (child: UiClickStep): UiClickStep => ({ id: 'gate', kind: 'condition', condition, branches: [{ value: true, steps: [child] }] });
   const preset = (id: string, step: UiClickStep): UiClickPlan => ({ ...plan(id, [step]), reusable: true });
   const end = preset('deep', conditional({ id: 'halt', kind: 'stop' })), mid = preset('middle', call('deep'));
   assert.ok(uiClickPlanLibrarySchema.safeParse([end, mid, preset('shallow', call('middle'))]).success);
-  const tooDeep = [end, mid, preset('top', conditional(call('middle')))];
+  const nested = [end, mid, preset('top', conditional(call('middle')))];
+  assert.equal(uiClickPlanLibrarySchema.safeParse(nested).success, true);
   const cycle = [preset('first', call('last')), preset('last', call('first'))];
   const chain = Array.from({ length: 33 }, (_, index) => preset(`plan_${index}`, index === 32 ? { id: 'halt', kind: 'stop' } : call(`plan_${index + 1}`)));
-  for (const resources of [tooDeep, cycle, chain]) {
+  for (const resources of [cycle, chain]) {
     assert.equal(uiClickPlanLibrarySchema.safeParse(resources).success, false);
     assert.equal(uiClickPlanLibrarySchema.safeParse([...resources].reverse()).success, false);
   }

@@ -25,7 +25,7 @@ export function uiOffersDisplayState(project: Project, peers: readonly UiCompone
   for (const peer of peers) {
     const parentId = uiComponentStateParentId(peer);
     if (parentId) parents.add(parentId);
-    if (!peer.pageAudio && !peer.pageSound && (!peer.objectRoot || peer.template || peer.stageDisplay || peer.repeat)) visual.add(peer.id);
+    if (!peer.audioSource && (!peer.objectRoot || peer.template || peer.stageDisplay || peer.repeat)) visual.add(peer.id);
     for (const route of peer.controller?.routes ?? []) if (route.kind === 'stage' || route.kind === 'view') visual.add(route.targetId);
   }
   for (const peer of peers) if (peer.objectRoot && !parents.has(peer.id) && !peer.controller && !peer.scriptBehaviors?.length) visual.add(peer.id);
@@ -33,7 +33,7 @@ export function uiOffersDisplayState(project: Project, peers: readonly UiCompone
     const peer = byId.get(id), parentId = peer && uiComponentStateParentId(peer);
     if (parentId && byId.get(parentId)?.page === peer?.page) visual.add(parentId);
   }
-  return (component: UiComponent) => !component.pageAudio && !component.pageSound && visual.has(component.id);
+  return (component: UiComponent) => !component.audioSource && visual.has(component.id);
 }
 
 export function createUiAuthorActivityReader(project: Project, peers: readonly UiComponent[]) {

@@ -35,7 +35,7 @@ try{
  await field('关键帧时间').fill('1');await expect(page.getByRole('status').filter({hasText:'同一时间'})).toBeVisible();await button('关闭动画提示').click();await field('关键帧时间').fill('2');
  await field('添加轨道属性').selectOption('opacity');await button('添加属性轨道').click();await tracks().last().locator('.ui-animation-key').last().click();await field('关键帧数值').fill('0');await addKey('2','0');
  await field('动画播放头秒数').fill('.5');const previewTarget=page.locator('[data-animation-preview="target"]');let position=await uiPreviewPlacement(previewTarget);assert.ok(Math.abs(position.x-.5)<.01);assert.equal(position.opacity,.75);
- await button('播放动画预览').click();await expect(button('暂停动画预览')).toBeVisible();await expect.poll(async()=>Number(await field('动画播放头秒数').inputValue())).toBeGreaterThan(.6);await button('暂停动画预览').click();
+ await button('播放预览').click();await expect(button('暂停预览')).toBeVisible();await expect.poll(async()=>Number(await field('动画播放头秒数').inputValue())).toBeGreaterThan(.6);await button('暂停预览').click();
  await field('动画播放头秒数').fill('1.5');await page.screenshot({path:path.join(shots,'keyframes.png')});
  assert.equal(await fs.readFile(projectFile,'utf8'),original);await button('返回事件图').click();
  const animationEntry=page.locator('[data-ui-animation-id]');await expect(animationEntry).toHaveCount(1);await animationEntry.getByRole('button',{name:'提示入场',exact:true}).dragTo(page.locator('.flow-container'),{targetPosition:{x:400,y:240}});

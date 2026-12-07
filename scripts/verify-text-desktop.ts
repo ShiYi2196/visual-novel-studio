@@ -181,7 +181,7 @@ try {
   checks.push('从项目窗口选择空白模板，通过原生保存创建独立工程。');
 
   phase = 'native asset and DOCX import';
-  await view('资源'); await page!.locator('.content-workspace').getByRole('button', { name: '导入素材', exact: true }).click();
+  await view('资源'); await page!.locator('.content-workspace').getByRole('button', { name: '导入', exact: true }).click(); await page!.locator('.content-workspace').getByRole('button', { name: '导入素材', exact: true }).click();
   await expect(page!.locator('.status-message')).toContainText('已导入 2 项');
   expect((await save()).assets).toHaveLength(2);
   await openStoryMode(page!, 'text'); await openDisclosure(page!, '文本文件'); await page!.getByRole('button', { name: '导入文本', exact: true }).click();
@@ -211,7 +211,7 @@ try {
 
   phase = 'deferred native asset import';
   await application!.evaluate(() => { (globalThis as any).qaDelayImport = true; });
-  await view('资源'); await page!.locator('.content-workspace').getByRole('button', { name: '导入素材', exact: true }).click();
+  await view('资源'); await page!.locator('.content-workspace').getByRole('button', { name: '导入', exact: true }).click(); await page!.locator('.content-workspace').getByRole('button', { name: '导入素材', exact: true }).click();
   await expect.poll(() => application!.evaluate(() => typeof (globalThis as any).qaReleaseImport)).toBe('function');
   await openStoryMode(page!, 'text');
   const duringImport = '素材导入期间输入的中文草稿不会丢失。';

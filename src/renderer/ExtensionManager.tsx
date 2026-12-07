@@ -11,6 +11,7 @@ import { extensionThemeNames, readThemeSetting } from '../core/extension-theme';
 import { bindingAccessNames, bindingTargetName, extensionBindingMatches } from '../core/extension-bindings';
 import { parameterKindNames } from '../core/parameter-sets';
 import type { BlueprintGraph, Project, UiPrefab } from '../core/model';
+import { officialBasePackageId } from '../core/official-base-contract';
 import { lazyWorkspace } from './lazy-workspace';
 import { ExtensionPageContract } from './ExtensionPageContract';
 import { ExtensionThemeDetails, themeScope, themeValueSummary } from './ExtensionThemeDetails';
@@ -51,9 +52,9 @@ type Installed = NonNullable<Project['extensions']>['installed'][number];
 type Review = { command: ExtensionCommand; manifest?: ExtensionManifest; source?: ExtensionSource; mount?: ExtensionMountPreview; project: Project; title: string; confirm: string; impacts: string[]; problems: string[]; allowed: boolean };
 type ReviewAction = (command: ExtensionCommand, title: string, confirm: string, manifest?: ExtensionManifest) => void;
 
-const resourceName = { page: '界面', blueprint: '蓝图', component: '组件', asset: '素材', theme: '基础主题', flowStyle: '节点外观预设', animationPreset: '界面动画预设', clickPlan: '点击步骤组合', prefab: '预制体', gamePreset: '玩法预设', gamePage: '玩法页面' } as const;
-const resourceIcon = { page: LayoutTemplate, blueprint: Workflow, component: Puzzle, asset: Files, theme: Palette, flowStyle: Workflow, animationPreset: Workflow, clickPlan: Workflow, prefab: Package, gamePreset: Puzzle, gamePage: LayoutTemplate } as const;
-const resourceFilters: { kind: ResourceFilter; name: string }[] = [{ kind: 'all', name: '全部' }, { kind: 'page', name: '界面' }, { kind: 'gamePreset', name: '玩法预设' }, { kind: 'component', name: '组件' }, { kind: 'blueprint', name: '蓝图' }, { kind: 'clickPlan', name: '点击步骤预设' }, { kind: 'theme', name: '基础主题' }, { kind: 'flowStyle', name: '节点外观预设' }, { kind: 'animationPreset', name: '界面动画预设' }, { kind: 'prefab', name: '预制体' }, { kind: 'asset', name: '素材' }];
+const resourceName = { page: '界面', blueprint: '蓝图', component: '组件', asset: '素材', theme: '基础主题', flowStyle: '节点外观预设', animationPreset: '界面动画预设', clickPlan: '点击步骤组合', prefab: '预制体', gamePreset: '玩法预设', gamePage: '玩法页面', editorPage: '编辑器页面' } as const;
+const resourceIcon = { page: LayoutTemplate, blueprint: Workflow, component: Puzzle, asset: Files, theme: Palette, flowStyle: Workflow, animationPreset: Workflow, clickPlan: Workflow, prefab: Package, gamePreset: Puzzle, gamePage: LayoutTemplate, editorPage: LayoutTemplate } as const;
+const resourceFilters: { kind: ResourceFilter; name: string }[] = [{ kind: 'all', name: '全部' }, { kind: 'editorPage', name: '编辑器页面' }, { kind: 'page', name: '界面' }, { kind: 'gamePreset', name: '玩法预设' }, { kind: 'component', name: '组件' }, { kind: 'blueprint', name: '蓝图' }, { kind: 'clickPlan', name: '点击步骤预设' }, { kind: 'theme', name: '基础主题' }, { kind: 'flowStyle', name: '节点外观预设' }, { kind: 'animationPreset', name: '界面动画预设' }, { kind: 'prefab', name: '预制体' }, { kind: 'asset', name: '素材' }];
 const prefabScope = '预制体加入作品的预制体库，可在界面编辑器中反复放置并分别绑定变量。添加扩展不会自动把它放进当前页面；已有实例的更新需在预制体中检查并确认。';
 
 function collectVersions(manifests: ExtensionManifest[]) {
@@ -127,6 +128,8 @@ export function ExtensionManager({ project, studio, onApply, onClose, initialPac
   }, [section, selection.id, selection.version]);
 
   const versions = useMemo(() => collectVersions(catalog), [catalog]);
+  // Built-in resources have their own browser entry; keep all versions available for dependency and installed-package management.
+  const catalogPackages = useMemo(() => [...versions.values()].map(items => items[0]).filter(item => item.id !== officialBasePackageId), [versions]);
   const installedById = useMemo(() => new Map(project.extensions?.installed.map(item => [item.id, item])), [project.extensions]);
   const { query, kind: resourceFilter } = filters[section];
   const [legacyComponentPackages, setLegacyComponentPackages] = useState<Record<string, string[]>>({});
@@ -148,7 +151,7 @@ export function ExtensionManager({ project, studio, onApply, onClose, initialPac
     return () => { active = false; };
   }, [section, versions, studio.extensionSource, legacyComponentPackages, selection.id, selection.version]);
   const indexed = useMemo(() => {
-    const all = section === 'catalog' ? [...versions.values()].map(items => items[0]) : [...installedById.values()].map(item => item.manifest);
+    const all = section === 'catalog' ? catalogPackages : [...installedById.values()].map(item => item.manifest);
     return all.map(manifest => {
       const installed = installedById.get(manifest.id);
       const components = new Set([
@@ -159,7 +162,7 @@ export function ExtensionManager({ project, studio, onApply, onClose, initialPac
       const blueprints = manifest.provides.filter(resource => resource.kind === 'blueprint' && !components.has(resource.id));
       return { manifest, components: [...components], blueprints, text: [manifest.name, manifest.id, manifest.description, manifest.author, ...manifest.provides.map(resource => resource.name)].join(' ').toLocaleLowerCase() };
     });
-  }, [section, versions, installedById, legacyComponentPackages]);
+  }, [section, catalogPackages, installedById, legacyComponentPackages]);
   const list = useMemo(() => {
     const search = query.trim().toLocaleLowerCase();
     return indexed.filter(({ manifest, components, blueprints, text }) => (resourceFilter === 'all' || (resourceFilter === 'component' ? components.length > 0 : resourceFilter === 'blueprint' ? blueprints.length > 0
@@ -295,9 +298,9 @@ export function ExtensionManager({ project, studio, onApply, onClose, initialPac
       if (event.key === 'F5' || (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') event.preventDefault();
     }}>
     <div className="extension-header"><Puzzle size={21} aria-hidden="true" /><h2>扩展</h2><span className="extension-project-name" title={project.name}>{project.name}</span><button type="button" className="icon-button" aria-label="关闭扩展" title="关闭扩展" disabled={!!busy || runtimeBusy || pluginsBusy || authoring || libraryLocationOpen || !!development} onClick={close}><X size={18} /></button></div>
-    {standalone && (blockedReason || canSave) && <div className={`extension-project-status${blockedReason ? ' needs-attention' : ''}`} aria-label="作品同步状态" role="status"><span>{blockedReason || '作品有未保存的修改，添加与采用扩展可以继续。'}</span>{canSave && onSave && <button type="button" className="small-button" disabled={!!busy || runtimeBusy || pluginsBusy || authoring || libraryLocationOpen || !!development} onClick={() => void run('保存作品', async () => { setNote(await onSave()); })}>保存作品</button>}</div>}
+    {standalone && (blockedReason || canSave) && <div className={`extension-project-status${blockedReason ? ' needs-attention' : ''}`} aria-label="作品同步状态" role="status"><span>{blockedReason || '作品有未保存的修改。'}</span>{canSave && onSave && <button type="button" className="small-button" disabled={!!busy || runtimeBusy || pluginsBusy || authoring || libraryLocationOpen || !!development} onClick={() => void run('保存作品', async () => { setNote(await onSave()); })}>保存作品</button>}</div>}
     <div className="extension-toolbar" inert={!!review || !!busy || runtimeBusy || pluginsBusy || authoring || libraryLocationOpen || !!development}>
-      <nav aria-label="扩展来源">{([['catalog', '本机可用'], ['installed', '本项目使用']] as const).map(([key, label]) => <button type="button" key={key} aria-label={label} aria-pressed={!toolsOpen && section === key} onClick={() => navigate(key)}>{label}<span>{key === 'catalog' ? loading ? '…' : catalogError ? '—' : versions.size : installedById.size}</span></button>)}</nav>
+      <nav aria-label="扩展来源">{([['catalog', '本机可用'], ['installed', '本项目使用']] as const).map(([key, label]) => <button type="button" key={key} aria-label={label} aria-pressed={!toolsOpen && section === key} onClick={() => navigate(key)}>{label}<span>{key === 'catalog' ? loading ? '…' : catalogError ? '—' : catalogPackages.length : installedById.size}</span></button>)}</nav>
       <div className="extension-toolbar-actions">
         <button type="button" className="primary small-button extension-import" hidden={toolsOpen} disabled={!studio.addExtensionSource || loading} onClick={importSource}><FolderOpen size={15} />选择本地扩展…</button>
         <button type="button" className="small-button extension-author-open" hidden={toolsOpen} onClick={() => setAuthoring(true)}><LayoutTemplate size={15} />制作扩展…</button>
@@ -314,7 +317,7 @@ export function ExtensionManager({ project, studio, onApply, onClose, initialPac
     </div>
     <div className="extension-workspace">
       {runtimeOpen && <RuntimeExtensionBrowser project={project} studio={studio} blockedReason={blockedReason || (busy ? '请等待当前操作完成。' : '')} onEdit={onRuntimeEdit} onBusyChange={setRuntimeBusy} />}
-      {pluginsOpen && <EditorPluginBrowser project={project} studio={studio} blockedReason={blockedReason || (busy ? '请等待当前操作完成。' : '')} canSave={standalone && canSave} onBusyChange={setPluginsBusy} />}
+      {pluginsOpen && <EditorPluginBrowser project={project} studio={studio} blockedReason={blockedReason || (busy ? '请等待当前操作完成。' : '')} onBusyChange={setPluginsBusy} />}
       <section className="extension-browser" hidden={runtimeOpen || pluginsOpen || !browsing} inert={!!busy} aria-label="扩展列表">
         <div className="extension-browser-tools">
           <label className="extension-search"><Search size={16} aria-hidden="true" /><input ref={searchInput} type="search" aria-label="搜索扩展" placeholder="搜索扩展、包内内容或作者" value={query} onChange={event => filterList({ query: event.target.value })} /></label>
@@ -511,6 +514,7 @@ function ExtensionDetails({ hidden, project, manifest, installed, legacyComponen
         const slotName = resource.kind === 'page' ? pageName(resource.slot) : resource.kind === 'theme' ? extensionThemeNames[resource.slot] : '';
         return <li key={resource.id} data-extension-resource={resource.id}><Icon size={16} aria-hidden="true" /><div className="extension-resource-info"><strong>{resource.name}</strong><span>{slotName && slotName !== resource.name ? slotName : resourceName[displayKind]}{adoption && isInstalled && ` · ${schemeName}正在使用`}{theme && (themeActive ? ' · 正在使用' : ' · 未采用')}{modified.has(resource.id) && ` · 本地已改${baseline ? `（基准 v${baseline}）` : ''}`}</span>
           {isInstalled && resource.kind === 'gamePreset' && <span>可在剧本中插入此玩法。</span>}
+          {resource.kind === 'editorPage' && <span>{isInstalled ? '从主编辑器顶部的 ＋ 添加到工作区。' : '随扩展安装，可添加到编辑器顶部。'}</span>}
           {animation && <span>{animation.name === resource.name ? '' : `${animation.name} · `}{animation.duration} 秒 · {animation.tracks.length} 条轨道</span>}
           {clickPlan && <span>{clickPlan.reusable ? '可复用预设' : '按钮专用'} · {clickPlan.steps.length} 步 · {clickPlan.outputs?.length ?? 0} 项输出</span>}
           {theme && <span data-extension-theme-preview={theme.slot}>{themeValueSummary(project, theme.slot, themeActive ? readThemeSetting(project.ui, theme.slot) : theme.local ?? theme.baseline)}</span>}</div>

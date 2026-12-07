@@ -1,7 +1,9 @@
 import { foldedTextOffset, textFoldAt, visibleLineNumberAt, type TextDocument, type TextFoldRange } from './text-document';
 import { textHeading } from './text-headings';
+import { scanTextComments } from './text-comments';
 
 export function textSections(source: string) {
+  source = scanTextComments(source).masked;
   const occurrences = new Map<string, number>();
   const headings: { key: string; name: string; level: number; line: number; start: number; contentStart: number; end: number }[] = [], open: number[] = [];
   let start = 0;
@@ -62,4 +64,9 @@ export function visibleTextSections(document: TextDocument, collapsed: Set<strin
   const base = document.folding?.document ?? document, ranges = document.folding?.ranges ?? [];
   return sectionsOf(base).filter(section => !textFoldAt(ranges, section.start)).map(section => ({ ...section, collapsed: collapsed.has(section.key),
     line: ranges.length ? visibleLineNumberAt(document, foldedTextOffset(ranges, section.start)) : section.line }));
+}
+
+export function textSourceLineIsCollapsed(document: TextDocument, sourceLine: number) {
+  const projection = document.projection[sourceLine - 1];
+  return !!document.folding && !!projection && (projection.hidden || document.folding.ranges.some(range => range.visibleHeading === projection.start));
 }

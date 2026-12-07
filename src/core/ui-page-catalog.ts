@@ -10,13 +10,14 @@ interface PageDefinition {
   keepHost?: boolean;
   /** Shown over the running story; the host draws no backdrop for the page. */
   overStage?: boolean;
+  authoringRetired?: boolean;
   openProblem?: string;
 }
 
 /** Names, addresses and authoring groups share one registry. Saved IDs stay stable. */
 export const builtinUiPages: Record<BuiltinUiPage, PageDefinition> = {
   main: { name: '标题', group: 'common', hosts: ['main_menu'], openProblem: '标题页面由启动流程或“返回标题”系统操作进入。' },
-  say: { name: '对话', group: 'common', hosts: ['say'], keepHost: true, overStage: true, openProblem: '对话模板需要当前台词，请使用剧情对话或“开始对白”。' },
+  say: { name: '对话', group: 'common', hosts: ['say'], keepHost: true, overStage: true, openProblem: '对话页面需要正在播放的台词。要从此处播放一段已有剧本，请使用「播放剧情」。' },
   choice: { name: '选项', group: 'common', hosts: ['choice'], keepHost: true, overStage: true, openProblem: '选项模板需要剧情提供的选项数据，请使用剧情选项。' },
   save: { name: '存读档', group: 'common', hosts: ['save', 'load'], menu: 'load' },
   preferences: { name: '设置', group: 'common', hosts: ['preferences'], menu: 'preferences' },
@@ -26,14 +27,16 @@ export const builtinUiPages: Record<BuiltinUiPage, PageDefinition> = {
   musicRoom: { name: '音乐室', group: 'common', hosts: ['music_room'], menu: 'music_room' },
   voiceCollection: { name: '语音收藏', group: 'common', hosts: ['voice_collection'], menu: 'voice_collection' },
   flowchart: { name: '剧情流程图', group: 'common', hosts: ['flowchart'], menu: 'flowchart' },
-  pause: { name: '暂停菜单', group: 'optional', hosts: ['pause_menu'], menu: 'pause_menu' },
-  chapterSelect: { name: '章节选择', group: 'optional', hosts: ['chapter_select'], menu: 'chapter_select' },
-  voiceSettings: { name: '角色音量', group: 'optional', hosts: ['voice_settings'], menu: 'voice_settings' },
-  staff: { name: '制作人员', group: 'optional', hosts: ['staff_roll'], menu: 'staff_roll' },
-  keyboard: { name: '虚拟键盘', group: 'optional', hosts: ['input'], keepHost: true, openProblem: '输入模板需要文字输入上下文。' },
+  pause: { name: '暂停菜单', group: 'optional', hosts: ['pause_menu'], menu: 'pause_menu', authoringRetired: true },
+  chapterSelect: { name: '章节选择', group: 'optional', hosts: ['chapter_select'], menu: 'chapter_select', authoringRetired: true },
+  voiceSettings: { name: '角色音量', group: 'optional', hosts: ['voice_settings'], menu: 'voice_settings', authoringRetired: true },
+  staff: { name: '制作人员', group: 'optional', hosts: ['staff_roll'], menu: 'staff_roll', authoringRetired: true },
+  keyboard: { name: '虚拟键盘', group: 'optional', hosts: ['input'], keepHost: true, authoringRetired: true, openProblem: '输入模板需要文字输入上下文。' },
   gameOver: { name: '游戏结束', group: 'optional', hosts: ['vn_game_over'], openProblem: '游戏结束模板由剧情结束流程进入。' },
-  chapterTitle: { name: '章节标题', group: 'legacy', hosts: ['vn_chapter_title'], keepHost: true, overStage: true, openProblem: '这是旧版章节布局。当前章节演出请在对应时间轴中编辑；这里的修改不会同步到已生成的时间轴。' },
+  chapterTitle: { name: '章节标题', group: 'legacy', hosts: ['vn_chapter_title'], keepHost: true, overStage: true, authoringRetired: true, openProblem: '这是旧版章节布局。当前章节演出请在对应时间轴中编辑；这里的修改不会同步到已生成的时间轴。' },
 };
+
+export const uiSystemPageRoles = Object.keys(builtinUiPages) as BuiltinUiPage[];
 
 export const uiActionPages: Partial<Record<NonNullable<UiComponent['action']>, BuiltinUiPage>> = {
   load: 'save', save: 'save', mainMenu: 'main', preferences: 'preferences', history: 'history',

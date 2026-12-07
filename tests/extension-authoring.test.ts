@@ -10,6 +10,7 @@ import { planExtension } from '../src/core/extensions';
 import { assetFiles, createProject, type Project, type UiComponent } from '../src/core/model';
 import { projectGraphs } from '../src/core/project-resources';
 import { validateProject } from '../src/core/validate';
+import { componentBlueprintPins } from '../src/core/component-v2-blueprint';
 import { exportExtension } from '../src/desktop/extension-export';
 import { ExtensionLibrary, readExtensionFolder } from '../src/desktop/extension-library';
 import { saveProject } from '../src/desktop/project-store';
@@ -64,7 +65,8 @@ test('an author is offered the pages they laid out and the blueprints that are t
 test('component definitions have an independent authoring and manifest category while old manifests remain readable', () => {
   const project = work();
   const component = graphOf(project, 'corner_badge', '角标组件', [{ id: 'corner_start', type: 'event' }]);
-  component.componentDefinition = { version: 1, targets: {} };
+  component.componentDefinition = { version: 2, targets: {}, events: [{ id: 'show', event: 'show', entryNodeId: 'corner_start' }] };
+  component.nodes[0].pins = componentBlueprintPins(project, component, component.nodes[0])!;
   assert.deepEqual(shareableComponents(project), [{ id: 'corner_badge', name: '角标组件', implementation: 'blueprint', actionModule: false }]);
   assert.deepEqual(shareableBlueprints(project).map(graph => graph.id), ['hint', 'private']);
 

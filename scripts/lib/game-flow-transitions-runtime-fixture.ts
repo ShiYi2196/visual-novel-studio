@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { configureSampleBackgroundMusic } from './sample-audio-source';
 import type { PreviewOptions } from '../../src/core/bridge';
 import { blueprintNodeDefaults, connectBlueprintPins, createBlueprintGraph, synchronizeBlueprintSignatures } from '../../src/core/blueprint';
 import { performanceNode } from '../../src/core/blueprint-authoring';
@@ -48,8 +49,7 @@ export function createGameFlowTransitionsRuntimeFixture(scenario: GameFlowTransi
     { id: 'gft_movie', name: '品红开头和青色末帧', kind: 'video', category: 'video', path: 'assets/opening.webm', width: 160, height: 90 },
   ];
   project.ui.fontSize = 22;
-  project.ui.menuMusicId = 'gft_music'; project.ui.menuMusicFade = 0;
-  if (scenario === 'no_title_music') delete project.ui.menuMusicId;
+  if (scenario !== 'no_title_music') configureSampleBackgroundMusic(project, 'ui:main', 'gft_music', 0);
   // Esc has a real destination once gameplay begins, so input-gating coverage
   // cannot pass merely because the game has no menu shortcut configured.
   project.ui.menuShortcutPage = 'preferences';

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowLeftRight, LockKeyhole, Plus, Trash2 } from 'lucide-react';
+import { ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, LockKeyhole, Plus, Trash2 } from 'lucide-react';
 import { maxBlueprintInputs, maxBlueprintOutputs, type BlueprintGraph, type BlueprintValue, type Project, type UiPageParameter } from '../core/model';
 import { changeUiPageParameter, createUiPageParameter, removeUiPageParameter, recoverUiPageInterface, uiControllerPagePortEditProblem, uiPageInterface, uiPageInterfaceKnown, uiPageInterfaceUsages, uiPageParameterDefault, uiPageParameterTypes, validUiPageParameterValue } from '../core/ui-page-interface';
 import { confirmationPageProblem, defaultConfirmationPageId, isConfirmationPage, isFixedConfirmationParameter, systemConfirmationKeys, systemConfirmationNeedsDefault, systemUsesConfirmationPage } from '../core/ui-confirmation';
@@ -15,13 +15,16 @@ import { UiTransformInput } from './UiTransformInput';
 import { UiLibraryHeading, type UiLibraryCollapse } from './UiLibraryHeading';
 import { UiEventDetail, useUiEventDraft, useUiEventSidebar } from './UiEventSidebar';
 import { UiDataDialogEditor } from './UiDataDialogEditor';
+import { UiDialogContractEditor } from './UiDialogContractEditor';
+import { UiPageCallSettings } from './UiPageCallSettings';
+import { uiPageParameterSummary } from './ui-page-parameter-summary';
 import type { Commit } from './editor';
 import './blueprint-page-interface.css';
 import './event-sidebar-members.css';
 import './ui-confirmation-settings.css';
 
 type Direction = 'inputs' | 'outputs';
-interface Props { project: Project; pageId: string; graph?: BlueprintGraph; commit: Commit; add: (type: BlueprintNodeType, properties?: Record<string, BlueprintValue>) => void; embedded?: boolean; canAddNode?: boolean; collapse?: UiLibraryCollapse }
+interface Props { project: Project; pageId: string; graph?: BlueprintGraph; commit: Commit; add?: (type: BlueprintNodeType, properties?: Record<string, BlueprintValue>) => void; embedded?: boolean; canAddNode?: boolean; collapse?: UiLibraryCollapse; groups?: Record<Direction, UiLibraryCollapse>; between?: ReactNode; disabled?: boolean }
 interface NewParameter { direction: Direction; name: string; dataType: UiPageParameter['dataType']; defaultValue?: BlueprintValue; useDefault: boolean; required: boolean }
 type PendingChange = { direction: Direction; parameterId: string; type?: UiPageParameter['dataType'] } | 'recover';
 const pageParameterTypes = Object.keys(uiPageParameterTypes) as UiPageParameter['dataType'][];
@@ -38,7 +41,7 @@ export function UiPageInterfaceEditor(props: Props) {
   // The settings panel can stay mounted while its page or graph changes. Drafts must never migrate to that new owner.
   return <UiPageInterfacePanel key={`${props.project.id}/${props.pageId}/${props.graph?.id ?? ''}`} {...props} />;
 }
-function UiPageInterfacePanel({ project, pageId, graph, commit, add, embedded = false, canAddNode = !!graph, collapse }: Props) {
+function UiPageInterfacePanel({ project, pageId, graph, commit, add, embedded = false, canAddNode = !!graph && !!add, collapse, groups, between, disabled = false }: Props) {
   const sidebar = useUiEventSidebar();
   const draftKey = JSON.stringify(['page-interface', pageId]);
   const [creating, setCreating] = useUiEventDraft<NewParameter | undefined>(draftKey + ':creating', undefined), [error, setError] = useState('');
@@ -53,7 +56,7 @@ function UiPageInterfacePanel({ project, pageId, graph, commit, add, embedded = 
   const impact = useRef<HTMLDivElement>(null), returnFocus = useRef<HTMLElement | null>(null);
   const definition = uiPageInterface(project, pageId), known = uiPageInterfaceKnown(definition);
   const systemTarget = systemUsesConfirmationPage(project, pageId), systemProblem = pageId === defaultConfirmationPageId ? confirmationPageProblem(project, pageId, true) : systemTarget && systemConfirmationKeys.flatMap(key => { const route = project.ui.confirmation?.routes?.[key]; return route?.pageId === pageId && route.enabled !== false ? [systemConfirmationRouteProblem(project, key, route)] : []; }).find(Boolean);
-  const fixed = (direction: Direction, id: string) => isFixedConfirmationParameter(pageId, direction, id);
+  const fixed = (direction: Direction, id: string) => isFixedConfirmationParameter(pageId, direction, id, definition);
   const detailId = (direction: Direction, id: string) => `${direction === 'inputs' ? 'page-input' : 'page-output'}:${pageId}:${id}`;
   const recoveryId = `page-interface:${pageId}:recover`, graphDetailId = `graph:${graph?.id ?? 'none'}`;
   useEffect(() => { if (pending) { impact.current?.focus({ preventScroll: true }); impact.current?.scrollIntoView({ block: 'nearest' }); } }, [pending, sidebar?.active]);
@@ -65,6 +68,7 @@ function UiPageInterfacePanel({ project, pageId, graph, commit, add, embedded = 
     setFocusDefinition(undefined);
   }, [focusDefinition, definition, sidebar?.active]);
   const perform = (label: string, action: (draft: Project) => void) => {
+    if (disabled) { setError('当前页面暂不可编辑。'); return false; }
     try { let applied = false; const result: unknown = commit(label, draft => { action(draft); synchronizeBlueprintSignatures(draft); applied = true; }, { separate: true }); if (!applied || result === false) throw new Error('修改没有保存到当前草稿。'); setError(''); return true; }
     catch (error) { setError(error instanceof Error ? error.message : String(error)); return false; }
   };
@@ -91,6 +95,7 @@ function UiPageInterfacePanel({ project, pageId, graph, commit, add, embedded = 
   const stackUseCount = uses.filter(use => use.kind === 'stack').length;
   const reference = (direction: Direction, id: string): BlueprintMemberReference => ({ version: 1, projectId: project.id, kind: direction === 'inputs' ? 'pageInput' : 'pageOutput', pageId, id });
   const use = (direction: Direction, parameter: UiPageParameter, operation: 'read' | 'write') => {
+    if (!add || !canAddNode) return;
     try {
       if (graph) {
         const action = blueprintMemberAccess(project, graph, reference(direction, parameter.id)).actions.find(action => action.action === operation);
@@ -106,8 +111,8 @@ function UiPageInterfacePanel({ project, pageId, graph, commit, add, embedded = 
   };
   const help = (type: UiPageParameter['dataType']) => <div className="blueprint-member-help"><p>{blueprintMemberTypes[type].description}</p>{!sidebar && <small>{blueprintMemberTypes[type].example}</small>}</div>;
   const actions = (direction: Direction, parameter: UiPageParameter) => <BlueprintMemberActions actions={[
-    { label: '读取', ariaLabel: '读取' + (direction === 'inputs' ? '页面输入' : '页面结果') + ' ' + parameter.name, title: '添加读取节点：' + parameter.name, disabled: !canAddNode, onClick: () => use(direction, parameter, 'read') },
-    ...(direction === 'outputs' && !fixed(direction, parameter.id) ? [{ label: '设置', ariaLabel: '设置页面结果 ' + parameter.name, title: '添加设置结果节点：' + parameter.name, disabled: !canAddNode, onClick: () => use(direction, parameter, 'write') }] : []),
+    { label: '读取', ariaLabel: '读取' + (direction === 'inputs' ? '页面输入' : '页面输出') + ' ' + parameter.name, title: '添加读取节点：' + parameter.name, disabled: disabled || !canAddNode, onClick: () => use(direction, parameter, 'read') },
+    ...(direction === 'outputs' && !fixed(direction, parameter.id) ? [{ label: '设置', ariaLabel: '设置页面输出 ' + parameter.name, title: '添加设置结果节点：' + parameter.name, disabled: disabled || !canAddNode, onClick: () => use(direction, parameter, 'write') }] : []),
   ]} />;
   const impactContent = pending && <div ref={impact} role="alertdialog" aria-label="修改页面接口影响" tabIndex={-1} onKeyDownCapture={event => {
     event.stopPropagation();
@@ -117,7 +122,7 @@ function UiPageInterfacePanel({ project, pageId, graph, commit, add, embedded = 
   }}><h4>{pending === 'recover' ? '恢复页面接口' : pending.type ? '修改参数类型' : '删除页面参数'}</h4><p>{pending === 'recover' ? `旧定义会保存在恢复数据中，${pageId === defaultConfirmationPageId ? '只保留系统固定输入与结果' : '新接口从空定义开始'}。移除的接口连接点将断开，读取/写入节点保留供修复。` : pending.type ? '接口默认值改用新类型的初始值；调用实参和连线不做隐式转换，失配项保留供修复。' : '打开/关闭节点中已删除的连接点将断开；读取/设置节点和旧实参保留供修复。'}</p>{pending !== 'recover' && <><p>影响 {uses.filter(use => use.kind === 'node').length} 个蓝图节点、{uses.filter(use => use.kind === 'flow').length} 个流程步骤、{uses.reduce((total, use) => total + use.links, 0)} 条关联连线{controllerUseCount ? `，以及 ${controllerUseCount} 处页面控制器联动或待接槽位` : ''}{confirmationUseCount ? `，${confirmationUseCount} 处确认框调用或变换关联` : ''}。流程旧实参保留供修复。</p><ul>{uses.map(use => <li key={use.key}>{use.label}</li>)}</ul></>}
     {stackUseCount > 0 && <p>按钮步骤或属性来源：{stackUseCount} 处。</p>}
     {controllerProblem && <p className="blueprint-member-error" role="alert">{controllerProblem}</p>}
-    <div className="ui-page-parameter-actions"><button type="button" disabled={!!controllerProblem} onClick={() => {
+    <div className="ui-page-parameter-actions"><button type="button" disabled={disabled || !!controllerProblem} onClick={() => {
       const next = pending !== 'recover' && !pending.type ? definition?.[pending.direction].find(parameter => parameter.id !== pending.parameterId) : undefined;
       if (perform('修改页面接口', draft => {
         if (pending === 'recover') recoverUiPageInterface(draft, pageId);
@@ -131,7 +136,7 @@ function UiPageInterfacePanel({ project, pageId, graph, commit, add, embedded = 
       }
     }}>确认修改页面接口</button><button type="button" onClick={closeChange}>保留原定义</button></div>
   </div>;
-  const detail = (id: string, title: string, kind: string, children: ReactNode, showImpact = false) => sidebar ? <UiEventDetail key={id} id={id} title={title} kind={kind}><div className="ui-event-member-detail ui-page-interface">{children}{error && <p className="blueprint-member-error" role="alert">{error}</p>}{showImpact && impactContent}</div></UiEventDetail> : children;
+  const detail = (id: string, title: string, kind: string, children: ReactNode, showImpact = false, tools?: ReactNode) => sidebar ? <UiEventDetail key={id} id={id} title={title} kind={kind} tools={tools}><div className="ui-event-member-detail ui-page-interface">{children}{error && <p className="blueprint-member-error" role="alert">{error}</p>}{showImpact && impactContent}</div></UiEventDetail> : children;
   const beginCreating = (direction: Direction) => {
     if (creating?.direction === direction && sidebar) { sidebar.select(detailId(direction, 'new')); return; }
     if (!creating || sidebar?.active !== detailId(creating.direction, 'new')) setPreviousDetail(sidebar ? { graphId: graph?.id ?? 'none', detail: sidebar.active } : undefined);
@@ -139,7 +144,7 @@ function UiPageInterfacePanel({ project, pageId, graph, commit, add, embedded = 
     sidebar?.select(detailId(direction, 'new'));
   };
   const members = (direction: Direction) => {
-    const parameters = definition?.[direction] ?? [], label = direction === 'inputs' ? '页面输入' : '页面结果';
+    const parameters = definition?.[direction] ?? [], label = direction === 'inputs' ? '页面输入' : '页面输出';
     const query = sidebar?.search ?? queries[direction], filtered = parameters.filter(parameter => parameter.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
     const selected = sidebar ? parameters.find(parameter => detailId(direction, parameter.id) === sidebar.active) : filtered.find(parameter => parameter.id === selectedIds[direction]) ?? filtered[0];
     const draft = creating?.direction === direction ? creating : undefined;
@@ -148,12 +153,27 @@ function UiPageInterfacePanel({ project, pageId, graph, commit, add, embedded = 
     const problem = draft && blueprintMemberNameProblem(draft.name, parameters);
     const missingSystemDefault = direction === 'inputs' && systemTarget && draft?.required && !draft.useDefault;
     const valid = !!draft && !problem && !missingSystemDefault && (!draft.useDefault || validUiPageParameterValue(draft.dataType, draft.defaultValue));
-    return <div key={direction} className="ui-page-parameters" data-page-parameter-direction={direction}>
-      <div className="blueprint-member-heading"><strong>{direction === 'inputs' ? '打开时输入' : '完成时结果'}<small>{parameters.length}</small></strong><button ref={button => { addButtons.current[direction] = button; }} className="blueprint-member-add" type="button" aria-label="新增" title={'新增' + label} aria-expanded={creationVisible} disabled={parameters.length >= (direction === 'inputs' ? maxBlueprintInputs : maxBlueprintOutputs)} onClick={() => {
+    const parameterTools = (parameter: UiPageParameter) => fixed(direction, parameter.id) ? <span className="ui-confirmation-locked"><LockKeyhole size={12} aria-hidden="true" />系统固定</span> : <button type="button" className="blueprint-member-remove" disabled={disabled} aria-label={'删除页面参数 ' + parameter.name} title="删除页面参数" onClick={() => requestChange({ direction, parameterId: parameter.id })}><Trash2 size={13} /></button>;
+    const parameterDetails = (selected: UiPageParameter) => detail(detailId(direction, selected.id), selected.name, label, <div key={selected.id} ref={element => { if (!sidebar || sidebar.active === detailId(direction, selected.id)) detailElements.current[direction] = element; }} className="blueprint-member-details ui-page-parameter-definition" data-page-parameter-details-id={selected.id} data-system-contract={fixed(direction, selected.id) || undefined}>
+      {sidebar ? canAddNode && <header>{actions(direction, selected)}</header> : <header><strong>{selected.name}</strong>{parameterTools(selected)}</header>}
+      {fixed(direction, selected.id) ? <p className="blueprint-note">{direction === 'inputs' ? '文字 · 来自打开确认框的位置。' : '开关 · 确定为“是”，取消为“否”。'}</p> : <fieldset className="ui-page-parameter-fields" disabled={disabled}>
+      {sidebar && <p className="blueprint-note">{directionHint}</p>}
+      <label className="blueprint-member-field"><span>名称</span><BlueprintMemberName value={selected.name} label={selected.name + ' · 名称'} problem={value => blueprintMemberNameProblem(value, parameters, selected.id)} onCommit={value => change(direction, selected, { name: value })} /></label>
+      <label className="blueprint-member-field"><span>类型</span><BlueprintMemberTypePicker disabled={disabled} label={selected.name + ' · 类型'} types={pageParameterTypes} value={selected.dataType} onChange={type => requestChange({ direction, parameterId: selected.id, type })} /></label>
+      {help(selected.dataType)}
+      {direction === 'inputs' && <label className="blueprint-member-check" title={systemTarget ? systemInputHint : undefined}><input type="checkbox" aria-label={selected.name + ' · 使用默认值'} checked={selected.defaultValue !== undefined} disabled={selected.required && selected.defaultValue !== undefined && systemConfirmationNeedsDefault(project, pageId, selected.id, selected.dataType)} onChange={event => change(direction, selected, { defaultValue: event.target.checked ? uiPageParameterDefault(selected) : undefined })} />使用默认值</label>}
+      {(direction === 'outputs' || selected.defaultValue !== undefined) && <ParameterDefaultField project={project} label={selected.name + ' · 默认值'} dataType={selected.dataType} value={uiPageParameterDefault(selected)} onChange={value => change(direction, selected, { defaultValue: value ?? uiPageParameterDefault({ dataType: selected.dataType }) })} />}
+      {direction === 'inputs' && <label className="blueprint-member-check" title={systemTarget ? systemInputHint : undefined}><input type="checkbox" aria-label={selected.name + ' · 必填'} checked={selected.required} disabled={!selected.required && selected.defaultValue === undefined && systemConfirmationNeedsDefault(project, pageId, selected.id, selected.dataType)} onChange={event => change(direction, selected, { required: event.target.checked })} />必填输入</label>}
+      <label className="blueprint-member-field"><span>说明</span><textarea aria-label={selected.name + ' · 说明'} key={selected.description} defaultValue={selected.description ?? ''} maxLength={2000} onBlur={event => { if (event.target.value !== (selected.description ?? '')) change(direction, selected, { description: event.target.value }); }} /></label>
+      {canAddNode && <p className="blueprint-note">{direction === 'inputs' ? '读取节点的彩色输出连接到需要这个值的动作参数。' : '设置结果需要连接白色执行线，结果会在页面正常完成时返回。'}</p>}
+      </fieldset>}
+    </div>, !!pending && pending !== 'recover' && pending.direction === direction && pending.parameterId === selected.id, parameterTools(selected));
+    return <div key={direction} className="ui-page-parameters" data-page-parameter-direction={direction} data-page-data-group={direction} data-collapsed={groups?.[direction].collapsed || undefined}>
+      <UiLibraryHeading title={direction === 'inputs' ? '输入' : '输出'} icon={direction === 'inputs' ? <ArrowDownToLine size={13} /> : <ArrowUpFromLine size={13} />} count={parameters.length} collapse={groups?.[direction]}><button ref={button => { addButtons.current[direction] = button; }} className="blueprint-member-add" type="button" aria-label={'新增' + label} title={'新增' + label} aria-expanded={creationVisible} disabled={disabled || parameters.length >= (direction === 'inputs' ? maxBlueprintInputs : maxBlueprintOutputs)} onClick={() => {
         if (creationVisible) { cancelCreation(); return; }
         beginCreating(direction);
-      }}><Plus size={14} /><span>新增</span></button></div>
-      {!sidebar && <p className="blueprint-note">{direction === 'inputs' ? '由打开这个页面的地方传入，只读取。' : '页面内可以读取和设置，正常完成时交回结果。'}{graph && '拖到画布即可使用。'}</p>}
+      }}><Plus size={14} /><span>新增</span></button></UiLibraryHeading>
+      {!sidebar && <p className="blueprint-note">{direction === 'inputs' ? '由打开这个页面的地方传入，只读取。' : '页面内可以读取和设置，正常完成时交回结果。'}</p>}
       {draft && detail(creationId, '新建' + label, label, <form className="blueprint-member-draft" aria-label="创建页面参数" onKeyDown={event => {
         if (!event.currentTarget.contains(event.target as Node) || event.defaultPrevented) return;
         if (event.nativeEvent.isComposing || event.keyCode === 229) { if (event.key === 'Enter') event.preventDefault(); return; }
@@ -166,6 +186,7 @@ function UiPageInterfacePanel({ project, pageId, graph, commit, add, embedded = 
           changeUiPageParameter(project, pageId, direction, { ...parameter, required: draft.required, defaultValue: draft.useDefault ? draft.defaultValue : undefined });
         })) { if (sidebar) { sidebar.select(detailId(direction, id)); setFocusDefinition({ direction, id }); } else memberFocus.request(id); setSelectedIds(previous => ({ ...previous, [direction]: id })); setCreating(undefined); setPreviousDetail(undefined); }
       }}>
+        <fieldset className="ui-page-parameter-fields" disabled={disabled}>
         {sidebar && <p className="blueprint-note">{directionHint}</p>}
         <div className="blueprint-member-draft-identity"><input autoFocus aria-label="页面参数名称" aria-invalid={!!draft.name && !!problem} placeholder={direction === 'inputs' ? '名称，如要显示的角色' : '名称，如玩家的选择'} maxLength={120} value={draft.name} onChange={event => setCreating({ ...draft, name: event.target.value })} /><BlueprintMemberTypePicker label="页面参数类型" types={pageParameterTypes} value={draft.dataType} onChange={dataType => setCreating({ ...draft, dataType, defaultValue: uiPageParameterDefault({ dataType }) })} /></div>
         {help(draft.dataType)}
@@ -173,41 +194,33 @@ function UiPageInterfacePanel({ project, pageId, graph, commit, add, embedded = 
         {direction === 'inputs' && <details className="blueprint-member-options"><summary>默认值与打开要求</summary><label className="blueprint-member-check"><input type="checkbox" aria-label="页面参数使用默认值" checked={draft.useDefault} onChange={event => setCreating({ ...draft, useDefault: event.target.checked })} />使用默认值</label><label className="blueprint-member-check"><input type="checkbox" aria-label="页面参数必填" checked={draft.required} onChange={event => setCreating({ ...draft, required: event.target.checked })} />打开时必填</label></details>}
         {missingSystemDefault && <p className="blueprint-member-error" role="alert">{systemInputHint}</p>}
         {draft.name && problem && <p className="blueprint-member-error" role="status">{problem}</p>}
-        <div className="blueprint-member-draft-footer"><button type="button" onClick={cancelCreation}>取消</button><button type="submit" aria-label="创建参数" disabled={!valid}>创建{direction === 'inputs' ? '输入' : '结果'}</button></div>
+        <div className="blueprint-member-draft-footer"><button type="button" onClick={cancelCreation}>取消</button><button type="submit" aria-label="创建参数" disabled={!valid}>创建{direction === 'inputs' ? '输入' : '输出'}</button></div>
+        </fieldset>
       </form>)}
       <BlueprintMemberList query={query} onQuery={value => setQueries(previous => ({ ...previous, [direction]: value }))} label={'搜索' + label} searchable={!sidebar && parameters.length > 0}>
         {filtered.map(parameter => <div key={parameter.id} className="blueprint-member-row" data-blueprint-member-id={parameter.id} data-page-parameter-id={parameter.id} data-selected={!creationVisible && selected?.id === parameter.id || undefined}>
-          <BlueprintMemberButton name={parameter.name} type={parameter.dataType} typeName={blueprintMemberTypes[parameter.dataType].name} selected={!creationVisible && selected?.id === parameter.id} label={'编辑' + label + ' ' + parameter.name} onSelect={() => { if (!sidebar) setCreating(undefined); setSelectedIds(previous => ({ ...previous, [direction]: parameter.id })); setError(''); sidebar?.select(detailId(direction, parameter.id)); }} dragHint={direction === 'inputs' ? '拖到画布读取页面输入' : '拖到画布选择读取或设置页面结果'} onDragStart={graph && canAddNode ? event => { event.stopPropagation(); event.dataTransfer.setData(BLUEPRINT_MEMBER_MIME, JSON.stringify(reference(direction, parameter.id))); event.dataTransfer.effectAllowed = 'copy'; } : undefined} />
+          <BlueprintMemberButton name={parameter.name} type={parameter.dataType} typeName={blueprintMemberTypes[parameter.dataType].name} selected={!creationVisible && selected?.id === parameter.id} label={'编辑' + label + ' ' + parameter.name} onSelect={() => { if (!sidebar) setCreating(undefined); setSelectedIds(previous => ({ ...previous, [direction]: parameter.id })); setError(''); sidebar?.select(detailId(direction, parameter.id)); }} dragHint={direction === 'inputs' ? '拖到画布读取页面输入' : '拖到画布选择读取或设置页面输出'} summary={uiPageParameterSummary(project, parameter)} onDragStart={graph && canAddNode && !disabled ? event => { event.stopPropagation(); event.dataTransfer.setData(BLUEPRINT_MEMBER_MIME, JSON.stringify(reference(direction, parameter.id))); event.dataTransfer.effectAllowed = 'copy'; } : undefined} />
           {!sidebar && actions(direction, parameter)}
         </div>)}
-        {!filtered.length && !creationVisible && <p className="blueprint-member-empty">{parameters.length ? '没有匹配的' + label + '。' : '暂无' + label + '，点击 ＋ 添加。'}</p>}
+        {!filtered.length && !creationVisible && (!sidebar || query.trim()) && <p className="blueprint-member-empty">{sidebar ? '无匹配项' : parameters.length ? '没有匹配的' + label + '。' : '暂无' + label + '，点击 ＋ 添加。'}</p>}
       </BlueprintMemberList>
-      {parameters.filter(parameter => sidebar || !creationVisible && selected?.id === parameter.id).map(selected => detail(detailId(direction, selected.id), selected.name, label, <div key={selected.id} ref={element => { if (!sidebar || sidebar.active === detailId(direction, selected.id)) detailElements.current[direction] = element; }} className="blueprint-member-details ui-page-parameter-definition" data-page-parameter-details-id={selected.id} data-system-contract={fixed(direction, selected.id) || undefined}>
-        <header>{sidebar ? actions(direction, selected) : <strong>{selected.name}</strong>}{fixed(direction, selected.id) ? <span className="ui-confirmation-locked"><LockKeyhole size={12} aria-hidden="true" />系统固定</span> : <button type="button" className="blueprint-member-remove" aria-label={'删除页面参数 ' + selected.name} title="删除页面参数" onClick={() => requestChange({ direction, parameterId: selected.id })}><Trash2 size={13} /></button>}</header>
-        {fixed(direction, selected.id) ? <p className="blueprint-note">{direction === 'inputs' ? '文字 · 来自打开确认框的位置。' : '开关 · 确定为“是”，取消为“否”。'}</p> : <>
-        {sidebar && <p className="blueprint-note">{directionHint}</p>}
-        <label className="blueprint-member-field"><span>名称</span><BlueprintMemberName value={selected.name} label={selected.name + ' · 名称'} problem={value => blueprintMemberNameProblem(value, parameters, selected.id)} onCommit={value => change(direction, selected, { name: value })} /></label>
-        <label className="blueprint-member-field"><span>类型</span><BlueprintMemberTypePicker label={selected.name + ' · 类型'} types={pageParameterTypes} value={selected.dataType} onChange={type => requestChange({ direction, parameterId: selected.id, type })} /></label>
-        {help(selected.dataType)}
-        {direction === 'inputs' && <label className="blueprint-member-check" title={systemTarget ? systemInputHint : undefined}><input type="checkbox" aria-label={selected.name + ' · 使用默认值'} checked={selected.defaultValue !== undefined} disabled={selected.required && selected.defaultValue !== undefined && systemConfirmationNeedsDefault(project, pageId, selected.id, selected.dataType)} onChange={event => change(direction, selected, { defaultValue: event.target.checked ? uiPageParameterDefault(selected) : undefined })} />使用默认值</label>}
-        {(direction === 'outputs' || selected.defaultValue !== undefined) && <ParameterDefaultField project={project} label={selected.name + ' · 默认值'} dataType={selected.dataType} value={uiPageParameterDefault(selected)} onChange={value => change(direction, selected, { defaultValue: value ?? uiPageParameterDefault({ dataType: selected.dataType }) })} />}
-        {direction === 'inputs' && <label className="blueprint-member-check" title={systemTarget ? systemInputHint : undefined}><input type="checkbox" aria-label={selected.name + ' · 必填'} checked={selected.required} disabled={!selected.required && selected.defaultValue === undefined && systemConfirmationNeedsDefault(project, pageId, selected.id, selected.dataType)} onChange={event => change(direction, selected, { required: event.target.checked })} />必填输入</label>}
-        <label className="blueprint-member-field"><span>说明</span><textarea aria-label={selected.name + ' · 说明'} key={selected.description} defaultValue={selected.description ?? ''} maxLength={2000} onBlur={event => { if (event.target.value !== (selected.description ?? '')) change(direction, selected, { description: event.target.value }); }} /></label>
-        <p className="blueprint-note">{embedded && !sidebar ? '点击成员行的“读取／设置”会进入事件图。' : direction === 'inputs' ? '读取节点的彩色输出连接到需要这个值的动作参数。' : '设置结果需要连接白色执行线，结果会在页面正常完成时返回。'}</p>
-        </>}
-      </div>, !!pending && pending !== 'recover' && pending.direction === direction && pending.parameterId === selected.id))}
+      {parameters.filter(parameter => sidebar || !creationVisible && selected?.id === parameter.id).map(parameterDetails)}
       {sidebar && sidebar.active.startsWith(detailId(direction, '')) && sidebar.active !== creationId && !selected && detail(sidebar.active, label + '已不存在', label, <p role="status">这个参数已被删除。请从目录重新选择，或新增参数。</p>)}
     </div>;
   };
-  return <section ref={memberFocus.ref} className={'ui-page-interface' + (sidebar ? ' ui-event-member-directory' : '')} aria-label="页面输入与结果" data-collapsed={collapse?.collapsed || undefined}>
-    {!embedded && <UiLibraryHeading title="页面输入与结果" icon={collapse && <ArrowLeftRight size={14} />} count={collapse && (definition?.inputs.length ?? 0) + (definition?.outputs.length ?? 0)} collapse={collapse} />}{!sidebar && <p className="blueprint-note">打开时接收输入，正常完成时返回结果。各方案共用定义，值只属于本次打开的页面。</p>}
+  return <section ref={memberFocus.ref} className={'ui-page-interface' + (sidebar ? ' ui-event-member-directory' : '')} aria-label="页面输入与输出" data-collapsed={collapse?.collapsed || undefined}>
+    {!embedded && <UiLibraryHeading title="页面输入与输出" icon={collapse && <ArrowLeftRight size={14} />} count={collapse && (definition?.inputs.length ?? 0) + (definition?.outputs.length ?? 0)} collapse={collapse} />}{!sidebar && <p className="blueprint-note">打开时接收输入，正常完成时返回结果。各方案共用定义，值只属于本次打开的页面。</p>}
     {systemProblem && known && <p className="blueprint-member-error" role="alert">{systemProblem}</p>}
-    {sidebar && known && !definition?.inputs.length && !definition?.outputs.length && detail(`page-interface:${pageId}:empty`, '页面输入与结果', '页面接口', <div className="ui-event-detail-actions"><button type="button" className="small-button" onClick={() => beginCreating('inputs')}>新增页面输入</button><button type="button" className="small-button" onClick={() => beginCreating('outputs')}>新增页面结果</button></div>)}
+    {sidebar && known && !definition?.inputs.length && !definition?.outputs.length && detail(`page-interface:${pageId}:empty`, '页面输入与输出', '页面接口', <div className="ui-event-detail-actions"><button type="button" className="small-button" disabled={disabled} onClick={() => beginCreating('inputs')}>新增页面输入</button><button type="button" className="small-button" disabled={disabled} onClick={() => beginCreating('outputs')}>新增页面输出</button></div>)}
     {!known ? <>
       <p role="alert">接口版本 {definition?.version} 不受支持，原定义与连接点已保留。</p>
-      {sidebar ? <><button type="button" onClick={() => sidebar.select(recoveryId)}>查看恢复选项</button>{detail(recoveryId, '恢复页面接口', '页面输入与结果', <><p role="alert">接口版本 {definition?.version} 不受支持，原定义与连接点已保留。</p>{pending !== 'recover' && <button type="button" onClick={() => requestChange('recover')}>恢复页面接口</button>}</>, pending === 'recover')}</> : <button type="button" onClick={() => requestChange('recover')}>恢复页面接口</button>}
-    </> : (['inputs', 'outputs'] as const).map(members)}
-    {known && isConfirmationPage(project, pageId) && <UiDataDialogEditor project={project} pageId={pageId} commit={commit} finish={canAddNode ? actionId => add('finishDataDialog', { pageId, actionId }) : undefined} />}
+      {sidebar ? <><button type="button" onClick={() => sidebar.select(recoveryId)}>查看恢复选项</button>{detail(recoveryId, '恢复页面接口', '页面输入与结果', <><p role="alert">接口版本 {definition?.version} 不受支持，原定义与连接点已保留。</p>{pending !== 'recover' && <button type="button" disabled={disabled} onClick={() => requestChange('recover')}>恢复页面接口</button>}</>, pending === 'recover')}</> : <button type="button" disabled={disabled} onClick={() => requestChange('recover')}>恢复页面接口</button>}
+    </> : <>{members('inputs')}{between}{members('outputs')}</>}
+    {!known && between}
+    {known && isConfirmationPage(project, pageId) && <>
+      {sidebar && <button type="button" className="ui-page-index-row" aria-pressed={sidebar.active === `page-contract:${pageId}`} onClick={() => sidebar.select(`page-contract:${pageId}`)}>弹窗调用设置…</button>}
+      {detail(`page-contract:${pageId}`, '弹窗调用设置', '页面接口', <fieldset className="ui-page-parameter-fields" disabled={disabled}><UiPageCallSettings project={project} pageId={pageId} perform={perform} /><UiDataDialogEditor project={project} pageId={pageId} commit={commit} finish={canAddNode && add ? actionId => add('finishDataDialog', { pageId, actionId }) : undefined} /><UiDialogContractEditor project={project} pageId={pageId} disabled={disabled} perform={perform} /></fieldset>)}
+    </>}
     {!sidebar && error && <p className="blueprint-member-error" role="alert">{error}</p>}
     {!sidebar && impactContent}
   </section>;

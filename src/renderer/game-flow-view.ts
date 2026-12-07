@@ -6,11 +6,12 @@ import { gameFlowRepeatNames, type GameFlowPhase, type GameFlowStep } from '../c
 import { projectGraphs } from '../core/project-resources';
 import { uiPageFlowEvents, uiFlowEventStatus, uiFlowTargetKey, uiFlowTargetName, uiFlowRouteOpeningSummary, type UiFlowEvent, type UiFlowTarget, type UiFlowRoute } from '../core/ui-page-flow';
 import { flowPageOpening, resolveUiPageOpening, uiPageOpeningSummary } from '../core/ui-page-opening';
-import { uiPage } from '../core/ui-pages';
+import { presentedUiPageId, uiPage } from '../core/ui-pages';
+import { systemPageTarget } from '../core/ui-system-presenters';
 
 export interface GameFlowCanvasNode {
   id: string;
-  kind: 'launch' | 'title' | 'newGame' | 'load' | 'storyPortal' | 'pageEvents' | 'pageReference' | 'system' | 'logic' | GameFlowStep['kind'];
+  kind: 'launch' | 'title' | 'newGame' | 'load' | 'storyPortal' | 'pageEvents' | 'pageReference' | 'story' | 'system' | 'logic' | GameFlowStep['kind'];
   name: string;
   detail: string;
   position: { x: number; y: number };
@@ -34,10 +35,11 @@ export interface GameFlowCanvasEdge {
 export const pageFlowNodeId = (pageId: string) => 'flow:page-events:' + pageId;
 const eventTargetId = (source: string, event: UiFlowEvent, route: number) => source + ':' + event.id + ':target:' + route;
 function targetCard(project: Project, id: string, target: UiFlowTarget, position: { x: number; y: number }, event?: UiFlowEvent, opening?: Parameters<typeof resolveUiPageOpening>[2], route?: UiFlowRoute): GameFlowCanvasNode {
-  const detail = target.kind === 'page' ? (route && uiFlowRouteOpeningSummary(project, route)) ?? uiPageOpeningSummary(resolveUiPageOpening(project, target.pageId, opening))
+  const detail = target.kind === 'story' ? (target.mode === 'jump' ? '跳转后不返回当前页面' : '播放完成后返回当前页面')
+    : target.kind === 'page' ? (route && uiFlowRouteOpeningSummary(project, route)) ?? uiPageOpeningSummary(resolveUiPageOpening(project, target.pageId, opening))
     : target.kind === 'logic' ? '双击进入原事件图' : target.action === 'return' ? '返回位置由打开者决定' : target.action === 'start' ? '重置本局状态，再执行新游戏流程' : target.action === 'mainMenu' ? '结束当前游戏并进入标题' : '系统确认后退出';
   return { id, kind: target.kind === 'page' ? 'pageReference' : target.kind, name: uiFlowTargetName(project, target), detail,
-    position, inputEditable: target.kind !== 'logic', ports: [], target, event, ...(target.kind === 'page' ? { pageId: target.pageId } : {}) };
+    position, inputEditable: target.kind !== 'logic', ports: [], target, event, ...(target.kind === 'page' ? { pageId: presentedUiPageId(project, target.pageId) } : {}) };
 }
 function eventPorts(events: UiFlowEvent[]) {
   return events.map(event => {
@@ -83,11 +85,13 @@ export function gameFlowCanvasNodes(project: Project, _sceneId?: string): GameFl
   const opening = gameFlowRoute(project, 'beforeNewGame').steps;
   const titleX = left + (startup.length + 1) * 340;
   const newGameX = titleX + 340;
+  const titlePage = systemPageTarget(project, 'main'), loadPage = systemPageTarget(project, 'save');
+  const titleEvents = uiPageFlowEvents(project, titlePage);
   const nodes: GameFlowCanvasNode[] = [
     { id: flowNodeIds.launch, kind: 'launch', name: '游戏启动', detail: gameFlowRepeatNames[gameFlow(project).beforeTitle.repeat], position: { x: left, y: top }, phase: 'beforeTitle', inputEditable: false, ports: [{ id: 'next', label: '继续', editable: true }] },
-    { id: flowNodeIds.title, kind: 'title', name: '标题菜单', detail: '按钮事件 · 双击进入页面流程', pageId: 'ui:main', eventPageId: 'ui:main', events: uiPageFlowEvents(project, 'ui:main'), position: { x: titleX, y: top }, inputEditable: true, ports: eventPorts(uiPageFlowEvents(project, 'ui:main')) },
+    { id: flowNodeIds.title, kind: 'title', name: flowNodeName(project, flowNodeIds.title), detail: '按钮事件 · 双击进入页面流程', pageId: titlePage, eventPageId: titlePage, events: titleEvents, position: { x: titleX, y: top }, inputEditable: true, ports: eventPorts(titleEvents) },
     { id: flowNodeIds.newGame, kind: 'newGame', name: '新游戏', detail: '系统操作 · 初始化本局状态', target: { kind: 'system', action: 'start' }, position: { x: newGameX, y: top }, phase: 'beforeNewGame', inputEditable: true, ports: [{ id: 'next', label: '初始化后继续', editable: true }] },
-    { id: flowNodeIds.load, kind: 'load', name: '读取存档', detail: '系统菜单 · 双击查看按钮事件', pageId: 'ui:save', target: { kind: 'page', pageId: 'ui:save', saveMode: 'load' }, position: { x: newGameX, y: top + 260 }, inputEditable: true, ports: [{ id: 'restore', label: '读档成功 · 恢复位置', editable: false, hint: '由存档记录决定，不能接到固定剧情节点' }] },
+    { id: flowNodeIds.load, kind: 'load', name: flowNodeName(project, flowNodeIds.load), detail: '读取存档 · 双击查看按钮事件', pageId: loadPage, target: { kind: 'page', pageId: 'ui:save', saveMode: 'load' }, position: { x: newGameX, y: top + 260 }, inputEditable: true, ports: [{ id: 'restore', label: '读档成功 · 恢复位置', editable: false, hint: '由存档记录决定，不能接到固定剧情节点' }] },
   ];
   const graphs = new Map(projectGraphs(project).map(g => [g.id, g]));
   for (const phase of flowPhases) {
@@ -106,7 +110,7 @@ export function gameFlowCanvasNodes(project: Project, _sceneId?: string): GameFl
   }
   nodes.push({ id: flowNodeIds.story, kind: 'storyPortal', name: '游戏内容', detail: `${project.scenes.length} 个小章节 · 双击进入`, position: { x: newGameX + (opening.length + 1) * 340, y: top }, inputEditable: true, ports: [] });
   let targetIndex = 0;
-  for (const event of uiPageFlowEvents(project, 'ui:main')) for (const [routeIndex, route] of event.routes.entries()) {
+  for (const event of titleEvents) for (const [routeIndex, route] of event.routes.entries()) {
     if (uiFlowTargetKey(route.target) === 'system:start' || uiFlowTargetKey(route.target) === 'page:ui:save:load') continue;
     nodes.push(targetCard(project, eventTargetId(flowNodeIds.title, event, routeIndex), route.target, { x: newGameX, y: top + 480 + targetIndex++ * 180 }, event, route.opening, route));
   }
@@ -121,10 +125,11 @@ export function gameFlowCanvasEdges(project: Project, _sceneId?: string): GameFl
     caption: byId.get(source)?.ports.find(port => port.id === 'next')?.label === '继续' ? '' : byId.get(source)?.ports.find(port => port.id === 'next')?.label,
     label: flowNodeName(project, source) + ' → ' + flowNodeName(project, target), readonly: false,
   }));
-  for (const event of uiPageFlowEvents(project, 'ui:main')) for (const [routeIndex, route] of event.routes.entries()) {
+  const titlePage = systemPageTarget(project, 'main');
+  for (const event of byId.get(flowNodeIds.title)?.events ?? []) for (const [routeIndex, route] of event.routes.entries()) {
     const key = uiFlowTargetKey(route.target), target = key === 'system:start' ? flowNodeIds.newGame : key === 'page:ui:save:load' ? flowNodeIds.load : eventTargetId(flowNodeIds.title, event, routeIndex);
     edges.push({ id: flowNodeIds.title + ':' + event.id + ':' + routeIndex, source: flowNodeIds.title, sourceHandle: event.id, target,
-      label: event.name + ' → ' + uiFlowTargetName(project, route.target), caption: '点击 · ' + event.name, readonly: !event.editable || event.routes.length !== 1, pageEvent: { pageId: 'ui:main', eventId: event.id } });
+      label: event.name + ' → ' + uiFlowTargetName(project, route.target), caption: '点击 · ' + event.name, readonly: !event.editable || event.routes.length !== 1, pageEvent: { pageId: titlePage, eventId: event.id } });
   }
   edges.push(
     { id: 'flow:load:restore', source: flowNodeIds.load, sourceHandle: 'restore', target: flowNodeIds.story, targetHandle: 'load', label: '确认存档 → 恢复保存的位置与状态', caption: '恢复存档位置', readonly: true },

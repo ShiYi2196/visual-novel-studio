@@ -12,6 +12,7 @@ import { UiPrefabBindings } from './UiPrefabLibrary';
 import { NumberInput } from './NumberInput';
 import { uiBuiltinPrefabPublicField, uiBuiltinPrefabPublicFields } from '../core/ui-builtin-components';
 import { parameterSuits } from '../core/game-data';
+import { SharedColorInput } from './SharedColorPicker';
 
 const fieldChoices = [['text', '文字'], ['assetId', '图片或媒体'], ['width', '宽度'], ['height', '高度'], ['style.fontSize', '字号'], ['style.textColor', '文字颜色'], ['style.background', '背景颜色'], ['style.opacity', '不透明度'], ['tooltip', '提示文字']] as const;
 
@@ -74,7 +75,7 @@ export function UiPrefabInspector({ project, component, pageId, commit, onSelect
         const targets = page?.components.filter(item => (builtinField.field.type === 'object' ? item.objectRoot : !item.objectRoot) && (!builtinField.field.targetKind || (builtinField.field.targetKind === 'stageDisplay' ? !!item.stageDisplay : item.kind === builtinField.field.targetKind))) ?? [];
         return show(<select {...input} value={typeof value === 'string' ? value : ''} onChange={event => write(event.currentTarget.value)}><option value="">请选择同页目标…</option>{targets.map(item => <option key={item.id} value={item.id}>{item.name || item.text || item.id}</option>)}</select>);
       }
-      if (builtinField?.field.type === 'color') return show(<input {...input} type="color" value={typeof value === 'string' ? value : String(builtinField.field.defaultValue ?? '#ffffff')} onChange={event => write(event.currentTarget.value)} />);
+      if (builtinField?.field.type === 'color') return show(<SharedColorInput label={input['aria-label']} hexLabel={input['aria-label']} disabled={input.disabled} value={typeof value === 'string' ? value : String(builtinField.field.defaultValue ?? '#ffffff')} revision={`${project.id}/${instance.id}/${field.id}/${target.id}`} onChange={write} />);
       const numeric = builtinField?.field.type === 'number' || typeof value === 'number' || ['width', 'height', 'style.fontSize', 'style.opacity'].includes(field.path);
       return show(numeric ? <NumberInput {...input} value={typeof value === 'number' ? value : ''} min={builtinField?.field.min} max={builtinField?.field.max} step={builtinField?.field.step ?? 'any'} onChange={event => { if (Number.isFinite(event.currentTarget.valueAsNumber)) write(event.currentTarget.valueAsNumber); }} /> : typeof value === 'boolean' ? <input {...input} type="checkbox" checked={value} onChange={event => write(event.target.checked)} /> : typeof value === 'string' || value === undefined ? <input {...input} value={String(value ?? '')} maxLength={builtinField?.field.maxLength} onChange={event => write(event.target.value)} /> : <button type="button" className="text-button" onClick={() => onSelect?.(target.id)}>在控件属性中编辑</button>);
     })}</div>}

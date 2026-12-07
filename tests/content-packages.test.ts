@@ -4,7 +4,7 @@ import { behaviorScriptPins, compileBehaviorScript } from '../src/core/behavior-
 import { createBlueprintGraph } from '../src/core/blueprint';
 import { contentState, createContentFolder, moveContent, projectContent, removeContentSelection, renameContent } from '../src/core/content-browser';
 import { packageGraphKey } from '../src/core/content-package-page-graphs';
-import { contentPackageCatalog, packageFolderTrail, packageItemFolders, queryContentPackages } from '../src/core/content-packages';
+import { contentPackageCatalog, contentResourceDestination, packageFolderTrail, packageItemFolders, queryContentPackages } from '../src/core/content-packages';
 import { queryContent } from '../src/core/content-query';
 import { extensionMediaPath } from '../src/core/extension-package';
 import type { InstalledExtension, ManagedExtensionResource } from '../src/core/extension-state';
@@ -54,6 +54,28 @@ function fixture(): Project {
 function keys(items: ReturnType<typeof projectContent>) { return items.map(item => item.key).sort(); }
 const unadoptedKey = packageGraphKey('kit.media', 'missing_event');
 
+test('组件定位按实际资源键寻找项目目录，不依赖名称并处理无效文件夹和缺失资源', () => {
+  const project = fixture();
+  project.contentBrowser = { folders: [{ id: 'logic', name: '我的组件' }], assignments: { 'blueprint:local_graph': 'logic' }, favorites: [] };
+  const before = structuredClone(project);
+  assert.deepEqual(contentResourceDestination(project, contentPackageCatalog(project), 'blueprint:local_graph'), { key: 'blueprint:local_graph', source: 'project', folderId: 'logic' });
+  assert.equal(contentResourceDestination(project, contentPackageCatalog(project), 'blueprint:missing_event'), undefined);
+  assert.deepEqual(project, before);
+  project.contentBrowser.folders = [];
+  assert.equal(contentResourceDestination(project, contentPackageCatalog(project), 'blueprint:local_graph')?.folderId, '');
+});
+
+test('定位扩展实际定义而非同名资源，归档副本不会抹掉安装来源', () => {
+  const project = fixture();
+  project.blueprints.find(graph => graph.id === 'local_graph')!.name = '展开蓝图';
+  project.contentBrowser = { folders: [{ id: 'logic', name: '本项目' }], assignments: { 'blueprint:shared': 'logic' }, favorites: [] };
+  const before = structuredClone(project), catalog = contentPackageCatalog(project);
+  assert.deepEqual(contentResourceDestination(project, catalog, 'blueprint:shared'), { key: 'blueprint:shared', source: 'packages', packageId: 'kit.logic', folderId: JSON.stringify(['蓝图']) });
+  assert.equal(contentResourceDestination(project, catalog, 'blueprint:local_graph')?.source, 'project');
+  assert.equal(contentResourceDestination(project, catalog, unadoptedKey)?.packageId, 'kit.media');
+  assert.deepEqual(project, before);
+});
+
 test('安装来源按资源种类匹配，页面事件属于原包，主题和外观不假装资源文件', () => {
   const project = fixture(), before = structuredClone(project), catalog = contentPackageCatalog(project);
   assert.deepEqual(keys(catalog.packages[0].items), ['asset:shared', 'blueprint:page_event', unadoptedKey]);
@@ -92,14 +114,20 @@ test('页面事件图未采用时可只读预览，采用后切换成同一来�
   assert.equal(moveContent(installedProject, [previewKey]), 0);
   assert.deepEqual(installedProject, before);
   const adoptedProject = adopt(installedProject, source.manifest.id, resource.id);
-  const items = projectContent(adoptedProject), item = items.find(entry => entry.key === key);
+  const items = projectContent(adoptedProject), catalog = contentPackageCatalog(adoptedProject, items);
+  const item = catalog.packages[0].items.find(entry => entry.key === key);
+  assert.equal(items.some(entry => entry.key === key), false);
   assert.ok(item);
   assert.match(item.detail, /^界面事件/);
-  const catalog = contentPackageCatalog(adoptedProject, items);
+  assert.equal(item.readOnly, undefined);
+  assert.equal(item.pageOwned, true);
   assert.deepEqual(keys(catalog.packages[0].items), [key]);
   assert.equal(catalog.projectItems.some(entry => entry.key === key), false);
   assert.equal(catalog.graphPreviews.size, 0);
   assert.deepEqual(keys(queryContentPackages(adoptedProject, items, { kinds: ['blueprint'], query: '', scope: 'folder', source: 'packages', packageId: source.manifest.id, packageFolderId: catalog.packages[0].locations.get(key), catalog }).visible), [key]);
+  const search = { kinds: ['blueprint'] as const, query: item.name, catalog };
+  assert.equal(queryContentPackages(adoptedProject, items, { ...search, kinds: [...search.kinds], scope: 'folder', source: 'packages' }).matching.some(entry => entry.key === key), true);
+  assert.equal(queryContentPackages(adoptedProject, items, { ...search, kinds: [...search.kinds], scope: 'all', source: 'project' }).visible.some(entry => entry.key === key), false);
 });
 
 test('项目资源默认隐藏包内容，扩展包根目录展示分类而非平铺，保留全局匹配数量', () => {
@@ -203,7 +231,7 @@ test('用途分类区分组件、文本行为、普通蓝图和演出，保留�
   const script = createBlueprintGraph('function', '文本行为'); script.id = 'behavior';
   script.script = { language: 'vns-ts', version: 1, source: '' };
   const component = createBlueprintGraph('function', '角标组件'); component.id = 'component';
-  component.componentDefinition = { version: 1, targets: {} };
+  component.componentDefinition = { version: 2, targets: {} };
   project.blueprints.push(script, component);
   record.resources.push({ kind: 'blueprint', id: script.id, projectId: script.id, name: script.name, baseline: structuredClone(script), baselineVersion: '1.0.0' });
   record.resources.push({ kind: 'blueprint', id: component.id, projectId: component.id, name: component.name, baseline: structuredClone(component), baselineVersion: '1.0.0' });
@@ -220,19 +248,19 @@ test('用途分类区分组件、文本行为、普通蓝图和演出，保留�
 test('旧包内共用组件仍只有一个资源身份，按挂载页面分类', () => {
   const sourceText = 'function update(target: component): void { setText(target, "更新"); }';
   const graph = { ...createBlueprintGraph('function', '更新界面文字'), id: 'update_text', nodes: [],
-    script: { language: 'vns-ts' as const, version: 1 as const, source: sourceText },
-    ...behaviorScriptPins(compileBehaviorScript(sourceText)), componentDefinition: { version: 1 as const, targets: { target: 'text' as const } } };
+    script: { language: 'vns-ts' as const, version: 2 as const, source: sourceText },
+    ...behaviorScriptPins(compileBehaviorScript(sourceText, { version: 2 })), componentDefinition: { version: 2 as const, targets: { target: 'text' as const } } };
   const author = pageProject([
-    control('say_owner', 'say', 'panel', { objectRoot: true, scriptBehaviors: [{ id: 'say_behavior', graphId: graph.id, definition: true,
+    control('say_owner', 'say', 'panel', { objectRoot: true, scriptBehaviors: [{ version: 2 as const, id: 'say_behavior', graphId: graph.id, definition: true,
       event: 'click', sourceId: 'say_button', inputs: { target: { source: 'component', componentId: 'say_text' } } }] }),
     control('say_button', 'say', 'button', { parentId: 'say_owner' }),
     control('say_text', 'say', 'text', { parentId: 'say_owner', binding: 'dialogue' }),
-    control('main_owner', 'main', 'panel', { objectRoot: true, scriptBehaviors: [{ id: 'main_behavior', graphId: graph.id, definition: true,
+    control('main_owner', 'main', 'panel', { objectRoot: true, scriptBehaviors: [{ version: 2 as const, id: 'main_behavior', graphId: graph.id, definition: true,
       event: 'click', sourceId: 'main_button', inputs: { target: { source: 'component', componentId: 'main_text' } } }] }),
     control('main_button', 'main', 'button', { parentId: 'main_owner' }),
     control('main_text', 'main', 'text', { parentId: 'main_owner' }),
   ]);
-  author.schemaVersion = uiBehaviorProjectFormat;
+  author.schemaVersion = 23;
   author.blueprints = [graph];
   const source = packageSource('kit.named', '1.0.0', author, [sayPage('dialogue', '对话页'), { kind: 'page', id: 'title', name: '启动页', slot: 'main' }]);
   const project = expectCandidate(install(createProject('作品'), source)), record = project.extensions!.installed[0];

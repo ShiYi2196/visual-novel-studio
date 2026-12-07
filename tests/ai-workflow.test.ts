@@ -6,6 +6,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { aiContext, aiLines, defaultAiConfig, type AiRequest } from '../src/core/ai';
+import { aiEditorCommandSchema } from '../src/core/ai-editor-commands';
 import { applyAiWorkflow, changedDialogueCount } from '../src/core/ai-workflow';
 import { createProject, type Project } from '../src/core/model';
 import { projectToText } from '../src/core/text-script';
@@ -435,7 +436,8 @@ test('AI editor commands are explicit final-response actions and never execute w
  assert.deepEqual((await readOnly.request({...request(project,'查看蓝图与本机UI预览'),readOnly:true})).editorCommands,['validate','openBlueprint','openAssets','openCharacters','openSettings','openUiPreview','closeUiPreview']);
  const forbidden=await mockProvider(await temporary(t),()=>({message:'保存',operations:[],editorCommands:['save']}));
  await assert.rejects(forbidden.request({...request(project,'保存'),readOnly:true}),/只读/);
- for(const command of ['undo','redo','discardUiDraft','arrangeBlueprint','importAssetFolder','importSpine','importText','exportScript','exportDialogue','exportRevision']) { const service=await mockProvider(await temporary(t),()=>({message:'历史',operations:[],editorCommands:[command]}));await assert.rejects(service.request({...request(project,'撤销或重做'),readOnly:true}),/只读/); }
+ assert.equal(aiEditorCommandSchema.safeParse('discardUiDraft').success,false);
+ for(const command of ['undo','redo','arrangeBlueprint','importAssetFolder','importSpine','importText','exportScript','exportDialogue','exportRevision']) { const service=await mockProvider(await temporary(t),()=>({message:'历史',operations:[],editorCommands:[command]}));await assert.rejects(service.request({...request(project,'撤销或重做'),readOnly:true}),/只读/); }
 });
 
 test('mixed long dialogue and preview requests preserve final editor commands instead of line batching',async t=>{

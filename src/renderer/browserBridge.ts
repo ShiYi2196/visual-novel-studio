@@ -3,11 +3,9 @@ import type { ProjectSession, StudioBridge } from "../core/bridge";
 import { version as studioVersion } from "../../package.json";
 import { exportSettings } from '../core/export-settings';
 import { exportText } from '../core/text-exchange';
-import { normalizeChapterCompositions } from '../core/chapter-composition';
-import { migrateLegacyEndings } from '../core/ending-migration';
-import { normalizeGeneratedChapterBlueprints } from '../core/chapter-performances';
-import { projectRecoveryOptionsSchema } from '../core/project-draft-schema';
-import { checkProjectFormatError } from '../core/project-format';
+import { parseRecoveryProjectData, projectRecoveryOptionsSchema } from '../core/project-draft-schema';
+import { sameProjectValue } from '../core/project-history';
+import { checkProjectFormatError, UnsupportedProjectFormatError } from '../core/project-format';
 import {
   createAuthoringProject as createProject,
   makeId,
@@ -16,6 +14,9 @@ import {
 } from "../core/model";
 
 const key = "visual-novel-studio-browser-project";
+const recoveryKey = `${key}:recovery`;
+let recoveryLease: { raw: string | null; projectId: string; protected: boolean } | undefined;
+let primaryLease: string | null | undefined;
 const assetDataKey = "visual-novel-studio-browser-assets";
 let assetData: Record<string, string> = {};
 try { assetData = JSON.parse(localStorage.getItem(assetDataKey) ?? "{}"); } catch { /* Unreadable browser media can be imported again. */ }
@@ -30,39 +31,57 @@ async function chooseFiles(accept: string, multiple = false): Promise<File[]> {
     input.click();
   });
 }
-function session(input: unknown): ProjectSession {
-  const project = projectSchema.parse(input);
-  const endingsConverted = migrateLegacyEndings(project, input);
-  const chaptersConverted = normalizeGeneratedChapterBlueprints(project);
-  return { project, path: null, recovered: normalizeChapterCompositions(project) || endingsConverted || chaptersConverted };
+function session(input: unknown, recovery = false): ProjectSession {
+  const parsed = recovery ? parseRecoveryProjectData(input) : projectSchema.safeParse(input);
+  if (!parsed.success) { checkProjectFormatError(parsed.error); throw parsed.error; }
+  const project = parsed.data;
+  return { project, path: null, recovered: false };
 }
+
+function browserRecovery(raw: string): ProjectSession {
+  const saved = JSON.parse(raw);
+  if (!saved?.project) return session(saved);
+  if ('uiDraft' in saved) throw new UnsupportedProjectFormatError('独立界面草稿格式已停用，请手动处理原恢复数据。');
+  return { ...session(saved.project, true), recovered: true, recoveredProjectDirty: saved.projectDirty !== false };
+}
+
+function browserRecoveryOwner(projectId: string) {
+  const raw = localStorage.getItem(recoveryKey);
+  if (raw !== null && (!recoveryLease || recoveryLease.raw !== raw || recoveryLease.projectId !== projectId || recoveryLease.protected))
+    throw new Error('浏览器恢复副本已变化或未核对，原副本保持不变。');
+  return raw;
+}
+
 export const browserBridge: StudioBridge = {
   async create(name, template = 'blank') {
     if (template !== 'blank') throw new Error('此模板需在桌面版中创建。');
     const project = createProject(name);
-    localStorage.setItem(key, JSON.stringify(project));
+    const existing = localStorage.getItem(key);
+    if (existing && (existing !== primaryLease || browserRecovery(existing).compatibilityNotice)) throw new Error('旧浏览器工程尚待核对，请先导出并备份原数据。');
+    if (localStorage.getItem(recoveryKey)) throw new Error('浏览器仍有未处理的恢复副本，请先恢复并保存。');
+    const raw = JSON.stringify(project);
+    localStorage.setItem(key, raw); primaryLease = raw;
+    recoveryLease = { raw: null, projectId: project.id, protected: false };
     assetData = {};
     localStorage.removeItem(assetDataKey);
     return session(project);
   },
   async getInitial() {
-    const raw = localStorage.getItem(key);
-    if (raw) {
-      try {
-        const saved = JSON.parse(raw);
-        if (saved.project) {
-          const options = projectRecoveryOptionsSchema.parse(saved);
-          const result = session(saved.project);
-          if (options.uiDraft && options.uiDraft.id !== result.project.id) throw new Error('恢复草稿不属于此工程。');
-          return { ...result, recovered: true, uiDraft: options.uiDraft, recoveredProjectDirty: options.projectDirty ?? true };
-        }
-        return session(saved);
-      } catch (error) {
-        checkProjectFormatError(error);
-        /* An invalid browser draft must not stop the editor from opening. */
-      }
-    }
-    return session(createProject());
+    const primary = localStorage.getItem(key), raw = localStorage.getItem(recoveryKey);
+    primaryLease = primary;
+    let base: ProjectSession | undefined, notice: string | undefined;
+    if (primary) try { base = browserRecovery(primary); } catch (error) { checkProjectFormatError(error); notice = '浏览器原工程无法读取，原数据保持不变。'; }
+    if (raw) try {
+      const recovered = browserRecovery(raw);
+      if (base && base.project.id !== recovered.project.id) throw new Error('恢复内容属于另一部作品。');
+      recoveryLease = { raw, projectId: recovered.project.id, protected: !!recovered.compatibilityNotice };
+      if (base && !recovered.recoveryUndo && !sameProjectValue(base.project, recovered.project)) recovered.recoveryUndo = { project: base.project, dirty: !!base.recoveredProjectDirty };
+      const detail = [notice, base?.compatibilityNotice, recovered.compatibilityNotice].filter(Boolean).join('\n');
+      return { ...recovered, ...(detail ? { compatibilityNotice: detail } : {}) };
+    } catch (error) { checkProjectFormatError(error); notice = '浏览器恢复副本无法安全接续，原数据保持不变。'; }
+    const opened = base ?? session(createProject());
+    recoveryLease = { raw, projectId: opened.project.id, protected: !!raw };
+    return notice ? { ...opened, compatibilityNotice: [opened.compatibilityNotice, notice].filter(Boolean).join('\n') } : opened;
   },
   async open() {
     const [file] = await chooseFiles(".json,.vns");
@@ -73,7 +92,16 @@ export const browserBridge: StudioBridge = {
   async save(project) {
     const saved = session(project);
     project = saved.project;
-    localStorage.setItem(key, JSON.stringify(project));
+    const primary = localStorage.getItem(key);
+    let retainPrimary = !!primary && primary !== primaryLease;
+    if (!retainPrimary && primary) try { retainPrimary = !!browserRecovery(primary).compatibilityNotice; } catch { retainPrimary = true; }
+    if (!retainPrimary) { primaryLease = JSON.stringify(project); localStorage.setItem(key, primaryLease); }
+    if (recoveryLease?.projectId === project.id && !recoveryLease.protected && localStorage.getItem(recoveryKey) === recoveryLease.raw) {
+      if (retainPrimary) {
+        const raw = JSON.stringify({ project, projectDirty: false });
+        localStorage.setItem(recoveryKey, raw); recoveryLease.raw = raw;
+      } else { localStorage.removeItem(recoveryKey); recoveryLease.raw = null; }
+    }
     const url = URL.createObjectURL(
       new Blob([JSON.stringify(project, null, 2)], {
         type: "application/json",
@@ -84,13 +112,27 @@ export const browserBridge: StudioBridge = {
     anchor.download = `${project.name}.vns.json`;
     anchor.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    return saved;
+    return retainPrimary ? { ...saved, compatibilityNotice: '已导出工程；原浏览器副本含未能合入的数据，已保留。' } : saved;
   },
   async autosave(project, options = {}) {
-    const base = projectSchema.parse(project), recovery = projectRecoveryOptionsSchema.parse(options);
-    if (recovery.uiDraft && recovery.uiDraft.id !== base.id) throw new Error('界面恢复草稿不属于此工程。');
-    localStorage.setItem(key, JSON.stringify(recovery.clear ? base : { project: base, ...recovery }));
-    return { savedAt: options.clear ? 0 : Date.now() };
+    const base = session(project, true).project, recovery = projectRecoveryOptionsSchema.parse(options);
+    if (recovery.clear && recovery.projectDirty === true) throw new Error('恢复内容仍有未保存的修改，不能同时清除。');
+    const working = base;
+    browserRecoveryOwner(working.id);
+    const primary = localStorage.getItem(key);
+    if (recovery.clear && primary && primary === primaryLease) {
+      const disk = JSON.parse(primary);
+      if (!disk.project && sameProjectValue(working, disk)) {
+        localStorage.removeItem(recoveryKey);
+        recoveryLease = { raw: null, projectId: working.id, protected: false };
+        return { savedAt: 0 };
+      }
+    }
+    const savedAt = recovery.clear ? 0 : Date.now();
+    const raw = JSON.stringify({ savedAt, project: working, projectDirty: !recovery.clear && (recovery.projectDirty ?? true) });
+    localStorage.setItem(recoveryKey, raw);
+    recoveryLease = { raw, projectId: working.id, protected: false };
+    return { savedAt };
   },
   async importAssets(project, options) {
     const files = await chooseFiles(

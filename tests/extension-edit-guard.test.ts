@@ -140,9 +140,9 @@ test('只保护正在采用的基础主题值，节点外观内容也在保护�
 
 test('随包带来的素材改名和位置变化受到保护，发行方工程保持原值', () => {
   const author = createProject('素材作者');
-  author.assets = [{ id: 'music', name: '标题音乐', kind: 'audio', path: 'assets/title.ogg' }];
-  author.ui.menuMusicId = 'music';
-  const source = packageSource('fixture.asset-guard', '1.0.0', author, [{ kind: 'theme', id: extensionThemeIds.menuMusic, name: '标题音乐', slot: 'menuMusic' }]);
+  author.assets = [{ id: 'music', name: '对白图标', kind: 'image', path: 'assets/prompt.png' }];
+  author.ui.continueIndicatorId = 'music';
+  const source = packageSource('fixture.asset-guard', '1.0.0', author, [{ kind: 'theme', id: extensionThemeIds.continueIndicator, name: '对白图标', slot: 'continueIndicator' }]);
   const sourceSnapshot = structuredClone(source.project);
   const before = expectCandidate(install(createProject(), source));
   const resource = held(before, 'asset'), renamed = structuredClone(before);

@@ -9,12 +9,13 @@ import { UiAssetSelect } from './AssetPicker';
 import { UiFlowRectFields } from './UiFlowRectFields';
 import { UiFlowEditContext } from './UiFlowEditing';
 import { UiPropertyGroup } from './UiPropertyGroup';
+import { SharedColorInput } from './SharedColorPicker';
 import type { AssetUrl } from './StageEditor';
 
 const rectLabels = (name: string) => [name, `自定义${name}位置`, ...['横向', '纵向', '宽度', '高度'].map(dimension => name + dimension)];
 const scrollBrightnessLabels = ['普通', '悬停', '按住', '禁用'].map(state => `滚动滑块${state}亮度 %`);
 const scrollLabels = [
-  ...rectLabels('主滚动条'), '在画布标出主滚动条', '滚动条轨道图片', '滑块缩放', '整张拉伸', '九宫格', '保持两端', '完整显示',
+  ...rectLabels('主滚动条'), '自动伸缩', '在画布标出主滚动条', '滚动条轨道图片', '滑块缩放', '整张拉伸', '九宫格', '保持两端', '完整显示',
   '滑块左边距', '滑块上边距', '滑块右边距', '滑块下边距', '滚动滑块状态明暗', '滚动条轨道厚度', '滚动滑块高度',
   ...['普通', '悬停', '按住', '禁用'].map(state => `滚动滑块${state}图片`), ...scrollBrightnessLabels,
 ];
@@ -53,7 +54,7 @@ export function UiFlowLayoutFields({ project, component, edit, assetUrl, section
       {editing?.groupId && <p className="muted ui-field-help">位置调整和恢复自动排列只作用于当前层，其他层的位置保留。</p>}
       <div className="button-row"><button type="button" className="small-button" disabled={!selectedPosition} onClick={() => { if (selectedId) editing?.move(component.id, selectedId); }}>当前节点恢复自动排列</button><button type="button" className="small-button" disabled={!placed} onClick={() => edit(c => { clearPlayerFlowPositions(c, editing?.groupId); })}>全部恢复自动排列{placed ? `（已摆放 ${placed} 个）` : ''}</button></div>
       <Field label="连线形状"><select aria-label="连线样式" value={list.flowLineStyle ?? 'elbow'} onChange={event => edit(c => { c.list = { ...c.list, flowLineStyle: event.target.value === 'elbow' ? undefined : event.target.value as 'straight' | 'curve' }; })}><option value="elbow">┐ 折线</option><option value="straight">╱ 直线</option><option value="curve">⌁ 曲线</option></select></Field>
-      <div className="field-row"><Field label="连线粗细 px"><NumberInput aria-label="连线粗细" min={.01} value={list.flowLineWidth ?? storyFlowDefaults.flowLineWidth} onChange={event => { const value = event.target.valueAsNumber; if (value > 0) edit(c => { c.list = { ...c.list, flowLineWidth: value }; }); }} /></Field><Field label="连线颜色"><input aria-label="连线颜色" type="color" value={(list.flowLineColor ?? storyFlowDefaults.flowLineColor).slice(0, 7)} onChange={event => edit(c => { c.list = { ...c.list, flowLineColor: event.target.value }; })} /></Field></div>
+      <div className="field-row"><Field label="连线粗细 px"><NumberInput aria-label="连线粗细" min={.01} value={list.flowLineWidth ?? storyFlowDefaults.flowLineWidth} onChange={event => { const value = event.target.valueAsNumber; if (value > 0) edit(c => { c.list = { ...c.list, flowLineWidth: value }; }); }} /></Field><Field label="连线颜色"><SharedColorInput label="连线颜色" hexLabel="连线颜色" allowAlpha={false} value={list.flowLineColor ?? storyFlowDefaults.flowLineColor} revision={`${project.id}/${component.id}`} onChange={value => edit(target => { target.list = { ...target.list, flowLineColor: value }; })} /></Field></div>
       {(list.flowLineAssetId || list.flowVerticalLineAssetId) && <p className="muted ui-field-help">当前使用连线图片；颜色用于没有图片的连线。</p>}
       <UiPropertyGroup id="flow-layout-line-images" title="连线图片" searchKeywords="水平连线图片 垂直连线图片">{(['flowLineAssetId', 'flowVerticalLineAssetId'] as const).map(key => <Field key={key} label={key === 'flowLineAssetId' ? '水平连线图片' : '垂直连线图片'}><UiAssetSelect project={project} assetUrl={assetUrl} kind="image" label={key === 'flowLineAssetId' ? '水平连线图片' : '垂直连线图片'} value={list[key]} onChange={value => edit(c => { c.list = { ...c.list, [key]: value }; })} /></Field>)}</UiPropertyGroup>
     </>}
@@ -65,7 +66,7 @@ export function UiFlowLayoutFields({ project, component, edit, assetUrl, section
         <Field label="显示竖向滚动条"><input type="checkbox" checked={list.flowShowVerticalScrollbar ?? true} onChange={event => edit(c => { c.list = { ...c.list, flowShowVerticalScrollbar: event.target.checked }; })} /></Field>
       </UiPropertyGroup>
       <UiPropertyGroup id="flow-layout-main-scrollbar" title="主滚动条" searchKeywords={scrollLabels} searchChildren="title">
-        <p className="muted ui-field-help">主滚动条沿横向摆放；控制当前排列方向的浏览进度。</p>
+        <p className="muted ui-field-help">沿横向摆放，随当前排列方向滚动。滑块长度随可见范围自动变化。</p>
         <button type="button" className="text-button" aria-pressed={editing?.region === 'scrollbar'} onClick={() => editing?.setRegion(editing.region === 'scrollbar' ? undefined : 'scrollbar')}>在画布标出主滚动条</button>
         <UiFlowRectFields name="主滚动条" value={list.flowScrollbar?.rect} automatic={relative(browse.scrollbar)} onChange={value => edit(c => setStoryFlowScrollbarRect(c, value))} />
         {!list.flowScrollbar?.rect && <p className="muted ui-field-help">随显示区域自动排列。关闭自定义位置会保留下方图片与尺寸。</p>}

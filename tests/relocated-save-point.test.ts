@@ -10,7 +10,7 @@ function session(project: Project, dirty: boolean, sha256?: string): ProjectSess
     diskRevision: sha256 ? { sha256, identity: 'destination', modified: 'after-move', bytes: 100, mtimeMs: 1 } : null };
 }
 
-test('重新定位到同作品不同正文后，取消界面草稿不能让原正文或旧撤销点变成已保存', () => {
+test('重新定位到同作品不同正文后，恢复内容不能让原正文或旧撤销点变成已保存', () => {
   const base = createProject('原正文'), edited = { ...base, name: '编辑中的作品' };
   const saved = { project: base, sha256: originalHash };
   for (const submitted of [base, edited]) {
@@ -22,12 +22,12 @@ test('重新定位到同作品不同正文后，取消界面草稿不能让原�
   assert.equal(relocatedSavePoint(saved, edited, session(edited, true)).project, null);
 });
 
-test('原文件内容未变时撤销回原保存点仍然干净；UI-only 或并发编辑只认提交时的主工程', () => {
+test('原文件内容未变时撤销回原保存点仍然干净；干净恢复或并发编辑只认提交时的主工程', () => {
   const base = createProject('原正文'), edited = { ...base, name: '新正文' };
   const saved = { project: base, sha256: originalHash };
   const retained = relocatedSavePoint(saved, edited, session(edited, true, originalHash));
   assert.equal(retained.project, base); assert.notEqual(retained.project, edited);
-  const onlyUi = { ...session(base, false, otherHash), uiDraft: { ...base, ui: { ...base.ui, fontSize: 42 } } };
-  const adopted = relocatedSavePoint(saved, base, onlyUi);
-  assert.equal(adopted.project, base); assert.notEqual(adopted.project, onlyUi.uiDraft); assert.notEqual(adopted.project, edited);
+  const recovered = session(base, false, otherHash);
+  const adopted = relocatedSavePoint(saved, base, recovered);
+  assert.equal(adopted.project, base); assert.notEqual(adopted.project, edited);
 });

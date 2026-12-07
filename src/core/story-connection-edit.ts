@@ -35,7 +35,7 @@ export function setStoryConnectionTarget(project: Project, sourceId: string, por
   if (targetId !== undefined && !project.nodes.some(node => node.id === targetId && node.kind !== 'start')) throw new Error('请选择仍存在的具体剧情节点，流程起点不能作为跳转目标。');
   if (output.target === targetId) return false;
   const connectable = source.kind === 'chapterTitle' && port === 'next' ? { ...source, next: source.next } : source;
-  project.nodes[position] = connectNode(connectable, port, targetId);
+  project.nodes[position] = connectNode(connectable, port, targetId, project.nodes.find(node => node.id === targetId)?.storyOwnerId);
   return true;
 }
 

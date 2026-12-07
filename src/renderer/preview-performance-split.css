@@ -1,0 +1,61 @@
+.story-preview-content .text-live-preview.preview-performance-split,
+.story-flow-editor-sidebar.preview-performance-split {
+  display: grid;
+  min-height: 0;
+  overflow: hidden;
+}
+.preview-playback-pane { display: contents; }
+.preview-performance-split > .preview-playback-pane,
+.story-flow-editor-preview .preview-playback-pane {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.preview-performance-split .preview-playback-pane > .preview-stage-frame {
+  display: grid;
+  place-items: center;
+  container-type: size;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  margin: 0;
+}
+.preview-performance-split .preview-playback-pane > .preview-stage-frame > .preview-stage-viewport {
+  width: min(100cqw, calc(100cqh * var(--preview-aspect)));
+  flex: none;
+}
+.preview-performance-divider {
+  position: relative;
+  min-width: 0;
+  cursor: row-resize;
+  background: var(--editor-panel);
+}
+.preview-performance-divider::before {
+  content: '';
+  position: absolute;
+  inset: 4px 0;
+  background: var(--editor-border);
+}
+.preview-performance-divider::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: calc(50% - 18px);
+  width: 36px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--editor-panel-muted);
+}
+.preview-performance-divider:is(:hover, :focus-visible, [data-split-active])::before,
+.preview-performance-divider:is(:hover, :focus-visible, [data-split-active])::after {
+  background: var(--editor-accent);
+}
+.story-flow-editor-sidebar.preview-performance-split > .story-flow-editor-preview { min-height: 0; overflow: hidden; }
+.story-flow-editor-preview > .story-preview-content > .text-live-preview { display: flex; overflow: hidden; }
+.story-flow-editor-preview .preview-detail-scroll { flex: 0 1 auto; max-height: 40%; }
+.story-flow-editor-sidebar.preview-performance-split > .story-flow-editor-inspector { border-top: 0; }
+.story-flow-editor-sidebar.preview-performance-split:has(> .story-flow-editor-inspector:empty) { display: flex; }
+.story-flow-editor-sidebar:has(> .story-flow-editor-inspector:empty) > .preview-performance-divider { display: none; }

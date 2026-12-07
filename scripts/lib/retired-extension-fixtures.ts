@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 
 export const retiredExtensionFixtures = [
+  'studio.attribute-check',
+  'studio.martial-growth',
+  'studio.martial-growth-1.1.2',
   'studio.neutral',
   'studio.neutral-1.0.3',
   'studio.wayfarer',

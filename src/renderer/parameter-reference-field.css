@@ -1,0 +1,6 @@
+.parameter-reference-field { min-width: 0; max-width: 100%; }
+.parameter-reference-field > .field { min-width: 0; }
+.parameter-reference-field select { min-width: 0; max-width: 100%; }
+.parameter-reference-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 2px 4px; min-width: 0; }
+.parameter-reference-tools > small { flex: 1 1 55px; min-width: 0; overflow-wrap: anywhere; color: var(--muted); }
+.parameter-reference-tools > .icon-button { flex: none; }

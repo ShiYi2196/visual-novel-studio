@@ -1,5 +1,7 @@
 import { uiSpineEvents, uiSpineSkinProblem, uiSpineSpeedProblem } from './ui-spine';
 import { validMusicTrack } from './music-tracks';
+import { isGlobalGameDataKey, type GlobalGameDataKey } from './game-data-keys';
+import { gameDataEntry } from './game-data';
 import { behaviorScriptProblem, behaviorScriptUsesPage, compileBehaviorScript } from './behavior-script';
 import { nativeBlueprintProblem } from './runtime-extensions';
 import { projectUiBehaviorProblems } from './ui-script-behaviors';
@@ -40,6 +42,7 @@ import { nodeMoveOffsets, nodeAfterOffsets } from './move-offsets';
 import { blueprintActorInputs } from './blueprint-actor-inputs';
 import { declaredUiComponents, effectiveCharacter, variableAssetKind, type BlueprintGraph, type BlueprintNode, type BlueprintPin, type Diagnostic, type ParameterAssetKind, type Project } from './model';
 import { blueprintNodeAssetFilter } from './blueprint-assets';
+import { storyEntryTransition } from './story-entry';
 import { parameterKindNames, parameterTypeName } from './parameter-sets';
 import { uiProperties, uiPropertyApplies, type UiProperty } from './ui';
 import { isUiControlValueProperty, uiControlDefinition, uiControlAssignedValue, uiControlValueProblem, uiControlRangeProblem, isUiControlRangeProperty } from './ui-control-properties';
@@ -59,7 +62,12 @@ import { componentDefinitionV2 } from './component-v2-contract';
 import { blueprintUsages } from './blueprint-usages';
 import { uiAnimationPresetClosePlan } from './ui-animation-preset-close';
 import { isInteractionBlueprintNode } from './blueprint-interaction';
+import { uiObjectBlueprintWireProblem } from './blueprint-ui-object-nodes';
+import { uiBlueprintObjectProblems } from './ui-blueprint-object-reference';
 import { interactionBlueprintProblems } from './blueprint-interaction-validation';
+import { uiStoryPlaybackProblems, uiStoryPlaybackTarget } from './ui-story-playback-target';
+import { newGameNodeOptions, newGameProblems } from './new-game';
+import { audioSourceNodeTypes } from './audio-source-schema';
 
 export function validateBlueprints(project: Project): Diagnostic[] {
   const diagnostics: Diagnostic[] = [];
@@ -74,7 +82,7 @@ export function validateBlueprints(project: Project): Diagnostic[] {
   const propertyControls = createBlueprintUiPropertyControlAnalysis(project);
   const valueValid = (type: BlueprintPin['dataType'], value: unknown): boolean => {
     if (value === undefined) return true;
-    if (value === '' && ['asset', 'character', 'scene', 'ui', 'component'].includes(type)) return true;
+    if (value === '' && ['asset', 'character', 'scene', 'story', 'ui', 'component'].includes(type)) return true;
     if (type === 'any') return true;
     if (type === 'number') return typeof value === 'number' && Number.isFinite(value);
     if (type === 'boolean') return typeof value === 'boolean';
@@ -82,6 +90,7 @@ export function validateBlueprints(project: Project): Diagnostic[] {
     if (type === 'string') return typeof value === 'string';
     if (type === 'asset') return project.assets.some(item => item.id === value);
     if (type === 'scene') return project.scenes.some(item => item.id === value);
+    if (type === 'story') return !!uiStoryPlaybackTarget(project, value);
     if (type === 'character') return project.characters.some(item => item.id === value);
     if (type === 'ui') return typeof value === 'string' && (Object.hasOwn(blueprintScreens, value) || !!uiPage(project, value));
     if (type === 'component') return components.some(item => item.id === value);
@@ -91,6 +100,7 @@ export function validateBlueprints(project: Project): Diagnostic[] {
     if (pin.dataType === 'exec') return 'exec';
     if (node.type === 'literal' && pin.dataType === 'any' && node.properties.value !== undefined) return isUiTransform(node.properties.value) ? 'uiTransform' : typeof node.properties.value as 'string' | 'number' | 'boolean';
     if (node.type === 'getVariable') return blueprintStateVariable(project, graph, node)?.type ?? pin.dataType;
+    if (node.type === 'getGameData' && isGlobalGameDataKey(node.properties.field)) return gameDataEntry(node.properties.field).type;
     if (node.type === 'getInput') return graph.exposedInputs.find(item => item.id === node.properties.inputId)?.dataType ?? pin.dataType;
     return pin.dataType;
   };
@@ -178,6 +188,7 @@ export function validateBlueprints(project: Project): Diagnostic[] {
         if (interfaceIds.has(pin.id)) add(`蓝图“${graph.name}”的输入或输出标识重复：${pin.name}。`, graph.nodes[0]?.id);
         interfaceIds.add(pin.id);
         if (pin.direction !== direction) add(`蓝图“${graph.name}”的${direction === 'input' ? '输入' : '输出'}方向无效。`, graph.nodes[0]?.id);
+        if (pin.dataType === 'uiObject') add(`蓝图“${graph.name}”的“${pin.name}”是页面实例引用，不能用作公开接口。`, graph.nodes[0]?.id);
         if (pin.dataType === 'exec') add(`蓝图“${graph.name}”的接口“${pin.name}”应选择一种数据类型，执行接口会自动添加。`, graph.nodes[0]?.id);
         else if (!valueValid(pin.dataType, pin.defaultValue)) add(`蓝图“${graph.name}”的“${pin.name}”默认值需要有效的${blueprintTypeNames[pin.dataType]}。`, graph.nodes[0]?.id);
       }
@@ -194,8 +205,21 @@ export function validateBlueprints(project: Project): Diagnostic[] {
       }
     }
     for (const node of graph.nodes) {
+      if ((node.type === 'playStory' || node.type === 'startGame') && node.properties.entryTransition !== undefined && !storyEntryTransition(node.properties)) problem(node, '剧情入口转场配置无效，请重新选择转场。');
+      for (const issue of uiBlueprintObjectProblems(project, graph, node)) problem(node, issue);
       if (isComponentBlueprintNode(node.type)) for (const issue of componentBlueprintNodeProblems(project, graph, node)) problem(node, issue);
       if (componentDefinition && node.type === 'callMacro') problem(node, '第二版组件不能调用用户节点；请改用已声明能力中的同步蓝图函数。');
+      if (node.type === 'startGame') {
+        for (const issue of newGameProblems(project, newGameNodeOptions(node), new Set(graph.links.filter(link => link.toNodeId === node.id && link.toPinId.startsWith('arg_')).map(link => link.toPinId.slice(4))))) problem(node, issue);
+        if (componentDefinition) problem(node, '组件事件不能重新开始游戏，请在标题按钮或界面事件图中调用。');
+        if (node.properties.targetKind !== undefined && !newGameNodeOptions(node).target) problem(node, '新游戏剧情入口未选择有效目标。');
+      }
+      if (node.type === 'playStory') {
+        const wired = graph.links.some(link => link.toNodeId === node.id && link.toPinId === 'nodeId');
+        for (const issue of uiStoryPlaybackProblems(project, { ...node.properties, nodeId: blueprintInputValue(node, 'nodeId') }, wired)) problem(node, issue.message);
+        if (componentDefinition) problem(node, '组件事件不能等待剧情或替换当前流程；请在界面事件图或按钮点击操作中使用。');
+        if (node.properties.mode === 'jump' && graph.links.some(link => link.fromNodeId === node.id && link.fromPinId === 'exec_out')) problem(node, '直接跳转不会返回；请断开「剧情返回后」出口，或改用播放后返回。');
+      }
       if (componentDefinition && node.type === 'callFunction') {
         const callee = graphs.find(item => item.id === node.properties.graphId);
         if (callee?.native) problem(node, '第二版组件不能调用高级代码扩展；请使用可验证的蓝图或受限脚本组件。');
@@ -208,7 +232,8 @@ export function validateBlueprints(project: Project): Diagnostic[] {
       if (graph.uiPageId) {
         if (node.properties.componentId && !linked(node, 'componentId')) {
           const scoped = graph.uiInstanceId ? { ...project, ui: { ...project.ui, activeInstanceId: graph.uiInstanceId === 'base' ? undefined : graph.uiInstanceId } } : project;
-          if (!uiPageComponents(scoped, graph.uiPageId).some(c => c.id === node.properties.componentId)) problem(node, '组件不属于此页面或界面方案，请传入明确的组件参数或重新选择。');
+          const gameAudio = audioSourceNodeTypes.some(type => type === node.type) && scoped.ui.customPages.find(page => page.id === scoped.gameRuntime?.pageId)?.components.some(component => component.id === node.properties.componentId && component.audioSource);
+          if (!gameAudio && !uiPageComponents(scoped, graph.uiPageId).some(c => c.id === node.properties.componentId)) problem(node, '组件不属于此页面或界面方案，请传入明确的组件参数或重新选择。');
         }
       }
       if (isBlueprintChoiceType(node.type)) {
@@ -349,7 +374,7 @@ export function validateBlueprints(project: Project): Diagnostic[] {
           else if (!blueprintTypesCompatible(signature.dataType, pin.dataType)) problem(node, `参数“${pin.name}”类型不匹配。`);
           if (!linked(node, stable) && !linked(node, legacy)) {
             const value = node.properties[stable] ?? node.properties[legacy] ?? pin.defaultValue;
-            if (pin.required && (value === undefined || (['asset', 'scene', 'character', 'ui', 'component'].includes(pin.dataType) && value === ''))) problem(node, `请填写必填参数“${pin.name}”或连接数据线。`);
+          if (pin.required && (value === undefined || (['asset', 'scene', 'character', 'story', 'ui', 'component'].includes(pin.dataType) && value === ''))) problem(node, `请填写必填参数“${pin.name}”或连接数据线。`);
             else if (!valueValid(pin.dataType, value)) problem(node, `参数“${pin.name}”需要有效的${blueprintTypeNames[pin.dataType]}。`);
           }
         });
@@ -387,6 +412,10 @@ export function validateBlueprints(project: Project): Diagnostic[] {
           const pageId = linked(node, 'pageId') ? blueprintStaticInput(staticValues, node, 'pageId') : blueprintFlowControlPageId(graph, node);
           if (pageId !== unknownBlueprintValue && (typeof pageId !== 'string' || !uiPage(project, pageId))) problem(node, '页面实例门控需要明确的有效页面，或连入运行时页面参数；不会自动使用编辑器当前页面。');
         }
+      }
+      if (node.type === 'getGameData') {
+        if (!isGlobalGameDataKey(node.properties.field)) problem(node, '请选择有效的游戏数据字段；列表条目只能在对应的行内读取。');
+        else if (node.pins.length !== 1 || node.pins[0].id !== 'value' || node.pins[0].direction !== 'output' || node.pins[0].dataType !== gameDataEntry(node.properties.field as GlobalGameDataKey).type) problem(node, '游戏数据输出类型与字段不符。');
       }
       if (node.type === 'getVariable' || node.type === 'setVariable') {
         const scope = blueprintStateScope(project, node), variable = blueprintStateVariable(project, graph, node);
@@ -494,17 +523,25 @@ export function validateBlueprints(project: Project): Diagnostic[] {
         number('loops', '循环次数', 0, undefined, true);
         number('speed', '播放速度', .01);
       }
+      if (audioSourceNodeTypes.some(type => type === node.type)) {
+        const audioComponents = [...components, ...(project.ui.customPages.find(page => page.id === project.gameRuntime?.pageId)?.components ?? [])];
+        if (!linked(node, 'componentId') && !audioComponents.some(component => component.id === blueprintInputValue(node, 'componentId') && component.audioSource)) problem(node, '请选择当前页面或游戏常驻对象上的音频播放组件。');
+        if (node.type === 'playAudio' && blueprintInputValue(node, 'assetId')) resource('assetId', '音频素材', 'asset', 'audio');
+        const flag = node.type === 'playAudio' ? 'restart' : node.type === 'pauseAudio' ? 'paused' : undefined;
+        if (flag && !linked(node, flag) && typeof blueprintInputValue(node, flag) !== 'boolean') problem(node, '音频播放开关参数无效。');
+      }
       if (['playUiAnimation','stopUiAnimationPlayback'].includes(node.type) && !project.ui.animations?.some(a=>a.id===node.properties.animationId)) problem(node, '请选择有效的界面动画。');
       if (['editUiControlOptions', 'getUiControlOption', 'focusUiComponent', 'setUiControlRange', 'resetUiControlRange', 'setUiProperty', 'getUiProperty', 'getUiDefault', 'resetUiProperty', 'animateUiProperty', 'stopUiAnimation', 'resetUiComponent', 'playUiVideo', 'pauseUiVideo', 'stopUiVideo', 'playSpine', 'pauseSpine', 'setSpineSpeed'].includes(node.type)) {
         resource('componentId', '界面组件', 'component');
-        const component = propertyControls.component(graph, node) ?? components.find(item => item.id === blueprintInputValue(node, 'componentId'));
-        const control = !linked(node, 'componentId') && component ? uiControlDefinition(project, component) : undefined;
+        const certain = propertyControls.component(graph, node), knownTarget = !!certain || !linked(node, 'componentId');
+        const component = certain ?? (knownTarget ? components.find(item => item.id === blueprintInputValue(node, 'componentId')) : undefined);
+        const control = component && uiControlDefinition(project, component);
         if (isUiControlOptionNode(node.type)) {
           const expected = uiControlOptionPins(node), typed = uiControlOptionUsesValue(node), valueType = String(node.properties.valueType ?? 'string');
           if (!uiControlOptionsKnown(node)) problem(node, '此选项节点版本尚不受支持；原参数和引脚已保留，请明确恢复。');
           else if (!expected) problem(node, '选项操作或值类型无效；请选择有效配置。');
           else if (expected.length !== node.pins.length || expected.some(pin => !node.pins.some(current => current.id === pin.id && current.direction === pin.direction && current.dataType === pin.dataType))) problem(node, '选项节点的引脚与操作/类型不一致，请重新同步。');
-          if (!linked(node, 'componentId')) {
+          if (knownTarget) {
             if (!control?.choice) problem(node, '选项操作只适用于选择控件，不能把自由输入框或滑条变成列表。');
             else if (typed) { const issue = uiControlOptionTypeProblem(control, valueType); if (issue) problem(node, issue); }
           }
@@ -517,8 +554,8 @@ export function validateBlueprints(project: Project): Diagnostic[] {
             else if (control) { const issue = uiControlOptionValueProblem(control, value); if (issue) problem(node, issue); }
           }
         }
-        if (node.type === 'focusUiComponent' && !linked(node, 'componentId') && !control?.textInput) problem(node, '焦点操作只适用于自由文字输入控件。');
-        if (['setUiControlRange', 'resetUiControlRange'].includes(node.type) && !linked(node, 'componentId') && (!control || control.type !== 'number')) problem(node, '请选择已绑定的数值控件。');
+        if (node.type === 'focusUiComponent' && knownTarget && !control?.textInput) problem(node, '焦点操作只适用于自由文字输入控件。');
+        if (['setUiControlRange', 'resetUiControlRange'].includes(node.type) && knownTarget && (!control || control.type !== 'number')) problem(node, '请选择已绑定的数值控件。');
         if (node.type === 'setUiControlRange') {
           number('minimum', '范围下限'); number('maximum', '范围上限'); number('step', '调整步长');
           if (!linked(node, 'step') && Number(blueprintInputValue(node, 'step')) <= 0) problem(node, '控件步长必须大于 0。');
@@ -527,20 +564,20 @@ export function validateBlueprints(project: Project): Diagnostic[] {
             if (issue) problem(node, issue);
           }
         }
-        if (['playUiVideo', 'pauseUiVideo', 'stopUiVideo'].includes(node.type) && !linked(node, 'componentId') && component && component.kind !== 'video') problem(node, '请选择视频组件。');
-        if (['playSpine', 'pauseSpine', 'setSpineSpeed'].includes(node.type) && !linked(node, 'componentId') && component && component.kind !== 'spine') problem(node, '请选择骨骼动画组件。');
+        if (['playUiVideo', 'pauseUiVideo', 'stopUiVideo'].includes(node.type) && component && component.kind !== 'video') problem(node, '请选择视频组件。');
+        if (['playSpine', 'pauseSpine', 'setSpineSpeed'].includes(node.type) && component && component.kind !== 'spine') problem(node, '请选择骨骼动画组件。');
         if (node.type === 'getUiProperty' || node.type === 'getUiDefault' || node.type === 'resetUiProperty' || node.type === 'animateUiProperty') {
           const property = uiProperties[node.properties.property as UiProperty];
           if (!property) problem(node, '请选择有效的组件属性。');
           else if (['setUiProperty', 'resetUiProperty', 'animateUiProperty'].includes(node.type) && !property.writable) problem(node, '此属性是只读的运行观察值，只能读取，不能赋值、动画或重置。');
-          else if (!linked(node, 'componentId') && component && uiLayoutProblem(component) && (Object.hasOwn(uiLayoutPropertyFields, String(node.properties.property)) || isUiLayoutObservation(String(node.properties.property)))) problem(node, uiLayoutProblem(component)!);
-          else if (!linked(node, 'componentId') && component && !uiPropertyApplies(component, node.properties.property as UiProperty, project)) problem(node, '所选属性不适用于此组件；文字用于固定文字与按钮，启用和选中用于按钮。');
+          else if (component && uiLayoutProblem(component) && (Object.hasOwn(uiLayoutPropertyFields, String(node.properties.property)) || isUiLayoutObservation(String(node.properties.property)))) problem(node, uiLayoutProblem(component)!);
+          else if (component && !uiPropertyApplies(component, node.properties.property as UiProperty, project)) problem(node, '所选属性不适用于此组件；文字用于固定文字与按钮，启用和选中用于按钮。');
           else if (['setUiProperty','animateUiProperty'].includes(node.type) && !linked(node, 'value')) {
             const value = blueprintInputValue(node, 'value');
             if (!valueValid(property.type, value)) problem(node, `“${property.name}”需要${blueprintTypeNames[property.type]}。`);
             const valueProblem = uiPropertyValueProblem(project, String(node.properties.property), value);
             if (valueProblem) problem(node, valueProblem);
-            else if (value !== undefined && typeof value !== 'object' && !linked(node, 'componentId') && component && isUiControlValueProperty(String(node.properties.property))) {
+            else if (value !== undefined && typeof value !== 'object' && component && isUiControlValueProperty(String(node.properties.property))) {
               const control = uiControlDefinition(project, component);
               if (node.properties.property === 'optionIndex') {
                 if (!Number.isSafeInteger(value) || Number(value) < 0) problem(node, '选项索引必须是非负安全整数；是否存在由运行时有效列表判断。');
@@ -651,7 +688,9 @@ export function validateBlueprints(project: Project): Diagnostic[] {
       const from = source?.pins.find(pin => pin.id === link.fromPinId);
       const to = target?.pins.find(pin => pin.id === link.toPinId);
       if (!source || !target || !from || !to) { add(`蓝图“${graph.name}”存在指向已删除节点或连接点的连线。`, source?.id ?? target?.id); continue; }
+      const objectProblem = uiObjectBlueprintWireProblem(source, from, target, to);
       if (from.direction !== 'output' || to.direction !== 'input') problem(target, '连线方向无效，请从右侧输出连接到左侧输入。');
+      else if (objectProblem) problem(target, objectProblem);
       else if (!blueprintTypesCompatible(actualType(graph, source, from), to.dataType)) problem(target, `类型不匹配：${blueprintTypeNames[actualType(graph, source, from)]}不能传给${blueprintTypeNames[to.dataType]}。`);
       else if (to.dataType === 'asset') {
         const expected = blueprintNodeAssetFilter(target, to.id, project)?.kind;

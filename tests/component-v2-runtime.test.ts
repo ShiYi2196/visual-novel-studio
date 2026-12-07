@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import test from 'node:test';
+import { persistentUiFixture } from '../scripts/lib/persistent-ui-fixture';
 import { behaviorScriptPins, compileBehaviorScript } from '../src/core/behavior-script';
 import { createBlueprintGraph } from '../src/core/blueprint';
 import { createProject, type BlueprintGraph, type Project } from '../src/core/model';
@@ -20,7 +21,10 @@ import { createUiControlRuntime } from '../src/runtime/ui-control-runtime';
 import { uiPropertyBatchRuntime } from '../src/runtime/ui-property-batch-runtime';
 import { createUiRuntime } from '../src/runtime/ui-runtime';
 import { createScreens } from '../src/runtime/screens';
+import { systemPresenterScreens } from '../src/runtime/ui-system-presenter-runtime';
 import { uiScriptBehaviorProblems } from '../src/core/ui-script-behaviors';
+import { createGameRuntimeComponents } from '../src/runtime/game-runtime-components';
+import { pythonLiteral } from '../src/runtime/literals';
 
 const python = (source: string) => source.split('\nscreen ')[0].replace(/^default .+\n/gm, '').replace(/^init python:\n/gm, '').replace(/^    /gm, '');
 const script = (id: string, source: string, version: 1 | 2 = 2): BlueprintGraph => ({ ...createBlueprintGraph('function', id), id, nodes: [], script: { version, language: 'vns-ts', source }, ...behaviorScriptPins(compileBehaviorScript(source, { version })) });
@@ -140,7 +144,6 @@ vn_ui_component_pages = {"left": "ui:say", "right": "ui:say", "other": "inventor
 vn_ui_native_page_screens = {"ui:say": ["say"]}
 vn_ui_native_page_components = {"ui:say": ["left", "right"]}
 vn_custom_pages = {}
-vn_ui_page_migration_pending, vn_ui_page_schema = None, 1
 vn_bp_task = None
 vn_current_node, vn_current_line = "chapter", "first"
 for identity in ("show_count", "hide_count"):
@@ -173,8 +176,9 @@ screens, released, closed, hidden, rejected = {}, [], [], [], []
 context.info = context
 context.scene_lists = SimpleNamespace(get_displayable_by_name=lambda layer, names: screens.get(names[0]))
 renpy.context = lambda: context
-renpy.get_screen = lambda name, layer=None: screens.get(name[0] if isinstance(name, tuple) else name)
-renpy.display.screen = SimpleNamespace(current_screen=lambda: next(iter(screens.values()), None))
+renpy.get_screen = lambda name, layer=None, tag_only=False: screens.get(name[0] if isinstance(name, tuple) else name)
+renpy.current_screen = lambda: next(iter(screens.values()), None)
+renpy.display.screen = SimpleNamespace(current_screen=renpy.current_screen)
 renpy.run = lambda action: action() if callable(action) else action
 renpy.end_interaction = lambda value: None
 renpy.hide_screen = lambda name, layer=None: screens.pop(name, None)
@@ -196,9 +200,7 @@ vn_custom_pages = {"inventory": {"componentIds": ["left", "right", "other"]}}
 vn_ui_confirmation_default = "ui:messageBox"
 vn_ui_confirmation_current = lambda page=None: None
 vn_ui_component_task_alive = lambda owner: True
-vn_ui_page_audio_end = lambda *args: None
-vn_ui_page_audio_show = lambda *args: None
-vn_ui_page_audio_clear = lambda: None
+vn_audio_source_prune = lambda: None
 vn_ui_cancel_pointer = lambda *args: None
 vn_ui_control_reset_options = lambda *args: None
 vn_ui_image_release = released.append
@@ -213,6 +215,7 @@ ${python(blueprintTaskRuntime)}
 ${python(createBlueprintStateRuntime(project))}
 ${python(createUiPageInterfaceRuntime(project))}
 ${python(uiPageRuntime)}
+${python(systemPresenterScreens(project).runtime)}
 ${python(uiNativePageRuntime)}
 vn_bp_prune_task_resources = lambda: None
 vn_component_instances, vn_bp_task = {}, None
@@ -242,7 +245,7 @@ def open_page(token=1, native=False, confirmation=False):
     global vn_bp_task, task, record
     if native:
         name = "confirm" if confirmation else "inventory_menu"
-        screen = SimpleNamespace(screen_name=(name,), layer="screens", modal=True, scope={"_vn_native_page_tokens": {"inventory": token}})
+        screen = SimpleNamespace(tag=name, screen_name=(name,), layer="screens", modal=True, scope={"_vn_native_page_tokens": {"inventory": token}})
         if confirmation: screen.scope["_vn_confirmation_page"] = "inventory"
         screens[name] = screen
         session = dict(page="inventory", token=token, owner=context, screen=(name,), layer="screens", didShow=True, confirmation=confirmation)
@@ -250,6 +253,8 @@ def open_page(token=1, native=False, confirmation=False):
         if not confirmation:
             vn_custom_pages.pop("inventory", None)
             vn_ui_native_page_screens["inventory"] = [name]
+            vn_system_host_roles[name] = "inventory"
+            vn_system_page_targets["inventory"] = "inventory"
         task = dict(page="inventory", pageToken=token, native=session, minigame=None)
     else:
         vn_ui_page_sessions["inventory"] = dict(token=token)
@@ -484,6 +489,53 @@ for count in (128, 129, 128):
     assert events == (["left", "right"] if count == 129 else ["left", "right", "other"]), events
     assert not vn_component_timer_queue and not vn_component_messages and vn_component_message_budget == 0
     assert all(not record["timers"]["tick"]["running"] for record in vn_component_instances.values())
+`);
+});
+
+test('通用页面清理保留常驻接口和组件实例，返回标题恢复状态并在真正退出时关闭', () => {
+  const { project, page, interaction, inactive } = persistentUiFixture();
+  const generated = createGameRuntimeComponents(project);
+  const start = generated.indexOf('    vn_game_ui_page = ');
+  assert.ok(start >= 0);
+  runPython(project, `${pageRuntime(project)}
+vn_game_host_visual_roots = {}
+vn_game_host_running = True
+vn_game_ui_started = False
+renpy.session = {}
+${python(generated.slice(start))}
+events = []
+def handle_component(graph, arguments, instance):
+    events.append((instance, vn_bp_task["componentEventId"]))
+vn_component_script_execute = handle_component
+vn_ui_component_active = lambda identity: identity != ${pythonLiteral(inactive.id)}
+vn_game_ui_start()
+key = ("page", ${pythonLiteral(page.id)}, 0)
+instance = (${pythonLiteral(interaction.id)}, "counter_mount")
+mount_key = key + instance
+assert vn_game_ui_key == key and events == [(instance, "start")], events
+assert vn_game_ui_alive(vn_game_ui_task()) and not vn_game_ui_alive(dict(page="ordinary_overlay", pageToken=0))
+assert not vn_game_ui_alive(dict(vn_game_ui_task(), native={"token": 0}))
+record = vn_ui_interface_records[key]
+mounted = vn_component_instances[mount_key]
+vn_ui_overrides[instance[0]] = {"visible": False}
+vn_component_put(mount_key, dict(mounted, state=dict(mounted["state"], clicks=4)))
+vn_ui_interface_prepare("ordinary_overlay", task=dict(page="ordinary_overlay", pageToken=1))
+for stage in ("before_main_menu", "start", "story_jump"):
+    vn_ui_clear_pages()
+    assert vn_ui_interface_records == {key: record}, (stage, vn_ui_interface_records)
+    assert vn_component_instances[mount_key]["state"]["clicks"] == 4 and events == [(instance, "start")], (stage, events)
+    assert vn_ui_overrides[instance[0]] == {"visible": False}
+vn_game_ui_restarting()
+vn_game_ui_started, vn_ui_interface_records, vn_component_instances, vn_ui_overrides = False, {}, {}, {}
+vn_game_ui_resume()
+vn_game_ui_start()
+vn_ui_clear_pages()
+assert vn_ui_interface_records[key] is record and vn_component_instances[mount_key]["state"]["clicks"] == 4
+assert vn_ui_overrides[instance[0]] == {"visible": False} and events == [(instance, "start")]
+vn_game_ui_quit()
+vn_game_ui_quit()
+assert not vn_game_ui_started and not vn_ui_interface_records and not vn_component_instances
+assert events == [(instance, "start"), (instance, "hide")], events
 `);
 });
 
@@ -1102,27 +1154,17 @@ assert not vn_component_instances and not vn_ui_interface_records and not vn_com
 `);
 });
 
-test('retained dialogue redraw does not start v2 instances while legacy show and the next real line still execute', () => {
+test('retained dialogue redraw does not restart instances while the next real line initializes new ones', () => {
   const project = dialogueFixture();
-  const legacy = script('legacy', 'function entry(): number { return 1; }', 1);
-  project.blueprints.push(legacy);
-  project.ui.customPages[0].components[0].scriptBehaviors!.push({ id: 'legacy_mount', graphId: legacy.id, event: 'show', inputs: {} });
   runPython(project, `${dialogueRuntime(project)}
-legacy_calls = []
-legacy_execute = vn_script_execute
-def execute_legacy(graph_id, arguments, instance=None):
-    result = legacy_execute(graph_id, arguments, instance)
-    legacy_calls.append(result)
-    return result
-vn_script_execute = execute_legacy
 vn_component_dialogue_prepare()
 session = open_dialogue()
-assert len(dialogue_keys()) == 2 and legacy_calls == [1]
+assert len(dialogue_keys()) == 2
 finish_dialogue(session)
 assert not dialogue_keys() and renpy.store.vn_var_hide_count == 2
 vn_showing_retained = True
 retained = open_dialogue()
-assert retained["retained"] and not dialogue_keys() and legacy_calls == [1, 1]
+assert retained["retained"] and not dialogue_keys()
 assert renpy.store.vn_var_show_count == 2 and renpy.store.vn_var_hide_count == 2
 vn_showing_retained = False
 retained_task = vn_bp_task_create("ui:say")
@@ -1135,7 +1177,7 @@ vn_current_line = "second"
 vn_component_dialogue_prepare()
 next_session = open_dialogue()
 assert not next_session["retained"] and next_session["token"] != retained["token"]
-assert dialogue_values() == [4, 7] and legacy_calls == [1, 1, 1]
+assert dialogue_values() == [4, 7]
 assert renpy.store.vn_var_show_count == 4 and renpy.store.vn_var_hide_count == 2
 `);
 });

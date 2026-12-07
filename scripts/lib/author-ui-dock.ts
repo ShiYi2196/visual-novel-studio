@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { editorLayoutKeys } from '../../src/core/editor-layout';
-import { createUiDesignObject } from './ui-design-controls';
+import { createUiDesignObject, expectWorkbenchSaved, saveWorkbenchProject, workbenchSaveState } from './ui-design-controls';
 
 async function dragSplit(page: Page, divider: Locator, delta: number, finish: 'escape' | 'release' | 'commit', storageKey: string) {
   const stored = () => page.evaluate(key => localStorage.getItem(key), storageKey);
@@ -51,13 +51,16 @@ export async function verifyDockUi(page: Page, shot: (name: string) => Promise<v
   const picker = page.getByLabel('设计页面', { exact: true });
   if (await picker.inputValue() !== 'main') await picker.selectOption('main');
   const dock = page.getByLabel('界面面板布局', { exact: true });
-  const save = page.getByRole('button', { name: '保存界面', exact: true });
+  const save = async () => {
+    await expect(workbenchSaveState(page)).toHaveAttribute('data-unsaved', 'true');
+    await saveWorkbenchProject(page);
+  };
   const right = dock.getByRole('separator', { name: '调整右侧面板宽度' });
   await right.press('Home'); await expect(right).toHaveAttribute('aria-valuenow', '24');
   for (const finish of ['escape', 'release', 'commit'] as const) await dragSplit(page, right, -48, finish, editorLayoutKeys.ui);
   await right.press('Home'); await right.press('ArrowLeft'); await expect(right).toHaveAttribute('aria-valuenow', '26');
   await right.press('ArrowDown'); await expect(right).toHaveAttribute('aria-valuenow', '26');
-  await expect(save).toBeDisabled();
+  await expectWorkbenchSaved(page);
 
   await workspace('script').click();
   const mode = page.getByRole('group', { name: '剧本编辑模式' });
@@ -77,7 +80,7 @@ export async function verifyDockUi(page: Page, shot: (name: string) => Promise<v
   const owner = await createUiDesignObject(page, 'button');
   const inspector = dock.locator('.ui-inspector'), stack = inspector.locator(`[data-ui-object-components="${owner}"]`);
   const row = dock.locator(`[data-hierarchy-id="${owner}"]`);
-  await expect(save).toBeEnabled(); await save.click(); await expect(save).toBeDisabled();
+  await save();
   await expect(stack.locator('[data-ui-object-component]')).toHaveCount(3);
   const member = stack.locator('[data-ui-object-component]').filter({ has: page.locator('summary[aria-label="文字组件操作"]') });
   const shellId = await member.getAttribute('data-ui-object-component'); assert.ok(shellId);
@@ -88,7 +91,7 @@ export async function verifyDockUi(page: Page, shot: (name: string) => Promise<v
   await expect(details).toHaveJSProperty('open', true);
   const caption = '从灯塔出发'; await snippet.fill(caption); await snippet.press('Tab');
   await expect(page.locator('.ui-canvas')).toContainText(caption);
-  await save.click(); await expect(save).toBeDisabled();
+  await save();
   await expect(row).toHaveAttribute('aria-selected', 'true');
 
   await details.locator(':scope > summary').click(); await expect(details).toHaveJSProperty('open', false);
@@ -97,10 +100,10 @@ export async function verifyDockUi(page: Page, shot: (name: string) => Promise<v
   const draft = card.getByRole('textbox', { name: '重命名文字组件', exact: true });
   await expect(details).toHaveJSProperty('open', true); await expect(draft).toBeFocused();
   await draft.fill('不要写入'); await draft.press('Escape');
-  await expect(title).toHaveText('文字'); await expect(operations).toBeFocused(); await expect(save).toBeDisabled();
+  await expect(title).toHaveText('文字'); await expect(operations).toBeFocused(); await expectWorkbenchSaved(page);
   await operations.press('ArrowDown'); await rename.press('Enter'); await draft.fill('航线标题'); await draft.press('Enter');
   await expect(title).toHaveText('航线标题'); await expect(operations).toBeFocused();
-  await expect(snippet).toHaveValue(caption); await save.click(); await expect(save).toBeDisabled();
+  await expect(snippet).toHaveValue(caption); await save();
 
   for (let step = 0; step < 6; step++) await right.press('ArrowRight');
   await expect(right).toHaveAttribute('aria-valuenow', '15');
@@ -123,8 +126,8 @@ export async function verifyDockUi(page: Page, shot: (name: string) => Promise<v
   const sample = inspector.getByLabel('控件预览', { exact: true });
   await expect(sample).toHaveCount(0); await objectMenu.click(); await previewToggle.click();
   await expect(sample).toBeVisible(); await expect(sample.locator('.ui-inspector-preview-frame[inert]')).toContainText(caption);
-  await expect(save).toBeDisabled(); await expect(row).toHaveAttribute('aria-selected', 'true');
+  await expectWorkbenchSaved(page); await expect(row).toHaveAttribute('aria-selected', 'true');
   await shot('对象外观预览-不执行游戏');
   await objectMenu.click(); await previewToggle.click(); await expect(sample).toHaveCount(0);
-  await expect(save).toBeDisabled();
+  await expectWorkbenchSaved(page);
 }

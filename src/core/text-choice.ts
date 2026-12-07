@@ -29,7 +29,7 @@ export function projectChoiceHints(project: Project): ChoiceHints {
 }
 
 export function choiceFieldText(value: string): string {
-  return value.trim() !== value || /前往|->|→|["'\\\r\n]/.test(value) ? JSON.stringify(value) : value;
+  return value.trim() !== value || /前往|->|→|["'\\\r\n]|\/\/|\/\*/.test(value) ? JSON.stringify(value) : value;
 }
 
 export function choiceCommandText(label: string, target: string): string {

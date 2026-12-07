@@ -1,6 +1,6 @@
-import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronRight, Copy, List, MapPin, MousePointer2, Paintbrush, Route, SlidersHorizontal, X } from 'lucide-react';
-import { editableUiComponent, effectiveUiComponents, type Project, type UiComponent } from '../core/model';
+import { editableUiComponent, effectiveUiComponents, type Project, type UiButtonState, type UiComponent } from '../core/model';
 import { flowNodeAppearance, flowStyleUsages } from '../core/flow-style';
 import { copyFlowStyleForEntry } from '../core/flow-style-authoring';
 import { flowStyleImpact } from '../core/flow-style-impact';
@@ -19,10 +19,11 @@ import { UiFlowStyleFields, uiFlowStyleSearchLabels, flowStateNames } from './Ui
 import { UiFlowStyles, uiFlowPresetSample, uiFlowPresetSearchLabels } from './UiFlowStyles';
 import { UiFlowLayoutFields, uiFlowArrangementSearchLabels, uiFlowBrowsingSearchLabels, uiFlowModeSearchLabels } from './UiFlowLayoutFields';
 import { UiFlowPlayerFields, uiFlowPlayerRulesSearchLabels, uiFlowPlayerBrowsingSearchLabels } from './UiFlowPlayerFields';
-import { UiFlowSources, flowSourceSearchLabels } from './UiFlowSources';
+import { flowSourceSearchLabels } from './UiFlowSources';
 import { UiFlowContentMode, uiFlowContentSearchLabels } from './UiFlowContentMode';
-import { UiFlowContentSources, type UiFlowContentChange } from './UiFlowContentSources';
+import { UiFlowContentSources, UiFlowScriptContentSources, type UiFlowContentChange } from './UiFlowContentSources';
 import { UiFlowContentCall, UiFlowContentEdge, UiFlowContentGroup } from './UiFlowContentDetails';
+import { UiFlowAuthoringDialog } from './UiFlowAuthoringDialog';
 import { Field } from './components';
 import { NumberInput } from './NumberInput';
 import { UiAssetSelect } from './AssetPicker';
@@ -55,6 +56,7 @@ export function UiFlowInspector({ project, component, previewComponent, commit, 
     return { ...entry, kind: node && isStandaloneNode(node) ? 'chapterTitle' : node?.kind };
   }), [entries, project.nodes]);
   const [query, setQuery] = useState(''), [localPart, setLocalPart] = useState(0), [notice, setNotice] = useState('');
+  const [textDialog, setTextDialog] = useState<string>();
   const [property, setProperty] = useState<FlowStyleProperty>({ kind: 'style', key: 'fontSize' });
   const [createdPreset, setCreatedPreset] = useState<{ id: string; nodeId?: string; scope: string }>();
   const selectedPart = editing?.selectedPart ?? localPart;
@@ -104,7 +106,7 @@ export function UiFlowInspector({ project, component, previewComponent, commit, 
   const scopedEdit: typeof edit = (change, options) => { if (current()) edit(object => { if (current()) change(object); }, options); };
   const contentChange: UiFlowContentChange = (label, change) => scopedCommit(label, draft => {
     const currentObject = readComponentIn(draft);
-    if (!currentObject || playerFlowMode(currentObject) !== mode) return;
+    if (!currentObject || currentObject.editor?.locked || playerFlowMode(currentObject) !== mode) return;
     const object = editableComponentIn(draft);
     if (object) change(draft, object);
   }, { separate: true });
@@ -143,9 +145,8 @@ export function UiFlowInspector({ project, component, previewComponent, commit, 
     <Field label="选择节点"><select data-native-select aria-label="选择剧情图节点" disabled={!editing || !entries.length} value={selected?.id ?? ''} onChange={event => { if (event.target.value) editing?.select(event.target.value, true); }}><option value="">选择要编辑的剧情节点</option>{selected && !filtered.some(entry => entry.id === selected.id) && <option value={selected.id}>{optionLabel(selected)}（当前选择）</option>}{filtered.map(entry => <option key={entry.id} value={entry.id}>{optionLabel(entry)}</option>)}</select></Field>
     {!!query.trim() && <small className="muted">找到 {filtered.length} 个节点。</small>}
   </>;
-  const editNodeStyle = (textIndex?: number) => {
+  const editNodeStyle = () => {
     if (!selected) return;
-    if (textIndex !== undefined) selectPart(textIndex);
     navigate(selectedStyle ? { kind: 'preset', presetId: selectedStyle.id, nodeId: selected.id } : { kind: 'base', nodeId: selected.id });
   };
   const copyForNode = () => {
@@ -171,7 +172,7 @@ export function UiFlowInspector({ project, component, previewComponent, commit, 
   const actualPreview = sample && <div className="flow-actual-preview" data-flow-preview-reference={sampleReal ? sample.id : 'unapplied'}>
     <div className="flow-preview-heading"><span>{sampleReal ? '在当前图中的实际外观' : '未应用的示例'}</span><span>{flowStateNames[visualState]}</span></div>
     <UiFlowNodeSample project={project} component={component} previewComponent={previewComponent} node={sample} state={visualState} preview={samplePreview} assetUrl={assetUrl} selectedPart={selectedPart} onSelectPart={partFocus} />
-    <div className="flow-preview-heading"><small>{sampleReal ? sample.name : '尚未分配给当前图显示的剧情节点'}</small>{sampleReal && <button type="button" className="text-button" onClick={() => editing?.locateNode?.(sample.id)}><MapPin size={12} />定位</button>}</div>
+    <div className="flow-preview-heading"><small>{sampleReal ? sample.name : '尚未分配给当前图显示的剧情节点'}</small>{sampleReal && <button type="button" className="text-button" onClick={() => editing?.locateNode?.(sample.id)}><MapPin size={12} />定位到画布</button>}</div>
   </div>;
   return <div className="ui-player-flow-inspector" data-flow-inspector-target={target.kind} data-flow-editing-node={selected?.id}>
     {status.textPending && <p className="ui-event-notice" role="status">剧本文本有尚未同步的修改。跟随剧本的文字、预设与入口编辑，以及从剧本复制或重新生成自定义图，需同步后使用。</p>}
@@ -205,14 +206,20 @@ export function UiFlowInspector({ project, component, previewComponent, commit, 
       <UiPropertyGroup id="flow-player" title="玩家操作" icon={<MousePointer2 size={15} />} summary="可进入范围与重玩确认" searchKeywords={uiFlowPlayerRulesSearchLabels} searchChildren="title"><UiFlowPlayerFields project={project} component={component} edit={scopedEdit} assetUrl={assetUrl} section="rules" showPreview={false} /></UiPropertyGroup>
     </>}
     {target.kind === 'node' && selected && <>
-      <UiPropertyGroup id="flow-current-content" title="节点文字" icon={<List size={15} />} summary={storyFlowSourceLabel(project, selected.owner) || selected.title || selected.name} searchKeywords={nodeSearchLabels} searchChildren="title" defaultOpen>
-        <UiFlowNodeText project={project} entry={selected} commit={nodeCommit} disabled={contentDisabled} selectedPart={selectedPart} onSelectPart={selectPart} onEditStyle={editNodeStyle}
-          localContent={custom ? { name: selectedContent?.name, write: (draft, name) => {
-            const object = editableComponentIn(draft);
-            return !!object && editPlayerFlowEntry(object, selected.id, { name });
-          } } : undefined} />
-        {!custom && !storyFlowSourceEditable(project, selected.owner) && <p className="muted ui-field-help">这是旧工程的内部入口。文字与公开范围请在对应章节或小章节中调整。</p>}
-      </UiPropertyGroup>
+      <div className="flow-node-heading" data-ui-inspector-group="flow-current-content">
+        <strong>{selected.name}</strong>
+        <small>{storyFlowSourceLabel(project, selected.owner) || selected.title || selected.name} · {custom ? '本图文字' : '跟随剧本的图共用'}</small>
+        <div className="button-row">
+          <button type="button" className="small-button" disabled={contentDisabled} onClick={() => setTextDialog(scope)}><List size={14} />编辑节点文字</button>
+          <button type="button" className="text-button" disabled={!editing?.locateSource} onClick={() => editing?.locateSource?.(selected.id)}><MapPin size={12} />定位剧情来源</button>
+        </div>
+        {!custom && !storyFlowSourceEditable(project, selected.owner) && <small>旧工程内部入口。文字可在对应章节或小章节中调整。</small>}
+      </div>
+      {active && textDialog === scope && sample && <UiFlowNodeText key={scope} project={project} component={component} previewComponent={previewComponent} node={sample} entry={selected} commit={nodeCommit} assetUrl={assetUrl} disabled={contentDisabled} close={() => setTextDialog(undefined)}
+        localContent={custom ? { name: selectedContent?.name, write: (draft, expected, name) => {
+          const object = editableComponentIn(draft), record = object?.list?.flowContent?.custom?.entries.find(entry => entry.nodeId === selected.id);
+          return !!object && !!record && record.name === expected && editPlayerFlowEntry(object, selected.id, { name });
+        } } : undefined} />}
       {actualPreview}
       <UiPropertyGroup id="flow-node-appearance" title={custom ? '点击动作与外观' : '使用的外观'} icon={<Paintbrush size={15} />} searchKeywords={[...styleSearchLabels, ...nodeSearchLabels]} searchChildren="title" defaultOpen>
         {custom && <Field label="点击节点时"><select aria-label="点击节点时" disabled={contentDisabled} value={selectedContent?.action ?? 'replay'} onChange={event => changeNode({ action: event.target.value === 'inspect' ? 'inspect' : undefined })}><option value="replay">从这里重玩</option><option value="inspect">仅查看</option></select></Field>}
@@ -223,14 +230,18 @@ export function UiFlowInspector({ project, component, previewComponent, commit, 
       {component.list?.layout === 'flow' && <UiFlowNodePosition project={project} component={component} nodeId={selected.id} edit={scopedEdit} />}
       <UiPropertyGroup id="flow-other-node" title="切换剧情节点" searchKeywords={nodeSearchLabels} searchChildren="title">{chooseNode}</UiPropertyGroup>
     </>}
-    {(target.kind === 'base' || target.kind === 'preset') && <>
-      <p className="flow-edit-scope">{target.kind === 'base' ? '作用于当前图。预设中已指定的属性优先；下方保留节点实际外观。' : preset ? `编辑“${preset.name}”，会同步 ${flowStyleUsages(project, preset.id).length} 处剧情引用，包含其他界面和暂未显示的入口。` : '选择或新建一套外观预设，再分配给剧情节点。'}</p>
-      {actualPreview}
+    {active && (target.kind === 'base' || target.kind === 'preset') && <UiFlowStyleWorkbench key={target.kind}
+      label={target.kind === 'base' ? '本图基础外观' : '节点外观预设'}
+      scope={target.kind === 'base' ? '仅当前图 · 节点预设的覆盖款式优先' : preset ? `工程共用 · ${preset.name} · ${flowStyleUsages(project, preset.id).length} 处剧情引用` : '工程共用 · 预设库'}
+      state={editing?.visualState ?? 'canvas'} setState={value => editing?.setVisualState?.(value === 'canvas' ? undefined : value)}
+      preview={<>
+      {actualPreview ?? <p className="muted">没有可预览的节点。</p>}
       {sampleReal && <Field label="参考节点"><select aria-label="外观参考节点" value={sample?.id ?? ''} onChange={event => navigate(target.kind === 'base' ? { kind: 'base', nodeId: event.target.value } : { kind: 'preset', presetId: target.presetId, nodeId: event.target.value })}>{nodes.filter(node => target.kind === 'base' || node.styleId === target.presetId).map(node => <option key={node.id} value={node.id}>{node.name}</option>)}</select></Field>}
       {influence && <div className="flow-property-impact" role="status" data-flow-property-impact data-flow-reference-affected={influence.reference.affected}>
         <strong>{propertyName(property)} · {influence.label}</strong><span>参考节点来源：{influence.reference.source}</span>{influence.reference.reason && <span>{influence.reference.reason}</span>}
         {target.kind === 'base' && sample?.styleId && project.ui.flowStyles?.some(style => style.id === sample.styleId) && !influence.reference.affected && <button type="button" className="text-button" onClick={() => navigate({ kind: 'preset', presetId: sample.styleId!, nodeId: sample.id })}>编辑该节点的外观预设 <ChevronRight size={12} /></button>}
       </div>}
+      </>}>
       {target.kind === 'base' ? <>
         <UiFlowStyleFields project={project} component={component} value={component} effective={flowNodeAppearance(project, component, {})} edit={(change, options) => scopedEdit(c => change(c), options)} assetUrl={assetUrl} state={visualState} onStateChange={value => editing?.setVisualState?.(value)} node={sample} selectedPart={selectedPart} onSelectPart={selectPart} onFocusProperty={setProperty} showStateControl={false} />
         <UiPropertyGroup id="flow-type-images" title="按剧情类型设置底图" searchKeywords="结局背景图片 章节背景图片" searchChildren="title">{(['flowEndSkin', 'flowChapterSkin'] as const).map(key => <Field key={key} label={key === 'flowEndSkin' ? '结局背景图片' : '章节背景图片'}><UiAssetSelect project={project} assetUrl={assetUrl} kind="image" label={key === 'flowEndSkin' ? '结局背景图片' : '章节背景图片'} value={component.list?.[key]?.idle} onChange={value => scopedEdit(c => { c.list = { ...c.list, [key]: value ? { ...c.list?.[key], idle: value, fit: c.list?.[key]?.fit ?? 'stretch' } : undefined }; })} /></Field>)}<small className="muted">已设置底图的预设会整套替换这些类型底图。</small></UiPropertyGroup>
@@ -238,14 +249,32 @@ export function UiFlowInspector({ project, component, previewComponent, commit, 
         if (presetId && !project.ui.flowStyles?.some(style => style.id === presetId)) setCreatedPreset({ id: presetId, scope });
         else navigate({ kind: 'preset', presetId, nodeId: sampleReal ? sample?.id : undefined });
       }} node={sample} textPending={status.textPending} state={visualState} onStateChange={value => editing?.setVisualState?.(value)} selectedPart={selectedPart} onSelectPart={selectPart} onFocusProperty={setProperty} showSample={false} showStateControl={false} />}
-    </>}
+    </UiFlowStyleWorkbench>}
     {target.kind === 'group' && custom && <UiFlowContentGroup project={project} component={component} groupId={target.groupId} change={contentChange} disabled={contentDisabled} />}
     {target.kind === 'call' && <><UiFlowContentCall project={project} component={component} callId={target.callId} />{component.list?.layout === 'flow' && <UiFlowNodePosition project={project} component={component} nodeId={`call:${target.callId}`} edit={scopedEdit} />}</>}
     {target.kind === 'edge' && <UiFlowContentEdge project={project} component={component} from={target.from} to={target.to} />}
     {target.kind === 'sources' && <UiPropertyGroup id="flow-sources" title={custom ? '本图剧情' : '显示的剧情'} icon={<List size={15} />} summary={custom ? '仅影响当前图' : '工程内所有跟随剧本的图共用'} searchKeywords={[...flowSourceSearchLabels, ...uiFlowContentSearchLabels]} searchChildren="title" defaultOpen>
-      {custom ? <UiFlowContentSources project={project} component={component} change={contentChange} disabled={contentDisabled} sourceDisabled={status.textPending} /> : <UiFlowSources project={project} commit={scopedCommit} />}
+      {custom ? <UiFlowContentSources key={scope} project={project} component={component} change={contentChange} disabled={contentDisabled} sourceDisabled={status.textPending} /> : <UiFlowScriptContentSources key={scope} project={project} component={component} commit={scopedCommit} disabled={status.textPending || status.saving || !!component.editor?.locked} />}
     </UiPropertyGroup>}
   </div>;
+}
+
+function UiFlowStyleWorkbench({ label, scope, state, setState, preview, children }: { label: string; scope: string; state: UiButtonState | 'canvas'; setState: (value: UiButtonState | 'canvas') => void; preview: ReactNode; children: ReactNode }) {
+  const [open, setOpen] = useState(true);
+  return <>
+    <p className="flow-edit-scope">{scope}</p>
+    <button type="button" className="small-button" onClick={() => setOpen(true)}><Paintbrush size={14} />{label}</button>
+    {open && <UiFlowAuthoringDialog label={label} scope={scope} close={() => setOpen(false)}>
+      <div className="ui-flow-dialog-body ui-flow-dialog-split">
+        <div className="ui-flow-dialog-scroll ui-flow-dialog-style">{children}</div>
+        <aside className="ui-flow-dialog-scroll ui-flow-dialog-preview">
+          <h3>节点预览</h3>
+          <label className="ui-flow-authoring-state"><span>预览状态</span><select value={state} onChange={event => setState(event.target.value as UiButtonState | 'canvas')}><option value="canvas">跟随画布</option>{Object.entries(flowStateNames).map(([key, name]) => <option value={key} key={key}>{name}</option>)}</select></label>
+          {preview}
+        </aside>
+      </div>
+    </UiFlowAuthoringDialog>}
+  </>;
 }
 
 function UiFlowNodePosition({ project, component, nodeId, edit }: { project: Project; component: UiComponent; nodeId: string; edit: (change: (component: UiComponent) => void, options?: { separate?: boolean }) => void }) {

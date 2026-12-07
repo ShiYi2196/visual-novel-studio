@@ -4,10 +4,15 @@ import { rawSavedBlueprintAction } from './blueprint-authoring';
 import { projectGraphs } from './project-resources';
 import { expandStageAction, textCommandAction } from './text-script';
 
-function addActionCalls(project: Project, action: StageAction, calls: Set<string>) {
+function addActionCalls(project: Project, action: StageAction, calls: Set<string>, visitedSheets = new Set<StageAction>()) {
   if (action.kind === 'blueprint') calls.add(action.blueprintId);
+  else if (action.kind === 'linePerformance') {
+    if (visitedSheets.has(action)) return;
+    visitedSheets.add(action);
+    for (const cue of action.cues) addActionCalls(project, cue.action, calls, visitedSheets);
+  }
   else if (action.kind === 'effect' || action.kind === 'characterFeature') {
-    for (const expanded of expandStageAction(project, action)) if (expanded.kind === 'blueprint') calls.add(expanded.blueprintId);
+    for (const expanded of expandStageAction(project, action)) if (expanded.kind === 'blueprint' || expanded.kind === 'linePerformance') addActionCalls(project, expanded, calls, visitedSheets);
   }
 }
 

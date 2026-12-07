@@ -33,6 +33,7 @@ export function* uiClickPlanRows(plan: Pick<UiClickPlan, 'steps'>, includeDisabl
   for (const step of plan.steps) {
     if (!includeDisabled && step.enabled === false) continue;
     yield step;
-    for (const branch of uiClickStepBranches(step)) for (const child of branch.steps) if (includeDisabled || child.enabled !== false) yield child;
+    if (step.kind === 'sequence') yield* uiClickPlanRows(step, includeDisabled);
+    for (const branch of uiClickStepBranches(step)) yield* uiClickPlanRows(branch, includeDisabled);
   }
 }

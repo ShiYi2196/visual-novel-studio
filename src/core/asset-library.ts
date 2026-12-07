@@ -1,10 +1,13 @@
 import { projectGraphs } from './project-resources';
+import { resourceFolderPaths } from './resource-directory';
 import { makeId, type Asset, type AssetCategory, type Project } from './model';
 
 export const assetCategoryNames: Record<AssetCategory, string> = {
   scene: '场景', portrait: '立绘', ui: 'UI素材', bgm: 'BGM', voice: '配音', sound: '音效',
   video: '视频', font: '字体', spine: '骨骼动画', script: '脚本', other: '未分类',
 };
+
+export const projectAssetRootId = 'project_resource_root';
 
 export type AssetDiscoveryInput = Pick<Project, 'id' | 'assets' | 'resourceSettings' | 'contentBrowser'>;
 export type DiscoveredAssets = Pick<Project, 'assets' | 'contentBrowser'>;
@@ -57,7 +60,11 @@ export function assetCategories(project: Project): Map<string, AssetCategory> {
     if (object.kind === 'music') hint(object.assetId, 'bgm');
     if (object.kind === 'sound') hint(object.assetId, 'sound');
     hint(object.backgroundId, 'scene');
-    hint(object.musicId, 'bgm'); hint(object.soundId, 'sound'); hint(object.menuMusicId, 'bgm'); hint(object.voiceId, 'voice'); hint(object.typeSoundId, 'sound'); hint(object.hoverSoundId, 'sound'); hint(object.clickSoundId, 'sound');
+    hint(object.musicId, 'bgm'); hint(object.soundId, 'sound'); hint(object.voiceId, 'voice'); hint(object.typeSoundId, 'sound'); hint(object.hoverSoundId, 'sound'); hint(object.clickSoundId, 'sound');
+    if (object.audioSource && typeof object.audioSource === 'object') {
+      const source = object.audioSource as { assetId?: string; mixer?: string };
+      hint(source.assetId, source.mixer === 'music' ? 'bgm' : source.mixer === 'voice' ? 'voice' : 'sound');
+    }
     hint(object.titleImageId, 'ui');
     for (const [key, child] of Object.entries(object)) {
       if (ui && (key.endsWith('Id') || ['idle', 'hover', 'pressed', 'selected', 'disabled'].includes(key))) hint(child, 'ui');
@@ -88,10 +95,12 @@ export function folderCategory(project: Project, folderId?: string): AssetCatego
   return resourceFolderTrail(project, folderId).find(folder => folder.category)?.category;
 }
 
-export function resourceDirectoryParts(project: Project, category: AssetCategory, folderId?: string): string[] {
+export function resourceDirectoryParts(project: Project, category: AssetCategory, folderId?: string, paths?: ReadonlyMap<string, string>): string[] {
+  if (folderId === projectAssetRootId) return [];
+  const assigned = folderId && (paths ?? resourceFolderPaths(project.contentBrowser?.folders ?? [])).get(folderId);
+  if (assigned) return assigned.split('/');
   const trail = resourceFolderTrail(project, folderId);
-  const parts = trail.map(folder => folder.name);
-  if (!trail.some(folder => folder.category === category)) parts.unshift(assetCategoryNames[category]);
+  const parts = trail.length ? trail.map(folder => folder.name) : [assetCategoryNames[category]];
   return parts.map(part => {
     const clean = part.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/[. ]+$/, '') || '_';
     return /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(clean) ? '_' + clean : clean;
@@ -109,7 +118,7 @@ export function ensureAssetAssignments(project: Project) {
   const directory = (project.resourceSettings?.directory ?? 'assets').replaceAll('\\', '/').replace(/\/$/, '') + '/';
   for (const asset of project.assets) {
     const assigned = project.contentBrowser?.assignments[`asset:${asset.id}`];
-    if (assigned && project.contentBrowser?.folders.some(folder => folder.id === assigned)) continue;
+    if (assigned === projectAssetRootId || assigned && project.contentBrowser?.folders.some(folder => folder.id === assigned)) continue;
     if (packageAssets.has(asset.id)) continue;
     let category = categories.get(asset.id) ?? 'other';
     const relative = asset.path.replaceAll('\\', '/');
@@ -124,7 +133,7 @@ export function ensureAssetAssignments(project: Project) {
 export function assetGroupPath(project: Project, asset: Asset, category = assetCategories(project).get(asset.id) ?? 'other') {
   const trail = resourceFolderTrail(project, project.contentBrowser?.assignments[`asset:${asset.id}`]);
   const names = trail.map(folder => folder.name);
-  if (!trail.some(folder => folder.category === category) && names[0] !== assetCategoryNames[category]) names.unshift(assetCategoryNames[category]);
+  if (!trail.length && project.contentBrowser?.assignments[`asset:${asset.id}`] !== projectAssetRootId) names.unshift(assetCategoryNames[category]);
   return names.join(' / ');
 }
 const assetOrder = new Intl.Collator('zh-CN', { numeric: true });
@@ -152,9 +161,20 @@ export function ensureAssetFolder(project: Pick<Project, 'contentBrowser'>, cate
     } else if (kind && !folder.category) folder.category = kind;
     return folder.id;
   };
-  let destination = parentId ?? ensure(assetCategoryNames[category], undefined, category);
-  for (const name of subfolders.filter(part => part.trim() && part !== '.' && part !== '..')) destination = ensure(name, destination);
-  return destination;
+  let destination = parentId === projectAssetRootId ? undefined : parentId ?? ensure(assetCategoryNames[category], undefined, category);
+  for (const name of subfolders.map(part => part.trim()).filter(part => part && part !== '.' && part !== '..')) destination = ensure(name, destination);
+  return destination ?? projectAssetRootId;
+}
+
+export function importedAssetPlacement(project: Project, asset: Pick<Asset, 'kind' | 'name'>, options: { folderId?: string; category?: AssetCategory }, subfolders: string[] = [], sourcePath?: string) {
+  const preferred = folderCategory(project, options.folderId) ?? options.category;
+  const category = preferred && categoryAcceptsKind(preferred, asset.kind) ? preferred : inferAssetCategory({ ...asset, sourcePath });
+  const folderId = ensureAssetFolder(project, category, subfolders, options.folderId);
+  return { category, folderId, subdirectory: resourceDirectoryParts(project, category, folderId).join('/') };
+}
+
+export function validateAssetImportDestination(project: Project, folderId?: string) {
+  if (folderId !== undefined && folderId !== projectAssetRootId && !project.contentBrowser?.folders.some(folder => folder.id === folderId)) throw new Error('目标文件夹已不存在。');
 }
 
 /** Only assets are reorganized; story, blueprint folders and all resource IDs stay intact. */

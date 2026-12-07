@@ -27,6 +27,10 @@
 .editor-select-option[aria-selected="true"] .editor-select-name { font-weight: 600; }
 .editor-select-option:not([aria-disabled="true"]):hover { box-shadow: inset 0 0 0 1px var(--editor-accent, #61b6ab); }
 .editor-select-option[aria-disabled="true"] { opacity: .55; }
+.editor-select-option[aria-level="2"] { padding-inline-start: 22px; }
+.editor-select-option.editor-select-group { font-weight: 600; gap: 5px; }
+.editor-select-group > svg { flex: none; color: var(--editor-muted); }
+.editor-select-group[aria-expanded="true"] > svg { transform: rotate(90deg); }
 .editor-select-search .editor-select-empty { margin: 0; padding: 12px; color: var(--editor-muted, #9faab5); }
 .editor-select-description { flex: none; display: grid; align-content: start; gap: 3px; box-sizing: border-box; height: 66px; padding: 7px 10px; border-top: 1px solid var(--editor-border, #46515b); overflow: auto; overflow-wrap: anywhere; white-space: normal; }
 .editor-select-description strong { font-size: 12px; font-weight: 600; }

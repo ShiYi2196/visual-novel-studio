@@ -1,13 +1,13 @@
-import { uiSaveMigrationRuntime } from './ui-save-migration-runtime';
 import { uiPageHostScreens } from '../core/ui-pages';
 import { createUiVideoRuntime, uiVideoDefaults } from './ui-video-runtime';
 import { createUiLayoutRuntime, uiLayoutEarly } from './ui-layout-runtime';
 import { createUiRepeatRuntime } from './ui-repeat-runtime';
+import { uiRepeatRow } from '../core/ui-repeat';
 import { createUiImageRuntime, uiImageDefaults } from './ui-image-runtime';
 import { createUiControlRuntime } from './ui-control-runtime';
 import { createUiAnimationRuntime } from './ui-animation-runtime';
 import { createUiPropertyControlRuntime } from './ui-property-control-runtime';
-import { usesUiValueStackRuntime } from './ui-value-stack-runtime';
+import { usesUiValueStackRuntime, uiValueStackDependencies } from './ui-value-stack-runtime';
 import { createUiComponentStateRuntime } from './ui-component-state-runtime';
 import { uiPropertyBatchRuntime } from './ui-property-batch-runtime';
 import { declaredUiComponents, effectiveUiComponents, effectiveUiTheme, type Project, type UiComponent, type UiSkin } from '../core/model';
@@ -17,12 +17,18 @@ import { conditionExpression } from './expressions';
 import { uiClickSound, uiHoverSound } from '../core/ui-sound';
 import { uiPropertyDefaults, uiPropertyFallbacks } from '../core/ui-properties';
 import { uiTransformPropertyFields } from '../core/ui-transform-properties';
+import { uiTransformDesignValue, uiTransformInputProblem } from '../core/ui-transform-input';
 import { uiAssetBinding } from '../core/ui-asset-binding';
 import { uiPageDefaults, uiPageRuntime, uiPageWaitScreen } from './ui-page-runtime';
 import { createUiNativePageRuntime, uiNativePageDefaults } from './ui-native-page-runtime';
 import { uiPointerFocusEarly } from './ui-pointer-focus-runtime';
 import { createUiControllerPagePortRuntime } from './ui-controller-page-port-runtime';
-import { createUiPageMediaRuntime, uiPageMediaDefaults } from './ui-page-media-runtime';
+import { createUiPageMediaRuntime } from './ui-page-media-runtime';
+import { audioPlaybackDefaults, createAudioPlaybackRuntime } from './audio-playback-runtime';
+import { audioAuditionRuntime } from './audio-audition-runtime';
+import { musicRoomAudioRuntime } from './music-room-audio-runtime';
+import { createUiAudioSourceRuntime, uiAudioSourceDefaults } from './ui-audio-source-runtime';
+import { uiValueStackUsesContent } from '../core/ui-value-stack-schema';
 
 export function componentSkinData(project: Project, component: UiComponent) {
   return uiSkinData(project, component.skin);
@@ -57,13 +63,29 @@ export function createUiRuntime(project: Project, detachedMaster = false): strin
   const hoverSounds = Object.fromEntries(components.map(c => [c.id, hoverPath(c)]));
   const clickPath = project.assets.find(a => a.id === uiClickSound(project))?.path.replaceAll('\\', '/');
   const pageScreens: Partial<Record<UiComponent['page'], readonly string[]>> = uiPageHostScreens;
-  const tooltipScreens = [...new Set(components.filter(c => c.binding === 'tooltip').flatMap(c => pageScreens[c.page] ?? []))];
+  const tooltipComponents = components.filter(component => component.binding === 'tooltip' || uiValueStackUsesContent(component.propertyControls?.text?.stack, 'tooltip'));
+  const tooltipScreens = [...new Set(tooltipComponents.flatMap(component => pageScreens[component.page] ?? []))];
+  const customTooltipPages = project.ui.customPages.filter(page => page.components.some(member => tooltipComponents.some(component => component.id === member.id))).map(page => page.id);
   const tooltipFont = project.assets.find(a => a.id === project.ui.fontAssetId && a.kind === 'font')?.path.replaceAll('\\', '/') ?? 'fonts/SourceHanSansLite.ttf';
   const uiDefaults = uiPropertyDefaults(project, components);
   const assetBindings = Object.fromEntries(components.flatMap(c => { const variable = uiAssetBinding(project, c); return variable ? [[c.id, { parameterId: variable.id, kind: c.kind, property: c.kind === 'video' ? 'video' : 'image' }]] : []; }));
   const propertyFallbacks = Object.fromEntries(components.map(c => [c.id, Object.fromEntries((Object.keys(uiProperties) as UiProperty[]).map(key => [key, uiPropertyFallbacks(c, key)]))]));
   const componentPages = Object.fromEntries(components.map(c => [c.id, c.page === 'custom' ? project.ui.customPages.find(page => page.components.some(item => item.id === c.id))?.id ?? '' : 'ui:' + c.page]));
-  const transformInputs = Object.fromEntries(components.flatMap(component => component.objectRoot && component.transformInput?.pageId === componentPages[component.id] ? [[component.id, component.transformInput]] : []));
+  const transformInputs: Record<string, unknown> = Object.create(null), transformStackPages = new Set<string>();
+  for (const component of components) {
+    const binding = component.transformInput, pageId = componentPages[component.id];
+    if (!component.objectRoot || !binding) continue;
+    if (!binding.stack) {
+      if (binding.pageId === pageId) transformInputs[component.id] = binding;
+      continue;
+    }
+    const problem = uiTransformInputProblem(project, pageId, binding, component, components);
+    const dependencies = problem ? undefined : uiValueStackDependencies(project, binding.stack);
+    const rowRoot = dependencies?.rowScoped ? uiRepeatRow(components, component)?.id : undefined;
+    transformInputs[component.id] = { ...binding, ...dependencies, rowRoot, design: uiTransformDesignValue(project, component), problem };
+    transformStackPages.add(pageId);
+  }
+  const transformStacks = !!transformStackPages.size;
   const conditions = components.map(c => `        ${pythonLiteral(c.id)}: {"visible": lambda: ${c.visible === false ? 'False' : c.visibleWhen ? conditionExpression(project, c.visibleWhen) : 'True'}, "enabled": lambda: ${c.disabled ? 'False' : c.enabledWhen ? conditionExpression(project, c.enabledWhen) : 'True'}, "selected": lambda: ${c.selectedWhen ? conditionExpression(project, c.selectedWhen) : 'False'}},`).join('\n');
   const minigames = Object.fromEntries((project.minigames ?? []).map(game => [game.id, game]));
   const customPages = Object.fromEntries((project.ui.customPages ?? []).map(page => [page.id, {
@@ -78,7 +100,8 @@ export function createUiRuntime(project: Project, detachedMaster = false): strin
 default vn_ui_page_results = {}
 ${uiPageDefaults}
 ${uiNativePageDefaults}
-${uiPageMediaDefaults}
+${audioPlaybackDefaults}
+${uiAudioSourceDefaults}
 
 python early:
     import pygame_sdl2 as vn_ui_pygame
@@ -169,17 +192,18 @@ ${uiLayoutEarly}
             displayable.style.set_prefix(prefix.replace("activate_", "hover_"))
 
     class VnSkinButton(renpy.display.behavior.Button):
-        def __init__(self, replaces=None, vn_component_id=None, vn_events=None, vn_hover_sound=False, vn_click_sound=False, vn_object_state=None, **properties):
+        def __init__(self, replaces=None, vn_component_id=None, vn_events=None, vn_hover_sound=False, vn_click_sound=False, vn_object_state=None${transformStacks ? ', vn_value_owner=None' : ''}, **properties):
             # Use real pointer boundaries below, not focus reconstruction after
             # a blueprint callback, to avoid replaying sounds while stationary.
             properties["hover_sound"] = None
             self.vn_object_state = vn_object_state
             renpy.display.behavior.Button.__init__(self, **properties)
             self.vn_component_id = vn_component_id
-            self.vn_events = vn_events or {}
+${transformStacks ? `            self.vn_value_owner = vn_value_owner
+` : ''}            self.vn_events = vn_events or {}
             # False follows the defaults; None or a path comes from the collection that owns this item.
             self.vn_hover_sound, self.vn_click_sound = vn_hover_sound, vn_click_sound
-            same_action = replaces is not None and getattr(replaces, "action", None) == self.action and getattr(replaces, "vn_component_id", None) == vn_component_id
+            same_action = replaces is not None and getattr(replaces, "action", None) == self.action and getattr(replaces, "vn_component_id", None) == vn_component_id${transformStacks ? ' and getattr(replaces, "vn_value_owner", None) == vn_value_owner' : ''}
             self.vn_held = getattr(replaces, "vn_held", False) if same_action else False
             self.vn_gesture_task = getattr(replaces, "vn_gesture_task", None) if self.vn_held else None
             self.vn_pointer_state = getattr(replaces, "vn_pointer_state", None) if same_action else None
@@ -243,17 +267,26 @@ ${uiLayoutEarly}
             self.vn_cancelled = False
             self.vn_held = True
             page = vn_ui_component_pages.get(self.vn_component_id)
-            self.vn_gesture_task = vn_ui_component_bind_task(vn_bp_task_create(page), self.vn_component_id) if page else None
-            return self.vn_gesture_task
+${transformStacks ? `            owner = getattr(self, "vn_value_owner", None)
+            task = vn_ui_interface_records.get(owner, {}).get("task") if owner else vn_bp_task_create(page) if page else None
+            self.vn_gesture_task = vn_ui_component_bind_task(task, self.vn_component_id)
+` : `            self.vn_gesture_task = vn_ui_component_bind_task(vn_bp_task_create(page), self.vn_component_id) if page else None
+`}            return self.vn_gesture_task
 
         def vn_available(self):
-            return not self.locked and self.is_sensitive() and (self.vn_component_id is None or vn_ui_component_available(self.vn_component_id))
+${transformStacks ? `            if self.locked or not self.is_sensitive(): return False
+            if self.vn_component_id is None: return True
+            owner = getattr(self, "vn_value_owner", None)
+            if owner and not vn_ui_value_stack_owner_alive(owner): return False
+            return vn_ui_component_available(self.vn_component_id, get=vn_ui_value_stack_explicit_get(owner) if owner is not None else None)
+` : `            return not self.locked and self.is_sensitive() and (self.vn_component_id is None or vn_ui_component_available(self.vn_component_id))
+`}
 
         def vn_activate(self):
             if self.vn_click_sound is False:
-                renpy.exports.play(self.style.activate_sound)
+                vn_ui_feedback_play(self.style.activate_sound, self.vn_component_id, "clickSound")
             elif self.vn_click_sound:
-                renpy.exports.play(self.vn_click_sound, channel="vn_ui_feedback")
+                vn_ui_feedback_play(self.vn_click_sound, self.vn_component_id, "clickSound")
             return renpy.display.behavior.run(self.clicked)
 
         def vn_emit(self, trigger):
@@ -264,7 +297,7 @@ ${uiLayoutEarly}
                     if self.vn_hover_sound is False:
                         vn_ui_play_hover(self.vn_component_id)
                     elif self.vn_hover_sound:
-                        renpy.exports.play(self.vn_hover_sound, channel="vn_ui_feedback")
+                        vn_ui_feedback_play(self.vn_hover_sound, self.vn_component_id, "hoverSound")
                 previous = getattr(vn_ui_cancel_pointer, "source", None)
                 vn_ui_cancel_pointer.source = self
                 try:
@@ -365,7 +398,7 @@ ${uiLayoutEarly}
                 raise renpy.IgnoreEvent()
             return renpy.display.behavior.Button.event(self, ev, x, y, st)
 
-    renpy.register_sl_displayable("vn_skin_button", VnSkinButton, "button", nchildren=1, replaces=True).copy_properties("button").add_property("vn_component_id").add_property("vn_events").add_property("vn_hover_sound").add_property("vn_click_sound").add_property("vn_object_state")
+    renpy.register_sl_displayable("vn_skin_button", VnSkinButton, "button", nchildren=1, replaces=True).copy_properties("button").add_property("vn_component_id").add_property("vn_events").add_property("vn_hover_sound").add_property("vn_click_sound").add_property("vn_object_state")${transformStacks ? '.add_property("vn_value_owner")' : ''}
 
 ${uiPointerFocusEarly}
 
@@ -458,7 +491,8 @@ init python:
     vn_ui_property_fallbacks = ${pythonLiteral(propertyFallbacks)}
     vn_ui_component_pages = ${pythonLiteral(componentPages)}
     vn_ui_transform_inputs = ${pythonBlockLiteral(transformInputs, 1)}
-    vn_ui_transform_properties = ${pythonLiteral(uiTransformPropertyFields)}
+${transformStacks ? `    vn_ui_transform_stack_pages = frozenset(${pythonLiteral([...transformStackPages])})
+` : ''}    vn_ui_transform_properties = ${pythonLiteral(uiTransformPropertyFields)}
     vn_ui_disabled_pages = ${pythonLiteral((project.ui.disabledPages ?? []).map(page => 'ui:' + page))}
     vn_ui_parents = ${pythonLiteral(Object.fromEntries(components.filter(c => c.parentId).map(c => [c.id, c.parentId])))}
     vn_ui_property_types = ${pythonLiteral(Object.fromEntries(Object.entries(uiProperties).map(([key, entry]) => [key, entry.type])))}
@@ -476,20 +510,35 @@ ${conditions}
     vn_ui_condition_definitions = ${pythonLiteral(Object.fromEntries(components.map(c => [c.id, { visible: c.visible === false ? false : c.visibleWhen, enabled: c.disabled ? false : c.enabledWhen, selected: c.selectedWhen }])))}
 
 ${createUiControllerPagePortRuntime(components)}
-    def vn_ui_transform_property(component_id, property, owner=None):
+    def vn_ui_transform_property(component_id, property, owner=None${transformStacks ? ', candidates=None' : ''}):
         binding = vn_ui_transform_inputs.get(component_id)
         field = vn_ui_transform_properties.get(property) if binding else None
         if field is None:
             return None
-        transform = vn_ui_interface_live_transform(binding["pageId"], binding["parameterId"]) if owner is None else vn_ui_interface_live_transform(binding["pageId"], binding["parameterId"], owner)
+${transformStacks ? `        stack = binding.get("stack")
+        if stack is not None:
+            try:
+                if binding.get("problem"): raise VnUiValueStackError(binding["problem"])
+                if owner is None and binding["ownerScoped"]:
+                    owner = vn_ui_value_stack_owner(vn_ui_component_pages[component_id])
+                parameters, preferences = candidates or (None, None)
+                row = vn_ui_value_stack_current_row(binding["rowRoot"]) if binding["rowRoot"] is not None else None
+                transform = vn_ui_value_stack(stack, dict(owner=owner, design=binding["design"], row=row, parameter_values=parameters or {}, preference_values=preferences or {}))
+                return transform.get(field)
+            except VnUiValueStackUnavailable:
+                return None
+            except VnUiValueStackError as problem:
+                vn_ui_value_stack_diagnostic(component_id, "位置与大小", problem)
+                return None
+` : ''}        transform = vn_ui_interface_live_transform(binding["pageId"], binding["parameterId"]) if owner is None else vn_ui_interface_live_transform(binding["pageId"], binding["parameterId"], owner)
         return transform.get(field) if transform is not None else None
 
-    def vn_ui_get(component_id, property, fallback=None, raw_layout=False, owner=None):
+    def vn_ui_get(component_id, property, fallback=None, raw_layout=False, owner=None${transformStacks ? ', transform_candidates=None' : ''}):
         if component_id not in vn_ui_defaults or property not in vn_ui_property_types:
             raise Exception("蓝图引用的组件或属性不存在，请重新选择。")
         if property not in vn_ui_allowed_properties[component_id]:
             raise Exception("此组件不支持所选属性；文字用于固定文字与按钮，允许玩家操作用于按钮和设置控件，选中用于按钮。")
-        if (property in vn_ui_layout_fields or property in vn_ui_layout_observations) and vn_ui_layout_meta[component_id]["version"] != 1:
+${project.gameRuntime?.pageId ? '        if property == "active" and component_id in vn_game_ui_disabled_roots: return False\n' : ''}        if (property in vn_ui_layout_fields or property in vn_ui_layout_observations) and vn_ui_layout_meta[component_id]["version"] != 1:
             raise Exception("控件布局版本暂不支持；请在编辑器明确恢复原始布局数据。")
         linked = vn_ui_controller_page_display(component_id, property) if owner is None else vn_ui_controller_page_display(component_id, property, owner)
         if linked is not None:
@@ -525,16 +574,13 @@ ${valueStacks ? `            if owner is not None:
             if override and inherited in override:
                 return override[inherited]
 ${Object.keys(transformInputs).length ? `        if component_id in vn_ui_transform_inputs:
-            transformed = vn_ui_transform_property(component_id, property, owner)
+            transformed = vn_ui_transform_property(component_id, property, owner${transformStacks ? ', transform_candidates' : ''})
             if transformed is not None:
                 return transformed
 ` : ''}        if property == "spineSkin" and vn_ui_get(component_id, "spineAsset"${valueStacks ? ', owner=owner' : ''}) != vn_spine_components[component_id].get("assetId"):
             return ""
         if fallback is not None:
             return fallback
-        if property in ("hoverSound", "clickSound") and component_id in vn_ui_inherited_sounds:
-            sound = vn_ui_page_sound_id(vn_ui_component_pages[component_id], property, component_id)
-            if sound is not None: return sound
         binding = vn_ui_asset_bindings.get(component_id)
         if binding and property == binding["property"]:
             # A parameter-bound image or video follows its parameter; an empty or
@@ -630,8 +676,10 @@ ${Object.keys(transformInputs).length ? `        if component_id in vn_ui_transf
 
 ${createUiComponentStateRuntime(project)}
     def vn_ui_component_available(component_id, layout_rows=None, get=None):
-        get = get or vn_ui_get
         page = vn_ui_component_pages.get(component_id)
+${transformStacks ? `        if get is None and page in vn_ui_transform_stack_pages:
+            get = vn_ui_value_stack_explicit_get(vn_ui_value_stack_owner(page, renpy.current_screen() is None))
+` : ''}        get = get or vn_ui_get
         if not page or not vn_ui_component_visual(component_id, get):
             return False
         for current in vn_ui_component_lineages[component_id]:
@@ -642,10 +690,12 @@ ${createUiComponentStateRuntime(project)}
             if confirmation["page"] != page or not vn_ui_confirmation_interactive(confirmation): return False
 ${valueStacks ? `            owner = (getattr(get, "keywords", None) or {}).get("owner")
             if owner is not None and owner != ("native", page, confirmation["token"]): return False
-` : ''}        elif page.startswith("ui:"):
+` : ''}        elif page == globals().get("vn_game_ui_page"):
+            if not vn_game_ui_interactive() or renpy.get_screen("vn_game_ui") is None: return False
+        elif page.startswith("ui:"):
             if not any(renpy.get_screen(name) is not None for name in vn_ui_native_page_screens.get(page, [])):
                 return False
-        elif page not in vn_ui_open_pages and (not vn_minigame_owns_page(page) or renpy.get_screen("vn_minigame_custom") is None):
+        elif page not in vn_ui_open_pages and (not vn_minigame_owns_page(page) or renpy.get_screen("vn_minigame_custom") is None) and not (page in globals().get("vn_system_presenter_hosts", {}) and vn_ui_native_page_is_open(page)):
             return False
         row = layout_rows.get(component_id) if layout_rows is not None else None
         if component_id not in vn_ui_layout_pages.get(page, ()) or vn_ui_layout_meta[component_id]["version"] != 1:
@@ -655,7 +705,7 @@ ${valueStacks ? `            owner = (getattr(get, "keywords", None) or {}).get(
         row = row if row is not None else vn_ui_layout_row(component_id${valueStacks ? ', get if get is not vn_ui_get else None' : ''})
         if not row["visible"] or row["clippedOut"]:
             return False
-        if confirmation: return True
+        if confirmation or page == globals().get("vn_game_ui_page"): return True
         layers = vn_ui_visible_page_order()
         if page in vn_ui_open_pages and (page not in layers or vn_ui_page_sessions.get(page, {}).get("opening", {}).get("input") == "none"):
             return False
@@ -815,6 +865,10 @@ ${createUiLayoutRuntime(project)}${createUiRepeatRuntime(project)}
 ${uiPageRuntime}
 ${createUiNativePageRuntime(detachedMaster)}
 ${createUiPageMediaRuntime(project)}
+${createAudioPlaybackRuntime()}
+${audioAuditionRuntime}
+${musicRoomAudioRuntime}
+${createUiAudioSourceRuntime(project)}
 
     def vn_run_ui_show(blueprint_id, page_id=None):
         # Screen reconstruction after load/rollback must retain the restored
@@ -828,6 +882,16 @@ ${createUiPageMediaRuntime(project)}
     config.always_shown_screens.append("vn_pointer_focus_events")
     config.overlay_screens.append("vn_ui_tooltip")
     vn_ui_tooltip_screens = ${pythonLiteral(tooltipScreens)}
+${customTooltipPages.length ? `    vn_ui_tooltip_custom_pages = ${pythonLiteral(customTooltipPages)}
+
+    def vn_ui_authored_tooltip_visible():
+        visible_pages = vn_ui_visible_page_order()
+        for page_id in vn_ui_tooltip_custom_pages:
+            if page_id in visible_pages or vn_ui_native_page_is_open(page_id) or vn_ui_confirmation_current(page_id): return True
+            if page_id == globals().get("vn_game_ui_page") and renpy.get_screen("vn_game_ui") is not None: return True
+            if vn_minigame_owns_page(page_id) and renpy.get_screen("vn_minigame_custom") is not None: return True
+        return False
+` : ''}
 
     def vn_minigame_definition(minigame_id):
         definition = vn_minigames.get(str(minigame_id))
@@ -915,7 +979,6 @@ ${createUiPageMediaRuntime(project)}
             return
         vn_minigame_context = dict(context, didShow=True)
         renpy.retain_after_load()
-        vn_ui_page_audio_show(page_id, ("minigame", token))
         task = vn_bp_task_create(page_id)
         if vn_ui_interface_key(task) not in vn_ui_interface_records:
             vn_ui_interface_prepare(page_id, system=True, task=task)
@@ -1182,11 +1245,10 @@ screen vn_page_background(page):
     if settings.get("backgroundPath"):
         add Transform(settings["backgroundPath"], xysize=(${project.width}, ${project.height}), fit="cover") alpha settings.get("backgroundOpacity", 1.0)
 
-${uiSaveMigrationRuntime}
 ${uiPageWaitScreen}
 screen vn_ui_tooltip():
     zorder 200
-    if GetTooltip() and not any(renpy.get_screen(name) for name in vn_ui_tooltip_screens):
+    if GetTooltip() and not any(renpy.get_screen(name) for name in vn_ui_tooltip_screens)${customTooltipPages.length ? ' and not vn_ui_authored_tooltip_visible()' : ''}:
         frame:
             xalign 0.5
             yalign 0.9

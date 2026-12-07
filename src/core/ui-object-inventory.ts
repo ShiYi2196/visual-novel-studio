@@ -1,5 +1,7 @@
 import type { BlueprintGraph, Project, UiComponent } from './model';
 import type { UiScriptBehavior } from './behavior-script-schema';
+import { gameRuntimeBuiltinNames, type GameRuntimeComponent } from './game-runtime-schema';
+import { isGameRuntimeVolume } from './game-runtime-bindings';
 import { isUiBehaviorDefinition } from './ui-behavior-definition';
 import { uiBuiltinDescription } from './ui-builtin-components';
 import { projectGraphs } from './project-resources';
@@ -13,7 +15,7 @@ import { componentKindName, componentName, uiInstalledComponentType } from './ui
 import { uiPage } from './ui-pages';
 export { uiInstalledComponentType } from './ui-names';
 
-export type UiInventoryEntryKind = 'component' | 'controller' | 'customComponent' | 'script' | 'legacyControl' | 'legacyBuiltin' | 'legacyPart';
+export type UiInventoryEntryKind = 'component' | 'controller' | 'customComponent' | 'runtimeComponent' | 'legacyControl' | 'legacyBuiltin' | 'legacyPart';
 
 export interface UiInventoryEntry {
   id: string;
@@ -41,12 +43,15 @@ export function uiObjectControllerName(project: Project, pageId: string) {
 
 export const uiBehaviorImplementation = (graph: BlueprintGraph) => graph.script ? '脚本实现' : '蓝图实现';
 
+export function uiRuntimeComponentName(mount: GameRuntimeComponent, graph?: BlueprintGraph): string {
+  return mount.builtin ? gameRuntimeBuiltinNames[mount.builtin.type] : mount.behavior?.name?.trim() || graph?.name || '缺失的常驻组件';
+}
+
 export function uiBehaviorInstanceDisplay(instance: UiScriptBehavior, resource?: BlueprintGraph) {
-  const legacy = !instance.definition;
-  const graph = resource && !resource.actionModule && (legacy ? resource.kind === 'function' && !resource.native && resource.script : isUiBehaviorDefinition(resource)) ? resource : undefined;
-  const resourceName = graph?.name ?? (legacy ? '缺失的脚本' : '缺失的组件定义');
-  const name = !legacy && instance.name?.trim() || resourceName;
-  return { legacy, graph, resourceName, name, label: name === resourceName ? name : `${name}（${resourceName}）`, type: legacy ? '旧版脚本挂载' : graph ? uiBehaviorImplementation(graph) : '缺失的组件定义' };
+  const graph = resource && !resource.actionModule && isUiBehaviorDefinition(resource) ? resource : undefined;
+  const resourceName = graph?.name ?? '缺失的组件定义';
+  const name = instance.name?.trim() || resourceName;
+  return { graph, resourceName, name, label: name === resourceName ? name : `${name}（${resourceName}）`, type: graph ? uiBehaviorImplementation(graph) : '缺失的组件定义' };
 }
 
 function isInput(component: UiComponent) { return component.kind === 'preference' || component.kind === 'preferenceChoice'; }
@@ -96,6 +101,10 @@ export function buildUiObjectInventory(project: Project, pageId: string, compone
   const projectedInputs = routedInputs ? new Map(resolveUiControllerPage(project, components, pageId).components.map(item => [item.id, item])) : undefined;
   const controllerName = uiObjectControllerName(project, pageId);
   const graphs = new Map(projectGraphs(project).map(graph => [graph.id, graph]));
+  const runtimeMounts = new Map<string, GameRuntimeComponent[]>();
+  if (project.gameRuntime?.pageId === pageId) {
+    for (const object of project.gameRuntime.objects) if (object.uiObjectId) runtimeMounts.set(object.uiObjectId, object.components);
+  }
   const inventory = new Map<string, UiObjectInventory>();
   for (const owner of components) {
     if (owner.objectId) continue;
@@ -112,9 +121,9 @@ export function buildUiObjectInventory(project: Project, pageId: string, compone
           keywords.push(behavior.builtin.type, description?.description ?? '');
           continue;
         }
-        const { legacy, resourceName, name, type, label } = uiBehaviorInstanceDisplay(behavior, graphs.get(behavior.graphId));
-        entries.push({ kind: legacy ? 'script' : 'customComponent', id: behavior.id, hostId: component.id, name, type, label, definitionId: behavior.graphId });
-        keywords.push(behavior.graphId, resourceName, legacy ? '旧脚本挂载 行为脚本' : '自定义组件 实例');
+        const { resourceName, name, type, label } = uiBehaviorInstanceDisplay(behavior, graphs.get(behavior.graphId));
+        entries.push({ kind: 'customComponent', id: behavior.id, hostId: component.id, name, type, label, definitionId: behavior.graphId });
+        keywords.push(behavior.graphId, resourceName, '自定义组件 实例');
       }
     };
     const addComponent = (component: UiComponent, kind: UiInventoryEntryKind) => {
@@ -137,6 +146,20 @@ export function buildUiObjectInventory(project: Project, pageId: string, compone
       if (!legacy) addBehaviors(member);
     }
     addBehaviors(owner);
+    let volumeShown = false;
+    if (owner.objectRoot && !owner.parentId) for (const mount of runtimeMounts.get(owner.id) ?? []) {
+      if (isGameRuntimeVolume(mount)) {
+        keywords.push(mount.id, mount.builtin?.characterId ?? '', ...(mount.builtin?.entries ?? []).map(entry => entry.characterId));
+        if (volumeShown) continue;
+        volumeShown = true;
+        entries.push({ kind: 'runtimeComponent', id: mount.id, hostId: owner.id, name: '角色音量管理', type: '内置组件', label: '角色音量管理' });
+        continue;
+      }
+      const definitionId = mount.behavior?.graphId, graph = definitionId ? graphs.get(definitionId) : undefined;
+      const name = uiRuntimeComponentName(mount, graph), type = mount.builtin ? '内置组件' : graph ? uiBehaviorImplementation(graph) : '缺失的组件定义';
+      entries.push({ kind: 'runtimeComponent', id: mount.id, hostId: owner.id, name, type, label: name, definitionId });
+      keywords.push('常驻组件', mount.builtin?.type ?? '', graph?.name ?? '');
+    }
     const groups = new Map<string, { caption: string; type: string; count: number }>();
     const variants = new Map<string, number>();
     for (const entry of entries) {

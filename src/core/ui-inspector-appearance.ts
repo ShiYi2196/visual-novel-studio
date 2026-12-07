@@ -2,6 +2,7 @@ import type { Project, UiButtonState, UiComponent } from './model';
 import { uiControlDefinition } from './ui-control-properties';
 import { collectionSupports } from './ui-collection-layout';
 import { uiControlKindName } from './ui-control-authoring';
+import { uiValueStackContentBinding } from './ui-value-stack-schema';
 
 export const uiInspectorStateNames: Record<UiButtonState, string> = { idle: '普通', hover: '鼠标经过', pressed: '按住', selected: '开启', disabled: '不可用' };
 
@@ -23,13 +24,13 @@ export function uiInspectorStyleSection(project: Project, component: UiComponent
 
 /** Authoring surface support is shared by appearance fields and search. */
 export function uiInspectorSkinApplies(project: Project, component: UiComponent): boolean {
-  return component.kind === 'button' || component.binding === 'tooltip' || collectionSupports(component) || component.kind === 'pauseMenu'
+  return component.kind === 'button' || component.binding === 'tooltip' || uiValueStackContentBinding(component.propertyControls?.text?.stack) === 'tooltip' || collectionSupports(component) || component.kind === 'pauseMenu'
     || component.kind === 'image' && !!component.parentId && !!component.inheritState
     || component.kind === 'preferenceChoice' && !component.parameterId && uiControlDefinition(project, component)?.choice === true;
 }
 
 export function uiInspectorAppearanceStates(project: Project, component: UiComponent): readonly UiButtonState[] {
-  if (component.binding === 'tooltip' || component.kind === 'historyList') return ['idle'];
+  if (component.binding === 'tooltip' || uiValueStackContentBinding(component.propertyControls?.text?.stack) === 'tooltip' || component.kind === 'historyList') return ['idle'];
   if (component.kind === 'choiceList') return ['idle', 'hover', 'pressed'];
   if (component.kind === 'saveSlots' || component.kind === 'preferenceChoice' && uiInspectorSkinApplies(project, component)) return ['idle', 'hover', 'pressed', 'disabled'];
   if (uiInspectorSkinApplies(project, component) || component.parentId && component.inheritState && component.kind === 'text') return ['idle', 'hover', 'pressed', 'selected', 'disabled'];

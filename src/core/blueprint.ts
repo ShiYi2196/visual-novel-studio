@@ -1,4 +1,6 @@
 import { blueprintTaskCatalog } from './blueprint-task-catalog';
+import { isUiObjectBlueprintNode, uiObjectBlueprintPins, uiObjectBlueprintWireProblem } from './blueprint-ui-object-nodes';
+import { uiBlueprintObjectTarget } from './ui-blueprint-object-reference';
 import type { AuthoringIndexCache } from './authoring-index';
 import { uiControlOptionCatalog, uiControlOptionPins, isUiControlOptionNode, uiControlOptionOperations, uiControlOptionDefault } from './ui-control-options';
 import { uiPageInterfaceCatalog, uiPageNodePins, isUiPageInterfaceNode, uiPageNodePageId } from './ui-page-interface';
@@ -8,7 +10,7 @@ import { blueprintNumericCatalog, blueprintNumericInputs, blueprintNumericOutput
 import { blueprintExecutionConnectionCycles } from './blueprint-execution-ports';
 import { parseUiComponentRouteProperty, serializeUiComponentRoute, uiComponentRouteSummary, uiComponentRouteTargetPin } from './ui-behavior-graph';
 import { blueprintFlowControlCatalog, blueprintFlowControlInitial, blueprintFlowControlPageId, blueprintFlowControlScope, isBlueprintFlowControl } from './blueprint-flow-control';
-import { blueprintStatePageId, blueprintStateScope, blueprintStateScopes, blueprintStateVariable } from './blueprint-state';
+import { blueprintStatePageId, blueprintStateScope, blueprintStateVariable, blueprintVariableSourceNames } from './blueprint-state';
 import { blueprintUiPropertyDefinition, blueprintUiPropertyPins } from './blueprint-ui-property-batch';
 import { blueprintAssetNodeKind, blueprintAssetNodePresentation } from './blueprint-asset-node';
 import { uiPage } from './ui-pages';
@@ -31,16 +33,20 @@ import { playerPreferences, preferenceInfo, type PlayerPreference } from './pref
 import { componentBlueprintCatalog, componentBlueprintPins, initializeComponentBlueprintNode, isComponentBlueprintNode } from './component-v2-blueprint';
 import { initializeStageObjectBlueprintNode, isStageObjectBlueprintNode, stageObjectBlueprintCatalog, stageObjectBlueprintPins } from './stage-object-blueprint';
 import { changedInteractionPorts, interactionBlueprintCatalog, interactionBlueprintPins, interactionBlueprintSummary, isInteractionBlueprintNode } from './blueprint-interaction';
+import { sceneInteractionProjectFormat } from './project-format';
+import { newGameNodePins } from './new-game';
+import { gameDataEntry } from './game-data';
+import { isGlobalGameDataKey } from './game-data-keys';
 
 export type BlueprintNodeType = BlueprintNode['type'];
 export type BlueprintDataType = BlueprintPin['dataType'];
 export const blueprintTypeNames: Record<BlueprintDataType, string> = {
-  exec: '执行', boolean: '开关', number: '数值', string: '文字', asset: '素材', scene: '场景', character: '角色', ui: '界面', component: '界面组件', uiTransform: '界面变换', list: '列表', stageObject: '舞台对象', any: '任意值',
+  exec: '执行', boolean: '开关', number: '数值', string: '文字', asset: '素材', scene: '场景', character: '角色', story: '剧情位置', ui: '界面', uiObject: '界面对象', component: '界面组件', uiTransform: '界面变换', list: '列表', stageObject: '舞台对象', any: '任意值',
 };
 export const blueprintKindNames: Record<BlueprintGraph['kind'], string> = {
   function: '可复用流程', macro: '用户节点', effect: '演出效果', scene: '场景事件', character: '角色事件', ui: '界面事件', minigame: '小游戏逻辑',
 };
-export const blueprintCategories = ['常用演出', '界面与动画', '流程控制', '状态与计算', '复用与参数', '高级'] as const;
+export const blueprintCategories = ['常用演出', '音频', '界面与动画', '流程控制', '状态与计算', '复用与参数', '高级'] as const;
 export const blueprintCatalog: Record<BlueprintNodeType, { name: string; category: typeof blueprintCategories[number]; hint: string; keywords?: readonly string[] }> = {
   ...interactionBlueprintCatalog,
   ...stageObjectBlueprintCatalog,
@@ -52,6 +58,8 @@ export const blueprintCatalog: Record<BlueprintNodeType, { name: string; categor
   ...blueprintTaskCatalog,
   ...uiPageInterfaceCatalog,
   ...uiControlOptionCatalog,
+  getUiObject: { name: '获取界面对象', category: '界面与动画', hint: '读取本页对象实例，连接到组件、属性或对象动画。' },
+  getUiObjectComponent: { name: '获取对象组件', category: '界面与动画', hint: '从对象连线取得该对象上实际挂载的组件。' },
   event: { name: '事件开始', category: '流程控制', hint: '蓝图被调用时，从这里沿执行线开始。' },
   eventTextCommitted: { name: '文字提交时', category: '界面与动画', hint: '自由文字输入按 Enter 或离开输入框时执行。提供提交文字与提交方式；隐藏、禁用、离页和内部刷新不提交。' },
   eventValueChanged: { name: '控件值改变时', category: '界面与动画', hint: '用户拖动滑块、切换选项或编辑文字且值确实改变时执行。新值与旧值可直接接线，初始化和蓝图直接修改参数不触发此事件。' },
@@ -64,6 +72,8 @@ export const blueprintCatalog: Record<BlueprintNodeType, { name: string; categor
   eventTimer: { name: '定时触发', category: '界面与动画', hint: '指定界面显示期间，按间隔触发，可循环；关闭页面后自动停止。' },
   showUiPage: { name: '打开页面', category: '界面与动画', hint: '打开页面并返回关闭结果。新增页面可等待或叠加；系统模板沿用其菜单宿主和内容要求，页面事件与状态接口相同。' },
   closeUiPage: { name: '关闭页面', category: '界面与动画', hint: '关闭指定页面，停止页面的定时与按键事件，并将结果交给打开界面的节点。' },
+  playStory: { name: '进入剧情', category: '界面与动画', hint: '选择章节、小章节或段落。跳转会结束当前执行；调用在选定剧情结束后返回。标题跳转会建立新游戏。', keywords: ['段落', '对白', '播放剧情', '切换场景', '调用', '跳转'] },
+  startGame: { name: '开始新游戏', category: '界面与动画', hint: '建立新的一局，按设置重置或带入本局参数，再执行初始化蓝图并进入剧情。不返回旧调用。', keywords: ['标题', '初始化', '入口', '开始游戏'] },
   random: { name: '随机数', category: '状态与计算', hint: '生成两端之间的随机数。把结果写入状态即可在后续节点复用同一个随机值。' },
   formatText: { name: '格式化文字', category: '状态与计算', hint: '把文字中的 {value} 替换为输入值，例如 命中 {value}/5。' },
   sequence: { name: '依次执行', category: '流程控制', hint: '先完成第一条流程，再执行第二条流程。' },
@@ -72,6 +82,7 @@ export const blueprintCatalog: Record<BlueprintNodeType, { name: string; categor
   select: { name: '选择值', category: '状态与计算', hint: '根据条件，从两个值中选一个作为结果。' },
   setVariable: { name: '设置状态', category: '状态与计算', hint: '明确选择本次调用、页面实例、作品状态或玩家设置，写入有类型的变量。改变页面值不会改变设计默认值。' },
   getVariable: { name: '读取状态', category: '状态与计算', hint: '读取所选作用域的当前值。调用局部值不跨调用共享，页面变量只属于指定的有效页面实例。' },
+  getGameData: { name: '读取游戏数据', category: '状态与计算', hint: '直接读取当前对白、剧情位置或播放状态。由游戏提供，只读，无须在参数集中创建。' },
   getInput: { name: '读取输入', category: '复用与参数', hint: '读取调用者传入的参数，可用于制作自己的节点。' },
   uiComponentRoute: { name: '页面功能接线', category: '界面与动画', hint: '把组件输入接到按钮操作、系统文字、系统列表或舞台显示等页面功能上，不需手写脚本。' },
   literal: { name: '固定值', category: '状态与计算', hint: '提供一个固定的数值、文字、开关或素材。' },
@@ -92,6 +103,9 @@ export const blueprintCatalog: Record<BlueprintNodeType, { name: string; categor
   hideCharacter: { name: '隐藏角色', category: '常用演出', hint: '让指定角色离开舞台。' },
   playMusic: { name: '播放音乐', category: '常用演出', hint: '播放或替换指定轨道的背景音乐，可循环或淡入。' },
   playSound: { name: '播放音效', category: '常用演出', hint: '播放一次音效，不影响背景音乐。' },
+  playAudio: { name: '播放音频', category: '音频', hint: '让指定音频组件播放素材；留空素材使用组件设置。相同请求继续播放，勾选重新开始可从头播放。' },
+  pauseAudio: { name: '暂停或继续音频', category: '音频', hint: '只改变所选音频组件的暂停状态，不影响同混音分组的其他音源。' },
+  stopAudio: { name: '停止音频', category: '音频', hint: '按音频组件的淡出设置停止本实例。旧页面和失效对象不能停止新实例。' },
   stopMusic: { name: '停止音乐', category: '常用演出', hint: '停止指定的背景音乐轨、音效或环境音，可设置淡出时间。' },
   setMusicVolume: { name: '背景音乐音量', category: '常用演出', hint: '立即或渐变到指定轨的相对音量，不修改玩家设置或其他轨道。' },
   uiAction: { name: '打开界面', category: '常用演出', hint: '打开存档、设置等游戏菜单，关闭菜单后继续。' },
@@ -138,13 +152,15 @@ export function blueprintPin(id: string, name: string, direction: BlueprintPin['
 }
 
 export function blueprintTypesCompatible(from: BlueprintDataType, to: BlueprintDataType): boolean {
+  if (from === 'uiObject' || to === 'uiObject') return from === 'uiObject' && (to === 'uiObject' || to === 'component');
+  if (to === 'story') return from === 'story';
   return from === 'exec' || to === 'exec' ? from === to : from === 'any' || to === 'any' || from === to;
 }
 export function blueprintPinsCompatible(from: BlueprintPin, to: BlueprintPin): boolean {
   return from.direction === 'output' && to.direction === 'input' && blueprintTypesCompatible(from.dataType, to.dataType);
 }
 export function adaptBlueprintNodeToPin(node: BlueprintNode, origin?: BlueprintPin): BlueprintNode {
-  if (!origin || origin.dataType === 'exec' || origin.dataType === 'any') return node;
+  if (!origin || origin.dataType === 'exec' || origin.dataType === 'any' || origin.dataType === 'uiObject') return node;
   // A selected asset is already typed and authored; adapting an empty generic
   // literal must not clear its resource or reinterpret it as another data type.
   if (blueprintAssetNodeKind(node)) return node;
@@ -171,6 +187,12 @@ export function defaultBlueprintValue(type: BlueprintDataType): BlueprintValue {
 
 export function blueprintNodeDefaults(type: BlueprintNodeType, index = 0): BlueprintNode {
   const node: BlueprintNode = { id: makeId('bpnode'), type, name: blueprintCatalog[type].name, x: 80 + (index % 3) * 420, y: 80 + Math.floor(index / 3) * 620, properties: {}, pins: [], collapsed: false };
+  const objectPins = uiObjectBlueprintPins(type);
+  if (objectPins) {
+    node.properties = type === 'getUiObject' ? { pageId: '', objectId: '' } : { pageId: '', memberId: '', memberKind: '' };
+    node.pins = objectPins;
+    return node;
+  }
   if (isInteractionBlueprintNode(type)) {
     node.properties = type === 'runClickPlan' ? { planId: '' } : { pageId: defaultConfirmationPageId, ...(type === 'finishDataDialog' ? { actionId: 'confirm' } : {}) };
     node.pins = interactionBlueprintPins(node)!;
@@ -200,6 +222,8 @@ export function blueprintNodeDefaults(type: BlueprintNodeType, index = 0): Bluep
     case 'eventTimer': node.properties = { pageId: '', interval: 1, repeat: true }; node.pins = [blueprintPin('exec', '触发时', 'output')]; break;
     case 'showUiPage': node.pins = executable(input('pageId', '页面', 'ui'), input('wait', '等待关闭', 'boolean', true), input('modalMode', '底层输入', 'string', 'page'), output('result', '关闭结果', 'string'), output('reason', '关闭原因', 'string')); break;
     case 'closeUiPage': node.pins = executable(input('pageId', '页面', 'ui'), input('result', '关闭结果', 'string', '完成'), input('reason', '关闭原因', 'string', 'completed')); break;
+    case 'playStory': node.properties = { mode: 'jump', targetKind: 'passage' }; node.pins = [execIn, input('nodeId', '剧情位置', 'story', '')]; break;
+    case 'startGame': node.pins = [execIn]; break;
     case 'random': node.pins = [input('min', '起点', 'number', 0), input('max', '终点', 'number', 1), output('value', '随机值', 'number')]; break;
     case 'formatText': node.pins = [input('format', '格式', 'string', '{value}'), input('value', '输入值', 'any', 0), output('text', '文字', 'string')]; break;
     case 'sequence': node.pins = [execIn, blueprintPin('then_0', '第一步', 'output'), blueprintPin('then_1', '第二步', 'output')]; break;
@@ -219,6 +243,7 @@ export function blueprintNodeDefaults(type: BlueprintNodeType, index = 0): Bluep
     case 'not': case 'and': case 'or': case 'xor': node.pins = [input('a', type === 'not' ? '条件' : '条件 A', 'boolean', false), ...(type === 'not' ? [] : [input('b', '条件 B', 'boolean', false)]), output('result', '结果', 'boolean')]; break;
     case 'setVariable': node.pins = executable(input('value', '新值', 'any')); break;
     case 'getVariable': case 'getInput': node.pins = [output('value', '值', 'any')]; break;
+    case 'getGameData': node.properties = { field: 'dialogue' }; node.pins = [output('value', '值', 'string')]; break;
     case 'uiComponentRoute': node.pins = [uiComponentRouteTargetPin()]; node.properties.route = serializeUiComponentRoute({ kind: 'action', action: 'return' }); break;
     case 'literal': node.properties = { value: '' }; node.pins = [output('value', '值', 'string')]; break;
     case 'clamp': case 'abs': case 'round': case 'inRange': case 'nearlyEqual': case 'mapRange': case 'lerp':
@@ -231,7 +256,7 @@ export function blueprintNodeDefaults(type: BlueprintNodeType, index = 0): Bluep
     case 'callFunction': case 'callMacro': node.pins = callablePins(); break;
     case 'switchScene': node.properties = { mode: 'dissolve', duration: 0.5, color: '#000000' }; node.pins = [execIn, input('sceneId', '目标场景', 'scene'), input('duration', '转场秒数', 'number', 0.5)]; break;
     case 'showBackground': node.properties = { transition: 'dissolve' }; node.pins = executable(input('assetId', '背景素材', 'asset'), input('duration', '时长', 'number', .5), input('wait', '等待完成', 'boolean', true)); break;
-    case 'showCharacter': node.properties = { x: 0.5, y: 1, scale: 1, layer: 10, transition: 'dissolve' }; node.pins = executable(input('characterId', '角色', 'character', ''), input('expressionId', '表情', 'string', ''), input('instanceId', '第几个', 'string', ''), input('lifetime', '显示范围', 'string', 'line'), input('presetId', '站位预设', 'string', 'default'), input('useDefaultFraming', '使用角色默认构图', 'boolean', false), input('x', '横向位置', 'number', 0.5), input('y', '纵向位置', 'number', 1), input('scale', '大小', 'number', 1), input('layer', '层级', 'number', 10), input('duration', '时长', 'number', .5), input('wait', '等待完成', 'boolean', true)); break;
+    case 'showCharacter': node.properties = { x: 0.5, y: 1, scale: 1, layer: 10, transition: 'dissolve' }; node.pins = executable(input('characterId', '角色', 'character', ''), input('expressionId', '表情', 'string', ''), input('instanceId', '第几个', 'string', ''), input('lifetime', '显示范围', 'string', 'line'), input('presetId', '站位预设', 'string', 'default'), input('framingId', '立绘构图', 'string', ''), input('useDefaultFraming', '使用角色默认构图', 'boolean', false), input('x', '横向位置', 'number', 0.5), input('y', '纵向位置', 'number', 1), input('scale', '缩放', 'number', 1), input('rotation', '旋转', 'number', 0), input('layer', '层级', 'number', 10), input('duration', '时长', 'number', .5), input('wait', '等待完成', 'boolean', true)); break;
     case 'startDialogue': node.pins = executable(); break;
     case 'showChapter': node.pins = executable(input('title', '标题', 'string', '第一章'), input('subtitle', '副标题', 'string', ''), input('duration', '时长', 'number', 4.2), input('backgroundId', '章节背景', 'asset', ''), input('titleImageId', '章节题图', 'asset', ''), input('soundId', '章节音效', 'asset', ''), input('effect', '动效', 'string', ''), input('wait', '等待完成', 'boolean', true)); break;
     case 'camera': node.properties = { easing: 'ease', wait: true }; node.pins = executable(input('x', '横向位置', 'number', 0), input('y', '纵向位置', 'number', 0), input('zoom', '缩放', 'number', 1.1), input('rotation', '旋转', 'number', 0), input('duration', '时长', 'number', 0.5), input('wait', '等待完成', 'boolean', true)); break;
@@ -240,6 +265,9 @@ export function blueprintNodeDefaults(type: BlueprintNodeType, index = 0): Bluep
     case 'hideCharacter': node.properties = { transition: 'dissolve' }; node.pins = executable(input('characterId', '角色', 'character'), input('instanceId', '第几个', 'string', ''), input('duration', '时长', 'number', .5), input('wait', '等待完成', 'boolean', true)); break;
     case 'playMusic': node.properties = { loop: true, fade: 0.3 }; node.pins = executable(input('assetId', '音乐素材', 'asset'), input('loop', '循环播放', 'boolean', true), input('fade', '淡入秒数', 'number', 0.3)); break;
     case 'playSound': node.properties = { channel: 'sound', loop: false }; node.pins = executable(input('assetId', '音效素材', 'asset'), input('loop', '循环播放', 'boolean', false)); break;
+    case 'playAudio': node.pins = executable(input('componentId', '音频组件', 'component'), input('assetId', '音频素材', 'asset', ''), input('restart', '重新开始', 'boolean', false)); break;
+    case 'pauseAudio': node.pins = executable(input('componentId', '音频组件', 'component'), input('paused', '暂停', 'boolean', true)); break;
+    case 'stopAudio': node.pins = executable(input('componentId', '音频组件', 'component')); break;
     case 'stopMusic': node.properties = { fade: 0.3, channel: 'music' }; node.pins = executable(input('fade', '淡出秒数', 'number', 0.3)); break;
     case 'setMusicVolume': node.pins = executable(input('volume', '音量（0～1）', 'number', 1), input('fade', '渐变秒数', 'number', 0)); break;
     case 'uiAction': node.properties = { screen: 'pause_menu' }; node.pins = executable(input('screen', '游戏界面', 'ui')); break;
@@ -304,6 +332,27 @@ function changedUiPropertyInputTypes(node: BlueprintNode, previous?: BlueprintNo
 /** Synchronize every caller in the same history edit as the interface change.
  * Old positional arguments are migrated along with their values and links. */
 export function synchronizeBlueprintNodeValuePins(project:Project,graph:BlueprintGraph,node:BlueprintNode,previousUiPropertyNode?:BlueprintNode):void {
+  if (node.type === 'startGame') {
+    const pins = newGameNodePins(project, node);
+    if (!sameProjectValue(node.pins, pins)) node.pins = pins;
+    if (projectGraphs(project).some(graph => graph.id === node.properties.graphId) || !node.properties.graphId) for (const key of Object.keys(node.properties)) if (key.startsWith('arg_') && !pins.some(pin => pin.id === key)) delete node.properties[key];
+    graph.links = graph.links.filter(link => link.toNodeId !== node.id || pins.some(pin => pin.id === link.toPinId));
+    return;
+  }
+  if (node.type === 'playStory' && node.properties.targetKind !== undefined) {
+    const pins = [blueprintPin('exec_in', '执行', 'input', 'exec')];
+    if (node.properties.targetKind === 'passage') pins.push(blueprintPin('nodeId', '剧情位置', 'input', 'story', ''));
+    if (node.properties.mode === 'call') pins.push(blueprintPin('exec_out', '返回后继续', 'output', 'exec'));
+    if (!sameProjectValue(node.pins, pins)) node.pins = pins;
+    graph.links = graph.links.filter(link => link.toNodeId !== node.id || pins.some(pin => pin.id === link.toPinId)).filter(link => link.fromNodeId !== node.id || pins.some(pin => pin.id === link.fromPinId));
+    return;
+  }
+  if (node.type === 'playStory' && project.schemaVersion >= sceneInteractionProjectFormat && !node.pins.some(pin => pin.id === 'nodeId')) node.pins.push(blueprintPin('nodeId', '剧情位置', 'input', 'story', ''));
+  const objectPins = uiObjectBlueprintPins(node.type);
+  if (objectPins) {
+    if (!sameProjectValue(node.pins, objectPins)) node.pins = objectPins;
+    return;
+  }
   if (isInteractionBlueprintNode(node.type)) {
     const pins = interactionBlueprintPins(node, project, graph);
     if (pins && !sameProjectValue(node.pins, pins)) node.pins = pins;
@@ -391,6 +440,11 @@ export function synchronizeBlueprintNodeValuePins(project:Project,graph:Blueprin
     return;
   }
   const variable = blueprintStateVariable(project, graph, node);
+  if (node.type === 'getGameData') {
+    const field = node.properties.field;
+    if (isGlobalGameDataKey(field)) for (const pin of node.pins) if (pin.id === 'value') pin.dataType = gameDataEntry(field).type;
+    return;
+  }
   if (node.type === 'getVariable' || node.type === 'setVariable') {
     if (blueprintStateScope(project, node) === 'page') {
       const pageId = blueprintStatePageId(graph, node);
@@ -525,7 +579,7 @@ export function synchronizeBlueprintSignatures(project: Project, before?: Projec
     for (const effect of project.effects) effect.actions?.forEach(action => syncAction(action));
     for (const character of project.characters) for (const feature of character.features ?? []) feature.actions?.forEach(action => syncAction(action));
     for (const graph of graphs) for (const node of graph.nodes) {
-      if (isBlueprintModuleReference(node.type) && interfaces.has(String(node.properties.graphId))) touch(graph.id, node.id);
+      if ((isBlueprintModuleReference(node.type) || node.type === 'startGame') && interfaces.has(String(node.properties.graphId))) touch(graph.id, node.id);
       if (node.type === 'savedAction' && !selected(graph, node)) {
         try { const action = JSON.parse(String(node.properties.action)); if (action.kind === 'blueprint' && interfaces.has(action.blueprintId)) touch(graph.id, node.id); }
         catch { /* Malformed actions retain their diagnostics. */ }
@@ -638,11 +692,13 @@ export function connectBlueprintPins(graph: BlueprintGraph, fromNodeId: string, 
     const reader = graph.nodes.find(node => node.id === fromNodeId);
     if (fromPinId !== 'value' || reader?.type !== 'getInput' || !graph.exposedInputs.some(pin => pin.id === reader.properties.inputId && pin.dataType === 'component')) return '页面功能只能连接公开组件输入的“读取输入”节点。';
   }
-  const from = graph.nodes.find(node => node.id === fromNodeId)?.pins.find(pin => pin.id === fromPinId);
-  const to = graph.nodes.find(node => node.id === toNodeId)?.pins.find(pin => pin.id === toPinId);
-  if (!from || !to) return '连接点已不存在，请重新选择。';
+  const source = graph.nodes.find(node => node.id === fromNodeId), target = graph.nodes.find(node => node.id === toNodeId);
+  const from = source?.pins.find(pin => pin.id === fromPinId), to = target?.pins.find(pin => pin.id === toPinId);
+  if (!source || !target || !from || !to) return '连接点已不存在，请重新选择。';
   if (fromNodeId === toNodeId && from.dataType !== 'exec') return '不能连接到节点自身。重复执行请使用计数循环。';
   if (!blueprintPinsCompatible(from, to)) return `无法连接：${blueprintTypeNames[from.dataType]}不能传给${blueprintTypeNames[to.dataType]}。`;
+  const objectProblem = uiObjectBlueprintWireProblem(source, from, target, to);
+  if (objectProblem) return objectProblem;
   const sameKindLinks = graph.links.filter(link => {
     const source = graph.nodes.find(node => node.id === link.fromNodeId)?.pins.find(pin => pin.id === link.fromPinId);
     return (source?.dataType === 'exec') === (from.dataType === 'exec');
@@ -673,6 +729,7 @@ function blueprintValueLabel(project: Project, value: BlueprintValue | undefined
   }
   if (type === 'asset') return (indexes ? indexes.assets(project).byId.get(typeof value === 'string' ? value : '') : project.assets.find(a => a.id === value))?.name ?? '未指定素材';
   if (type === 'character') return project.characters.find(c => c.id === value)?.name ?? '未指定角色';
+  if (type === 'story') return project.nodes.find(node => node.kind === 'passage' && node.id === value)?.name ?? '未指定剧情位置';
   if (type === 'ui') return uiPage(project, String(value ?? ''))?.name ?? blueprintScreens[String(value)] ?? '未指定页面';
   if (typeof value === 'boolean') return value ? '是' : '否';
   if (typeof value === 'string') return value ? `「${value}」` : '空文字';
@@ -682,7 +739,12 @@ function blueprintValueLabel(project: Project, value: BlueprintValue | undefined
 /** Describe the source, never evaluate it or substitute the input's inactive default. */
 export function blueprintOutputLabel(project: Project, graph: BlueprintGraph, node: BlueprintNode, pinId: string, indexes?: AuthoringIndexCache): string {
   if (!node.pins.some(p=>p.id===pinId&&p.direction==='output')) return node.name + ' · 缺失输出';
-  if (node.type === 'getVariable') return blueprintStateScopes[blueprintStateScope(project, node)].name + ' · ' + (blueprintStateVariable(project, graph, node)?.name ?? '缺失变量');
+  if (isUiObjectBlueprintNode(node.type)) {
+    const target = uiBlueprintObjectTarget(project, graph, node);
+    return (node.type === 'getUiObject' ? '对象 · ' : '组件 · ') + (target ? target.name || target.text || target.id : '未指定或已失效');
+  }
+  if (node.type === 'getGameData') return isGlobalGameDataKey(node.properties.field) ? gameDataEntry(node.properties.field).name : '请选择游戏数据';
+  if (node.type === 'getVariable') return blueprintVariableSourceNames[blueprintStateScope(project, node)] + ' · ' + (blueprintStateVariable(project, graph, node)?.name ?? '缺失变量');
   if (node.type === 'getInput') return '输入 · ' + (graph.exposedInputs.find(p => p.id === node.properties.inputId)?.name ?? '缺失输入');
   if (node.type === 'getPlayerPreference') return '玩家选项 · ' + (playerPreferences[node.properties.preference as PlayerPreference] ? preferenceInfo(project, node.properties.preference as PlayerPreference).name : '未选择');
   if (node.type === 'literal') return blueprintAssetNodePresentation(project, node)?.title ?? '常量 · ' + blueprintValueLabel(project, node.properties.value, node.pins.find(p => p.id === pinId)?.dataType, indexes);
@@ -708,6 +770,7 @@ function blueprintInputLabel(project: Project, graph: BlueprintGraph, node: Blue
 }
 
 export function blueprintNodeSummary(project: Project, graph: BlueprintGraph, node: BlueprintNode, indexes?: AuthoringIndexCache): string {
+  if (isUiObjectBlueprintNode(node.type)) return blueprintOutputLabel(project, graph, node, node.type === 'getUiObject' ? 'object' : 'component');
   if (node.type === 'uiComponentRoute') {
     const route = parseUiComponentRouteProperty(node);
     return route ? uiComponentRouteSummary(route, project) : '请选择有效的页面功能';
@@ -720,7 +783,8 @@ export function blueprintNodeSummary(project: Project, graph: BlueprintGraph, no
     const target = projectGraphs(project)?.find(item => item.id === node.properties.graphId);
     return target?.timelineComponent || target?.timeline ? '时间轴组件 · 双击编辑 · 未传入素材使用默认值' : target?.name ?? '请选择调用流程';
   }
-  if (node.type === 'getVariable' || node.type === 'setVariable') return blueprintStateScopes[blueprintStateScope(project, node)].name + ' · ' + (blueprintStateVariable(project, graph, node)?.name ?? '请选择状态');
+  if (node.type === 'getGameData') return isGlobalGameDataKey(node.properties.field) ? '游戏数据 · ' + gameDataEntry(node.properties.field).name : '请选择游戏数据';
+  if (node.type === 'getVariable' || node.type === 'setVariable') return blueprintVariableSourceNames[blueprintStateScope(project, node)] + ' · ' + (blueprintStateVariable(project, graph, node)?.name ?? '请选择状态');
   if (node.type === 'getInput') return graph.exposedInputs.find(item => item.id === node.properties.inputId)?.name ?? '请选择输入参数';
   if (node.type === 'setOutput') return graph.exposedOutputs.find(item => item.id === node.properties.outputId)?.name ?? '请选择输出结果';
   if (node.type === 'switchScene') return project.scenes.find(item => item.id === node.properties.sceneId)?.name ?? '请选择目标场景';
@@ -737,7 +801,7 @@ export function blueprintNodeSummary(project: Project, graph: BlueprintGraph, no
   if (node.type === 'makeUiTransform') return `界面变换 · ${blueprintTransformFields(node).length} 项可覆盖`;
   if (node.type === 'playUiAnimationPreset') return `${findUiAnimationPreset(project.ui, String(node.properties.presetId ?? ''))?.name ?? '预设引用已失效'} · ${blueprintInputLabel(project, graph, node, 'componentId', undefined, indexes)}`;
   if (node.type === 'confirmMessage') return `${uiPage(project, String(node.properties.pageId || defaultConfirmationPageId))?.name ?? '缺失确认框'} · ${String(node.properties.message ?? '确认继续吗？')}`;
-  if (isInteractionBlueprintNode(node.type)) return interactionBlueprintSummary(project, node)!;
+  if (isInteractionBlueprintNode(node.type)) return interactionBlueprintSummary(project, node, graph)!;
   if (['playUiAnimation','stopUiAnimationPlayback'].includes(node.type)) {
     const name = project.ui.animations?.find(a=>a.id===node.properties.animationId)?.name ?? '请选择界面动画';
     if (node.type === 'stopUiAnimationPlayback') return name + ' · 停止播放';

@@ -78,8 +78,9 @@ test('button guard delays the original action and honors modal backdrop, escape 
 
 test('an absent cancel action or an empty bound caption hides the whole cancel object, not its neighbors', () => {
   const { id, layout, standalone } = fixture();
-  const window = layout.components.find(component => component.id === layout.windowRootId)!;
-  window.controller!.routes.push({kind:'pageInput', pageId:id, parameterId:'cancel', property:'text', targetId:'purchase_no_text'});
+  layout.components.find(component => component.id === 'purchase_no_text')!.propertyControls = {
+    text: { mode: 'follow', stack: { version: 1, type: 'string', base: { kind: 'pageInput', pageId: id, parameterId: 'cancel' }, modifiers: [] } },
+  };
   for (const result of [standalone({cancel:''}), standalone({cancel:'稍后'},false)]) {
     for (const id of ['purchase_no','purchase_no_image','purchase_no_text','purchase_no_click']) assert.equal(result.components.find(row=>row.component.id===id)?.visible,false,id);
     assert.equal(result.components.find(row=>row.component.id===layout.buttonIds.confirmYes)?.visible,true);
@@ -140,29 +141,30 @@ test('an invalid selected system confirmation reports the contract error without
 
 test('object visibility leaves page music playing; disabling or resuming starts distinct media lifetimes', () => {
   const {project,sample} = fixture();
+  project.assets.push({id:'theme',name:'主题曲',kind:'audio',path:'assets/theme.ogg'});
   project.variables.push({id:'audible',name:'启用',type:'boolean',initial:true,persistent:false},{id:'paint',name:'显示',type:'boolean',initial:true,persistent:false});
   project.ui.components.push({id:'audio_owner',kind:'panel',objectRoot:true,page:'main',x:0,y:0,width:0,height:0,text:'',propertyControls:{active:{mode:'follow',parameterId:'audible'},visible:{mode:'follow',parameterId:'paint'}}},
-    {id:'audio',kind:'panel',objectId:'audio_owner',page:'main',x:0,y:0,width:0,height:0,text:'',pageAudio:{version:1,assetId:'theme',volume:.5,loop:true,fadeIn:0,fadeOut:0,onClose:'restore'}});
+    {id:'audio',kind:'panel',objectId:'audio_owner',page:'main',x:0,y:0,width:1,height:1,text:'',audioSource:{version:1,assetId:'theme',mixer:'music',autoplay:true,volume:.5,loop:true,fadeIn:0,fadeOut:0}});
   const track = (events:UiPreviewEvent[]) => { const view=sample(events,true); return previewAudioAt(view.stage.audio,view.elapsed*1000).find(item=>item.source.id==='theme')?.source; };
   assert.equal(track([advance(.2),set('paint',false)])?.at,0);
   assert.equal(track([advance(.2),set('paint',false),set('audible',false)]),undefined);
   assert.equal(track([advance(.2),set('audible',false),advance(.3),set('audible',true)])?.at,500);
 });
 
-test('interactive page sound inherits by live activity, independent of visibility and lower priority than a button override', () => {
+test('page feedback defaults remain lower priority than explicit button overrides', () => {
   const {project,sample} = fixture(), button = project.ui.components.find(component => component.id === 'open_menu')!;
   delete button.action; delete button.blueprintId;
   project.assets.push(...['page_click','page_hover','base_click','base_hover'].map(id => ({id,name:id,kind:'audio' as const,path:`assets/${id}.ogg`})));
   project.ui.clickSoundId='base_click'; project.ui.hoverSoundId='base_hover';
   project.variables.push({id:'audioOn',name:'音效启用',type:'boolean',initial:false,persistent:false},{id:'showAudio',name:'音效对象显示',type:'boolean',initial:true,persistent:false});
   project.ui.components.push({id:'sound_root',page:'main',kind:'panel',objectRoot:true,text:'',x:0,y:0,width:0,height:0,propertyControls:{active:{mode:'follow',parameterId:'audioOn'},visible:{mode:'follow',parameterId:'showAudio'}}},
-    {id:'sound_member',page:'main',kind:'panel',objectId:'sound_root',text:'',x:0,y:0,width:0,height:0,pageSound:{version:1,clickSoundId:'page_click',hoverSoundId:'page_hover'}});
+    {id:'sound_member',page:'main',kind:'panel',objectId:'sound_root',text:'',x:0,y:0,width:1,height:1,audioSource:{version:1,mixer:'sound',autoplay:false,volume:1,loop:false,fadeIn:0,fadeOut:0}});
   const clicked = (events:UiPreviewEvent[]) => sample([...events,click(button.id)]);
   const enabled = [set('audioOn',true),set('showAudio',false)];
   assert.equal(clicked([]).clickFeedback.at(-1)?.assetId,'base_click');
-  let view = clicked(enabled); assert.equal(view.clickFeedback.at(-1)?.assetId,'page_click');
-  assert.equal(view.components.find(row => row.component.id===button.id)?.component.hoverSoundId,'page_hover');
-  assert.equal(view.layers[0].sounds.hoverSoundId,'page_hover');
+  let view = clicked(enabled); assert.equal(view.clickFeedback.at(-1)?.assetId,'base_click');
+  assert.equal(view.components.find(row => row.component.id===button.id)?.component.hoverSoundId,'base_hover');
+  assert.equal(view.layers[0].sounds.hoverSoundId,'base_hover');
   view = clicked([...enabled,set('audioOn',false)]); assert.equal(view.clickFeedback.at(-1)?.assetId,'base_click'); assert.equal(view.layers[0].sounds.hoverSoundId,'base_hover');
   button.clickSoundId=null; button.hoverSoundId='base_hover'; view=clicked(enabled);
   assert.equal(view.clickFeedback.at(-1)?.assetId,''); assert.equal(view.components.find(row=>row.component.id===button.id)?.component.hoverSoundId,'base_hover');

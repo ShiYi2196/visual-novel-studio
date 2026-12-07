@@ -11,6 +11,7 @@ import { exportExtension } from '../src/desktop/extension-export';
 import { ExtensionLibrary, extensionManifestFile } from '../src/desktop/extension-library';
 import { saveProject } from '../src/desktop/project-store';
 import { launchDesktopFixture } from './lib/desktop-fixture';
+import { openUiPrefabLibrary } from './lib/ui-design-controls';
 import { assertPurePresenter, authorIds, createReuseAuthor, createSkin, isolateReuse, reuseObject, reusePackage, reusePrefabName, reuseRun, reuseSlots,
   skinIds, skinKeys, targetRoutes, verifyReadonlySources, verifyReuseConnections, type ReuseSkin } from './lib/ui-controller-reuse-fixture';
 import { uiObjectsDigest } from './lib/ui-objects-fixture';
@@ -112,7 +113,7 @@ try {
     await dialog.getByRole('button', { name: '关闭', exact: true }).click(); await expect(dialog).toHaveCount(0);
   });
   await checked('从已连姓名、台词和继续按钮的作者对象保存纯逻辑预制体', async () => {
-    await clickButton('预制体库…');
+    await openUiPrefabLibrary(editor());
     await library().getByLabel('新预制体名称', { exact: true }).fill(reusePrefabName);
     await library().getByRole('button', { name: '将控制器保存为预制体', exact: true }).click();
     await expect(library().getByRole('heading', { name: reusePrefabName, exact: true })).toBeVisible();
@@ -172,10 +173,10 @@ try {
     const available = baseline.ui.prefabs?.find(item => item.name === reusePrefabName); assertPurePresenter(available);
     let owner = '';
     await checked(`${spec.name}：不能放在标题页；放到对白页后只增加空对象，全部槽位待接`, async () => {
-      await launch(key, baseline.name); await design('main'); await clickButton('预制体库…');
+      await launch(key, baseline.name); await design('main'); await openUiPrefabLibrary(editor());
       await library().locator(`[data-prefab-id="${available.id}"]`).click(); await expect(library().getByRole('button', { name: '放入当前页面', exact: true })).toBeDisabled();
       await expect(library()).toContainText('切换到适用页面'); await clickButton('关闭预制体库');
-      await design('say'); await clickButton('预制体库…'); await library().getByRole('button', { name: '放入当前页面', exact: true }).click();
+      await design('say'); await openUiPrefabLibrary(editor()); await library().getByRole('button', { name: '放入当前页面', exact: true }).click();
       const stored = await save(), instance = stored.ui.prefabInstances?.find(item => item.prefabId === available.id);
       assert.ok(instance); owner = instance.rootId; assert.deepEqual(reuseObject(stored, owner).controller, available.components[0].controller); unchanged(stored, baseline, owner);
       await editOwner(owner);

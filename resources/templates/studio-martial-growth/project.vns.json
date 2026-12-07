@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 22,
+  "schemaVersion": 23,
   "id": "studio_martial_growth_sample",
   "name": "松风手札 · 一日入门",
   "version": "1.0.0",
@@ -94,6 +94,84 @@
   "effects": [],
   "blueprints": [
     {
+      "id": "wayfarer_setting_show_refresh",
+      "name": "设置读数 · 页面显示 · 刷新",
+      "kind": "function",
+      "nodes": [],
+      "links": [],
+      "exposedInputs": [
+        {
+          "id": "slider",
+          "name": "slider",
+          "direction": "input",
+          "dataType": "component",
+          "required": true,
+          "defaultValue": ""
+        },
+        {
+          "id": "target",
+          "name": "target",
+          "direction": "input",
+          "dataType": "component",
+          "required": true,
+          "defaultValue": ""
+        },
+        {
+          "id": "unit",
+          "name": "unit",
+          "direction": "input",
+          "dataType": "string",
+          "required": false,
+          "defaultValue": ""
+        },
+        {
+          "id": "zero_text",
+          "name": "zero_text",
+          "direction": "input",
+          "dataType": "string",
+          "required": false,
+          "defaultValue": ""
+        }
+      ],
+      "exposedOutputs": [],
+      "script": {
+        "language": "vns-ts",
+        "version": 1,
+        "source": "function setting_show(slider: component, target: component, unit: string, zero_text: string): void {\n  const value = getNumber(slider);\n  setText(target, value === 0 && zero_text !== \"\" ? zero_text : String(round(value * 100) / 100) + unit);\n}"
+      }
+    },
+    {
+      "id": "wayfarer_volume_show_refresh",
+      "name": "音量读数 · 页面显示 · 刷新",
+      "kind": "function",
+      "nodes": [],
+      "links": [],
+      "exposedInputs": [
+        {
+          "id": "slider",
+          "name": "slider",
+          "direction": "input",
+          "dataType": "component",
+          "required": true,
+          "defaultValue": ""
+        },
+        {
+          "id": "target",
+          "name": "target",
+          "direction": "input",
+          "dataType": "component",
+          "required": true,
+          "defaultValue": ""
+        }
+      ],
+      "exposedOutputs": [],
+      "script": {
+        "language": "vns-ts",
+        "version": 1,
+        "source": "function show_volume(slider: component, target: component): void {\n  const value = getNumber(slider);\n  const text = value === 0 ? \"静音\" : String(round(clamp(value, 0, 1) * 100)) + \"%\";\n  setText(target, text);\n}"
+      }
+    },
+    {
       "id": "wayfarer_volume_format",
       "kind": "function",
       "name": "音量文字 · 供蓝图调用",
@@ -129,7 +207,7 @@
     {
       "script": {
         "language": "vns-ts",
-        "version": 1,
+        "version": 2,
         "source": "function show_volume(value: number, target: component): void {\n  const text = value === 0 ? \"静音\" : String(round(clamp(value, 0, 1) * 100)) + \"%\";\n  setText(target, text);\n}"
       },
       "description": "受限文本行为。只使用明确传入的值和组件，不读写文件、网络或任意宿主代码。",
@@ -158,16 +236,30 @@
       ],
       "exposedOutputs": [],
       "componentDefinition": {
-        "version": 1,
+        "version": 2,
         "targets": {
           "target": "text"
+        },
+        "capabilities": {
+          "objects": [
+            {
+              "fieldId": "target",
+              "access": "write"
+            }
+          ]
+        },
+        "fields": {
+          "target": {
+            "type": "component",
+            "targetKind": "text"
+          }
         }
       }
     },
     {
       "script": {
         "language": "vns-ts",
-        "version": 1,
+        "version": 2,
         "source": "function show_volume(slider: component, target: component): void {\n  const value = getNumber(slider);\n  const text = value === 0 ? \"静音\" : String(round(clamp(value, 0, 1) * 100)) + \"%\";\n  setText(target, text);\n}"
       },
       "description": "受限文本行为。只使用明确传入的值和组件，不读写文件、网络或任意宿主代码。",
@@ -196,10 +288,32 @@
       ],
       "exposedOutputs": [],
       "componentDefinition": {
-        "version": 1,
+        "version": 2,
         "targets": {
           "slider": "preference",
           "target": "text"
+        },
+        "capabilities": {
+          "objects": [
+            {
+              "fieldId": "slider",
+              "access": "read"
+            },
+            {
+              "fieldId": "target",
+              "access": "write"
+            }
+          ]
+        },
+        "fields": {
+          "slider": {
+            "type": "component",
+            "targetKind": "preference"
+          },
+          "target": {
+            "type": "component",
+            "targetKind": "text"
+          }
         }
       }
     },
@@ -372,7 +486,7 @@
     {
       "script": {
         "language": "vns-ts",
-        "version": 1,
+        "version": 2,
         "source": "function setting_changed(value: number, target: component, unit: string, zero_text: string): void {\n  setText(target, value === 0 && zero_text !== \"\" ? zero_text : String(round(value * 100) / 100) + unit);\n}"
       },
       "description": "受限文本行为。只使用明确传入的值和组件，不读写文件、网络或任意宿主代码。",
@@ -417,16 +531,30 @@
       ],
       "exposedOutputs": [],
       "componentDefinition": {
-        "version": 1,
+        "version": 2,
         "targets": {
           "target": "text"
+        },
+        "capabilities": {
+          "objects": [
+            {
+              "fieldId": "target",
+              "access": "write"
+            }
+          ]
+        },
+        "fields": {
+          "target": {
+            "type": "component",
+            "targetKind": "text"
+          }
         }
       }
     },
     {
       "script": {
         "language": "vns-ts",
-        "version": 1,
+        "version": 2,
         "source": "function setting_show(slider: component, target: component, unit: string, zero_text: string): void {\n  const value = getNumber(slider);\n  setText(target, value === 0 && zero_text !== \"\" ? zero_text : String(round(value * 100) / 100) + unit);\n}"
       },
       "description": "受限文本行为。只使用明确传入的值和组件，不读写文件、网络或任意宿主代码。",
@@ -471,10 +599,32 @@
       ],
       "exposedOutputs": [],
       "componentDefinition": {
-        "version": 1,
+        "version": 2,
         "targets": {
           "slider": "preference",
           "target": "text"
+        },
+        "capabilities": {
+          "objects": [
+            {
+              "fieldId": "slider",
+              "access": "read"
+            },
+            {
+              "fieldId": "target",
+              "access": "write"
+            }
+          ]
+        },
+        "fields": {
+          "slider": {
+            "type": "component",
+            "targetKind": "preference"
+          },
+          "target": {
+            "type": "component",
+            "targetKind": "text"
+          }
         }
       }
     },
@@ -578,7 +728,7 @@
             }
           ],
           "properties": {
-            "graphId": "wayfarer_setting_show",
+            "graphId": "wayfarer_setting_show_refresh",
             "arg_slider": "wayfarer_preferences_slider_3",
             "arg_target": "wayfarer_setting_readout_3",
             "arg_unit": " 字/秒",
@@ -641,7 +791,7 @@
             }
           ],
           "properties": {
-            "graphId": "wayfarer_setting_show",
+            "graphId": "wayfarer_setting_show_refresh",
             "arg_slider": "wayfarer_preferences_slider_4",
             "arg_target": "wayfarer_setting_readout_4",
             "arg_unit": " 秒",
@@ -688,7 +838,7 @@
             }
           ],
           "properties": {
-            "graphId": "wayfarer_volume_show",
+            "graphId": "wayfarer_volume_show_refresh",
             "arg_slider": "wayfarer_music_row_part_2",
             "arg_target": "wayfarer_music_row_part_5"
           },
@@ -733,7 +883,7 @@
             }
           ],
           "properties": {
-            "graphId": "wayfarer_volume_show",
+            "graphId": "wayfarer_volume_show_refresh",
             "arg_slider": "wayfarer_sound_row_part_2",
             "arg_target": "wayfarer_sound_row_part_5"
           },
@@ -2960,7 +3110,7 @@
             }
           ],
           "properties": {
-            "graphId": "wayfarer_setting_show",
+            "graphId": "wayfarer_setting_show_refresh",
             "arg_slider": "wayfarer_preferences_slider_3",
             "arg_target": "wayfarer_setting_readout_3",
             "arg_unit": " 字/秒",
@@ -3023,7 +3173,7 @@
             }
           ],
           "properties": {
-            "graphId": "wayfarer_setting_show",
+            "graphId": "wayfarer_setting_show_refresh",
             "arg_slider": "wayfarer_preferences_slider_4",
             "arg_target": "wayfarer_setting_readout_4",
             "arg_unit": " 秒",
@@ -3070,7 +3220,7 @@
             }
           ],
           "properties": {
-            "graphId": "wayfarer_volume_show",
+            "graphId": "wayfarer_volume_show_refresh",
             "arg_slider": "wayfarer_music_row_part_2",
             "arg_target": "wayfarer_music_row_part_5"
           },
@@ -3115,7 +3265,7 @@
             }
           ],
           "properties": {
-            "graphId": "wayfarer_volume_show",
+            "graphId": "wayfarer_volume_show_refresh",
             "arg_slider": "wayfarer_sound_row_part_2",
             "arg_target": "wayfarer_sound_row_part_5"
           },
@@ -3186,7 +3336,7 @@
       ],
       "exposedOutputs": [],
       "componentDefinition": {
-        "version": 1,
+        "version": 2,
         "routes": {
           "speaker": {
             "kind": "text",
@@ -3442,6 +3592,7 @@
             "height": 0.52,
             "scriptBehaviors": [
               {
+                "version": 2,
                 "id": "wayfarer_volume_row_part_3",
                 "graphId": "wayfarer_volume_show",
                 "event": "show",
@@ -3458,6 +3609,7 @@
                 "definition": true
               },
               {
+                "version": 2,
                 "id": "wayfarer_volume_row_part_4",
                 "graphId": "wayfarer_volume_changed",
                 "event": "valueChanged",
@@ -3783,6 +3935,7 @@
               "height": 0.52,
               "scriptBehaviors": [
                 {
+                  "version": 2,
                   "id": "wayfarer_volume_row_part_3",
                   "graphId": "wayfarer_volume_show",
                   "event": "show",
@@ -3799,6 +3952,7 @@
                   "definition": true
                 },
                 {
+                  "version": 2,
                   "id": "wayfarer_volume_row_part_4",
                   "graphId": "wayfarer_volume_changed",
                   "event": "valueChanged",
@@ -3992,6 +4146,7 @@
               "height": 0.52,
               "scriptBehaviors": [
                 {
+                  "version": 2,
                   "id": "wayfarer_volume_row_part_3",
                   "graphId": "wayfarer_volume_show",
                   "event": "show",
@@ -4008,6 +4163,7 @@
                   "definition": true
                 },
                 {
+                  "version": 2,
                   "id": "wayfarer_volume_row_part_4",
                   "graphId": "wayfarer_volume_changed",
                   "event": "valueChanged",
@@ -5296,6 +5452,7 @@
         "height": 0.055,
         "scriptBehaviors": [
           {
+            "version": 2,
             "id": "wayfarer_setting_show_3",
             "graphId": "wayfarer_setting_show",
             "event": "show",
@@ -5320,6 +5477,7 @@
             "definition": true
           },
           {
+            "version": 2,
             "id": "wayfarer_setting_changed_3",
             "graphId": "wayfarer_setting_changed",
             "event": "valueChanged",
@@ -5370,6 +5528,7 @@
         "height": 0.055,
         "scriptBehaviors": [
           {
+            "version": 2,
             "id": "wayfarer_setting_show_4",
             "graphId": "wayfarer_setting_show",
             "event": "show",
@@ -5394,6 +5553,7 @@
             "definition": true
           },
           {
+            "version": 2,
             "id": "wayfarer_setting_changed_4",
             "graphId": "wayfarer_setting_changed",
             "event": "valueChanged",
@@ -6463,6 +6623,7 @@
         "height": 0.52,
         "scriptBehaviors": [
           {
+            "version": 2,
             "id": "wayfarer_music_row_part_3",
             "graphId": "wayfarer_volume_show",
             "event": "show",
@@ -6549,6 +6710,7 @@
         "height": 0.52,
         "scriptBehaviors": [
           {
+            "version": 2,
             "id": "wayfarer_sound_row_part_3",
             "graphId": "wayfarer_volume_show",
             "event": "show",
@@ -6565,6 +6727,7 @@
             "definition": true
           },
           {
+            "version": 2,
             "id": "wayfarer_sound_row_part_4",
             "graphId": "wayfarer_volume_changed",
             "event": "valueChanged",
@@ -11676,6 +11839,7 @@
         "height": 0,
         "scriptBehaviors": [
           {
+            "version": 2,
             "id": "studio_ui_say_interaction",
             "graphId": "studio_dialogue_presentation",
             "event": "show",
@@ -13506,6 +13670,7 @@
             "height": 0,
             "scriptBehaviors": [
               {
+                "version": 2,
                 "id": "studio_ui_say_interaction",
                 "graphId": "studio_dialogue_presentation",
                 "event": "show",

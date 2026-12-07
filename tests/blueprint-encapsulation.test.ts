@@ -8,7 +8,6 @@ import { compileProject } from '../src/runtime/compiler';
 import { expandPreviewActions, previewActionContext } from '../src/core/preview-actions';
 import { validateBlueprints } from '../src/core/blueprint-validation';
 import { mutateProject } from '../src/core/project-mutation';
-import { applyUiDraft } from '../src/core/ui-draft';
 
 function kit() {
   const project = createProject('封装验收');
@@ -162,19 +161,6 @@ test('failed naming or candidate validation leaves all graphs and content assign
   const broken = valueFixture(); broken.call.properties.graphId = 'missing_graph'; const brokenBefore = structuredClone(broken.project);
   assert.throws(() => encapsulateBlueprintSelection(broken.project, broken.graph.id, broken.selection, '不能引入无效模块'), /不能安全封装/);
   assert.deepEqual(broken.project, brokenBefore);
-});
-
-
-test('encapsulation works through immutable drafts and UI save merges without touching unrelated imports', () => {
-  const f = valueFixture(), original = structuredClone(f.project);
-  const value = mutateProject(f.project, draft => { encapsulateBlueprintSelection(draft, f.graph.id, f.selection, '草稿模块'); });
-  assert.deepEqual(f.project, original); assert.equal(value.nodes, f.project.nodes);
-  const current = mutateProject(f.project, draft => { draft.name = '外部名称'; draft.assets.push({ id: 'external_image', name: '外部素材', kind: 'image', path: 'assets/external.png' }); });
-  const merged = applyUiDraft(current, { base: f.project, value });
-  assert.equal(merged.name, '外部名称'); assert.equal(merged.assets, current.assets);
-  assert.ok(merged.blueprints.some(g => g.name === '草稿模块'));
-  assert.deepEqual(f.sample(merged, { amount: 6 }).variables, { result: 36, second: 36, sum: 0 });
-  assert.deepEqual(f.project, original);
 });
 
 test('data leaving then reentering the region is rejected before it becomes a call cycle', () => {

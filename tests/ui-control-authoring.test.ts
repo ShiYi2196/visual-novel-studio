@@ -4,6 +4,9 @@ import { createProject, uiComponentSchema, type UiComponent } from '../src/core/
 import { changeUiControlBinding, uiControlBindingName, uiControlKindName } from '../src/core/ui-control-authoring';
 import { uiControlDefinition } from '../src/core/ui-control-properties';
 import { mutateProject } from '../src/core/project-mutation';
+import { pageAndBindingFormat } from '../src/core/project-format';
+import { uiTextInput } from '../src/core/ui-control-events';
+import { validateProject } from '../src/core/validate';
 
 function fixture() {
   const project = createProject('设置绑定编辑');
@@ -107,9 +110,33 @@ test('invalid binding transitions do not leave partial source or presentation ch
   assert.throws(() => changeUiControlBinding(project, component, 'fullscreen'), /数值/);
   assert.deepEqual(component, sliderBefore);
   component.page = 'custom';
-  assert.throws(() => changeUiControlBinding(project, component, 'soundVolume'), /设置或角色音量/);
+  changeUiControlBinding(project, component, 'soundVolume');
+  assert.equal(component.preference, 'soundVolume');
+  assert.equal(component.parameterId, undefined);
+  assert.equal(uiControlDefinition(project, component)?.type, 'number');
   component.kind = 'button'; component.action = 'setPlayerPreference';
   const buttonBefore = structuredClone(component);
   assert.throws(() => changeUiControlBinding(project, component, 'parameter:number_source'), /有效/);
   assert.deepEqual(component, buttonBefore);
+});
+
+test('component choice lists opt in independently of parameter meaning and stop using incompatible values on rebinding', () => {
+  const { project, component } = fixture();
+  changeUiControlBinding(project, component, 'parameter:toggle_source');
+  component.selector = { optionsSource: 'component', options: [{ label: '全屏模式', value: true }, { label: '窗口模式', value: false }] };
+  assert.equal(uiControlDefinition(project, component)?.choice, true);
+  assert.equal(uiControlKindName(project, component), '下拉菜单');
+  assert.deepEqual(uiControlDefinition(project, component)?.options, component.selector.options);
+  assert.equal(pageAndBindingFormat(project), 38);
+  const options = structuredClone(component.selector.options);
+  changeUiControlBinding(project, component, 'parameter:text_source');
+  assert.equal(uiTextInput(project, component), true);
+  assert.equal(uiControlDefinition(project, component)?.choice, false);
+  assert.deepEqual(component.selector.options, options);
+  component.selector = { optionsSource: 'component', options: [{ label: '署名', value: '小明' }] };
+  assert.equal(uiTextInput(project, component), false);
+  assert.deepEqual(uiControlDefinition(project, component)?.options, component.selector.options);
+  project.schemaVersion = pageAndBindingFormat(project);
+  component.selector.options[0].value = true;
+  assert.ok(validateProject(project).some(problem => problem.message.includes('组件选项的值与关联参数类型不匹配')));
 });

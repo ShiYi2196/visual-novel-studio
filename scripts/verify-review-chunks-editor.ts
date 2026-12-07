@@ -14,6 +14,7 @@ import { readReviewChunks, reviewEvidence, reviewRoot } from './lib/review-chunk
 import { checkReviewNetworkExit, firstReviewWindow, reviewWindowTraffic } from './lib/review-network';
 import { checkLazyAiClose, type LazyAiCloseEvidence } from './lib/review-lazy-ai-close';
 import { closeReviewChild } from './lib/review-child-close';
+import { expectWorkbenchSaved, workbenchSaveState } from './lib/ui-design-controls';
 import { openUiPreviewWindow } from './lib/ui-preview-window';
 import { cleanVerificationDirectories } from './lib/verification-cleanup';
 
@@ -159,16 +160,26 @@ async function checkFileWorkspaces(original: Buffer) {
   await evidence('独立界面预演', preview, ['UiPreviewWindow'], ['App', 'AiWindow', 'ExtensionWindow', 'ContentWindow']);
   await photograph('独立界面预演', preview); await closeAuxiliary(preview); checks.push(phase);
 
-  phase = '界面草稿取消离开并显式放弃';
+  phase = '切换工作区保留未保存的界面编辑，撤销不写盘';
+  await expectWorkbenchSaved(page);
   await page.getByLabel('设计页面', { exact: true }).selectOption('main');
-  await page.locator(`[data-hierarchy-id="${badge.id}"] .ui-hierarchy-caption`).click();
+  const hierarchyBadge = page.locator(`[data-hierarchy-id="${badge.id}"] .ui-hierarchy-caption`);
+  await hierarchyBadge.click();
   const objectName = page.getByLabel('控件显示名称', { exact: true });
+  const beforeRename = await objectName.inputValue();
   await objectName.fill('临时换班牌'); await objectName.press('Tab');
+  const saveState = workbenchSaveState(page);
+  await expect(saveState).toHaveAttribute('data-unsaved', 'true');
   await tab('blueprint').click();
-  const decision = page.getByRole('dialog', { name: '保存界面修改', exact: true });
-  await decision.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(page.getByLabel('蓝图资源', { exact: true })).toBeVisible();
+  await expect(saveState).toHaveAttribute('data-unsaved', 'true');
+  assert.deepEqual(await fs.readFile(file), original);
+  await tab('ui').click(); await hierarchyBadge.click();
   await expect(objectName).toHaveValue('临时换班牌');
-  await tab('blueprint').click(); await decision.getByRole('button', { name: '不保存', exact: true }).click();
+  await page.getByRole('button', { name: '撤销', exact: true }).click();
+  await expect(objectName).toHaveValue(beforeRename);
+  await expectWorkbenchSaved(page);
+  await tab('blueprint').click();
   await expect(page.getByLabel('蓝图资源', { exact: true })).toBeVisible(); checks.push(phase);
 
   phase = '时间轴仅在打开预设时加载';

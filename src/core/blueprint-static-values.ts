@@ -4,6 +4,7 @@ import { blueprintInputValue } from './blueprint';
 import type { BlueprintGraph, BlueprintNode, Project, BlueprintValue, UiTransform } from './model';
 import { equalBlueprintValues, isUiTransform } from './ui-transform-value';
 import { blueprintTransformFields } from './blueprint-ui-transform';
+import { resolveUiBlueprintMember, uiBlueprintObjectInput, uiBlueprintObjectPage, uiBlueprintObjectTarget } from './ui-blueprint-object-reference';
 
 /** Unknown runtime data is different from an absent argument (which may use a default). */
 export const unknownBlueprintValue = Symbol('unknown blueprint value');
@@ -46,6 +47,12 @@ export function blueprintStaticOutput(context: StaticValueContext, source: Bluep
     return result.ok ? result.value : unknown;
   }
   switch (source.type) {
+    case 'getUiObject': return pinId === 'object' ? uiBlueprintObjectTarget(context.project, context.graph, source)?.id ?? unknown : unknown;
+    case 'getUiObjectComponent': {
+      if (pinId !== 'component' || !context.graph.uiPageId || source.properties.pageId !== context.graph.uiPageId || uiBlueprintObjectInput(context.graph, source, 'object')?.type !== 'getUiObject') return unknown;
+      const owner = read('object');
+      return resolveUiBlueprintMember(uiBlueprintObjectPage(context.project, context.graph), owner, source.properties.memberId, source.properties.memberKind)?.id ?? unknown;
+    }
     case 'literal': return source.properties.value ?? source.properties.text ?? source.pins.find(pin => pin.id === pinId)?.defaultValue;
     case 'makeUiTransform': {
       const values: UiTransform = {};
@@ -59,7 +66,7 @@ export function blueprintStaticOutput(context: StaticValueContext, source: Bluep
     }
     case 'getInput': return inputs.has(String(source.properties.inputId)) ? inputs.get(String(source.properties.inputId))! : unknown;
     case 'getPageInput': case 'getPageOutput': read('pageId'); return unknown;
-    case 'getVariable': case 'getMinigameValue': case 'getComponentState': case 'getComponentVariable': case 'getComponentEventValue': case 'eventComponentMessage': case 'eventPage': case 'eventValueChanged': case 'eventTextCommitted': case 'eventImage': case 'eventVideo': case 'eventSpine': return unknown;
+    case 'getGameData': case 'getVariable': case 'getMinigameValue': case 'getComponentState': case 'getComponentVariable': case 'getComponentEventValue': case 'eventComponentMessage': case 'eventPage': case 'eventValueChanged': case 'eventTextCommitted': case 'eventImage': case 'eventVideo': case 'eventSpine': return unknown;
     case 'focusUiComponent': case 'startTask': case 'debounce': case 'cancelTask': case 'waitTask': case 'callFunction': case 'callMacro': case 'showUiPage': case 'confirmMessage': case 'openDataDialog': case 'runClickPlan': case 'forLoop':
       // Reading an output does not execute the source node or its module.
       return results.has(key) ? results.get(key)! : unknown;

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { uiImageFixturePng } from './lib/ui-image-fixture';
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
@@ -29,8 +30,8 @@ await fs.mkdir(parent, { recursive: true });
 const output = await fs.mkdtemp(path.join(parent, 'run-')), scratch = path.join(output, 'scratch');
 const profile = path.join(scratch, 'profile'), readerFile = path.join(scratch, 'reader/project.vns.json');
 const packageParent = path.join(scratch, 'packages'), localLibrary = path.join(profile, 'extensions');
-const legacyId = 'qa.catalog-00', legacyResource = 'theme_menu_music', musicAssetId = 'catalog_music', marker = 'QA_CATALOG';
-const retiredCoverFolders = ['studio.wayfarer-kit-1.0.2', 'studio.neutral-1.0.3'] as const;
+const legacyId = 'qa.catalog-00', legacyResource = 'theme_continue_indicator', musicAssetId = 'catalog_music', marker = 'QA_CATALOG';
+const retiredCoverFolders = ['studio.wayfarer-kit-1.0.2', 'studio.neutral-1.0.3', 'studio.martial-growth-1.1.2'] as const;
 const checks: string[] = [], screenshots: string[] = [], errors: string[] = [], renderers = new Set<string>();
 const evidence: Record<string, unknown> = {}, sourceHashes = new Map<string, string>();
 let app: ElectronApplication | undefined, main: Page | undefined, page: Page | undefined, phase = '准备隔离作品和本机库', failure = '';
@@ -56,11 +57,11 @@ async function createPackage(index: number, version = '1.0.0') {
   const selection: ExtensionSelection = { pages: [], blueprints: [] };
   if (index === 0) {
     await fs.mkdir(path.join(directory, 'assets'), { recursive: true });
-    const file = path.join(directory, 'assets/title.wav');
-    await writeTestTone(file, .12, version === '1.0.0' ? 320 : 520);
-    work.assets.push({ id: musicAssetId, name: '目录验收标题曲 ' + version, kind: 'audio', category: 'bgm', path: 'assets/title.wav' });
-    work.ui.menuMusicId = musicAssetId; work.ui.menuMusicFade = version === '1.0.0' ? .25 : .75;
-    selection.themes = ['menuMusic'];
+    const file = path.join(directory, 'assets/indicator.png');
+    await fs.writeFile(file, uiImageFixturePng(version !== '1.0.0'));
+    work.assets.push({ id: musicAssetId, name: '目录验收提示图 ' + version, kind: 'image', category: 'ui', path: 'assets/indicator.png' });
+    work.ui.continueIndicatorId = musicAssetId; work.ui.continueIndicatorWidth = version === '1.0.0' ? 25 : 75;
+    selection.themes = ['continueIndicator'];
   } else {
     work.ui.pages = { ...work.ui.pages, say: { layout: 'custom' } };
     work.ui.components.push({ id: `catalog_text_${number}`, name: '可编辑目录样例', kind: 'text', page: 'say', text: `目录样例 ${number}`, x: .1, y: .7, width: .8, height: .1 });
@@ -110,7 +111,7 @@ async function createPackage(index: number, version = '1.0.0') {
     assert.equal(await digest(assetSourcePath(folder, exportedMusic)), audioDigest);
     assert.deepEqual(source.manifest.provides.map(item => item.kind), ['theme']);
     assert.deepEqual(source.manifest.files.map(file => file.path).sort(), [exportedMusic.path, extensionCoverPath]);
-    assert.ok(source.project.extensions?.credits?.some(credit => credit.id === id && credit.version === version && credit.themes?.includes('menuMusic')));
+    assert.ok(source.project.extensions?.credits?.some(credit => credit.id === id && credit.version === version && credit.themes?.includes('continueIndicator')));
     assert.equal(source.project.schemaVersion, pageAndBindingFormat(source.project));
   }
   for (const relative of ['extension.vns.json', 'project.vns.json', ...source.manifest.files.map(file => file.path)]) {
@@ -156,9 +157,9 @@ async function fixtures() {
   passage.lines[0].text = '换标题曲后，仍然是接收方自己的故事。';
   reader.variables.push({ id: 'catalog_progress', name: '保留的通关记录', type: 'number', initial: 17, persistent: true });
   await fs.mkdir(path.join(path.dirname(readerFile), 'assets'), { recursive: true });
-  await writeTestTone(path.join(path.dirname(readerFile), 'assets/original.wav'), .12, 440);
-  reader.assets.push({ id: musicAssetId, name: '接收方原来的标题曲', kind: 'audio', category: 'bgm', path: 'assets/original.wav' });
-  reader.ui.menuMusicId = musicAssetId; reader.ui.menuMusicFade = 0;
+  await fs.writeFile(path.join(path.dirname(readerFile), 'assets/original.png'), uiImageFixturePng());
+  reader.assets.push({ id: musicAssetId, name: '接收方原来的提示图', kind: 'image', category: 'ui', path: 'assets/original.png' });
+  reader.ui.continueIndicatorId = musicAssetId; reader.ui.continueIndicatorWidth = 40;
   reader.ui.menuShortcutPage = 'pause'; reader.ui.disabledPages = ['staff'];
   await saveProject(readerFile, reader);
   return { catalog, legacySource, update, original: await read() };
@@ -286,7 +287,7 @@ try {
   assert.deepEqual(await fs.readFile(readerFile), initialBytes);
   record('卡片懒加载本机封面，缺图保持占位；详情显示同版本封面和主要操作，高级入口默认折叠。');
 
-  phase = '已导入历史界面与随附玩法真实封面';
+  phase = '显式导入的测试样本真实封面';
   for (const [id, version] of [['studio.wayfarer-kit', '1.0.2'], ['studio.martial-growth', '1.1.2'], ['studio.neutral', '1.0.3']]) {
     await search().fill(id);
     await expect(card(id).locator('[data-extension-cover]')).toHaveAttribute('data-extension-cover', 'ready');
@@ -350,7 +351,7 @@ try {
   await search().fill(''); await filter('全部').click();
   await card(legacyId).click(); await expect(detail()).toBeVisible(); await button(detail(), '添加到项目').click();
   await expect(review()).toBeVisible(); await expect(button(review(), '确认添加')).toBeEnabled();
-  await expect(review()).toContainText('目录验收标题曲 1.0.0'); await shot('05-旧主题添加预览');
+  await expect(review()).toContainText('目录验收提示图 1.0.0'); await shot('05-主题添加预览');
   await page!.keyboard.press('Escape'); await expect(review()).toBeHidden(); await expect(detail()).toBeVisible();
   await expect(button(detail(), '添加到项目')).toBeFocused(); assert.deepEqual(await fs.readFile(readerFile), initialBytes);
   await page!.keyboard.press('Escape'); await expect(browser()).toBeVisible(); await expect(card(legacyId)).toBeFocused(); await expect(manager()).toBeVisible();
@@ -362,7 +363,7 @@ try {
   const added = await read(), installed = added.extensions?.installed.find(item => item.id === legacyId); assert.ok(installed);
   assert.ok(added.schemaVersion >= fixture.original.schemaVersion); assert.equal(installed.version, '1.0.0'); assert.deepEqual(added.ui, fixture.original.ui);
   assert.deepEqual(workData(added), workData(fixture.original));
-  const musicId = installed.idMap[musicAssetId]; assert.ok(musicId); assert.notEqual(musicId, fixture.original.ui.menuMusicId);
+  const musicId = installed.idMap[musicAssetId]; assert.ok(musicId); assert.notEqual(musicId, fixture.original.ui.continueIndicatorId);
   const music = added.assets.find(item => item.id === musicId); assert.ok(music);
   const manifest = fixture.legacySource;
   const cover = extensionCoverFile(manifest); assert.ok(cover);
@@ -377,16 +378,16 @@ try {
   await button(manager(), '本项目使用').click(); await expect(search()).toHaveValue('目录作者甲'); await expect(filter('基础主题')).toHaveAttribute('aria-pressed', 'true');
   await card(legacyId).click();
   const theme = () => detail().locator(`[data-extension-resource="${legacyResource}"]`);
-  await button(theme(), '采用标题音乐').click(); await expect(review()).toBeVisible(); await expect(review()).toContainText('目录验收标题曲 1.0.0');
+  await button(theme(), '采用对白继续图标').click(); await expect(review()).toBeVisible(); await expect(review()).toContainText('目录验收提示图 1.0.0');
   await expect(button(review(), '确认采用')).toBeEnabled(); await button(review(), '确认采用').click(); await expect(review()).toBeHidden();
-  const adopted = await read(); assert.deepEqual(readThemeSetting(adopted.ui, 'menuMusic'), { assetId: musicId, value: .25 });
-  assert.deepEqual(adopted.ui, { ...fixture.original.ui, menuMusicId: musicId, menuMusicFade: .25 });
+  const adopted = await read(); assert.deepEqual(readThemeSetting(adopted.ui, 'continueIndicator'), { assetId: musicId, value: 25 });
+  assert.deepEqual(adopted.ui, { ...fixture.original.ui, continueIndicatorId: musicId, continueIndicatorWidth: 25 });
   assert.deepEqual(workData(adopted), workData(fixture.original)); await shot('06-旧主题实际采用');
-  await button(theme(), '恢复原标题音乐').click(); await expect(review()).toBeVisible();
+  await button(theme(), '恢复原对白继续图标').click(); await expect(review()).toBeVisible();
   await expect(button(review(), '确认恢复')).toBeEnabled(); await button(review(), '确认恢复').click(); await expect(review()).toBeHidden();
   const restored = await read(); assert.deepEqual(restored.ui, fixture.original.ui); assert.deepEqual(workData(restored), workData(fixture.original));
-  await expect(button(theme(), '采用标题音乐')).toBeVisible();
-  evidence.legacyTheme = { schemaVersion: restored.schemaVersion, original: readThemeSetting(fixture.original.ui, 'menuMusic'), adopted: readThemeSetting(adopted.ui, 'menuMusic'), restored: readThemeSetting(restored.ui, 'menuMusic'), assetPath: music.path };
+  await expect(button(theme(), '采用对白继续图标')).toBeVisible();
+  evidence.theme = { schemaVersion: restored.schemaVersion, original: readThemeSetting(fixture.original.ui, 'continueIndicator'), adopted: readThemeSetting(adopted.ui, 'continueIndicator'), restored: readThemeSetting(restored.ui, 'continueIndicator'), assetPath: music.path };
   record('真实添加带音频的旧主题，冲突素材编号被重映射；采用确实改音乐和淡入，恢复取回原标题曲和零秒，剧情与变量保持一致。');
 
   phase = '本地新版导入与更新状态';

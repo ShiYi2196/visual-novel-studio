@@ -1,8 +1,9 @@
 import { textEasings, textOrders, type TextAnimation, type TextPresentationStyle } from './model';
+import { stepProgress } from './animation-easing';
 
 type Named = Exclude<TextPresentationStyle['entrance'], 'none' | undefined>;
 
-export const textEasingNames: Record<typeof textEasings[number], string> = { linear: '匀速', easeOut: '先快后慢', easeIn: '先慢后快', easeInOut: '缓入缓出', back: '回弹', bounce: '弹跳', elastic: '弹簧' };
+export const textEasingNames: Record<typeof textEasings[number], string> = { linear: '匀速', easeOut: '先快后慢', easeIn: '先慢后快', easeInOut: '缓入缓出', back: '回弹', bounce: '弹跳', elastic: '弹簧', step: '瞬切' };
 export const textOrderNames: Record<typeof textOrders[number], string> = { forward: '从左到右', reverse: '从右到左', center: '从中间向两边', edges: '从两边向中间', random: '随机' };
 
 /** The state a character animates from (entrance) or to (exit). Unset fields mean "as displayed". */
@@ -29,6 +30,7 @@ export function animationSpec(animation: FullTextAnimation, seconds: number) {
 export function applyEasing(easing: FullTextAnimation['easing'], t: number) {
   const c1 = 1.70158, c3 = c1 + 1;
   switch (easing) {
+    case 'step': return stepProgress(t);
     case 'easeOut': return 1 - (1 - t) ** 2;
     case 'easeIn': return t * t;
     case 'easeInOut': return t < .5 ? 2 * t * t : 1 - (2 - 2 * t) ** 2 / 2;

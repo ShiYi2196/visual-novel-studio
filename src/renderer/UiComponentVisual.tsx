@@ -1,24 +1,30 @@
 import { UiVideoView, type UiVideoFeedback } from './UiVideoView';
-import { dialogueIndicatorForTarget, isUiPageMedia } from '../core/ui-page-media';
+import { dialogueIndicatorForTarget, dialogueIndicatorSourceSize, isUiPageMedia } from '../core/ui-page-media';
 import type { UiComponentState } from '../core/ui-component-state';
 import { uiLayoutStyle } from './ui-layout-style';
 import type { UiLayoutGeometry } from '../core/ui-layout';
 import { UiImageView, type UiImageFeedback } from './UiImageView';
 import type { CSSProperties, ReactNode } from 'react';
-import { type Project, type UiButtonState, type UiComponent, type UiTheme } from '../core/model';
+import { type Project, type UiButtonState, type UiComponent, type UiTheme, type VariableValue } from '../core/model';
 import { uiComponentTheme } from '../core/ui-page-settings';
 import { uiComponentBounds, uiComponentFontSize, uiSkinAsset, uiTextColor } from '../core/ui';
 import { uiPropertyApplies, uiPropertyDefault } from '../core/ui-properties';
+import { uiControlDefinition } from '../core/ui-control-properties';
 import { UiSkinImage, uiFontFamily, uiStateColor, uiTextShadow } from './UiAppearance';
 import { SpinePreview, type UiSpineFeedback } from './SpinePreview';
 import type { AssetUrl } from './StageEditor';
 import './ui-common-appearance.css';
-import { uiControllerPageInputs } from '../core/ui-controller-page-ports';
+import { confirmationMessageReceiver } from '../core/ui-native-confirmation';
 import { UiConfirmationText } from './UiConfirmationPreview';
 import { uiBuiltinRenderRoute, uiCornerBadgeForHost, uiCornerBadgeStyle } from '../core/ui-builtin-components';
+import { uiComponentPageId } from '../core/ui-page-settings';
+import { uiImagePaintsFill, uiImagePaintsPicture } from '../core/ui-image';
+import { uiScrollbarMount } from '../core/ui-scrollbar';
+import { UiLinkedScrollbar } from './UiLinkedScrollbar';
+import { uiValueStackContentBinding } from '../core/ui-value-stack-schema';
 
 export function uiComponentPreviewStyle(project: Project, component: UiComponent, scale: number, state: UiButtonState = 'idle', point: { x: number; y: number } = component, geometry?: UiLayoutGeometry, resolvedTheme?: UiTheme): CSSProperties {
-  if (isUiPageMedia(component)) return { display: 'none', pointerEvents: 'none' };
+  if (component.audioSource || isUiPageMedia(component)) return { display: 'none', pointerEvents: 'none' };
   const theme = resolvedTheme ?? uiComponentTheme(project, component);
   const b = uiComponentBounds({ ...component, x: point.x, y: point.y }, project.width, project.height);
   const skin = uiSkinAsset(component.skin, state);
@@ -29,6 +35,8 @@ export function uiComponentPreviewStyle(project: Project, component: UiComponent
   const framed = !component.stageDisplay && uiPropertyApplies(component, 'borderWidth');
   const radius = framed ? Math.max(0, Math.min(component.style?.radius ?? 0, b.width / 2, b.height / 2)) * scale : 0;
   const caption = component.kind === 'text' && !component.binding && component.style?.textBox === 'caption';
+  const choiceSurface = (component.kind === 'preferenceChoice' || component.kind === 'preference') && uiControlDefinition(project, component)?.choice;
+  const transparentBackground = choiceSurface || component.kind === 'panel' || component.stageDisplay || component.kind === 'button' && skin || component.kind === 'progress' || component.kind === 'image' && !uiImagePaintsFill(component);
   return {
     left: b.x * scale, top: b.y * scale, width: b.width * scale, height: b.height * scale,
     overflow: framed || component.kind === 'historyList' && component.list?.historyScrollbar ? 'visible' : undefined,
@@ -40,7 +48,7 @@ export function uiComponentPreviewStyle(project: Project, component: UiComponent
     textAlign: component.style?.align ?? (component.kind === 'text' ? 'left' : 'center'),
     alignItems: caption || component.kind === 'text' && component.templatePart === 'title' ? 'center' : undefined,
     justifyContent: component.style?.align === 'left' ? 'flex-start' : component.style?.align === 'right' ? 'flex-end' : component.kind === 'text' && !component.style?.align ? 'flex-start' : 'center',
-    backgroundColor: component.kind === 'panel' || component.stageDisplay || component.kind === 'button' && skin || component.kind === 'progress' ? 'transparent' : ['choiceList', 'saveSlots'].includes(component.kind) ? undefined : component.kind === 'button' ? uiStateColor(component, state, theme.accent) : childBackground,
+    backgroundColor: transparentBackground ? 'transparent' : ['choiceList', 'saveSlots'].includes(component.kind) ? undefined : component.kind === 'button' ? uiStateColor(component, state, theme.accent) : childBackground,
     padding: component.kind === 'button' && !component.skin?.hideText || caption ? `${4 * scale}px ${8 * scale}px` : 0,
     '--component-border-width': `${framed ? Math.max(0, Math.min(component.style?.borderWidth ?? 0, b.width / 2, b.height / 2)) * scale : 0}px`,
     '--component-border-color': component.style?.borderColor ?? '#ffffff',
@@ -50,23 +58,26 @@ export function uiComponentPreviewStyle(project: Project, component: UiComponent
   } as CSSProperties;
 }
 
-export interface UiPreviewBindings { speaker?: string; dialogue?: string; /** Styled dialogue words; replaces the plain text when set. */ dialogueContent?: ReactNode; dialogueAlign?: CSSProperties['textAlign']; effectiveStates?: ReadonlyMap<string, UiComponentState>; confirmation?: string; tooltip?: string; chapterTitle?: string; chapterSubtitle?: string; chapterTitleImageId?: string }
+export interface UiPreviewBindings { speaker?: string; dialogue?: string; /** Styled dialogue words; replaces the plain text when set. */ dialogueContent?: ReactNode; dialogueAlign?: CSSProperties['textAlign']; effectiveStates?: ReadonlyMap<string, UiComponentState>; parameterValues?: Readonly<Record<string, VariableValue>>; confirmation?: string; tooltip?: string; chapterTitle?: string; chapterSubtitle?: string; chapterTitleImageId?: string }
 
-export function ContinueIndicator({ project, assetUrl, scale, targetId, effectiveStates }: { project: Project; assetUrl: AssetUrl; scale: number; targetId?: string; effectiveStates?: ReadonlyMap<string, UiComponentState> }) {
-  const setting = dialogueIndicatorForTarget(project, targetId, effectiveStates);
+export function ContinueIndicator({ project, assetUrl, scale, targetId, effectiveStates, parameterValues }: { project: Project; assetUrl: AssetUrl; scale: number; targetId?: string; effectiveStates?: ReadonlyMap<string, UiComponentState>; parameterValues?: Readonly<Record<string, VariableValue>> }) {
+  const pageId = targetId ? uiComponentPageId(project, { id: targetId, page: 'custom' }) : 'ui:say';
+  const setting = dialogueIndicatorForTarget(project, targetId, effectiveStates, pageId || 'ui:say', parameterValues);
   const asset = project.assets.find(a => a.id === setting.assetId && a.kind === 'image');
   if (!asset) return null;
-  const width = Math.round(setting.width ?? asset.width ?? 32);
-  return <img className="ui-continue-indicator" src={assetUrl(asset.id)} alt="" style={{ width: width * scale, height: Math.max(1, Math.round(width * (asset.height ?? 32) / (asset.width ?? 32))) * scale }} />;
+  const source = dialogueIndicatorSourceSize(asset);
+  const width = Math.max(1, Math.round(setting.width ?? source.width));
+  return <img className="ui-continue-indicator" src={assetUrl(asset.id)} alt="" style={{ width: width * scale, height: Math.max(1, Math.round(width * source.height / source.width)) * scale }} />;
 }
 
 /** Authored primitives shared by the UI canvas and dialogue preview. */
-export function UiComponentContent({ project, component, assetUrl, scale, state = 'idle', bindings = {}, imageFeedback, videoFeedback, spineFeedback, theme }: {
-  project: Project; component: UiComponent; assetUrl: AssetUrl; scale: number; state?: UiButtonState; bindings?: UiPreviewBindings; imageFeedback?: UiImageFeedback; videoFeedback?: UiVideoFeedback; spineFeedback?: UiSpineFeedback; theme?: UiTheme;
+export function UiComponentContent({ project, component, assetUrl, scale, state = 'idle', bindings = {}, imageFeedback, videoFeedback, spineFeedback, theme, geometry }: {
+  project: Project; component: UiComponent; assetUrl: AssetUrl; scale: number; state?: UiButtonState; bindings?: UiPreviewBindings; imageFeedback?: UiImageFeedback; videoFeedback?: UiVideoFeedback; spineFeedback?: UiSpineFeedback; theme?: UiTheme; geometry?: UiLayoutGeometry;
 }) {
   const content = UiComponentBaseContent({ project, component, assetUrl, scale, state, bindings, imageFeedback, videoFeedback, spineFeedback, theme });
+  const scrollbar = uiScrollbarMount(component)?.builtin;
   const badge = uiBuiltinCornerBadge(project, component, assetUrl, scale);
-  return badge ? <>{content}{badge}</> : content;
+  return scrollbar || badge ? <>{content}{scrollbar && <UiLinkedScrollbar project={project} host={component} fields={scrollbar.fields} geometry={geometry} assetUrl={assetUrl} scale={scale} state={state} />}{badge}</> : content;
 }
 
 function uiBuiltinCornerBadge(project: Project, component: UiComponent, assetUrl: AssetUrl, scale: number) {
@@ -94,12 +105,16 @@ function UiComponentBaseContent({ project, component, assetUrl, scale, state = '
   if (isUiPageMedia(component)) return null;
   project = { ...project, ui: theme ?? uiComponentTheme(project, component) };
   const editorRoute = uiBuiltinRenderRoute(component.kind, 'editor');
-  if (component.binding === 'tooltip') return bindings.tooltip ? <><span className="ui-component-own-surface"><UiSkinImage skin={component.skin} state="idle" assetUrl={assetUrl} scale={scale} /></span><span className="ui-text-content">{bindings.tooltip}</span></> : null;
+  const contentBinding = uiValueStackContentBinding(component.propertyControls?.text?.stack);
+  if (component.binding === 'tooltip' || contentBinding === 'tooltip') {
+    const text = contentBinding === 'tooltip' ? component.text : bindings.tooltip;
+    return text ? <><span className="ui-component-own-surface"><UiSkinImage skin={component.skin} state="idle" assetUrl={assetUrl} scale={scale} /></span><span className="ui-text-content">{text}</span></> : null;
+  }
   if (editorRoute === 'spine') return <span className="ui-component-own-surface ui-component-media-surface"><SpinePreview asset={project.assets.find(a => a.id === component.assetId)} settings={component.spine} feedback={spineFeedback} width={Math.round(component.width * project.width)} height={Math.round(component.height * project.height)} /></span>;
   if (editorRoute === 'video') return <span className="ui-component-own-surface ui-component-media-surface"><UiVideoView project={project} component={component} assetUrl={assetUrl} feedback={videoFeedback} /></span>;
-  if (editorRoute === 'image') return <span className="ui-component-own-surface ui-component-media-surface"><UiImageView project={project} component={component} state={component.parentId && component.inheritState ? state : 'idle'} assetUrl={assetUrl} feedback={imageFeedback} /></span>;
+  if (editorRoute === 'image') return uiImagePaintsPicture(component) ? <span className="ui-component-own-surface ui-component-media-surface"><UiImageView project={project} component={component} state={component.parentId && component.inheritState ? state : 'idle'} assetUrl={assetUrl} feedback={imageFeedback} /></span> : null;
   if (editorRoute === 'container') return null;
-  if (component.kind === 'text' && (component.binding === 'confirmation' || uiControllerPageInputs(component)?.text?.parameterId === 'message')) return <UiConfirmationText message={component.binding === 'confirmation' ? bindings.confirmation ?? (component.text || '确定要继续吗？') : component.text} scale={scale} typographyKey={`${uiComponentFontSize(component, project.ui, project.width, project.height)}:${component.style?.fontAssetId ?? project.ui.fontAssetId ?? ''}`} />;
+  if (component.kind === 'text' && (component.binding === 'confirmation' || confirmationMessageReceiver(component, uiComponentPageId(project, component), project.ui.pageInterfaces?.[uiComponentPageId(project, component)]))) return <UiConfirmationText message={component.binding === 'confirmation' ? bindings.confirmation ?? (component.text || '确定要继续吗？') : component.text} scale={scale} typographyKey={`${uiComponentFontSize(component, project.ui, project.width, project.height)}:${component.style?.fontAssetId ?? project.ui.fontAssetId ?? ''}`} />;
   if (component.kind === 'staffRoll') return <div style={{ whiteSpace: 'pre-wrap', textAlign: 'center', overflowY: 'auto', width: '100%', height: '100%' }}>{component.text || '制作人员'}</div>;
   if (component.kind === 'keyboard') return <div className="ui-keyboard-sample" style={{ width: '100%', height: '100%', overflowY: 'auto' }}>{component.text && <div>{component.text}</div>}{['1234567890', 'qwertyuiop', 'asdfghjkl', 'zxcvbnm'].map(keys => <div key={keys} style={{ display: 'flex', gap: 3 * scale }}>{Array.from(keys, key => <span key={key} style={{ flex: 1, textAlign: 'center' }}>{key}</span>)}</div>)}<div>退格</div></div>;
   if (component.kind === 'gameOver') return <div className="ui-special-preview"><div>{component.text || '游戏结束'}</div><div>重新开始</div><div>返回标题</div></div>;
@@ -117,6 +132,6 @@ function UiComponentBaseContent({ project, component, assetUrl, scale, state = '
   }
   const text = component.binding === 'title' ? project.name : component.binding === 'speaker' ? bindings.speaker : component.binding === 'dialogue' ? bindings.dialogue : component.binding === 'confirmation' ? '确定要继续吗？' : component.binding === 'minigameTitle' ? '小游戏标题' : component.binding === 'minigamePrompt' ? '请完成当前互动' : component.binding === 'minigameStatus' ? '等待玩家操作' : component.text;
   return <>{editorRoute === 'button' && <span className="ui-component-own-surface"><UiSkinImage skin={component.skin} state={state} assetUrl={assetUrl} scale={scale} /></span>}
-    {!(component.kind === 'button' && component.skin?.hideText) && <span className="ui-text-content" style={component.binding === 'dialogue' && bindings.dialogueAlign ? { textAlign: bindings.dialogueAlign } : undefined}>{component.binding === 'dialogue' && bindings.dialogueContent !== undefined ? bindings.dialogueContent : text}{component.binding === 'dialogue' && text && <ContinueIndicator project={project} assetUrl={assetUrl} scale={scale} targetId={component.id} effectiveStates={bindings.effectiveStates} />}</span>}
+    {!(component.kind === 'button' && component.skin?.hideText) && <span className="ui-text-content" style={component.binding === 'dialogue' && bindings.dialogueAlign ? { textAlign: bindings.dialogueAlign } : undefined}>{component.binding === 'dialogue' && bindings.dialogueContent !== undefined ? bindings.dialogueContent : text}{component.binding === 'dialogue' && text && <ContinueIndicator project={project} assetUrl={assetUrl} scale={scale} targetId={component.id} effectiveStates={bindings.effectiveStates} parameterValues={bindings.parameterValues} />}</span>}
   </>;
 }

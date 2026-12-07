@@ -34,7 +34,10 @@ init python:
     def vn_bp_confirmation_result(result):
         confirmed = bool(result.get("confirmed", result.get("reason") == "completed")) if isinstance(result, dict) else result is True
         outputs = dict(result.get("outputs") or {}) if isinstance(result, dict) else {}
-        outputs["confirmed"] = confirmed
+        if not isinstance(result, dict) or "confirmationOutput" not in result:
+            outputs["confirmed"] = confirmed
+        elif result.get("confirmationOutput"):
+            outputs[result["confirmationOutput"]] = confirmed
         return dict(confirmed=confirmed, reason="completed" if confirmed else "cancelled", outputs=outputs)
 
     def vn_bp_enter_frame(graph_id, values, async_handle=None):

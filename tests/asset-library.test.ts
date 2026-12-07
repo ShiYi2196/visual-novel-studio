@@ -5,8 +5,9 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { createProject, projectSchema } from '../src/core/model';
-import { assetCategories, assetGroupPath, ensureAssetAssignments, ensureAssetFolder, organizeAssetLibrary, resourceFolderTrail, setAssetCategory } from '../src/core/asset-library';
-import { moveContent } from '../src/core/content-browser';
+import { assetCategories, assetGroupPath, ensureAssetAssignments, ensureAssetFolder, organizeAssetLibrary, projectAssetRootId, resourceFolderTrail, setAssetCategory } from '../src/core/asset-library';
+import { moveContent, projectContent } from '../src/core/content-browser';
+import { queryContent } from '../src/core/content-query';
 import { planExtension } from '../src/core/extensions';
 import { importAssetPaths, parseAssetImportOptions } from '../src/desktop/asset-import';
 import { loadProject, saveProject } from '../src/desktop/project-store';
@@ -96,9 +97,9 @@ test('legacy usage separates backgrounds, UI, voices and BGM while authored cate
     { id: 'voice', kind: 'audio', name: '一句话', path: 'assets/a.ogg' },
     { id: 'bgm', kind: 'audio', name: '曲子', path: 'assets/b.ogg' },
   ];
-  project.ui.menuMusicId = 'bgm'; project.ui.continueIndicatorId = 'ui';
+  project.ui.continueIndicatorId = 'ui';
   const passage = project.nodes.find(node => node.kind === 'passage')!;
-  passage.lines[0].voiceId = 'voice'; passage.lines[0].actions = [{ kind: 'background', assetId: 'scene', transition: 'none' }];
+  passage.lines[0].voiceId = 'voice'; passage.lines[0].actions = [{ kind: 'background', assetId: 'scene', transition: 'none' }, { kind: 'music', assetId: 'bgm', loop: true, fade: 0 }];
   const before = structuredClone(project.nodes);
   organizeAssetLibrary(project);
   assert.deepEqual(Object.fromEntries(assetCategories(project)), { scene: 'scene', ui: 'ui', voice: 'voice', bgm: 'bgm' });
@@ -136,7 +137,7 @@ test('recursive import preserves nested character groups, copies sources, dedupl
   } finally { assert.equal(path.dirname(path.resolve(root)), path.resolve(os.tmpdir())); assert.ok(path.basename(root).startsWith('vns-asset-import-')); await fs.rm(root, { recursive: true, force: true }); }
 });
 
-test('mixed directory imports route incompatible files out of a typed destination and report unreadable files', async () => {
+test('mixed directory imports keep the explicit destination even when a material belongs to another category', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'vns-mixed-import-'));
   try {
     const source = path.join(root, '苏怜烟'); await fs.mkdir(source);
@@ -146,8 +147,40 @@ test('mixed directory imports route incompatible files out of a typed destinatio
     const result = await importAssetPaths(path.join(root, 'project'), project, [source, path.join(root, 'missing.ogg')], { folderId: destination });
     assert.equal(result.report.imported, 2); assert.equal(result.report.errors.length, 1);
     const image = result.project.assets.find(asset => asset.kind === 'image')!, audio = result.project.assets.find(asset => asset.kind === 'audio')!;
-    assert.equal(assetGroupPath(result.project, image), '场景 / 苏怜烟'); assert.equal(assetGroupPath(result.project, audio), '配音 / 苏怜烟');
+    assert.equal(image.category, 'scene'); assert.equal(audio.category, 'voice');
+    const imageFolder = result.project.contentBrowser!.assignments[`asset:${image.id}`];
+    assert.equal(result.project.contentBrowser!.assignments[`asset:${audio.id}`], imageFolder);
+    assert.deepEqual(resourceFolderTrail(result.project, imageFolder).map(folder => folder.name), ['配音', '苏怜烟']);
+    assert.equal(path.posix.dirname(image.path), 'assets/配音/苏怜烟');
     assert.equal(image.width, 1); assert.equal(image.height, 1);
     assert.throws(() => parseAssetImportOptions({ paths: ['relative/file.ogg'] }));
   } finally { assert.equal(path.dirname(path.resolve(root)), path.resolve(os.tmpdir())); assert.ok(path.basename(root).startsWith('vns-mixed-import-')); await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test('explicit resource root and nested source names survive save, reopen, and duplicate imports', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'vns-explicit-import-'));
+  try {
+    const target = path.join(root, 'project'), source = path.join(root, '场景'), top = path.join(root, '根目录.png');
+    const bytes = (tone: number) => { const image = new PNG({ width: 2, height: 2 }); image.data.fill(tone); return PNG.sync.write(image); };
+    await fs.mkdir(path.join(source, '内景'), { recursive: true });
+    await fs.writeFile(top, bytes(80)); await fs.writeFile(path.join(source, '内景', '灯.png'), bytes(155));
+    const result = await importAssetPaths(target, createProject(), [top, source], { folderId: projectAssetRootId });
+    assert.deepEqual(result.report.errors, []);
+    const [topAsset, nested] = result.project.assets;
+    assert.equal(result.project.contentBrowser!.assignments[`asset:${topAsset.id}`], projectAssetRootId);
+    const nestedFolder = result.project.contentBrowser!.assignments[`asset:${nested.id}`];
+    assert.deepEqual(resourceFolderTrail(result.project, nestedFolder).map(folder => folder.name), ['场景', '内景']);
+    const original = await fs.readdir(path.join(target, 'assets', '场景', '内景'));
+    const again = await importAssetPaths(target, result.project, [top], { folderId: nestedFolder });
+    assert.equal(again.report.duplicates, 1);
+    assert.deepEqual(again.project, result.project);
+    assert.deepEqual(await fs.readdir(path.join(target, 'assets', '场景', '内景')), original);
+    const file = path.join(target, 'project.vns.json');
+    await saveProject(file, result.project);
+    const saved = (await loadProject(file)).project;
+    assert.equal(saved.assets.find(asset => asset.id === topAsset.id)!.path, 'assets/根目录.png');
+    assert.equal(saved.assets.find(asset => asset.id === nested.id)!.path, 'assets/场景/内景/灯.png');
+    assert.deepEqual(queryContent(saved, projectContent(saved), { scope: 'folder', kinds: ['image'], query: '' }).visible.map(item => item.id), [topAsset.id]);
+    await assert.rejects(importAssetPaths(target, saved, [top], { folderId: 'deleted_destination' }), /目标文件夹已不存在/);
+  } finally { assert.equal(path.dirname(path.resolve(root)), path.resolve(os.tmpdir())); assert.ok(path.basename(root).startsWith('vns-explicit-import-')); await fs.rm(root, { recursive: true, force: true }); }
 });

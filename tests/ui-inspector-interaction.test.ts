@@ -20,7 +20,10 @@ test('click summaries reflect active roots, callbacks, and replacement in actual
   const { project, component } = buttonFixture();
   assert.equal(uiInspectorInteractionSummary(project, component), '尚未设置点击行为');
   const graph = createUiEventGraph(project, 'ui:main', '主菜单');
-  ensureUiClickEvent(project, graph, component.id, 'ui:main');
+  const entry = ensureUiClickEvent(project, graph, component.id, 'ui:main');
+  assert.equal(uiInspectorInteractionSummary(project, component), '尚未设置点击行为');
+  const setter = blueprintNodeDefaults('setVariable'); setter.properties = { variableId: 'score', value: 1 }; graph.nodes.push(setter);
+  assert.equal(connectBlueprintPins(graph, entry.id, 'exec', setter.id, 'exec_in'), undefined);
   assert.equal(uiInspectorInteractionSummary(project, component), '点击 → 执行事件');
   const first = createBlueprintGraph('ui', '页面接入'), callback = createBlueprintGraph('ui', '绑定'), action = createBlueprintGraph('ui', '主操作');
   project.blueprints.push(first, callback, action);

@@ -10,7 +10,7 @@ import { adoptedPage, extensionResourceModified } from '../src/core/extensions';
 import { assetFiles, type Project, type UiComponent } from '../src/core/model';
 import { isTimelineResource } from '../src/core/project-resources';
 import { uiPageControllerProjection } from '../src/core/ui-logic';
-import { pageAudioSetting } from '../src/core/ui-page-media';
+import { samplePageAudio } from './lib/sample-audio-source';
 import { ExtensionLibrary, extensionManifestFile, readExtensionFolder } from '../src/desktop/extension-library';
 import { PROJECT_FILENAME } from '../src/desktop/project-store';
 import { digest, inside, isolate, readProject, regular } from './lib/bundled-components-fixture';
@@ -109,14 +109,14 @@ async function inspectPageGallery() {
       await expect(canvas.locator('[data-flow-scrollbar="vertical"][aria-label="历史对话滚动条"]')).toBeVisible();
     }
     if (item.id === 'page_preferences') {
-      const resolution = canvas.locator('[data-preview-component="hl_settings_resolution"] select');
-      await expect(resolution.locator('option:checked')).toHaveText('1280 × 720');
+      const resolution = canvas.locator('[data-preview-component="hl_settings_resolution"]').getByRole('combobox');
+      await expect(resolution).toHaveText('1280 × 720');
       await expect(canvas.locator('[data-preview-component="hl_settings_resolution"] .ui-skin-image')).toBeVisible();
       await expect.poll(() => resolution.evaluate(element => {
         const style = getComputedStyle(element), measurement = document.createElement('canvas').getContext('2d')!;
         measurement.font = style.font;
         const horizontal = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight), vertical = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
-        return style.appearance === 'none' && style.backgroundColor === 'rgba(0, 0, 0, 0)' && element.clientHeight - vertical >= parseFloat(style.fontSize) && element.clientWidth - horizontal >= measurement.measureText((element as HTMLSelectElement).selectedOptions[0].text).width;
+        return style.backgroundColor === 'rgba(0, 0, 0, 0)' && element.clientHeight - vertical >= parseFloat(style.fontSize) && element.clientWidth - horizontal >= measurement.measureText(element.textContent!.trim()).width;
       })).toBe(true);
     }
     if (item.id === 'page_main') {
@@ -179,7 +179,7 @@ async function checkDevelopmentCopy(source: ExtensionSource, recipientFile: stri
   inspected.developmentCopy = { assets: copy.assets.length, files: verified.size, startButton: start.id,
     image: wired(mainPage.components.find(part => part.id === 'hl_title_town')?.assetId, 'image'), spine: wired(actor.assetId, 'spine'),
     font: wired(mainPage.components.find(part => part.id === 'hl_title_version')?.style?.fontAssetId, 'font'),
-    click: wired(start.clickSoundId, 'audio'), hover: wired(start.hoverSoundId, 'audio'), menu: wired(pageAudioSetting(copy, 'ui:main')?.setting.assetId, 'audio') };
+    click: wired(start.clickSoundId, 'audio'), hover: wired(start.hoverSoundId, 'audio'), menu: wired(samplePageAudio(copy)?.assetId, 'audio') };
   await button(confirmation, '完成').click(); await expect(confirmation).toBeHidden();
   const active = await main().evaluate(() => window.studio!.getInitial()); assert.equal(active.path, recipientFile); assert.equal(await digest(recipientFile), before);
   record(`通过扩展详情创建独立开发副本，${copy.assets.length} 项素材的 ${verified.size} 个文件与来源哈希一致，标题图片、字体、按钮音效、音乐与待机骨骼已接线，接收作品保持不变。`);
@@ -378,7 +378,7 @@ async function exercise(source: ExtensionSource, mediaRoot: string, sample: Proj
   assert.equal(await digest(file), priorHash, '设置操作不应自动覆盖磁盘。');
   assert.equal((await readProject(file)).version, original.version); await quit(true, original.name); const saved = await readProject(file); assert.equal(saved.version, version);
   await launch(file); const session = await main().evaluate(() => window.studio!.getInitial()); assert.equal(session.path, file); assert.equal(session.project.version, version);
-  assert.equal(session.recovered, false); assert.equal(session.uiDraft, undefined); checkPages(session.project, original, mediaId, resources, adopted);
+  assert.equal(session.recovered, false); checkPages(session.project, original, mediaId, resources, adopted);
   const presets = pkg.resources.filter(resource => resource.kind === 'blueprint' && isTimelineResource(resource.baseline)); assert.equal(presets.length, 2);
   for (const resource of presets) for (const snapshot of [saved, session.project]) assert.equal(extensionResourceModified(snapshot, mediaId, resource.id), false, `只改作品版本不得留下时间轴本地修改：${resource.name}`);
   inspected.reopened = { diskVersion: saved.version, reopenedVersion: session.project.version, recovered: session.recovered, unchangedPresets: presets.map(resource => resource.name) };

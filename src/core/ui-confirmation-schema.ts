@@ -1,11 +1,17 @@
 import { z } from 'zod';
 import type { UiPageInterface, UiPageParameter } from './model';
 import { blueprintValueSchema } from './ui-transform-value';
+import { uiValueStackSchema } from './ui-value-stack-schema';
 
 export const defaultConfirmationPageId = 'ui:messageBox';
 const id = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/).refine(value => !['constructor', 'prototype'].includes(value));
 const pageId = z.union([id, z.string().regex(/^ui:[a-zA-Z]+$/)]);
-export const transformInputSchema = z.strictObject({ pageId, parameterId: id });
+export const transformInputSchema = z.union([
+  z.strictObject({ pageId, parameterId: id, stack: z.never().optional() }),
+  z.strictObject({ pageId: z.never().optional(), parameterId: z.never().optional(), stack: uiValueStackSchema
+    .refine(stack => stack.type === 'uiTransform', '位置与大小的整卡来源必须是界面变换。')
+    .refine(stack => stack.modifiers?.every(row => row.kind === 'transform') ?? true, '整卡修改器仅支持变换偏移、缩放和覆盖。') }),
+]);
 export const confirmBeforeClickSchema = z.strictObject({
   pageId: pageId.optional(), inputs: z.record(id, blueprintValueSchema).refine(values => Object.keys(values).length <= 128).optional(),
 });
@@ -26,8 +32,10 @@ export type UiDialogMotion = z.infer<typeof dialogMotionSchema>;
 export type ConfirmBeforeClick = z.infer<typeof confirmBeforeClickSchema>;
 export type UiTransformInput = z.infer<typeof transformInputSchema>;
 
-export function confirmationComponentProblem(component: { objectRoot?: boolean; kind: string; transformInput?: UiTransformInput; confirmBeforeClick?: ConfirmBeforeClick }) {
-  if (component.transformInput && !component.objectRoot) return { field: 'transformInput', message: '请在对象根的「位置与大小」关联界面变换，同对象组件共用根的变换。' };
+export const uiTransformInputOwner = (component: { objectRoot?: boolean; kind: string; objectId?: string }) => component.objectRoot === true && component.kind === 'panel' && !component.objectId;
+
+export function confirmationComponentProblem(component: { objectRoot?: boolean; kind: string; objectId?: string; transformInput?: UiTransformInput; confirmBeforeClick?: ConfirmBeforeClick }) {
+  if (component.transformInput && !uiTransformInputOwner(component)) return { field: 'transformInput', message: '请在对象根的「位置与大小」关联界面变换，同对象组件共用根的变换。' };
   if (component.confirmBeforeClick && component.kind !== 'button') return { field: 'confirmBeforeClick', message: '只有按钮或点击交互组件可以设置执行前二次确认。' };
 }
 

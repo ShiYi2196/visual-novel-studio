@@ -1,6 +1,6 @@
 import { effectiveUiComponents, uiPageSchema, type BlueprintGraph, type Diagnostic, type Project, type UiComponent } from './model';
 import { projectGraphs } from './project-resources';
-import { uiPageNames } from './ui-names';
+import { systemPageDisplayName } from './ui-pages';
 import { standardUiEventPages, uiPageGraphs } from './ui-logic';
 
 export interface BlueprintContext {
@@ -45,10 +45,10 @@ export function blueprintContext(project: Project, graphOrId: BlueprintGraph | s
   if (pageId.startsWith('ui:')) {
     const page = uiPageSchema.safeParse(pageId.slice(3));
     if (!page.success || page.data === 'custom') return { label: '缺失页面', problem: '事件图所属页面已不存在。' };
-    if (project.ui.disabledPages?.includes(page.data)) return { label: uiPageNames[page.data] + ' · 页面已停用', problem: '事件图所属页面已停用，请先恢复页面；不会定位到其他页面。' };
+    if (project.ui.disabledPages?.includes(page.data)) return { label: systemPageDisplayName(project, page.data) + ' · 页面已停用', problem: '事件图所属页面已停用，请先恢复页面；不会定位到其他页面。' };
     ui = { page: page.data, instanceId };
     components = effectiveUiComponents({ ...project.ui, activeInstanceId: instanceId }).filter(c => c.page === page.data);
-    pageName = uiPageNames[page.data];
+    pageName = systemPageDisplayName(project, page.data);
   } else {
     const page = project.ui.customPages.find(p => p.id === pageId);
     if (!page) return { label: '缺失页面', problem: '事件图所属自定义页面已不存在。' };

@@ -1,8 +1,11 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { GripVertical, Plus, X } from 'lucide-react';
+import { UiReferenceSelect } from './UiReferenceSelect';
 import { makeId, variableAssetKind, type Asset, type GameListKey, type Project } from '../core/model';
 import type { ComponentValue } from '../core/component-v2-schema';
-import { gameDataEntry, gameListData, parameterSuits } from '../core/game-data';
+import { gameData, gameDataCategory, gameDataEntry, gameListData } from '../core/game-data';
+import { isGlobalGameDataKey } from '../core/game-data-keys';
+import { parameterSetFor } from '../core/parameter-sets';
 import { playerPreferenceKeys, preferenceInfo } from '../core/preferences';
 import { uiPageInterface, uiPageInterfaceKnown } from '../core/ui-page-interface';
 import { isUiTransform, uiTransformFieldNames, uiTransformFields, type UiTransformField } from '../core/ui-transform-value';
@@ -44,11 +47,11 @@ export type UiValueSourceEditorProps = UiValueSourceScope & {
 export const uiValueSourceCommand = '设置属性来源与叠加…';
 export const uiValueTypeLabels: Record<UiValueType, string> = {
   string: '文字', number: '数值', boolean: '开关', color: '颜色', asset: '素材', scene: '场景', character: '角色', ui: '页面',
-  component: '组件', object: '对象', variable: '作品参数引用', uiTransform: '界面变换', list: '列表',
+  component: '组件', object: '对象', variable: '作品参数引用', uiTransform: '界面变换', list: '列表', story: '剧情位置',
 };
 const sourceLabels: Record<UiValueSource['kind'], string> = {
-  design: '沿用设计值', literal: '固定值', resource: '固定资源', variable: '作品参数', pageInput: '页面输入', pageState: '页面状态',
-  preference: '玩家设置', row: '本行字段', stepOutput: '前面步骤的输出', planInput: '步骤预设输入', system: '系统上下文', template: '文字模板', select: '条件二选一',
+  design: '沿用设计值', literal: '固定值', resource: '固定资源', variable: '作品参数', pageInput: '页面输入', pageState: '页面变量',
+  gameData: '游戏数据', preference: '玩家设置', content: '动态文字', row: '本行字段', stepOutput: '前面步骤的输出', planInput: '步骤预设输入', system: '系统上下文', template: '文字模板', select: '条件二选一',
 };
 const scalarTypes: readonly UiValueType[] = ['string', 'number', 'boolean'];
 
@@ -56,7 +59,9 @@ function atomKey(atom: UiValueAtom): string {
   switch (atom.kind) {
     case 'literal': case 'resource': return 'literal';
     case 'design': return 'design';
+    case 'content': return `content:${atom.binding}`;
     case 'variable': return `variable:${atom.variableId}`;
+    case 'gameData': return `gameData:${atom.field}`;
     case 'pageInput': return JSON.stringify(['pageInput', atom.pageId, atom.parameterId]);
     case 'pageState': return JSON.stringify(['pageState', atom.pageId, atom.variableId]);
     case 'preference': return `preference:${atom.key}:${atom.characterId ?? ''}`;
@@ -70,11 +75,17 @@ function atomKey(atom: UiValueAtom): string {
 export function uiValueSourceOptions({ project, pageId, rowList, options }: UiValueSourceScope): UiValueSourceOption[] {
   const definition = pageId ? uiPageInterface(project, pageId) : undefined;
   const rowFields = rowList ? gameListData(rowList) : [];
+  const contentOptions: UiValueSourceOption[] = [
+    { atom: { kind: 'content', binding: 'title' }, label: '作品名称', type: 'string' },
+    { atom: { kind: 'content', binding: 'tooltip' }, label: '当前悬停提示', type: 'string' },
+  ];
+  if (pageId) contentOptions.push({ atom: { kind: 'content', binding: 'confirmation' }, label: '本次弹窗提示', type: 'string' });
   return [...new Map([
+    ...contentOptions,
+    ...gameData.flatMap((entry): UiValueSourceOption[] => isGlobalGameDataKey(entry.key) ? [{ atom: { kind: 'gameData', field: entry.key }, label: entry.name, type: entry.type, defaultValue: entry.sample }] : []),
     ...project.variables.flatMap((variable): UiValueSourceOption[] => {
-      const field = rowFields.find(entry => entry.key === variable.source);
-      return parameterSuits(variable) || field ? [{
-        atom: { kind: 'variable', variableId: variable.id }, label: variable.name, type: variable.type, assetKind: variableAssetKind(variable), defaultValue: field?.sample ?? variable.initial,
+      return !variable.source ? [{
+        atom: { kind: 'variable', variableId: variable.id }, label: variable.name, type: variable.type, assetKind: variableAssetKind(variable), defaultValue: variable.initial,
       }] : [];
     }),
     ...(pageId ? [
@@ -107,6 +118,8 @@ function atomName(project: Project, atom: UiValueAtom, options: readonly UiValue
     return `${uiValueTypeLabels[atom.resource]}：${match?.name ?? atom.id}`;
   }
   if (atom.kind === 'row') return `${sourceLabels.row}：${gameDataEntry(atom.field).name}`;
+  if (atom.kind === 'gameData') return `${sourceLabels.gameData}：${gameDataEntry(atom.field).name}`;
+  if (atom.kind === 'content') return `${sourceLabels.content}：${{ title: '作品名称', tooltip: '当前悬停提示', confirmation: '本次弹窗提示' }[atom.binding]}`;
   if (atom.kind === 'variable') return `${sourceLabels.variable}：${atom.variableId}`;
   if (atom.kind === 'pageInput') return `${sourceLabels.pageInput}：${atom.parameterId}`;
   if (atom.kind === 'pageState') return `${sourceLabels.pageState}：${atom.variableId}`;
@@ -148,11 +161,12 @@ function atomType(atom: UiValueAtom, fallback: UiValueType, options: readonly Ui
 
 function valueText(project: Project, value: ComponentValue, type: UiValueType): string {
   if (Array.isArray(value)) return `${value.length} 项列表值`;
-  if (typeof value === 'object') return Object.entries(value).map(([key, part]) => `${uiTransformFieldNames[key as UiTransformField] ?? key} ${part}`).join(' · ') || '不覆盖变换';
+  if (typeof value === 'object') return Object.entries(value).map(([key, part]) => `${uiTransformFieldNames[key as UiTransformField] ?? key} ${typeof part === 'number' ? Number(part.toPrecision(12)) : part}`).join(' · ') || '不覆盖变换';
   if (typeof value === 'boolean') return value ? '开启' : '关闭';
   if (typeof value === 'number') return String(Number(value.toPrecision(12)));
   if (value === '') return '（空）';
   if (type === 'asset') return project.assets.find(asset => asset.id === value)?.name ?? String(value);
+  if (type === 'story') return project.nodes.find(node => node.id === value)?.name ?? '剧情位置已不存在';
   return String(value);
 }
 
@@ -179,6 +193,7 @@ function LiteralInput({ label, project, type, itemType, assetKind, choices, disa
       ...project.ui.components, ...(project.ui.instances ?? []).flatMap(instance => instance.components), ...project.ui.customPages.flatMap(page => page.components),
     ].filter(component => component.objectRoot)).map(item => ({ id: item.id, label: item.name || item.id }));
     const selected = typeof value === 'string' ? value : '';
+    if (type === 'object' || type === 'component') return <UiReferenceSelect label={label} value={selected} disabled={disabled} empty="未选择" options={[...new Map(list.filter(item => item.id).map(item => [item.id, { id: item.id, name: item.label }])).values()]} onChange={onChange} />;
     return <select aria-label={label} value={selected} disabled={disabled} onChange={event => onChange(event.currentTarget.value)}>
       {!list.some(item => item.id === '') && <option value="">未选择</option>}
       {selected && !list.some(item => item.id === selected) && <option value={selected}>原值未找到：{selected}</option>}
@@ -215,15 +230,18 @@ function SourcePicker({ name, value, onChange, candidates, allowDesign, allowCom
   const { project, type, itemType, assetKind, disabled, staticValue } = props;
   const currentAtom = value.kind === 'template' || value.kind === 'select' ? undefined : value;
   const current = currentAtom ? atomKey(currentAtom) : value.kind;
-  const groups = new Map<UiValueAtom['kind'], UiValueSourceOption[]>();
+  const groups = new Map<string, UiValueSourceOption[]>();
   for (const option of candidates) {
     if (option.type !== type && !additionalTypes.includes(option.type) && !(type === 'color' && option.type === 'string')) continue;
     if (assetKind && option.assetKind && option.assetKind !== assetKind || type === 'list' && itemType && option.itemType && itemType !== option.itemType) continue;
-    const entries = groups.get(option.atom.kind) ?? [];
-    entries.push(option); groups.set(option.atom.kind, entries);
+    const atom = option.atom;
+    const variable = atom.kind === 'variable' ? project.variables.find(item => item.id === atom.variableId) : undefined;
+    const category = atom.kind === 'gameData' ? '游戏数据 · ' + gameDataCategory(atom.field) : variable ? '参数集 · ' + parameterSetFor(project, variable).name : sourceLabels[atom.kind];
+    const entries = groups.get(category) ?? [];
+    entries.push(option); groups.set(category, entries);
   }
   const fixed = value.kind === 'literal' || value.kind === 'resource';
-  const missing = currentAtom && !fixed && currentAtom.kind !== 'design' && !groups.get(currentAtom.kind)?.some(option => atomKey(option.atom) === current);
+  const missing = currentAtom && !fixed && currentAtom.kind !== 'design' && ![...groups.values()].some(entries => entries.some(option => atomKey(option.atom) === current));
   const fixedValue = value.kind === 'literal' ? value.value : value.kind === 'resource' ? value.id : undefined;
   const literalType = type === 'string' && typeof fixedValue === 'number' ? 'number' : type === 'string' && typeof fixedValue === 'boolean' ? 'boolean' : type;
   const initial = () => uiValueLiteral(type, staticValue, itemType);
@@ -248,7 +266,7 @@ function SourcePicker({ name, value, onChange, candidates, allowDesign, allowCom
       {allowDesign && <option value="design">沿用设计值</option>}
       <option value="literal">固定值</option>
       {missing && currentAtom && <option value={current}>当前来源不在此作用域：{atomName(project, currentAtom, candidates)}</option>}
-      {[...groups].map(([kind, entries]) => <optgroup key={kind} label={sourceLabels[kind]}>{entries.map(option => <option key={atomKey(option.atom)} value={atomKey(option.atom)}>{option.label}</option>)}</optgroup>)}
+      {[...groups].map(([category, entries]) => <optgroup key={category} label={category}>{entries.map(option => <option key={atomKey(option.atom)} value={atomKey(option.atom)}>{option.label}</option>)}</optgroup>)}
       {allowComposite && <optgroup label="组合来源">{type === 'string' && <option value="template">文字模板</option>}<option value="select">条件二选一</option></optgroup>}
     </select></label>
     {fixed && fixedValue !== undefined && <LiteralInput {...props} type={literalType} label={`${name}固定值`} value={fixedValue} onChange={next => onChange(fixedAtom(type, next))} />}

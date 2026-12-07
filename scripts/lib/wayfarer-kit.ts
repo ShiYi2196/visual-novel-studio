@@ -6,7 +6,6 @@ import { requireProjectFormat } from '../../src/core/project-format';
 import { addWayfarerSettingsPrefab, wayfarerSettingsIds } from './wayfarer-settings';
 import { bundledUiEditions } from './bundled-ui-editions';
 import { migrateBundledUiObjects } from './bundled-ui-objects';
-import { migrateBundledSettingsScripts } from './bundled-ui-scripts';
 
 export const wayfarerKitMetadata: ExtensionMetadata = {
   id: 'studio.wayfarer-kit', name: '行旅手札 · 完整界面', version: bundledUiEditions['studio.wayfarer-kit'].version, author: '叙事工坊',
@@ -158,7 +157,6 @@ export function wayfarerKitProject(customize?: (project: Project) => void): Proj
   addWayfarerSettingsPrefab(project, wayfarerPalette);
   customize?.(project);
   const migrated = migrateBundledUiObjects(project);
-  migrateBundledSettingsScripts(migrated);
   return migrated;
 }
 

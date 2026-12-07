@@ -3,6 +3,8 @@ import { baseConfirmationInterface, confirmationMessageParameter, defaultConfirm
 import { uiPageOpeningDefaults } from './ui-page-opening';
 import type { UiDialogAction } from './ui-interaction-stack-schema';
 import type { UiValueAtom } from './ui-value-stack-schema';
+import { pageSupportsSystemRole, systemPageTarget } from './ui-system-presenters';
+import { confirmationAdapterProblem, confirmationMessageParameterId, confirmationResultParameterId, usesAuthoredDialogInterface } from './ui-dialog-contract';
 
 export * from './ui-confirmation-schema';
 export type { UiConfirmation } from './model';
@@ -27,7 +29,9 @@ export function updateSystemConfirmationRoute(settings: UiConfirmation | undefin
 
 export function isConfirmationPage(project: Project, pageId: string): boolean {
   if (pageId === defaultConfirmationPageId) return true;
+  if (pageId === project.gameRuntime?.pageId) return false;
   if (!project.ui.customPages.some(page => page.id === pageId)) return false;
+  if (pageSupportsSystemRole(project, pageId, 'messageBox')) return true;
   const { presentation, wait, input } = uiPageOpeningDefaults(project, pageId);
   return presentation === 'overlay' && wait && input === 'block';
 }
@@ -37,17 +41,26 @@ export function confirmationPageOptions(project: Project): { id: string; name: s
 }
 
 export function systemUsesConfirmationPage(project: Project, pageId: string) {
-  return pageId === defaultConfirmationPageId || systemConfirmationKeys.some(key => {
+  return pageId === defaultConfirmationPageId || pageId === systemPageTarget(project, 'messageBox') || systemConfirmationKeys.some(key => {
     const route = project.ui.confirmation?.routes?.[key];
     return route?.pageId === pageId && route.enabled !== false;
   });
 }
 
-export function isFixedConfirmationParameter(pageId: string, direction: 'inputs' | 'outputs', parameterId: string) {
-  return pageId === defaultConfirmationPageId && parameterId === (direction === 'inputs' ? 'message' : 'confirmed');
+export function isFixedConfirmationParameter(pageId: string, direction: 'inputs' | 'outputs', parameterId: string, definition?: UiPageInterface) {
+  return !usesAuthoredDialogInterface(definition) && pageId === defaultConfirmationPageId && parameterId === (direction === 'inputs' ? 'message' : 'confirmed');
+}
+
+export function confirmationMessageInputId(project: Project, pageId: string): string | undefined {
+  return confirmationMessageParameterId(project.ui.pageInterfaces?.[pageId]);
+}
+
+export function confirmationResultOutputId(project: Project, pageId: string): string | undefined {
+  return confirmationResultParameterId(project.ui.pageInterfaces?.[pageId]);
 }
 
 export function systemConfirmationInterface(definition?: UiPageInterface): UiPageInterface {
+  if (usesAuthoredDialogInterface(definition)) return definition!;
   const base = baseConfirmationInterface();
   if (!definition) return base;
   if (definition.version !== base.version) return definition;
@@ -57,6 +70,7 @@ export function systemConfirmationInterface(definition?: UiPageInterface): UiPag
 
 export function confirmationPageInterface(project: Project, pageId = defaultConfirmationPageId): UiPageInterface {
   const definition = project.ui.pageInterfaces?.[pageId];
+  if (usesAuthoredDialogInterface(definition)) return definition!;
   if (pageId === defaultConfirmationPageId) return systemConfirmationInterface(definition);
   if (!definition) return { version: 1, inputs: [confirmationMessageParameter()], outputs: [] };
   if (definition.version !== 1 || definition.inputs.some(parameter => parameter.id === 'message')) return definition;
@@ -81,11 +95,13 @@ export function dataDialogPageProblem(project: Project, pageId: string): string 
   if (!isConfirmationPage(project, pageId)) return '请选择系统确认对话框或打开方式为「叠加弹窗」的自定义页面。';
   const definition = dataDialogInterface(project, pageId);
   if (definition.version !== 1) return '弹窗页面接口版本不受支持，请先明确恢复接口。';
+  const adapterProblem = confirmationAdapterProblem(definition);
+  if (adapterProblem) return adapterProblem;
   if (definition.outputs.some(parameter => parameter.id === 'reason' || parameter.id === 'actionId')) return '页面结果与弹窗内置的「关闭原因」或「选项标识」重名，请更换结果接口。';
 }
 
 export function usesDataConfirmationRoute(project: Project, pageId: string, route?: SystemConfirmationRoute): boolean {
-  return !!(project.ui.pageInterfaces?.[pageId]?.dialogActions?.length || route?.acceptActionId || route?.when || Object.keys(route?.inputs ?? {}).length);
+  return !!(usesAuthoredDialogInterface(project.ui.pageInterfaces?.[pageId]) || project.ui.pageInterfaces?.[pageId]?.dialogActions?.length || route?.acceptActionId || route?.when || Object.keys(route?.inputs ?? {}).length);
 }
 
 export function systemConfirmationRouteInterface(project: Project, pageId: string, route?: SystemConfirmationRoute): UiPageInterface {
@@ -93,8 +109,8 @@ export function systemConfirmationRouteInterface(project: Project, pageId: strin
 }
 
 export function systemConfirmationNeedsDefault(project: Project, pageId: string, parameterId: string, type: UiPageInterface['inputs'][number]['dataType']): boolean {
-  if (parameterId === 'message' && type === 'string') return false;
-  if (pageId === defaultConfirmationPageId) return true;
+  if (parameterId === confirmationMessageInputId(project, pageId) && type === 'string') return false;
+  if (pageId === defaultConfirmationPageId || pageId === systemPageTarget(project, 'messageBox')) return true;
   return systemConfirmationKeys.some(key => {
     const route = project.ui.confirmation?.routes?.[key];
     return route?.pageId === pageId && route.enabled !== false && route.inputs?.[parameterId]?.type !== type;
@@ -117,15 +133,18 @@ export function confirmationPageProblem(project: Project, pageId: string, system
   if (!isConfirmationPage(project, pageId)) return '请选择系统确认对话框或打开方式为「叠加弹窗」的自定义页面。';
   const definition = confirmationPageInterface(project, pageId);
   if (definition.version !== 1) return '确认框页面接口版本不受支持，请先明确恢复接口。';
-  const message = definition.inputs.find(parameter => parameter.id === 'message');
-  if (message?.dataType !== 'string') return '确认框的页面输入 message（提示文字）必须是文字。';
-  const confirmed = definition.outputs.find(parameter => parameter.id === 'confirmed');
+  const adapterProblem = confirmationAdapterProblem(definition);
+  if (adapterProblem) return adapterProblem;
+  const messageId = confirmationMessageInputId(project, pageId), resultId = confirmationResultOutputId(project, pageId);
+  const message = definition.inputs.find(parameter => parameter.id === messageId);
+  if (messageId && message?.dataType !== 'string') return '确认调用的提示输入必须是文字。';
+  const confirmed = definition.outputs.find(parameter => parameter.id === resultId);
   if (confirmed && confirmed.dataType !== 'boolean') return '确认框的页面结果 confirmed（是否确认）必须是开关。';
   if (system) {
-    const missing = definition.inputs.find(parameter => parameter.required && parameter.defaultValue === undefined && (parameter.id !== 'message' || parameter.dataType !== 'string')
+    const missing = definition.inputs.find(parameter => parameter.required && parameter.defaultValue === undefined && (parameter.id !== messageId || parameter.dataType !== 'string')
       && (!systemUsesConfirmationPage(project, pageId) || systemConfirmationNeedsDefault(project, pageId, parameter.id, parameter.dataType)));
     if (missing) return `缺少页面输入「${missing.name}」。系统打开需要接口默认值，或将该输入设为可选。`;
   }
 }
 
-export function confirmationInputPinId(parameterId: string): string { return parameterId === 'message' ? 'message' : 'arg_' + parameterId; }
+export function confirmationInputPinId(parameterId: string, definition?: UiPageInterface): string { return parameterId === confirmationMessageParameterId(definition) ? 'message' : 'arg_' + parameterId; }

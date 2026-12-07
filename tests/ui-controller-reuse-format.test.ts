@@ -4,8 +4,7 @@ import { finalizeProjectEdits } from '../src/core/ai-project-edit';
 import { gameDataEntry } from '../src/core/game-data';
 import { createProject, uiPrefabSchema, type Project, type UiComponent, type UiPrefab } from '../src/core/model';
 import { checkProjectFormatError, latestProjectFormat, pageAndBindingFormat, uiControllerReuseVersionMessage, UnsupportedProjectFormatError } from '../src/core/project-format';
-import { projectRecoveryOptionsSchema } from '../src/core/project-draft-schema';
-import { prepareUiDraftSave } from '../src/core/ui-draft';
+import { projectDraftSchema, projectRecoveryOptionsSchema } from '../src/core/project-draft-schema';
 import { systemRowData } from '../src/core/ui-system-list-schema';
 import { parseProject } from '../src/desktop/project-store';
 import { adopt, control, expectCandidate, install, packageSource, pageProject, sayControls, sayPage } from './helpers/extension-packages';
@@ -23,12 +22,12 @@ function checkRoundTrip(project: Project) {
   const oldHeader = { ...project, schemaVersion: 14 as const }, before = JSON.stringify(oldHeader);
   assert.equal(pageAndBindingFormat(oldHeader), 15);
   assert.throws(() => parseProject(oldHeader), error => error instanceof UnsupportedProjectFormatError && error.message === uiControllerReuseVersionMessage);
-  const rejected = projectRecoveryOptionsSchema.safeParse({ uiDraft: oldHeader });
-  assert.ok(!rejected.success && rejected.error.issues.some(issue => issue.path.join('.') === 'uiDraft.schemaVersion' && issue.message === uiControllerReuseVersionMessage));
+  const rejected = projectDraftSchema.safeParse(oldHeader);
+  assert.ok(!rejected.success && rejected.error.issues.some(issue => issue.path.join('.') === 'schemaVersion' && issue.message === uiControllerReuseVersionMessage));
   assert.equal(JSON.stringify(oldHeader), before);
   const saved = { ...project, schemaVersion: 15 as const };
   assert.equal(parseProject(saved).project.schemaVersion, 15);
-  assert.equal(projectRecoveryOptionsSchema.parse({ uiDraft: saved }).uiDraft?.schemaVersion, 15);
+  assert.equal(projectDraftSchema.parse(saved).schemaVersion, 15);
 }
 
 test('only new slot declarations, page ports, dialogue advance and system row data require format 15', () => {
@@ -69,21 +68,6 @@ test('controller-only definitions, inactive instances and the restore snapshot o
   checkRoundTrip(adopted);
 });
 
-test('draft save and recovery upgrade just the edited project and never rewrite a legacy base on open', () => {
-  const base = createProject(), legacy = JSON.stringify(base), draft = structuredClone(base);
-  const root = owner();
-  root.controller!.openSlots = [{ kind: 'text', binding: 'speaker' }];
-  draft.ui.components.push(root);
-  const saved = prepareUiDraftSave(base, { base, value: draft });
-  assert.deepEqual(saved.conflicts, []);
-  assert.equal(saved.project.schemaVersion, 15);
-  assert.equal(finalizeProjectEdits(draft).schemaVersion, 15);
-  assert.deepEqual(projectRecoveryOptionsSchema.parse({ uiDraft: saved.project }).uiDraft?.ui.components[0].controller, root.controller);
-  assert.equal(prepareUiDraftSave(base).project, base);
-  assert.equal(JSON.stringify(base), legacy);
-  assert.throws(() => parseProject({ ...base, schemaVersion: latestProjectFormat + 1 }), UnsupportedProjectFormatError);
-});
-
 test('a logic prefab may not carry a connected target, appearance, or child even in recovery; unknown list and action fields prevent fallback', () => {
   for (const change of [
     (prefab: UiPrefab) => { prefab.components[0].controller!.routes.push({ kind: 'text', binding: 'speaker', targetId: 'private_label' }); },
@@ -99,7 +83,7 @@ test('a logic prefab may not carry a connected target, appearance, or child even
     const candidate = createProject(), component = control('row_control', 'save', 'image');
     const raw = { ...candidate, schemaVersion: 15, ui: { ...candidate.ui, components: [{ ...component, ...override }] } };
     assert.throws(() => parseProject(raw), UnsupportedProjectFormatError);
-    const rejected = projectRecoveryOptionsSchema.safeParse({ uiDraft: raw });
+    const rejected = projectDraftSchema.safeParse(raw);
     assert.ok(!rejected.success);
     assert.throws(() => checkProjectFormatError(rejected.error), UnsupportedProjectFormatError);
   }

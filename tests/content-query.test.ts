@@ -44,7 +44,7 @@ test('folder filtering preserves matching ancestors and never flattens nested re
 
 test('clearing types restores all kinds; favorites and folder switching retain independent constraints', () => {
   const project = fixture(), items = projectContent(project);
-  assert.deepEqual(queryContent(project, items, { kinds: [], query: '开场', scope: 'all' }).visible.map(item => item.id).sort(), ['audio', 'graph', 'image', project.scenes[0].id].sort());
+  assert.deepEqual(queryContent(project, items, { kinds: [], query: '开场', scope: 'all' }).visible.map(item => item.id).sort(), ['audio', 'graph', 'image']);
   assert.deepEqual(queryContent(project, items, { kinds: ['blueprint', 'audio'], query: '', scope: 'favorites' }).visible.map(item => item.id), ['graph']);
   assert.deepEqual(queryContent(project, items, { kinds: [], query: '', scope: 'folder' }).childFolders.map(folder => folder.id), ['opening', 'empty']);
 });

@@ -211,11 +211,12 @@ try {
     await reveal('align'); await checkValue(field('align').getByRole('combobox'));
     const color = view().locator('.ui-design-color-field[data-ui-property="textColor"]');
     await openDisclosureAncestors(color); await color.scrollIntoViewIfNeeded();
-    await checkValue(color.locator('input[type="color"]'));
+    const swatch = color.locator('.shared-color-trigger');
+    await swatch.click({ button: 'right' }); await expect(menu()).toBeVisible();
+    await page!.keyboard.press('Escape'); await expect(swatch).toBeFocused();
     await checkValue(color.locator('.ui-design-hex'));
-    await checkValue(color.getByRole('spinbutton'));
     await color.locator('.ui-design-transparent').click({ button: 'right' }); await expect(menu()).toHaveCount(0); await page!.keyboard.press('Escape');
-    await unchanged(before); evidence.valueFields = { number: true, select: true, colorSwatch: true, colorHex: true, colorAlpha: true, helpExcluded: true, actionExcluded: true, cancelUnchanged: true };
+    await unchanged(before); evidence.valueFields = { number: true, select: true, colorSwatch: true, colorHex: true, helpExcluded: true, actionExcluded: true, cancelUnchanged: true };
   });
 
   await check('素材输入可设置来源，资源搜索结果和浏览器不会打开外层属性菜单', async () => {

@@ -4,7 +4,7 @@ import { createProject, projectSchema, type Project, type UiComponent } from '..
 import { applyTextScript, projectToText } from '../../src/core/text-script';
 import { blueprintNodeDefaults, connectBlueprintPins, createBlueprintGraph, synchronizeBlueprintSignatures } from '../../src/core/blueprint';
 import { storyMenuEntries } from '../../src/core/story-menu';
-import { templateFlowSoftShadow } from '../../src/core/template-repairs';
+import { templateFlowSoftShadow } from '../../src/core/template-style-data';
 
 export async function uiHierarchyFixture(directory: string) {
   const templateDirectory = path.resolve('resources/templates/aihong');

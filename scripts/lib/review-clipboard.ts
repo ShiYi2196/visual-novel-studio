@@ -30,7 +30,7 @@ function fixture(name: string, componentName: string, stateName: string, fieldNa
 function addRouteFixture(project: Project, name: string, field: 'caption' | 'speaker') {
   const graph = createBlueprintGraph('function', name);
   graph.exposedInputs = [blueprintPin('caption', '正文', 'input', 'component'), blueprintPin('speaker', '发言人', 'input', 'component')];
-  graph.componentDefinition = { version: 1, routes: { [field]: { kind: 'text', binding: field === 'caption' ? 'dialogue' : 'speaker' } } };
+  graph.componentDefinition = { version: 2, routes: { [field]: { kind: 'text', binding: field === 'caption' ? 'dialogue' : 'speaker' } } };
   syncUiBehaviorGraphFromRoutes(graph);
   project.blueprints.push(graph);
   return graph;

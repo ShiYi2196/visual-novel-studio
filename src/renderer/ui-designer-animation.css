@@ -1,0 +1,31 @@
+.ui-designer-body {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.ui-designer-body > .ui-dock { min-height: 0; min-width: 0; overflow: hidden; }
+.ui-designer-animation-shelf, .ui-designer-animation-body { display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; }
+.ui-designer-animation-shelf { background: var(--editor-panel); color: var(--editor-panel-text); border-top: 1px solid var(--editor-border); }
+.ui-designer-animation-body { flex: 1; }
+.ui-designer-animation-bar, .ui-designer-preset-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 6px; flex: none; min-width: 0; padding: 3px 8px; }
+.ui-designer-animation-bar { background: var(--editor-toolbar); color: var(--editor-toolbar-text); }
+.ui-designer-animation-bar select, .ui-designer-preset-bar select { width: auto; min-width: 5em; max-width: min(19em, 44%); }
+.ui-designer-motion-toggle { display: inline-flex; align-items: center; gap: 5px; padding: 3px 6px; font-weight: 600; border: 0; background: transparent; color: inherit; }
+.ui-designer-motion-toggle:hover, .ui-designer-motion-toggle:focus-visible { color: var(--editor-accent); }
+.ui-designer-scope { margin-inline-start: auto; font-size: 11px; color: var(--editor-muted); }
+.ui-designer-scope[data-editing-shared=true] { color: var(--editor-accent); }
+.ui-designer-motion-divider { background: var(--editor-border); cursor: row-resize; touch-action: none; }
+.ui-designer-motion-divider:is(:hover, :focus-visible, [data-split-active=true]) { background: var(--editor-accent); }
+.ui-designer-motion-tracks { container: timeline-dock / inline-size; display: flex; flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
+.ui-designer-motion-empty { padding: 8px 12px; font-size: 12px; color: var(--editor-muted); }
+.ui-designer-motion-surface { position: absolute; inset: 0; }
+.ui-designer-motion-surface > .ui-motion-viewport { isolation: auto; background: transparent; }
+.ui-designer-canvas-tools { flex: none; min-width: 0; }
+.ui-designer-canvas-tools .ui-motion-monitor { flex: none; }
+.ui-design-canvas-panel:has(.ui-motion-monitor[data-playing=true]) .ui-motion-gizmo { display: none; }
+.ui-design-canvas-panel:fullscreen { width: 100%; height: 100%; background: var(--editor-canvas); }
+.ui-designer-motion-inspector { min-width: 0; container: motion-inspector / inline-size; }
+.ui-designer-motion-inspector :is(input, select, button) { max-width: 100%; min-width: 0; }
+.ui-designer-motion-inspector :is(h3, legend, p) { overflow-wrap: anywhere; }

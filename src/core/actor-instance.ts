@@ -49,7 +49,7 @@ export function actorInstanceReferences(project: Project): ActorReference[] {
       let action: StageAction | undefined;
       try {
         const raw = JSON.parse(String(node.properties.action));
-        if (raw && ['show', 'hide', 'animate', 'blueprint', 'effect', 'characterFeature'].includes(raw.kind)) {
+        if (raw && ['show', 'hide', 'animate', 'playActorMotion', 'linePerformance', 'blueprint', 'effect', 'characterFeature'].includes(raw.kind)) {
           const parsed = actionSchema.safeParse(raw); if (parsed.success) action = parsed.data;
         }
       } catch { /* Invalid authored actions remain diagnostics. */ }
@@ -61,7 +61,10 @@ export function actorInstanceReferences(project: Project): ActorReference[] {
   const explicitInputs = (inputs?: Readonly<Record<string, BlueprintValue>>) => new Map<string, StaticBlueprintValue>(Object.entries(inputs ?? {}));
   const visitAction = (action: StageAction | undefined, speakerId?: string, stack: ReadonlySet<string> = new Set()): void => {
     if (!action) return;
-    if (action.kind === 'show' || action.kind === 'hide' || action.kind === 'animate') record(action.characterId, action.instanceId, speakerId);
+    if (action.kind === 'linePerformance') {
+      for (const track of action.tracks) if (track.kind === 'actor') record(track.characterId, track.instanceId, speakerId);
+      for (const cue of action.cues) visitAction(cue.action, speakerId, stack);
+    } else if (action.kind === 'show' || action.kind === 'hide' || action.kind === 'animate' || action.kind === 'playActorMotion') record(action.characterId, action.instanceId, speakerId);
     else if (action.kind === 'blueprint') {
       const graph = byGraph.get(action.blueprintId);
       if (graph) visitGraph(graph, explicitInputs(action.inputs), speakerId, stack);

@@ -39,7 +39,7 @@ test('logic text strips target IDs and values, requires explicit typed mapping e
   const before = structuredClone(current), key = uiControllerDependencyKey('variable', 'score');
   assert.throws(() => mergeUiControllerLogic(receiver, 'main', current, logic, new Map()), /明确选择/);
   assert.throws(() => mergeUiControllerLogic(receiver, 'main', current, logic, new Map([[key, 'local_score']])), /兼容/);
-  assert.throws(() => mergeUiControllerLogic(receiver, 'say', current, logic, new Map([[key, 'other_score']])), /同类页面/);
+  assert.deepEqual(mergeUiControllerLogic(receiver, 'say', current, logic, new Map([[key, 'other_score']])).openSlots?.slice(1), [{ kind: 'input', parameterId: 'other_score' }, { kind: 'display', parameterId: 'other_score', property: 'value' }]);
   const result = mergeUiControllerLogic(receiver, 'main', current, logic, new Map([[key, 'other_score']]));
   assert.deepEqual(current, before);
   assert.deepEqual(result.routes, before.routes);

@@ -343,8 +343,8 @@ class BlueprintPathAnalyzer {
       return [run];
     }
     if (node.type === 'return') return [{ ...run, stop: 'return' }];
-    if (node.type === 'switchScene') {
-      read('sceneId');
+    if (node.type === 'switchScene' || node.type === 'startGame' || node.type === 'playStory' && node.properties.mode === 'jump') {
+      for (const pin of node.pins.filter(pin => pin.direction === 'input' && pin.dataType !== 'exec')) read(pin.id);
       if (context.flow) this.issue(context, 'jump', '游戏流程中的蓝图必须完成并返回，不能在此提前跳转剧情入口。', node, 'error');
       return [{ ...run, stop: 'jump' }];
     }

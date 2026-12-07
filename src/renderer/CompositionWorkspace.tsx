@@ -5,7 +5,7 @@ import { ArrowDown, ArrowLeft, ArrowUp, ChevronRight, Copy, CornerLeftUp, Diamon
 import type { BlueprintGraph, Project, VisualObject } from '../core/model';
 import type { BlueprintSelection } from '../core/ai-selection';
 import type { TimelineClip } from '../core/performance-timeline';
-import { addCompositionChild, compositionBindingResolver, compositionTimeline, duplicateCompositionSelection, editCompositionEffects, moveCompositionSelection, patchCompositionObject, placeCompositionSelection, removeCompositionChild, reorderCompositionChild, setCompositionCurve, setCompositionField, setCompositionParticleRegion, setCompositionPose, setCompositionTiming, toggleCompositionKeyframe, type CompositionObjectView } from '../core/composition-timeline';
+import { addCompositionChild, compositionBindingResolver, compositionTimeline, duplicateCompositionSelection, editCompositionEffects, moveCompositionSelection, patchCompositionObject, placeCompositionSelection, removeCompositionChild, reorderCompositionChild, setCompositionCurve, setCompositionField, setCompositionParticleRegion, setCompositionPose, setCompositionTiming, setCompositionVariableMode, toggleCompositionKeyframe, type CompositionObjectView } from '../core/composition-timeline';
 import { editTimelineProject } from '../core/timeline-edit-validation';
 import { createCharacterVisualObject, createVisualObject, updateVisualNodeObject, visualCurveFields, type VisualCurveProperty } from '../core/visual-object';
 import type { Commit } from './editor';
@@ -384,7 +384,7 @@ export function CompositionWorkspace({ project, graph, nodeId, groupId, sourceCl
   if (!model || !target) return <div className="performance-empty"><p>{read.error}</p><button onClick={onExit}>返回外层时间轴</button></div>;
   const back = () => model.group.trail.length > 1 ? onNavigate(model.group.trail.at(-2)!.instanceId, groupId) : onExit();
   const frames = (view: CompositionObjectView) => view === target && frameRows.map(({ key, frames }) => <div key={key} className="composition-property-row">
-    <span>{visualCurveFields[key][0]}</span><PropertyFrameTimeline context={editScope} frames={frames} duration={view.action.duration} label={visualCurveFields[key][0]} start={view.at - groupAt} zoom={zoom} labelWidth={labelWidth} onSeek={at => onSeek(groupAt + at)} onChange={next => run('移动组合关键帧', (draft, graph) => setCompositionCurve(draft, graph, nodeId, view.object.instanceId, key, next), true)} />
+    <span>{visualCurveFields[key][0]}</span><PropertyFrameTimeline context={editScope} frames={frames} duration={view.action.duration} label={visualCurveFields[key][0]} start={view.at - groupAt} zoom={zoom} labelWidth={labelWidth} onSeek={at => onSeek(groupAt + at)} onChange={next => !!run('编辑组合关键帧', (draft, graph) => setCompositionCurve(draft, graph, nodeId, view.object.instanceId, key, next), true)} />
   </div>);
   const toolbar = <div className="timeline-toolbar composition-tools">
     <TimelineCreateMenu onCreate={content => void add(content)} />
@@ -511,7 +511,9 @@ export function CompositionWorkspace({ project, graph, nodeId, groupId, sourceCl
       onChange={patch => run('编辑组合片段属性', (draft, graph) => patchCompositionObject(draft, graph, nodeId, target.object.instanceId, patch))}
       onPose={(key, value) => run('调整组合画面', (draft, graph) => setCompositionPose(draft, graph, nodeId, target.object.instanceId, getTime(), { [key]: value }))}
       onKeyframe={key => { if (run('切换组合关键帧', (draft, graph) => toggleCompositionKeyframe(draft, graph, nodeId, target.object.instanceId, getTime(), key), true)) setShowFrames(true); }}
-      onEffects={next => run('编辑组合动画与效果', (draft, graph) => editCompositionEffects(draft, graph, nodeId, target.object.instanceId, next))}
+      onVariableMode={(field, mode) => run('设置变量关键帧模式', (draft, graph) => setCompositionVariableMode(draft, graph, nodeId, target.object.instanceId, field.path, mode), true)}
+      onEditCurve={(key, frames) => !!run('编辑组合关键帧', (draft, graph) => setCompositionCurve(draft, graph, nodeId, target.object.instanceId, key, frames), true)}
+      onEffects={(next, separate) => run('编辑组合动画与效果', (draft, graph) => editCompositionEffects(draft, graph, nodeId, target.object.instanceId, next), separate)}
       onParameterValue={(field, value) => run('编辑组合片段属性', (draft, graph) => setCompositionField(draft, graph, nodeId, target.object.instanceId, field.path, value))}
       onRemoveParameter={target.object.compositionId ? undefined : id => run('移除组合变量', (draft, graph) => removeCompositionParameter(draft, graph, nodeId, target.object.instanceId, id))}
       onRenameParameter={target.object.compositionId ? undefined : (id, name) => run('重命名组合变量', (draft, graph) => renameCompositionParameter(draft, graph, nodeId, target.object.instanceId, id, name))}

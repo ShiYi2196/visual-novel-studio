@@ -1,8 +1,10 @@
 import type { Project } from '../core/model';
 import { pythonBlockLiteral } from './literals';
+import { usesAuthoredDialogInterface } from '../core/ui-dialog-contract';
 
 export function createUiDataDialogRuntime(project: Project): string {
   const actions = Object.fromEntries(Object.entries(project.ui.pageInterfaces ?? {}).filter(([, page]) => page.dialogActions?.length).map(([id, page]) => [id, page.dialogActions]));
+  const authored = Object.values(project.ui.pageInterfaces ?? {}).some(usesAuthoredDialogInterface);
   return `default vn_ui_dialog_requests = {}
 default vn_ui_click_runs = {}
 
@@ -75,8 +77,10 @@ init python:
         return renpy.get_screen(record["handle"], layer="screens", tag_only=True)
 
     def vn_ui_dialog_show(record):
-        port = vn_ui_interface_definition(record["page"])["inputs"].get("message", {})
-        message = record["inputs"].get("message", "") if port.get("type") == "string" else record.get("prompt", "")
+${authored ? `        message_input = vn_ui_confirmation_message_input(record["page"])
+        port = vn_ui_interface_definition(record["page"])["inputs"].get(message_input, {})
+        message = record["inputs"].get(message_input, "") if port.get("type") == "string" else record.get("prompt", "")` : `        port = vn_ui_interface_definition(record["page"])["inputs"].get("message", {})
+        message = record["inputs"].get("message", "") if port.get("type") == "string" else record.get("prompt", "")`}
         renpy.show_screen("confirm", message=message, yes_action=None, no_action=None,
             page_id=record["page"], inputs=record["inputs"], _tag=record["handle"], _layer="screens", _zorder=201 + record["depth"])
         if record.get("token") is not None:
@@ -84,19 +88,20 @@ init python:
             screen.scope["_vn_confirmation_page"] = record["page"]
             screen.scope["_vn_native_page_tokens"] = {record["page"]: record["token"]}
 
-    def vn_ui_dialog_begin(page_id, inputs, task=None, prompt=""):
+    def vn_ui_dialog_begin(page_id, inputs, task=None, prompt="", confirmation=False):
         global vn_ui_dialog_requests
         page = vn_ui_confirmation_target(page_id)
         task = vn_bp_task if task is None else task
         supplied = vn_ui_interaction_copy(inputs or {})
-        definition = vn_ui_interface_definition(page)
+        definition = vn_ui_interface_definition(page, confirmation)
         if any(name not in definition["inputs"] for name in supplied): raise ValueError("弹窗参数未在目标页声明。")
-        supplied = vn_ui_interface_inputs(page, supplied)
+        supplied = vn_ui_interface_inputs(page, supplied, confirmation=confirmation)
         owner = vn_ui_interaction_context_id()
         opened = [item for item in vn_ui_dialog_requests.values() if item.get("owner") == owner and item.get("completion") is None]
         if len(opened) >= 16: raise ValueError("同一上下文最多嵌套 16 个弹窗。")
         handle = "vn_data_dialog_" + __import__("uuid").uuid4().hex
         item = dict(version=1, handle=handle, owner=owner, depth=max([entry["depth"] for entry in opened] + [-1]) + 1, page=page, inputs=supplied, lease=vn_ui_interaction_lease(task), token=None)
+        if confirmation: item["confirmation"] = True
         if prompt: item["prompt"] = prompt
         if not vn_bp_task_alive(task) or vn_ui_interaction_task(item["lease"]) is None: item["completion"] = dict(actionId="", reason="parentClosed", outputs={})
         vn_ui_dialog_requests = dict(vn_ui_dialog_requests, **{handle: item})
@@ -134,6 +139,9 @@ init python:
         if not record or "completion" in record or record.get("token") != session["token"]: return
         reason = completion.get("reason", "navigated")
         result = dict(reason=reason, actionId=completion.get("actionId", "") if reason in ("completed", "cancelled") else "", outputs=vn_ui_interaction_copy(completion.get("outputs", {})))
+        if record.get("confirmation"):
+            result["confirmed"] = bool(completion.get("confirmed", reason == "completed" and result["actionId"] == vn_ui_dialog_role(record["page"], "accept")))
+            if "confirmationOutput" in completion: result["confirmationOutput"] = completion["confirmationOutput"]
         if record.get("abandoned"): vn_ui_dialog_requests = {key: entry for key, entry in vn_ui_dialog_requests.items() if key != handle}
         else: vn_ui_dialog_requests = dict(vn_ui_dialog_requests, **{handle: dict(record, completion=result)})
         renpy.retain_after_load()
@@ -225,27 +233,35 @@ init python:
         if index.isascii() and index.isdecimal(): context["slotIndex"] = int(index)
         return context
 
+    def vn_ui_system_dialog_request(key, route, message, yes, task):
+        if route.get("enabled") is False: return None
+        page = vn_ui_confirmation_target(route.get("pageId"))
+        system = vn_ui_system_slot_context(key, message, yes)
+        ctx = dict(system=system)
+        if route.get("when"):
+            ask = vn_ui_value_stack(route["when"], ctx)
+            if not isinstance(ask, bool): raise ValueError("系统询问条件必须是开关。")
+            if not ask: return None
+        supplied = vn_ui_value_stack_inputs(route["inputs"], ctx) if route.get("inputs") else {}
+        prompt = route.get("message") or ""
+        prompt = prompt if prompt.strip() else system["message"]
+${authored ? `        message_input = vn_ui_confirmation_message_input(page)
+        if message_input and vn_ui_interface_definition(page)["inputs"].get(message_input, {}).get("type") == "string":
+            supplied.setdefault(message_input, prompt)` : `        if vn_ui_interface_definition(page)["inputs"].get("message", {}).get("type") == "string":
+            supplied.setdefault("message", prompt)`}
+        accepted = route.get("acceptActionId") or vn_ui_dialog_role(page, "accept")
+        if not vn_ui_dialog_declared(page, accepted) or accepted == vn_ui_dialog_role(page, "cancel"): raise ValueError("系统操作指定的放行结果无效。")
+        return dict(handle=vn_ui_dialog_begin(page, supplied, task, prompt), accepted=accepted)
+
     def vn_ui_system_dialog(key, route, message, yes, no):
         try:
-            page = vn_ui_confirmation_target(route.get("pageId"))
             task = vn_bp_task
             menu = vn_ui_native_current_menu()
             if menu: task = (vn_ui_interface_records.get(("native", menu["page"], menu["token"])) or {}).get("task")
             if not task or not task.get("page"): task = (vn_ui_interface_records.get(vn_ui_lifecycle_focus_key()) or {}).get("task") or task
-            system = vn_ui_system_slot_context(key, message, yes)
-            ctx = dict(system=system)
-            if route.get("when"):
-                ask = vn_ui_value_stack(route["when"], ctx)
-                if not isinstance(ask, bool): raise ValueError("系统询问条件必须是开关。")
-                if not ask: return renpy.run(yes)
-            supplied = vn_ui_value_stack_inputs(route["inputs"], ctx) if route.get("inputs") else {}
-            prompt = route.get("message") or ""
-            prompt = prompt if prompt.strip() else system["message"]
-            if vn_ui_interface_definition(page)["inputs"].get("message", {}).get("type") == "string":
-                supplied.setdefault("message", prompt)
-            accepted = route.get("acceptActionId") or vn_ui_dialog_role(page, "accept")
-            if not vn_ui_dialog_declared(page, accepted) or accepted == vn_ui_dialog_role(page, "cancel"): raise ValueError("系统操作指定的放行结果无效。")
-            handle = vn_ui_dialog_begin(page, supplied, task, prompt)
+            request = vn_ui_system_dialog_request(key, route, message, yes, task)
+            if request is None: return renpy.run(yes)
+            handle, accepted = request["handle"], request["accepted"]
             renpy.show_screen("vn_ui_system_resume", handle, accepted, yes, no, _tag="vn_system_" + handle)
             renpy.restart_interaction()
         except Exception as error:

@@ -1,6 +1,6 @@
 import { effectiveUiComponents, makeId, uiComponentLimit, type Project, type UiComponent } from './model';
 import { mutateProject, projectReadSnapshot } from './project-mutation';
-import { requireProjectFormat } from './project-format';
+import { managedUiListFormat, pageAndBindingFormat, requireProjectFormat } from './project-format';
 import { projectGraphs } from './project-resources';
 import { blueprintInputValue } from './blueprint';
 import { blueprintUiPropertyDefinition } from './blueprint-ui-property-batch';
@@ -51,13 +51,12 @@ function hiddenPart(project: Project, page: TemplatePage, root: UiComponent, kin
   return matches[0];
 }
 
-function option(page: TemplatePage, root: UiComponent, children: readonly UiComponent[], ancestors: readonly UiComponent[], kind: UiPartKind): UiPartOption {
+function option(root: UiComponent, children: readonly UiComponent[], ancestors: readonly UiComponent[], kind: UiPartKind): UiPartOption {
   const result = { kind, name: uiPartNames[kind], ...installedPart(root, children, kind) };
   if (result.problem) return result;
   const locked = [result.component, root, ...ancestors].find(item => item?.editor?.locked);
   if (locked) return { ...result, problem: `请先解锁“${locked.name || locked.text || '控件'}”。` };
   if (result.component || rootCapability(root, kind)) return result;
-  if (kind === 'slider' && page.page !== 'preferences' && page.page !== 'voiceSettings') return { ...result, problem: '音量滑条可添加到设置页或角色音量页。' };
   if (uiAttachedPartCatalog[kind].input && [root, ...ancestors].some(item => ['button', 'preference', 'preferenceChoice'].includes(item.kind))) return { ...result, problem: '请把独立输入控件放在容器中，避免与上级的点击或拖动重叠。' };
   if (!root.width || !root.height || ancestors.length + 1 >= uiHierarchyDepthLimit || [root, ...ancestors].some(item => uiLayoutProblem(item))) return { ...result, problem: '请先检查宿主的大小、布局或层级深度。' };
   return result;
@@ -70,7 +69,7 @@ export function uiPartOptions(project: Project, pageId: string, rootId: string):
   const children = page.components.filter(item => item.parentId === rootId);
   const ancestors = uiAncestors(page.components, rootId);
   return uiPartKinds.map(kind => {
-    const result = option(page, root, children, ancestors, kind);
+    const result = option(root, children, ancestors, kind);
     if (!result.component && !result.problem) {
       try { if (hiddenPart(project, page, root, kind)) return { ...result, restoring: true }; }
       catch (error) { return { ...result, problem: error instanceof Error ? error.message : String(error) }; }
@@ -92,7 +91,7 @@ function createPart(project: Project, page: TemplatePage, root: UiComponent, kin
     const created = createUiComponent(project, root.page, kind, base.id, page.components);
     return { ...created, ...base, x: 0, y: 0, width: 1, height: 1 };
   }
-  if (kind === 'icon') return { ...base, kind: 'image', x: .055, y: .16, width: .16, height: .68, inheritState: true, style: { imageFit: 'contain' } };
+  if (kind === 'icon') return { ...base, kind: 'image', imageMode: 'image', x: .055, y: .16, width: .16, height: .68, inheritState: true, style: { imageFit: 'contain' } };
   if (kind === 'button') return { ...base, kind: 'button', childLayer: 'background', x: 0, y: 0, width: 1, height: 1,
     skin: { hideText: true }, ...silentUiSounds, buttonBehaviors: { tooltip: false, shortcut: false },
     style: { background: '#00000000', hoverBackground: '#00000000', pressedBackground: '#00000000', selectedBackground: '#00000000', disabledBackground: '#00000000' } };
@@ -206,7 +205,7 @@ function editPart(project: Project, pageId: string, rootId: string, kind: UiPart
     const root = page?.components.find(item => item.id === rootId);
     if (!page || !root) throw new Error('当前控件已移除或页面已切换，请重新选择。');
     const children = page.components.filter(item => item.parentId === root.id);
-    const state = option(page, root, children, uiAncestors(page.components, root.id), kind);
+    const state = option(root, children, uiAncestors(page.components, root.id), kind);
     const part = state.component;
     if (add && part) { resultId = part.id; return; }
     if (state.problem) throw new Error(state.problem);
@@ -230,6 +229,7 @@ function editPart(project: Project, pageId: string, rootId: string, kind: UiPart
         if (page.local.length >= uiComponentLimit) throw new Error('当前方案已达控件数量上限。');
         const created = createPart(draft, page, root, kind, parameterId);
         page.local.push(created);
+        if (created.imageMode) requireProjectFormat(draft, managedUiListFormat);
         resultId = created.id;
       }
     } else if (part) {
@@ -241,6 +241,7 @@ function editPart(project: Project, pageId: string, rootId: string, kind: UiPart
     }
     requireProjectFormat(draft, uiAttachedPartCatalog[kind].minimumProjectFormat);
     reflowParts(draft, pageId, rootId, kind, add);
+    requireProjectFormat(draft, pageAndBindingFormat(draft));
     if (add) {
       const mediaProblems = uiPageMediaChangeProblems(before.ui, draft.ui, pageId);
       if (mediaProblems.length) throw new Error(`不能添加或恢复部件：${mediaProblems.join('；')}`);

@@ -3,10 +3,12 @@ import { effectiveCharacter, type Project } from '../core/model';
 import { blueprintScreens, sceneEntry } from '../core/blueprint';
 import { pythonLiteral } from './screens';
 import { defaultPortraitFraming, portraitGeometry } from '../core/portrait';
-import { characterDisplayPresets } from '../core/character-presets';
+import { characterDisplayPresets, characterFramingPresets, characterFramingPreset, hasAuthoredDefaultFraming } from '../core/character-presets';
 import { pythonBlockLiteral } from './literals';
 import { projectGraphs } from '../core/project-resources';
 import { componentDefinitionV2 } from '../core/component-v2-contract';
+import { characterNonSpeakerAppearance } from '../core/character-appearance';
+import { characterMotionProgram } from '../core/actor-motion-composition';
 
 /** Runtime lookups let typed resource pins use values supplied by a user node. */
 export function createBlueprintRuntime(project: Project): string {
@@ -14,10 +16,19 @@ export function createBlueprintRuntime(project: Project): string {
   const assets = Object.fromEntries(project.assets.map(asset => [asset.id, { kind: asset.kind, path: asset.path.replaceAll('\\', '/'), ...portraitGeometry(asset, project.width, project.height) }]));
   const characters = Object.fromEntries(project.characters.map(character => {
     const effective = effectiveCharacter(project, character.id)!;
-    return [character.id, { name: effective.name, expressions: Object.fromEntries(effective.expressions.map(expression => [expression.id, expression.assetId])), names: Object.fromEntries(effective.expressions.map(expression => [expression.name, expression.id])), default: effective.defaultExpressionId ?? effective.expressions[0]?.id, blueprint: effective.blueprintId, framing: { ...defaultPortraitFraming, ...effective.portraitFraming }, presets: characterDisplayPresets(project, character.id), default_preset: effective.defaultDisplayPresetId ?? 'center', transitions: effective.actorTransitions, motions: effective.actorMotions, default_motions: effective.defaultActorMotions }];
+    const motions = effective.actorMotions?.map(motion => {
+      if (!motion.composition) return motion;
+      const { composition: _sheet, ...base } = motion;
+      const programBasis = motion.composition.timingBasis ?? motion.duration;
+      return { ...base, programBasis, program: characterMotionProgram(project, character.id, motion, { amount: 1, duration: programBasis }) };
+    });
+    const frames = { frames: characterFramingPresets(project, character.id), default_frame: characterFramingPreset(project, character.id)?.id, authored_frames: hasAuthoredDefaultFraming(effective) };
+    return [character.id, { ...frames, name: effective.name, expressions: Object.fromEntries(effective.expressions.map(expression => [expression.id, expression.assetId])), names: Object.fromEntries(effective.expressions.map(expression => [expression.name, expression.id])), default: effective.defaultExpressionId ?? effective.expressions[0]?.id, blueprint: effective.blueprintId, framing: { ...defaultPortraitFraming, ...effective.portraitFraming }, presets: characterDisplayPresets(project, character.id), default_preset: effective.defaultDisplayPresetId ?? 'center', transitions: effective.actorTransitions, motions, default_motions: effective.defaultActorMotions, non_speaker: characterNonSpeakerAppearance(project, character.id) }];
   }));
   const scenes = Object.fromEntries(project.scenes.flatMap(scene => { const entry = sceneEntry(project, scene.id); return entry ? [[scene.id, `vn_node_${entry.id}`]] : []; }));
   return `default vn_actor_instances = {}
+default vn_actor_appearance_speaker = None
+default vn_actor_line_expressions = {}
 default vn_bp_menu_active = False
 default vn_ui_native_page_close_result = None
 
@@ -73,12 +84,73 @@ init python:
                 return "vn_instance_" + instance_id
         raise Exception("第几个需要从 1 开始的整数；旧实例 ID 仍支持小写字母开头的字母、数字或下划线（最多 64 位）。")
 
-    def vn_track_actor(character_id, expression_id, layer, instance_id="", lifetime=""):
+    def vn_track_actor(character_id, expression_id, layer, instance_id="", lifetime="", tint=None, actor_opacity=1.0, x=0.5, y=1.0, scale=1.0, rotation=0.0):
         if lifetime not in ("", "line", "persistent"):
             raise Exception("显示范围请选择仅本句或持续显示。")
         tag = vn_actor_tag(character_id, instance_id)
+        vn_actor_composition_cancel(tag)
         lifetime = lifetime or vn_actor_instances.get(tag, {}).get("lifetime", "")
-        vn_actor_instances[tag] = dict(characterId=character_id, expressionId=expression_id, layer=layer, lifetime=lifetime)
+        vn_actor_instances[tag] = dict(characterId=character_id, expressionId=expression_id, layer=layer, lifetime=lifetime, authoredExpressionId=expression_id, authoredTint=tint, authoredOpacity=actor_opacity, tint=tint, actorOpacity=actor_opacity, pose=(x, y, scale, rotation, actor_opacity))
+
+    def vn_actor_render_appearance(tag, character_id, expression_id):
+        appearance = vn_bp_characters.get(character_id, {}).get("non_speaker") or {}
+        if character_id != vn_actor_appearance_speaker and vn_actor_line_expressions.get(tag) != character_id:
+            if appearance.get("mode") == "expression":
+                return appearance["expressionId"], None, 1.0
+            if appearance.get("mode") == "color":
+                return expression_id, appearance["tint"], appearance["opacity"]
+        return expression_id, None, 1.0
+
+    def vn_actor_appearance_image(character_id, expression_id, tint, opacity):
+        image_name = "vn_actor_" + character_id + " " + expression_id
+        image = renpy.easy.displayable(image_name)
+        if tint or opacity != 1.0:
+            color = tint or "#ffffff"
+            alpha = int(color[7:9], 16) / 255.0 if len(color) == 9 else 1.0
+            return Transform(image, matrixcolor=TintMatrix(color[:7]), alpha=opacity * alpha)
+        return image
+
+    class VNActorAppearanceImage(renpy.Displayable):
+        nosave = ["appearance", "child"]
+        appearance = None
+        child = None
+
+        def __init__(self, tag, character_id, expression_id):
+            super(VNActorAppearanceImage, self).__init__()
+            self.tag, self.character_id, self.expression_id = tag, character_id, expression_id
+
+        def update(self):
+            value = vn_actor_render_appearance(self.tag, self.character_id, self.expression_id)
+            if self.child is None or self.appearance != value:
+                self.appearance = value
+                self.child = vn_actor_appearance_image(self.character_id, *value)
+            return self.child
+
+        def visit(self):
+            return [self.update()]
+
+        def per_interact(self):
+            renpy.redraw(self, 0)
+
+        def get_placement(self):
+            return self.update().get_placement()
+
+        def render(self, width, height, st, at):
+            child = renpy.render(self.update(), width, height, st, at)
+            result = renpy.Render(child.width, child.height)
+            result.blit(child, (0, 0))
+            return result
+
+    def vn_actor_live_image(tag, character_id, expression_id):
+        appearance = vn_bp_characters.get(character_id, {}).get("non_speaker") or {}
+        if appearance.get("mode") in ("expression", "color"):
+            return VNActorAppearanceImage(tag, character_id, expression_id)
+        return None
+
+    def vn_apply_non_speaker_states(speaker_id=None):
+        global vn_actor_appearance_speaker, vn_actor_line_expressions
+        vn_actor_appearance_speaker = speaker_id
+        vn_actor_line_expressions = {}
 
     def vn_has_persistent_actors():
         return any(actor.get("lifetime") == "persistent" and renpy.showing(tag) for tag, actor in vn_actor_instances.items())
@@ -97,10 +169,12 @@ init python:
 
     def vn_animate_instance(character_id, instance_id, motion):
         tag = vn_actor_tag(character_id, instance_id)
+        vn_actor_composition_cancel(tag)
         actor = vn_actor_instances.get(tag)
         if actor and renpy.showing(tag):
             actor["signature"] = None
-            renpy.show("vn_actor_" + actor["characterId"] + " " + actor["expressionId"], tag=tag, at_list=[motion], zorder=int(actor["layer"]))
+            actor.pop("running_named_motion", None)
+            renpy.show("vn_actor_" + actor["characterId"] + " " + actor["expressionId"], tag=tag, what=vn_actor_live_image(tag, actor["characterId"], actor["expressionId"]), at_list=[motion], zorder=int(actor["layer"]))
 
     def vn_bp_background(asset_id):
         vn_bp_asset(asset_id, "image")
@@ -120,7 +194,7 @@ init python:
     def vn_bp_optional_asset(asset_id, kind):
         return vn_bp_asset(asset_id, kind) if asset_id else None
 
-    def vn_bp_show_speaker(expression_id, x, y, scale, layer, hide_others=False, default_framing=False, preset_id="", instance_id="", lifetime="", move_duration=None, move_offsets=None, offset_duration=None, after_offsets=None, transitions=None, wait=True, transition_mode="dissolve", transition_duration=0.5, character_id=None, actor_motion=None, exit_motion=None):
+    def vn_bp_show_speaker(expression_id, x, y, scale, layer, hide_others=False, default_framing=False, preset_id="", instance_id="", lifetime="", move_duration=None, move_offsets=None, offset_duration=None, after_offsets=None, transitions=None, wait=True, transition_mode="dissolve", transition_duration=0.5, character_id=None, actor_motion=None, exit_motion=None, rotation=None):
         speaker_id = character_id or vn_current_speaker
         character = vn_bp_characters.get(speaker_id)
         if not character or not character["expressions"]:
@@ -136,12 +210,13 @@ init python:
                 if actor["characterId"] != speaker_id and actor.get("lifetime") != "persistent":
                     renpy.hide(tag)
                     del vn_actor_instances[tag]
+        explicit_expression = bool(expression_id)
         expression_id = character["names"].get(expression_id, expression_id) if expression_id else character["default"]
         if not character_id and vn_actor_instances.get(vn_actor_tag(speaker_id, instance_id), {}).get("lifetime") == "persistent":
             lifetime = "persistent"
         elif not character_id and not lifetime:
             lifetime = "line"
-        vn_bp_show(speaker_id, expression_id, x, y, scale, layer, default_framing, preset_id, instance_id, lifetime, move_duration, move_offsets, offset_duration, after_offsets, transitions, wait, transition_mode, transition_duration, actor_motion, exit_motion)
+        vn_bp_show(speaker_id, expression_id, x, y, scale, layer, default_framing, preset_id, instance_id, lifetime, move_duration, move_offsets, offset_duration, after_offsets, transitions, wait, transition_mode, transition_duration, actor_motion, exit_motion, explicit_expression, rotation=rotation)
         return True
 
     def vn_portrait_placement(character_id, expression_id, x=0.5, y=1.0, scale=1.0):
@@ -153,25 +228,37 @@ init python:
         py = framing["top"] + y - 1.0 + (image["height"] - bounds["y"]) * zoom / ${project.height}
         return px, py, zoom
 
-    def vn_display_preset_placement(character_id, expression_id, preset_id="default"):
+    def vn_display_preset_placement(character_id, expression_id, preset_id="default", framing_id=None):
         character = vn_bp_characters[character_id]
         key = character["default_preset"] if preset_id in ("default", "角色默认", "默认") else preset_id
         preset = next((p for p in character["presets"] if p["id"] == key or p["name"] == key), None)
         if preset is None:
             raise Exception("角色站位预设不存在：" + str(preset_id))
+        if framing_id or (character.get("authored_frames") and preset["useDefaultFraming"] and preset["scale"] == 1):
+            key = character["default_frame"] if not framing_id or framing_id in ("default", "角色默认", "默认") else framing_id
+            frames = character["frames"]
+            frame = next((item for item in frames if item["id"] == key), None) or next((item for item in frames if item["name"] == key), None)
+            if frame is None:
+                raise Exception("立绘构图不存在：" + str(framing_id))
+            image = vn_bp_assets[character["expressions"][expression_id]]
+            bounds = image["bounds"]
+            zoom = ${project.height} * (frame["bottom"] - frame["top"]) / float(bounds["height"])
+            px = preset["x"] + (image["width"] / 2.0 - bounds["x"] - bounds["width"] / 2.0) * zoom / ${project.width}
+            py = frame["top"] + (preset["y"] - 1) + (image["height"] - bounds["y"]) * zoom / ${project.height}
+            return px, py, zoom
         if preset["useDefaultFraming"]:
             return vn_portrait_placement(character_id, expression_id, preset["x"], preset["y"], preset["scale"])
         return preset["x"], preset["y"], preset["scale"]
 
     class VNMoveOffsetMotion(object):
-        def __init__(self, x, y, scale, duration, offsets, existing, after_offsets=None):
-            self.target = (float(x), float(y), float(scale), 0.0, 1.0)
+        def __init__(self, x, y, scale, duration, offsets, existing, after_offsets=None, rotation=None, initial_pose=None):
+            self.target = (float(x), float(y), float(scale), float(rotation or 0.0), 1.0)
             self.duration = float(duration)
             self.offsets = offsets or {}
             self.after_offsets = after_offsets or {}
             self.after_duration = max([0.0] + [frame["at"] for frames in self.after_offsets.values() for frame in frames])
             self.existing = existing
-            self.initial = None
+            self.initial = initial_pose
             self.flow_hold = vn_flow_transition_holding()
             self.flow_offset = None
         def __call__(self, trans, st, at):
@@ -189,7 +276,7 @@ init python:
                     return value.relative + value.absolute / float(extent)
                 return value / float(extent) if isinstance(value, int) else float(value)
             if self.initial is None:
-                self.initial = (relative(trans.state.xpos, config.screen_width), relative(trans.state.ypos, config.screen_height), trans.state.zoom, 0.0, trans.state.alpha) if self.existing else (self.target[0] - .15, self.target[1], self.target[2], 0.0, 0.0)
+                self.initial = (relative(trans.state.xpos, config.screen_width), relative(trans.state.ypos, config.screen_height), trans.state.zoom, 0.0, trans.state.alpha) if self.existing else (self.target[0] - .15, self.target[1], self.target[2], self.target[3], 0.0)
             phase = min(1.0, max(0.0, st / self.duration)) if self.duration > 0 else 1.0
             factor = __import__("math").sin(phase * __import__("math").pi / 2.0)
             for index, (key, field) in enumerate((("x", "xpos"), ("y", "ypos"), ("scale", "zoom"), ("rotation", "rotate"), ("opacity", "alpha"))):
@@ -201,26 +288,35 @@ init python:
                 setattr(trans, field, float(value))
             return 0 if self.flow_hold or st < self.duration + self.after_duration else None
 
-    def vn_move_offsets(tag, x, y, scale, duration, offsets, after_offsets=None):
-        return Transform(function=VNMoveOffsetMotion(x, y, scale, duration, offsets, renpy.showing(tag), after_offsets), xanchor=.5, yanchor=1.0, subpixel=True, rotate_pad=False, transform_anchor=True)
+    def vn_move_offsets(tag, x, y, scale, duration, offsets, after_offsets=None, rotation=None):
+        previous = renpy.display.core.displayable_by_tag("master", tag) if rotation is not None else None
+        initial = vn_actor_departure_pose(previous, vn_actor_instances.get(tag, {})) if previous is not None else None
+        return Transform(function=VNMoveOffsetMotion(x, y, scale, duration, offsets, renpy.showing(tag), after_offsets, rotation, initial), xanchor=.5, yanchor=1.0, subpixel=True, rotate_pad=False, transform_anchor=True)
 
-    def vn_show_offsets(x, y, scale, duration, offsets, after_offsets=None):
-        motion = VNMoveOffsetMotion(x, y, scale, duration, offsets, False, after_offsets)
+    def vn_show_offsets(x, y, scale, duration, offsets, after_offsets=None, rotation=None):
+        motion = VNMoveOffsetMotion(x, y, scale, duration, offsets, False, after_offsets, rotation)
         motion.initial = motion.target
         return Transform(function=motion, xanchor=.5, yanchor=1.0, subpixel=True, rotate_pad=False, transform_anchor=True)
 
     def vn_actor_show_placement(character_id, expression_id, x, y, scale, default_framing, preset_id):
+        if isinstance(preset_id, tuple):
+            position, frame = preset_id
+            if frame:
+                return vn_display_preset_placement(character_id, expression_id, position or "default", frame)
+            preset_id = position
         if preset_id:
             return vn_display_preset_placement(character_id, expression_id, preset_id)
         if default_framing:
             return vn_portrait_placement(character_id, expression_id, x, y, scale)
         return x, y, scale
 
-    def vn_bp_show(character_id, expression_id, x, y, scale, layer, default_framing=False, preset_id="", instance_id="", lifetime="", move_duration=None, move_offsets=None, offset_duration=None, after_offsets=None, transitions=None, wait=True, transition_mode="dissolve", transition_duration=0.5, actor_motion=None, exit_motion=None):
+    def vn_bp_show(character_id, expression_id, x, y, scale, layer, default_framing=False, preset_id="", instance_id="", lifetime="", move_duration=None, move_offsets=None, offset_duration=None, after_offsets=None, transitions=None, wait=True, transition_mode="dissolve", transition_duration=0.5, actor_motion=None, exit_motion=None, explicit_expression=None, rotation=None):
         global vn_actor_last_modern
         character = vn_bp_characters.get(character_id)
         if not character:
             raise Exception("蓝图收到的角色不存在，请检查角色参数。")
+        if explicit_expression is None:
+            explicit_expression = bool(expression_id)
         expression_id = expression_id or character["default"]
         if expression_id not in character["expressions"]:
             raise Exception("蓝图收到的表情不属于当前角色，请检查角色与表情参数。")
@@ -228,35 +324,42 @@ init python:
         vn_bp_position(y, "角色纵向位置")
         vn_bp_position(scale, "角色大小")
         vn_bp_position(layer, "角色层级")
+        angle = 0.0 if rotation is None else float(vn_bp_position(rotation, "角色旋转"))
         x, y, scale = vn_actor_show_placement(character_id, expression_id, x, y, scale, default_framing, preset_id)
         tag = vn_actor_tag(character_id, instance_id)
         entrance = vn_actor_motion_resolve(character_id, "enter", actor_motion)
         departure = vn_actor_motion_resolve(character_id, "exit", exit_motion)
         rules = vn_actor_rules(character_id, transitions, transition_mode, transition_duration, lifetime or vn_actor_instances.get(tag, {}).get("lifetime", ""), bool(entrance or departure))
         vn_actor_last_modern = rules is not None
-        if rules is None:
-            vn_track_actor(character_id, expression_id, layer, instance_id, lifetime)
-        motion = vn_stage(float(x), float(y), float(scale)) if move_duration is None else vn_move_stage(float(x), float(y), float(scale), vn_bp_number(move_duration, 0, None, "移动秒数"))
-        if move_duration is not None and (move_offsets or after_offsets):
-            motion = vn_move_offsets(tag, x, y, scale, move_duration, move_offsets, after_offsets)
+        if explicit_expression:
+            vn_actor_line_expressions[tag] = character_id
+        else:
+            vn_actor_line_expressions.pop(tag, None)
+        motion = vn_stage(float(x), float(y), float(scale), angle) if move_duration is None else vn_move_stage(float(x), float(y), float(scale), vn_bp_number(move_duration, 0, None, "移动秒数"))
+        if move_duration is not None and (move_offsets or after_offsets or rotation is not None):
+            motion = vn_move_offsets(tag, x, y, scale, move_duration, move_offsets, after_offsets, rotation)
         elif offset_duration is not None and (move_offsets or after_offsets):
-            motion = vn_show_offsets(x, y, scale, vn_bp_number(offset_duration, 0, None, "入场秒数"), move_offsets, after_offsets)
+            motion = vn_show_offsets(x, y, scale, vn_bp_number(offset_duration, 0, None, "入场秒数"), move_offsets, after_offsets, rotation)
         if rules is not None:
             prior = vn_actor_instances.get(tag)
             phase_key = vn_actor_show_phase(renpy.display.core.displayable_by_tag("master", tag), prior, character_id)
             phase = rules[phase_key]
             seconds = phase["duration"] if phase["mode"] != "none" else 0
-            motion = vn_show_offsets(x, y, scale, seconds, move_offsets, after_offsets) if move_offsets or after_offsets else vn_stage(float(x), float(y), float(scale))
-            pose = (float(x), float(y), float(scale), 0.0, 1.0)
-            named = VNActorNamedMotion(pose, entrance, move_offsets, after_offsets) if entrance and phase_key == "enter" else None
+            motion = vn_show_offsets(x, y, scale, seconds, move_offsets, after_offsets, rotation) if move_offsets or after_offsets else vn_stage(float(x), float(y), float(scale), angle)
+            pose = (float(x), float(y), float(scale), angle, 1.0)
+            initial_pose = vn_actor_departure_pose(renpy.display.core.displayable_by_tag("master", tag), prior) if phase_key == "expression" and entrance and entrance.get("replay") else pose
+            if rotation is not None and initial_pose is not pose:
+                initial_pose = initial_pose[:3] + (angle, initial_pose[4])
+            named = VNActorNamedMotion(initial_pose, entrance, move_offsets, after_offsets, phase) if entrance and (phase_key == "enter" or entrance.get("replay")) else None
             if named is not None:
                 motion = vn_actor_named_transform(named)
-            actor = dict(characterId=character_id, expressionId=expression_id, layer=layer, lifetime=lifetime or vn_actor_instances.get(tag, {}).get("lifetime", ""), exit_motion=departure, pose=pose)
+            actor = dict(characterId=character_id, expressionId=expression_id, layer=layer, lifetime=lifetime or vn_actor_instances.get(tag, {}).get("lifetime", ""), exit_motion=departure, pose=pose, authoredExpressionId=expression_id, authoredTint=None, authoredOpacity=1.0, tint=None, actorOpacity=1.0)
             signature = vn_actor_show_signature(character_id, expression_id, pose, layer, move_offsets, after_offsets)
             vn_actor_show(tag, "vn_actor_" + character_id + " " + expression_id, motion, signature, actor, rules, wait, named)
         else:
+            vn_track_actor(character_id, expression_id, layer, instance_id, lifetime, None, 1.0, x, y, scale, angle)
             vn_actor_pending_exit.pop(tag, None)
-            renpy.show("vn_actor_" + character_id + " " + expression_id, tag=tag, at_list=[motion], zorder=int(layer))
+            renpy.show("vn_actor_" + character_id + " " + expression_id, tag=tag, what=vn_actor_live_image(tag, character_id, expression_id), at_list=[motion], zorder=int(layer))
         vn_unlock(character["expressions"][expression_id])
 
     def vn_bp_hide(character_id, instance_id="", rule=None, wait=True, actor_motion=None):
@@ -271,6 +374,7 @@ init python:
             if actor:
                 vn_actor_depart(tag, actor, rule, wait, motion)
             return
+        vn_actor_composition_cancel(tag)
         renpy.hide(tag)
         vn_actor_pending_exit.pop(tag, None)
         vn_actor_instances.pop(tag, None)
@@ -285,6 +389,8 @@ init python:
         return vn_bp_scenes[scene_id]
 
     def vn_bp_menu_label(screen):
+        if screen is not None and screen == globals().get("vn_game_ui_page"):
+            raise Exception("常驻画布随游戏自动启动，不能通过页面切换打开。")
         if screen in vn_custom_pages:
             return "vn_bp_page_" + screen
         screen = vn_bp_page_menus.get(screen, screen)
@@ -293,6 +399,8 @@ init python:
         return "vn_bp_menu_" + screen
 
     def vn_bp_page_label(page_id, wait=True, modal=None, save_mode="load"):
+        if page_id is not None and page_id == globals().get("vn_game_ui_page"):
+            raise Exception("常驻画布随游戏自动启动，不能通过页面切换打开。")
         if page_id in vn_custom_pages:
             return "vn_bp_page_" + page_id
         problem = vn_bp_page_problems.get(page_id)
@@ -312,6 +420,7 @@ init python:
         return "vn_bp_managed_menu_" + screen
 
     def vn_bp_camera_warper(easing):
+        if easing == "step": return _warper.pause
         return {"linear": _warper.linear, "easein": _warper.easeout, "easeout": _warper.easein, "ease": _warper.ease}.get(easing, _warper.ease)
 
     def vn_bp_shake(trans, st, at, direction, duration, amplitude):

@@ -5,6 +5,12 @@ import { uiComponentCatalog, type UiComponentEventDefinition } from './ui-compon
 import { uiProperties, uiPropertyApplies, type UiProperty } from './ui-properties';
 import type { ProjectFormatVersion } from './project-format';
 import { uiMountedBuiltinDescriptions, uiBuiltinAllowedPages, uiBuiltinCornerBadge, type UiBuiltinComponentDescription, type UiBuiltinFieldDescription, type UiBuiltinRenderRoute } from './ui-builtin-description';
+import { uiScrollbarTargetSupports, uiScrollbarType } from './ui-scrollbar';
+import { uiRepeatRow } from './ui-repeat';
+import { isUiSystemPageRole, isUiSystemPresenterHost, uiSystemPresenterMountProblem } from './ui-system-presenters';
+import { isManagedListType } from './ui-managed-list-schema';
+import { managedUiListProblems } from './ui-managed-list';
+import { builtinUiPages } from './ui-page-catalog';
 
 export { uiAttachableBuiltinDescriptions, uiBuiltinCornerBadge } from './ui-builtin-description';
 export type { UiBuiltinComponentDescription, UiBuiltinFieldDescription, UiBuiltinPage, UiBuiltinRenderRoute } from './ui-builtin-description';
@@ -64,7 +70,7 @@ function describeUiBuiltinAdapter(kind: UiComponent['kind']): UiBuiltinAdapterDe
       fields ??= Object.fromEntries((Object.keys(uiProperties) as UiProperty[]).filter(property => uiPropertyApplies({ id: 'builtin', page: entry.requiredPage ?? 'custom', kind, text: '', x: 0, y: 0, width: 1, height: 1 }, property)).map(property => [property, uiBuiltinPropertyField(property)]));
       return fields;
     },
-    events: entry.events, allowedPages: entry.requiredPage ? [entry.requiredPage] : uiBuiltinAllowedPages,
+    events: entry.events, allowedPages: uiBuiltinAllowedPages,
     minimumProjectFormat: entry.minimumProjectFormat,
     editor: { route: renderRoutes[kind] }, player: { route: renderRoutes[kind] },
   };
@@ -123,7 +129,9 @@ export function createUiBuiltinMount(description: UiBuiltinComponentDescription,
 export function uiBuiltinAcceptsHost(description: UiBuiltinComponentDescription, owner: UiComponent): boolean {
   return description.attachable === true && description.allowedPages.includes(owner.page)
     && (!description.allowedHostKinds || description.allowedHostKinds.includes(owner.kind))
-    && !owner.objectRoot && !owner.stageDisplay && !owner.pageAudio && !owner.pageSound && !owner.dialogueIndicator;
+    && (isManagedListType(description.type) || description.type === uiScrollbarType ? !!owner.objectRoot && !owner.objectId : description.type === 'systemPresenter' ? isUiSystemPresenterHost(owner) : !owner.objectRoot)
+    && (description.type !== 'systemPresenter' || owner.page === 'custom')
+    && !owner.stageDisplay && !owner.audioSource && !owner.dialogueIndicator;
 }
 
 export function uiBuiltinFieldProblem(project: Project, owner: UiComponent, mount: BuiltinComponent, pageComponents: readonly UiComponent[] = []): string | undefined {
@@ -132,17 +140,32 @@ export function uiBuiltinFieldProblem(project: Project, owner: UiComponent, moun
   if (mount.version !== description.version) return `内置组件“${description.name}”需要版本 ${description.version}。`;
   if (!description.allowedPages.includes(owner.page)) return `内置组件“${description.name}”不支持此页面。`;
   if (!uiBuiltinAcceptsHost(description, owner)) return `内置组件“${description.name}”不支持此挂载对象。`;
-  if ((owner.scriptBehaviors?.filter(behavior => behavior.builtin?.type === mount.type).length ?? 0) > 1) return `同一个挂载对象只能添加一个“${description.name}”。`;
+  if (isManagedListType(mount.type)) return !mount.list ? '缺少列表配置。' : managedUiListProblems(project, owner, mount.list, pageComponents)[0];
+  const sameType = owner.scriptBehaviors?.filter(behavior => behavior.builtin?.type === mount.type) ?? [];
+  if (mount.type !== 'systemPresenter' && sameType.length > 1) return `同一个挂载对象只能添加一个“${description.name}”。`;
+  if (mount.type === 'systemPresenter' && sameType.filter(behavior => behavior.builtin?.fields.role === mount.fields.role).length > 1) return '同一个对象不能重复添加相同的系统呈现用途。';
   for (const key of Object.keys(mount.fields)) if (!Object.hasOwn(description.fields, key)) return `字段“${key}”不在内置组件“${description.name}”的描述中。`;
+  if (mount.type === 'systemPresenter' && (!isUiSystemPresenterHost(owner) || owner.page !== 'custom' || !isUiSystemPageRole(mount.fields.role))) return '系统呈现只能添加到自定义页面的独立对象，并且必须选择有效的呈现用途。';
   if (description.editor.route === 'buttonSteps' && (typeof mount.fields.plan !== 'string' || !mount.fields.plan.trim())) return '点击步骤需要指定步骤方案。';
+  if (mount.type === uiScrollbarType && pageComponents.length > 1) {
+    if (uiRepeatRow(pageComponents, owner)) return '滚动条不能挂在重复行里。';
+    const target = pageComponents.find(component => component.id === mount.fields.target);
+    const repeat = target && uiRepeatRow(pageComponents, target);
+    if (mount.fields.target !== undefined && (!target || target.page !== owner.page || !uiScrollbarTargetSupports(target, mount.fields.orientation !== 'horizontal') || repeat && repeat !== target)) return '请选择同页支持该方向的滚动目标。';
+  }
+  if (mount.type === 'systemPresenter' && pageComponents.length > 1) {
+    const problem = uiSystemPresenterMountProblem(owner, pageComponents, false);
+    if (problem) return problem;
+  }
   for (const [id, field] of Object.entries(description.fields)) {
     const value = mount.fields[id] ?? field.defaultValue;
     if (value === undefined) continue;
+    if (mount.type === 'systemPresenter' && id === 'role' && isUiSystemPageRole(value) && builtinUiPages[value].authoringRetired) continue;
     if (field.type === 'asset' && value === '') continue;
     const typeProblem = componentFieldValueProblem(field, value);
     if (typeProblem) return `字段“${field.name}”：${typeProblem}`;
     if (typeof value === 'string' && field.maxLength !== undefined && value.length > field.maxLength) return `字段“${field.name}”最多填写 ${field.maxLength} 个字符。`;
-    const referenceProblem = componentReferenceValueProblem(project, pageComponents, field, value, owner);
+    const referenceProblem = mount.type === uiScrollbarType && id === 'target' ? undefined : componentReferenceValueProblem(project, pageComponents, field, value, owner);
     if (referenceProblem) return `字段“${field.name}”：${referenceProblem}`;
   }
 }

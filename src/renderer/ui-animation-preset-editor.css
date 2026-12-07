@@ -1,45 +1,14 @@
-.dialog.ui-preset-editor { display: flex; flex-direction: column; width: min(850px, calc(100vw - 32px)); height: min(670px, calc(100dvh - 36px)); max-width: 100%; min-width: 0; padding: 0; overflow: hidden; border: 1px solid var(--editor-border); border-radius: 7px; color: var(--editor-text); background: var(--editor-panel); }
-.ui-preset-header, .ui-preset-footer { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; flex: none; min-width: 0; padding: 9px 14px; }
-.ui-preset-header { border-bottom: 1px solid var(--editor-border); }
-.ui-preset-header h2 { min-width: 0; flex: 1; font-size: 15px; margin: 0; }
-.ui-preset-body { display: grid; grid-template-columns: minmax(130px, 23%) minmax(0, 1fr); min-height: 0; flex: 1; }
-.ui-preset-catalog, .ui-preset-details { overflow: auto; min-width: 0; min-height: 0; padding: 12px; }
-.ui-preset-catalog { border-right: 1px solid var(--editor-border); }
-.ui-preset-catalog-section { margin-top: 14px; }
-.ui-preset-catalog-section h4 { display: flex; gap: 6px; margin: 0 0 4px; font-size: 12px; }
-.ui-preset-catalog-section button { display: flex; width: 100%; align-items: baseline; gap: 5px; text-align: left; border: 0; border-radius: 3px; color: inherit; background: transparent; padding: 5px 6px; }
-.ui-preset-catalog-section button span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.ui-preset-catalog-section small, .ui-preset-unsaved { color: var(--editor-muted); font-size: 11px; }
-.ui-preset-editor [aria-pressed="true"] { color: var(--editor-selection-text, var(--editor-text)); background-color: var(--editor-selection); }
-.ui-preset-unsaved { display: block; margin-top: 5px; overflow-wrap: anywhere; }
-.ui-preset-details { display: flex; flex-direction: column; gap: 9px; }
-.ui-preset-details > * { flex: none; min-width: 0; }
-.ui-preset-meta, .ui-preset-track-tools, .ui-preset-key-fields, .ui-preset-key-strip { display: flex; gap: 6px 8px; flex-wrap: wrap; align-items: end; min-width: 0; }
-.ui-preset-details label { flex: 1 1 90px; display: flex; flex-direction: column; align-items: stretch; min-width: 0; gap: 3px; color: var(--editor-muted); font-size: 11px; overflow-wrap: anywhere; }
-.ui-preset-meta > label:first-child, .ui-preset-track-tools > label { flex-grow: 2; }
-.ui-preset-editor label input, .ui-preset-editor select { min-width: 0; width: 100%; max-width: 100%; }
-.ui-preset-track-tools > select { flex: 1 1 100px; width: auto; }
-.ui-preset-editor .small-button { white-space: normal; max-width: 100%; }
-.ui-preset-stage { height: clamp(100px, 22vh, 180px); position: relative; overflow: hidden; border: 1px solid var(--editor-border); border-radius: 3px; background: var(--editor-bg); }
-.ui-preset-stage::before, .ui-preset-stage i { content: ''; position: absolute; pointer-events: none; opacity: .65; }
-.ui-preset-stage::before { top: 50%; inset-inline: 0; border-top: 1px dashed var(--editor-border); }
-.ui-preset-stage i { left: 50%; inset-block: 0; border-left: 1px dashed var(--editor-border); }
-.ui-preset-sample { position: absolute; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 12px; width: max-content; border: 1px solid var(--editor-accent); border-radius: 4px; background: var(--editor-selection); color: var(--editor-selection-text, var(--editor-text)); }
-.ui-preset-transport { display: flex; align-items: center; gap: 7px; }
-.ui-preset-transport input[type="range"] { flex: 1; min-width: 0; width: 0; }
-.ui-preset-transport output { flex: none; font-size: 11px; font-variant-numeric: tabular-nums; min-width: 42px; text-align: right; }
-.ui-preset-curve { width: 100%; height: 52px; border-block: 1px solid var(--editor-border); color: var(--editor-accent); }
-.ui-preset-curve polyline, .ui-preset-curve line { fill: none; stroke: currentColor; stroke-width: 1.7px; }
-.ui-preset-curve line { stroke: var(--editor-muted); stroke-width: 1px; }
-.ui-preset-key-strip { align-items: center; }
-.ui-preset-key-strip button { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; font-size: 11px; }
-.ui-preset-footer { border-top: 1px solid var(--editor-border); }
-.ui-preset-footer > span { flex: 1 1 120px; min-width: 0; overflow-wrap: anywhere; font-size: 12px; }
-.ui-preset-footer > span svg { vertical-align: middle; margin-right: 5px; }
-.ui-preset-notice { color: var(--editor-text); font-size: 12px; margin: 0; padding: 5px 14px; overflow-wrap: anywhere; }
-@media (max-width: 640px) {
-  .ui-preset-body { display: flex; flex-direction: column; }
-  .ui-preset-catalog { flex: none; max-height: 24%; border-right: 0; border-bottom: 1px solid var(--editor-border); }
-  .ui-preset-details { flex: 1; }
-  .ui-preset-catalog-section { margin-top: 6px; }
-}
+.ui-preset-mode { min-width: 0; padding: 7px 8px; border-bottom: 1px solid var(--editor-border); color: var(--editor-panel-text); }
+.ui-preset-mode > div { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.ui-preset-mode > div > svg, .ui-preset-mode .icon-button { flex: none; }
+.ui-preset-mode strong { flex: 1; min-width: 0; font-size: 12px; overflow-wrap: anywhere; }
+.ui-preset-mode[data-preset-mode="edit"] > div > svg { color: var(--editor-accent); }
+.ui-preset-mode p, .ui-preset-inspector p, .ui-preset-inspector small { margin: 0; font-size: 11px; line-height: 1.45; color: var(--editor-muted); overflow-wrap: anywhere; }
+.ui-preset-mode p { margin-top: 3px; }
+.ui-preset-inspector :is(label, fieldset, input, select, button) { box-sizing: border-box; min-width: 0; max-width: 100%; }
+.ui-preset-inspector :is(input, select) { width: 100%; }
+.ui-preset-inspector button { white-space: normal; overflow-wrap: anywhere; }
+.ui-preset-inspector .ui-preset-notice { padding-inline-start: 6px; border-inline-start: 2px solid var(--editor-accent); color: var(--editor-panel-text); }
+.ui-preset-delete { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-width: 0; }
+.ui-preset-delete p { flex-basis: 100%; }
+.ui-preset-timeline { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }

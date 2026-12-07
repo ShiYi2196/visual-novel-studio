@@ -3,6 +3,7 @@ import { expect, type Locator } from '@playwright/test';
 import { createProject, uiPageInterfaceVersion, type Project, type UiComponent } from '../../src/core/model';
 import { requireProjectFormat, uiConfirmationProjectFormat, uiInteractionProjectFormat } from '../../src/core/project-format';
 import type { PagePresetsDesktopModule } from './page-presets-desktop-context';
+import { expectWorkbenchSaved } from './ui-design-controls';
 
 const ids = { page: 'qa_value_sources', root: 'qa_value_root', text: 'qa_value_text', sync: 'qa_value_sync', locked: 'qa_value_locked', position: 'qa_value_position', message: 'qa_value_message' };
 const sourceCommand = '设置属性来源与叠加…';
@@ -82,7 +83,7 @@ export const uiValueSourcesAcceptance = {
       await result(editor, '0.1'); await expect(editor.getByLabel('基础来源', { exact: true })).toBeFocused();
       await page().keyboard.press('Escape'); await expect(editor).toHaveCount(0);
       await expect(position.locator('.field-label')).toBeFocused();
-      await expect(page().getByRole('button', { name: '保存界面', exact: true })).toBeDisabled();
+      await expectWorkbenchSaved(page());
       evidence.cleanField = true;
     });
     await check('保存结构化数值来源；拖排、键盘排序、禁用、删除和撤销产生可比较结果', async () => {

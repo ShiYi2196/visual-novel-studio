@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { projectSchema, type Project, type Variable } from './model';
 import { canStoreUiTemplates, iconScaleFormat, latestProjectFormat, pageAndBindingFormat, requireProjectFormat } from './project-format';
 import { projectToText } from './text-script';
+import { preserveTextComments } from './text-comments';
 import { parameterResetsWithSettings, parameterSetDefaults, parameterSetFor, parameterSets, storyParametersId } from './parameter-sets';
 
 export const editableProjectFields = ['name', 'version', 'width', 'height', 'playerDefaults', 'parameterSets', 'exportSettings', 'assets', 'characters', 'variables', 'effects', 'blueprints', 'timelinePresets', 'textPresets', 'minigames', 'contentBrowser', 'chapters', 'scenes', 'nodes', 'storyGroups', 'gameFlow', 'entryId', 'ui'] as const;
@@ -106,6 +107,6 @@ export function finalizeProjectEdits(project: Project, baseline?: Project) {
     }
   };
   check(candidate, parsed);
-  if (parsed.scriptText) parsed.scriptText = { ...parsed.scriptText, content: projectToText(parsed) };
+  if (parsed.scriptText) parsed.scriptText = { ...parsed.scriptText, content: preserveTextComments(parsed.scriptText.content, projectToText(parsed)) };
   return parsed;
 }

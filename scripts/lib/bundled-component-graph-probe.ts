@@ -41,7 +41,7 @@ export function deriveBlueprintProbe(project: Project, saved: DesktopBlueprint):
     const peers = page(), source = peers.find(part => part.objectId === sourceRoot.id && part.kind === 'button'), target = peers.find(part => part.objectId === targetRoot.id && part.kind === 'text');
     assert.ok(source && !source.action && target && !target.binding && !target.propertyControls?.text);
     assert.ok(!sourceRoot.parentId && !targetRoot.parentId && new Set([owner.id, sourceRoot.id, targetRoot.id]).size === 3);
-    const behavior: UiScriptBehavior = index ? { id: makeId('behavior'), graphId: graph.id, event: 'click', definition: true, inputs: {} } : desktopMount;
+    const behavior: UiScriptBehavior = index ? { version: 2 as const, id: makeId('behavior'), graphId: graph.id, event: 'click', definition: true, inputs: {} } : desktopMount;
     behavior.name = index ? '南线调度' : '北线调度'; behavior.sourceId = source.id;
     behavior.inputs = { target: { source: 'component', componentId: target.id }, caption: index ? { source: 'parameter', parameterId: captionParameter } : { source: 'constant', value: captions[index] } };
     if (index) (owner.scriptBehaviors ??= []).push(behavior);

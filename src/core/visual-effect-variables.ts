@@ -48,15 +48,23 @@ export function visualEffectCurveForField(key: string) {
   if (key === 'ripple_speed') return 'rippleSpeed';
 }
 
-export function visualEffectVariableBlockReason(object: VisualObject, key: string) {
-  const curve = visualEffectCurveForField(key);
-  if (curve && object.curves?.[curve]?.length) return '此属性由独立曲线控制，请先关闭该曲线。';
+/** Curves whose samples represent the same numeric value as a bound field.
+ * Timing fields such as dissolve start/end only change sampling time. */
+export function visualEffectValueCurveForField(key: string) {
+  if (key === 'dissolve_from' || key === 'dissolve_to') return 'dissolveStrength' as const;
+  if (key === 'ripple_strength') return 'rippleStrength' as const;
+  if (key === 'ripple_speed') return 'rippleSpeed' as const;
+}
+
+export function visualEffectVariableBlockReason(object: VisualObject, key: string, requestedMode?: 'add' | 'fixed') {
   if (key.startsWith('transition_')) {
     const [, phase, property] = key.split('_');
     const rule = object.visualTransitions?.[phase as keyof VisualTransitions];
     if (!rule && phase === 'replace' && object.visualTransitions?.enter) return '当前沿用入场过渡，请先单独设置替换方式。';
     if (property === 'duration' && (!rule || rule.mode === 'none')) return '请先选择非立即的过渡方式。';
   }
+  const curveKey = visualEffectValueCurveForField(key);
+  if (curveKey && object.curves?.[curveKey]?.length && !requestedMode) return '当前属性已有独立曲线，请先选择叠加或固定模式。';
 }
 
 export function prepareVisualScalarVariable(object: VisualObject, path: readonly (string | number)[]) {

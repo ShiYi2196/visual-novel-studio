@@ -1,0 +1,8 @@
+.blueprint-parameter-group { min-width: 0; margin: 2px 0 5px; }
+.blueprint-parameter-group > .blueprint-parameter-group-toggle { display: grid; grid-template-columns: 12px 13px minmax(0, 1fr) max-content; align-items: center; gap: 5px; width: 100%; min-height: 28px; padding: 3px 5px; border: 0; border-radius: 3px; background: transparent; color: var(--editor-text); font-size: 11px; text-align: left; }
+.blueprint-parameter-group-toggle > svg { color: var(--editor-muted); }
+.blueprint-parameter-group-toggle[aria-expanded="true"] > svg:first-child { transform: rotate(90deg); }
+.blueprint-parameter-group-toggle > span { min-width: 0; overflow-wrap: anywhere; }
+.blueprint-parameter-group-toggle > small { color: var(--editor-muted); font-size: 10px; }
+.blueprint-parameter-group-items { min-width: 0; margin-left: 11px; border-left: 1px solid var(--editor-border); }
+.ui-event-directory-content .blueprint-parameter-group-items .blueprint-member-row > .blueprint-member-select { padding-left: 8px; }

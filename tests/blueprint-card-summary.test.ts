@@ -30,14 +30,14 @@ test('summaries identify authored operations and never evaluate a linked live in
   const f = fixture(), live = f.add('getVariable', { scope: 'project', variableId: 'score' });
   const math = f.add('math', { operation: 'multiply', a: 12345, b: 2 });
   f.connect(live, math, 'a');
-  assert.equal(f.summary(math), '相乘 × · 来自：作品状态 · 得分，2');
+  assert.equal(f.summary(math), '相乘 × · 来自：作品参数 · 得分，2');
   const compare = f.add('compare', { operator: 'gte', a: 5, b: 3 });
   assert.equal(f.summary(compare), '数值 · 大于或等于 · 5，3');
   const round = f.add('round', { mode: 'ceil', value: -1.2 });
   assert.equal(f.summary(round), '向上取整 · -1.2');
   const delay = f.add('delay', { seconds: 8000 });
   f.connect(live, delay, 'seconds');
-  assert.equal(f.summary(delay), '来自：作品状态 · 得分');
+  assert.equal(f.summary(delay), '来自：作品参数 · 得分');
   assert.ok(!f.summary(delay)?.includes('8000'));
   assert.ok(!f.summary(delay)?.includes('99'), 'the variable initial value is not the runtime value');
   math.properties.operation = 'future_operation'; assert.match(f.summary(math)!, /运算方式无效/);
@@ -52,7 +52,7 @@ test('transform summaries show only supplied fields and describe a linked source
   assert.equal(summary(transform), '不透明度 0');
   const source = add('getVariable', { scope: 'project', variableId: 'score' });
   connect(source, transform, 'x');
-  const linked = '横向位置 来自：作品状态 · 得分 · 不透明度 0';
+  const linked = '横向位置 来自：作品参数 · 得分 · 不透明度 0';
   assert.equal(summary(transform), linked);
   transform.properties.x = 12345;
   assert.equal(summary(transform), linked);
@@ -140,10 +140,10 @@ test('calls, state, task scope and choices show defining configuration and unsup
   called.timelineComponent = true; assert.equal(f.summary(call), '时间轴 · 初始化关卡');
   call.properties.graphId = 'deleted_call'; assert.equal(f.summary(call), '调用流程引用已失效');
   const state = f.add('setVariable', { scope: 'project', variableId: 'score' });
-  assert.equal(f.summary(state), '作品状态 · 得分');
+  assert.equal(f.summary(state), '作品参数 · 得分');
   f.graph.localVariables = [{ id: 'local_score', name: '本次得分', type: 'number', initial: 0 }];
   Object.assign(state.properties, { scope: 'call', variableId: 'local_score' });
-  assert.equal(f.summary(state), '本次调用 · 本次得分');
+  assert.equal(f.summary(state), '蓝图变量 · 本次得分');
   const gate = f.add('gate', { scope: 'page', pageId: 'page', initiallyClosed: false });
   assert.equal(f.summary(gate), '页面实例 · 主页面 · 初始可通过');
   const task = f.add('startTask', { graphId: called.id, scope: 'page', pageId: 'page', conflict: 'replace' });
@@ -151,6 +151,23 @@ test('calls, state, task scope and choices show defining configuration and unsup
   task.properties.taskVersion = 88; assert.equal(f.summary(task), '任务定义版本不受支持，原配置已保留');
   const choice = f.add('selectByKey'); assert.equal(f.summary(choice), '文字 · 2 个候选值 · 结果：数值');
   choice.properties.choiceVersion = 88; assert.match(f.summary(choice)!, /数据版本尚不支持/);
+});
+
+test('play story summaries resolve the passage name and playback mode without exposing IDs', () => {
+  const f = fixture(), passage = f.project.nodes.find(node => node.kind === 'passage')!;
+  passage.name = '调查现场';
+  const play = f.add('playStory', { nodeId: passage.id, mode: 'call' });
+  assert.equal(f.summary(play), '调查现场 · 调用，结束后返回');
+  play.properties.mode = 'jump';
+  assert.equal(f.summary(play), '调查现场 · 跳转，不返回');
+  passage.name = '改名后的现场';
+  assert.equal(f.summary(play), '改名后的现场 · 跳转，不返回');
+  play.properties.nodeId = 'deleted_passage';
+  assert.equal(f.summary(play), '剧情入口已失效 · 跳转，不返回');
+  play.properties.nodeId = '';
+  assert.equal(f.summary(play), '未选择剧情段落 · 跳转，不返回');
+  play.properties.mode = 'future_mode';
+  assert.equal(f.summary(play), '未选择剧情段落 · 播放方式无效');
 });
 
 test('UI property summaries identify writes and sources without treating defaults as live bindings', () => {
@@ -179,9 +196,9 @@ test('animation summaries keep source-first loop labels and name changes without
   const node = f.add('playUiAnimation', { animationId: 'animation', playMode: 'pingpong', loops: 0 });
   assert.equal(f.summary(node), '弹出提示 · 往返 · 无限循环');
   const source = f.add('getVariable', { scope: 'project', variableId: 'score' }); f.connect(source, node, 'loops');
-  assert.equal(f.summary(node), '弹出提示 · 往返 · 来自：作品状态 · 得分');
+  assert.equal(f.summary(node), '弹出提示 · 往返 · 来自：作品参数 · 得分');
   f.project.variables[0].name = '重复次数'; f.project.ui.animations[0].name = '新提示';
-  assert.equal(f.summary(node), '新提示 · 往返 · 来自：作品状态 · 重复次数');
+  assert.equal(f.summary(node), '新提示 · 往返 · 来自：作品参数 · 重复次数');
   node.properties.animationId = 'deleted_animation'; assert.match(f.summary(node)!, /界面动画引用已失效/);
 });
 

@@ -44,15 +44,6 @@ test('removed and changed script fields require visible metadata impacts and rev
   assert.equal(componentV2DefinitionProblem({ ...graph, ...plan }), undefined);
 });
 
-test('v1 script interface preserves its prior metadata and does not introduce new component capabilities', () => {
-  const graph = createBlueprintGraph('function', '旧组件');
-  Object.assign(graph, behaviorScriptPins(compileBehaviorScript('function render(target: component): void {}')));
-  graph.componentDefinition = { version: 1, targets: { target: 'text' } };
-  const plan = inspectBehaviorScriptInterface(graph, compileBehaviorScript('function render(): void {}'));
-  assert.deepEqual(plan.componentDefinition, graph.componentDefinition);
-  assert.deepEqual(plan.impacts, []);
-});
-
 test('script interface applies inside an editor transaction and leaves the undo snapshot intact', () => {
   const project = createProject('脚本接口事务');
   const graph = createBlueprintGraph('function', '可编辑接口');

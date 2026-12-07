@@ -92,7 +92,7 @@ try {
   await page.context().tracing.start({ screenshots: true, snapshots: true, sources: false });
   await check('角色面板直接显示三阶段渐变0.5秒，打开和保存不补写覆盖', async () => {
     await selectCharacter('plain'); const panel = characterPanel();
-    for (const phase of ['入场过渡', '离场过渡', '表情切换过渡']) {
+    for (const phase of ['入场过渡', '更新过渡', '离场过渡']) {
       await expect(mode(panel, phase)).toHaveValue('dissolve'); await expect(mode(panel, phase).locator('option:checked')).toHaveText('渐变');
       await expect(seconds(panel, phase)).toHaveValue('0.5');
       await expect(panel.getByRole('button', { name: `还原${phase}：渐变，0.5 秒`, exact: true })).toBeDisabled();
@@ -104,14 +104,14 @@ try {
   await check('零秒切换方式不回跳，还原按阶段删除并可撤销', async () => {
     const panel = characterPanel(); await editSeconds(seconds(panel, '入场过渡'), '0'); await mode(panel, '入场过渡').selectOption('move');
     await expect(seconds(panel, '入场过渡')).toHaveValue('0');
-    await editSeconds(seconds(panel, '表情切换过渡'), '0.7');
+    await editSeconds(seconds(panel, '更新过渡'), '0.7');
     let saved = await save(); let rules = saved.characters.find(character => character.id === 'plain')!.actorTransitions!;
     assert.deepEqual(rules, { enter: { mode: 'move', duration: 0 }, expression: { mode: 'dissolve', duration: .7 } });
     await panel.getByRole('button', { name: '还原入场过渡：渐变，0.5 秒', exact: true }).click();
-    await expect(mode(panel, '入场过渡')).toHaveValue('dissolve'); await expect(seconds(panel, '表情切换过渡')).toHaveValue('0.7');
+    await expect(mode(panel, '入场过渡')).toHaveValue('dissolve'); await expect(seconds(panel, '更新过渡')).toHaveValue('0.7');
     await page!.getByRole('button', { name: '撤销', exact: true }).click(); await expect(mode(panel, '入场过渡')).toHaveValue('move'); await expect(seconds(panel, '入场过渡')).toHaveValue('0');
     await page!.getByRole('button', { name: '重做', exact: true }).click();
-    await panel.getByRole('button', { name: '还原表情切换过渡：渐变，0.5 秒', exact: true }).click();
+    await panel.getByRole('button', { name: '还原更新过渡：渐变，0.5 秒', exact: true }).click();
     saved = await save(); assert.equal(saved.characters.find(character => character.id === 'plain')!.actorTransitions, undefined);
   });
   await check('旧工程关联显示有效值，立即显示0秒，编辑还原保留旧数据', async () => {
@@ -130,7 +130,7 @@ try {
     await openStoryMode(page!, 'script'); const row = page!.locator('#line-auto_actor'); await row.locator('textarea').click();
     await row.locator('.line-effect-chip[data-action-kind="show"]').click(); const panel = row.getByRole('region', { name: '编辑显示角色', exact: true });
     await expect(mode(panel, '入场过渡').locator('option:checked')).toHaveText('移动，0.8 秒（角色“已设角色”）');
-    await expect(seconds(panel, '入场过渡')).toHaveValue('0.8'); await expect(seconds(panel, '表情切换过渡')).toHaveValue('0.3');
+    await expect(seconds(panel, '入场过渡')).toHaveValue('0.8'); await expect(seconds(panel, '更新过渡')).toHaveValue('0.3');
     await mode(panel, '入场过渡').selectOption('dissolve'); await editSeconds(seconds(panel, '入场过渡'), '1.1'); await mode(panel, '入场过渡').selectOption('');
     await expect(seconds(panel, '入场过渡')).toHaveValue('0.8'); const saved = await save();
     const node = saved.nodes.find(node => node.id === passage.id)!; assert.ok(node.kind === 'passage');
@@ -164,12 +164,12 @@ try {
     await expect(seconds(panel, '入场过渡', '本次角色过渡')).toBeDisabled();
     await openStoryMode(page!, 'script'); const row = page!.locator('#line-call_actor'); await row.locator('textarea').click(); await row.locator('.line-effect-chip[data-action-kind="blueprint"]').click();
     panel = row.locator('.actor-transition-fields');
-    await expect(mode(panel, '表情切换过渡', '本次角色过渡').locator('option:checked')).toHaveText('跟随蓝图内角色与节点设置');
-    await mode(panel, '表情切换过渡', '本次角色过渡').selectOption('fade'); await editSeconds(seconds(panel, '表情切换过渡', '本次角色过渡'), '0.4');
+    await expect(mode(panel, '更新过渡', '本次角色过渡').locator('option:checked')).toHaveText('跟随蓝图内角色与节点设置');
+    await mode(panel, '更新过渡', '本次角色过渡').selectOption('fade'); await editSeconds(seconds(panel, '更新过渡', '本次角色过渡'), '0.4');
     await save(); await page!.reload(); await expect(page!.locator('.project-title strong')).toHaveText(project.name);
     await openStoryMode(page!, 'script'); await row.locator('textarea').click(); await row.locator('.line-effect-chip[data-action-kind="blueprint"]').click();
-    await expect(seconds(panel, '表情切换过渡', '本次角色过渡')).toHaveValue('0.4');
-    await mode(panel, '表情切换过渡', '本次角色过渡').selectOption('');
+    await expect(seconds(panel, '更新过渡', '本次角色过渡')).toHaveValue('0.4');
+    await mode(panel, '更新过渡', '本次角色过渡').selectOption('');
     const saved = await save(), node = saved.nodes.find(node => node.id === passage.id)!; assert.ok(node.kind === 'passage');
     const action = node.lines[1].actions[0]; assert.ok(action.kind === 'blueprint'); assert.equal(action.actorTransitions, undefined);
     assert.equal(saved.blueprints.find(graph => graph.id === 'dynamic_graph')!.nodes.find(node => node.id === 'dynamic_show')!.properties.actorTransitions, '');

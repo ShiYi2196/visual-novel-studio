@@ -13,6 +13,7 @@ import { NumberInput } from './NumberInput';
 import type { AssetUrl } from './StageEditor';
 import { playerTextSpeed, TextLookSample } from './StyledText';
 import { TextAnimatorFields } from './TextAnimatorFields';
+import { SharedColorInput } from './SharedColorPicker';
 
 type Key = Exclude<keyof TextPresentationStyle, 'textEffects'>;
 type EffectKey = keyof NonNullable<TextPresentationStyle['textEffects']>;
@@ -70,12 +71,12 @@ export function TextPresentationFields({ project, look, target, commit, inherite
     const value = next && clean(next);
     if (value) owner.textPresentation = value; else delete owner.textPresentation;
   };
-  const save = (label: string, change: (current: TextPresentation) => TextPresentation, expectedVoice?: string) => commit(label, draft => {
+  const save = (label: string, change: (current: TextPresentation) => TextPresentation, expectedVoice?: string, separate?: boolean) => commit(label, draft => {
     if (draft.id !== project.id) return;
     const owner = target(draft);
     if (!owner || expectedVoice !== undefined && owner.voiceId !== expectedVoice) return;
     apply(draft, change(owner.textPresentation ?? {}));
-  });
+  }, separate ? { separate } : undefined);
   // Clearing an effect clears the adjustments made to it.
   const set = <K extends Key>(key: K, value: TextPresentation[K]) => save('文字演出', current => ({ ...current, [key]: value, ...(key === 'entrance' && value === undefined ? { entranceAnimation: undefined } : {}), ...(key === 'exit' && value === undefined ? { exitAnimation: undefined } : {}) }));
   const setEffect = (key: EffectKey, value: string | number | undefined) => save('文字演出', current => ({ ...current, textEffects: { ...current.textEffects, [key]: value } }));
@@ -176,14 +177,18 @@ export function TextPresentationFields({ project, look, target, commit, inherite
     {tab === 'style' && <div className="text-look-grid" role="tabpanel">
       {row('fontAssetId', <Field label="字体"><UiAssetSelect project={project} kind="font" category="all" label="文字演出字体" empty={placement === 'screen' ? '对话页面字体' : '对话框字体'} value={effective.fontAssetId} assetUrl={assetUrl} onChange={value => set('fontAssetId', value)} /></Field>)}
       {number('sizeScale', '大小 %', (effective.sizeScale ?? 1) * 100, value => set('sizeScale', value / 100), value => value > 0)}
-      {row('color', <Field label="颜色"><input aria-label="文字颜色" type="color" value={effective.color ?? textColor.slice(0, 7)} onChange={event => set('color', event.target.value)} /></Field>)}
+      {row('color', <Field label="颜色"><SharedColorInput label="文字颜色" hexLabel="文字颜色" value={effective.color ?? textColor.slice(0, 7)} allowAlpha={false} revision={JSON.stringify([project.id, own.color])} onChange={color => {
+        if (save('文字演出颜色', current => current.color === own.color ? { ...current, color } : current, undefined, true) === false) return false;
+      }} /></Field>)}
       {select('align', '对齐', textAlignNames, effective.align ?? (placement === 'screen' ? 'center' : baseDialogue?.style?.align ?? 'left'))}
       {check('bold', '粗体')}
       {check('italic', '斜体')}
       <p className="text-look-hint muted">可搜索或浏览项目中的全部字体；在字体资源浏览器中点“选择项目外素材”可导入 TTF、OTF 字体。粗体、斜体会在所选字体上加粗、倾斜。</p>
       {([['outlineWidth', '描边宽度', 0, 1], ['outlineOpacity', '描边不透明度', 1, .1], ['shadowX', '阴影横向偏移', 0, 1], ['shadowY', '阴影纵向偏移', 0, 1], ['shadowBlur', '阴影柔化', 0, 1], ['shadowOpacity', '阴影不透明度', .7, .1]] as const).map(([key, label, fallback, step]) =>
         <div key={key}>{row(key, <Field label={label}><NumberInput aria-label={label} type="number" step={step} value={effective.textEffects?.[key] ?? fallback} onChange={event => { const value = event.target.valueAsNumber; if (Number.isFinite(value) && (key === 'shadowX' || key === 'shadowY' || value >= 0 && (!key.endsWith('Opacity') || value <= 1))) setEffect(key, value); }} /></Field>, true)}</div>)}
-      {([['outlineColor', '描边颜色'], ['shadowColor', '阴影颜色']] as const).map(([key, label]) => <div key={key}>{row(key, <Field label={label}><input aria-label={label} type="color" value={effective.textEffects?.[key] ?? '#000000'} onChange={event => setEffect(key, event.target.value)} /></Field>, true)}</div>)}
+      {([['outlineColor', '描边颜色'], ['shadowColor', '阴影颜色']] as const).map(([key, label]) => <div key={key}>{row(key, <Field label={label}><SharedColorInput label={label} hexLabel={label} value={effective.textEffects?.[key] ?? '#000000'} allowAlpha={false} revision={JSON.stringify([project.id, key, own.textEffects?.[key]])} onChange={color => {
+        if (save(`文字演出${label}`, current => current.textEffects?.[key] === own.textEffects?.[key] ? { ...current, textEffects: { ...current.textEffects, [key]: color } } : current, undefined, true) === false) return false;
+      }} /></Field>, true)}</div>)}
     </div>}
 
     {tab === 'speed' && <div className="text-look-grid" role="tabpanel">

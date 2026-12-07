@@ -4,8 +4,11 @@ import { componentFieldVisible } from '../core/component-v2-contract';
 import { uiBuiltinDescription, type UiBuiltinFieldDescription } from '../core/ui-builtin-components';
 import type { ComponentValue } from '../core/component-v2-schema';
 import { parameterSuits } from '../core/game-data';
+import { uiScrollbarTargetSupports, uiScrollbarType } from '../core/ui-scrollbar';
+import { uiRepeatRow } from '../core/ui-repeat';
 import { Field } from './components';
 import { NumberInput } from './NumberInput';
+import { UiReferenceSelect } from './UiReferenceSelect';
 
 export function UiBuiltinFieldCard({ project, host, peers, type, values, disabled, onChange }: {
   project: Project; host: UiComponent; peers: readonly UiComponent[]; type: string; values: Readonly<Record<string, ComponentValue>>; disabled?: boolean;
@@ -15,13 +18,17 @@ export function UiBuiltinFieldCard({ project, host, peers, type, values, disable
   const ordered = useMemo(() => Object.entries(description?.fields ?? {}), [description]);
   if (!description) return <p className="ui-inspector-notice" role="status">内置组件说明已缺失：{type}</p>;
   if (!ordered.length) return null;
+  const viewportTargets = type === uiScrollbarType ? peers.filter(target => {
+    const repeat = uiRepeatRow(peers, target);
+    return uiScrollbarTargetSupports(target, values.orientation !== 'horizontal') && (!repeat || repeat === target);
+  }) : peers;
   return <div className="ui-builtin-field-card" data-ui-builtin-fields={type}>
-    {ordered.filter(([, field]) => componentFieldVisible(field, values)).map(([id, field]) => <BuiltinField key={id} project={project} host={host} peers={peers} id={id} field={field} value={values[id] ?? field.defaultValue} disabled={disabled} onChange={value => onChange(id, value)} />)}
+    {ordered.filter(([, field]) => componentFieldVisible(field, values)).map(([id, field]) => <BuiltinField key={id} project={project} host={host} peers={id === 'target' ? viewportTargets : peers} field={field} value={values[id] ?? field.defaultValue} disabled={disabled} includeObjectRoots={type === uiScrollbarType && id === 'target'} onChange={value => onChange(id, value)} />)}
   </div>;
 }
 
-function BuiltinField({ project, host, peers, id, field, value, disabled, onChange }: {
-  project: Project; host: UiComponent; peers: readonly UiComponent[]; id: string; field: UiBuiltinFieldDescription; value?: ComponentValue; disabled?: boolean;
+function BuiltinField({ project, host, peers, field, value, disabled, includeObjectRoots, onChange }: {
+  project: Project; host: UiComponent; peers: readonly UiComponent[]; field: UiBuiltinFieldDescription; value?: ComponentValue; disabled?: boolean; includeObjectRoots?: boolean;
   onChange: (value: ComponentValue | undefined) => void;
 }) {
   if (field.type === 'asset') {
@@ -42,13 +49,10 @@ function BuiltinField({ project, host, peers, id, field, value, disabled, onChan
     </select></Field>;
   }
   if (field.type === 'component' || field.type === 'object') {
-    const targets = peers.filter(component => component.page === host.page && (field.type === 'object' ? component.objectRoot : !component.objectRoot)
+    const targets = peers.filter(component => component.page === host.page && (field.type === 'object' ? component.objectRoot : includeObjectRoots || !component.objectRoot)
       && (!field.targetKind || (field.targetKind === 'stageDisplay' ? !!component.stageDisplay : component.kind === field.targetKind)));
     const current = typeof value === 'string' ? value : '';
-    return <Field label={field.name}><select aria-label={field.name} value={current} disabled={disabled || !field.writable} onChange={event => onChange(event.currentTarget.value || undefined)}>
-      <option value="">请选择同页目标…</option>{current && !targets.some(target => target.id === current) && <option value={current} disabled>目标缺失 · {current}</option>}
-      {targets.map(target => <option key={target.id} value={target.id}>{target.name || target.text || target.id}</option>)}
-    </select></Field>;
+    return <Field label={field.name}><UiReferenceSelect label={field.name} value={current} disabled={disabled || !field.writable} empty="请选择同页目标…" missing={`目标缺失 · ${current}`} options={targets.map(target => ({ id: target.id, name: target.name || target.text || target.id }))} onChange={id => onChange(id || undefined)} /></Field>;
   }
   if (field.type === 'enum') {
     const current = typeof value === 'string' ? value : String(field.defaultValue ?? '');

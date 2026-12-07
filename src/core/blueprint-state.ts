@@ -1,14 +1,16 @@
 import { makeId, type BlueprintGraph, type BlueprintNode, type BlueprintVariable, type Project, type VariableValue } from './model';
 import { projectGraphs } from './project-resources';
 import { uiPage } from './ui-pages';
+import { scopedReferenceUses } from './project-references';
 
 export const blueprintStateScopes = {
   call: { name: '本次调用', hint: '每次调用或事件触发都从初始值开始；嵌套、再次调用互不影响。等待、存读档和回滚跟随本次调用。' },
   page: { name: '页面实例', hint: '同一页面实例的显示、点击、按键和定时事件共享。关闭后释放，重新打开重置；存读档及回滚恢复仍有效的实例。定义由界面方案共用。' },
-  project: { name: '作品状态', hint: '整个作品的剧情和页面共享，跟随存档与回滚；新游戏从作品初始值开始。' },
-  player: { name: '本机变量', hint: '保存在本机，跨存档和新游戏保留，不随剧情回滚。是否参与“恢复初始设置”由每个变量决定。系统音量等设置仍使用“玩家选项”节点。' },
+  project: { name: '作品参数', hint: '在参数集中创建，整个作品的剧情和页面共享，跟随存档与回滚；新游戏从作品初始值开始。' },
+  player: { name: '本机参数', hint: '在参数集中创建并选择本机保存，跨存档和新游戏保留，不随剧情回滚；是否参与恢复初始设置由参数决定。' },
 } as const;
 export type BlueprintStateScope = keyof typeof blueprintStateScopes;
+export const blueprintVariableSourceNames: Record<BlueprintStateScope, string> = { call: '蓝图变量', page: '页面变量', project: '作品参数', player: '本机参数' };
 export type BlueprintStateOwner = { scope: 'call'; graphId: string } | { scope: 'page'; pageId: string };
 export function blueprintStateScope(project: Project, node: Pick<BlueprintNode, 'properties'>): BlueprintStateScope {
   const scope = node.properties.scope;
@@ -49,6 +51,7 @@ export function changeBlueprintVariable(project: Project, owner: BlueprintStateO
   if (!validBlueprintStateValue(variable.type, variable.initial)) throw new Error('初始值与变量类型不匹配。');
   if (creating && (variables.length >= 128 || variables.some(other => other.id === variable.id))) throw new Error('变量数量已达上限或标识重复。');
   if (!creating && !variables.some(other => other.id === variable.id)) throw new Error('变量已不存在。');
+  if (!creating && owner.scope === 'page' && variables.some(other => other.id === variable.id && other.type !== variable.type)) protectTransformState(project, owner.pageId, variable.id);
   const next = { ...variable, name };
   storeVariables(project, owner, creating ? [...variables, next] : variables.map(other => other.id === variable.id ? next : other));
   return next;
@@ -64,5 +67,11 @@ export function blueprintVariableUsages(project: Project, owner: BlueprintStateO
 }
 /** Keep dangling readers/writers and their wires visible for explicit repair. */
 export function removeBlueprintVariable(project: Project, owner: BlueprintStateOwner, variableId: string) {
+  if (owner.scope === 'page') protectTransformState(project, owner.pageId, variableId);
   storeVariables(project, owner, blueprintVariableOwner(project, owner).filter(variable => variable.id !== variableId));
+}
+
+function protectTransformState(project: Project, pageId: string, variableId: string) {
+  const used = scopedReferenceUses(project, { kind: 'pageVariable', id: variableId, owner: { kind: 'page', id: pageId } });
+  if (used.some(reference => reference.path.includes('transformInput') && reference.path.includes('stack'))) throw new Error('位置与大小整卡来源仍引用此页面变量。请先更换或解除来源，再更改类型或删除。');
 }

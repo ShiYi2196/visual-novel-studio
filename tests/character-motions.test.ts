@@ -114,7 +114,7 @@ test('text, blueprint and compiler keep definitions live and invocation values d
   assert.deepEqual(applyTextScript(saved, projectToText(saved)).issues, []);
   const compiled = compileProject(saved);
   assert.equal(compiled.diagnostics.some(issue => issue.severity === 'error'), false, JSON.stringify(compiled.diagnostics));
-  assert.throws(() => resolveActorMotion(project, 'actor', 'exit', { id: 'drop' }), /类型不符/);
+  assert.equal(resolveActorMotion(project, 'actor', 'exit', { id: 'drop' })?.id, 'drop');
   assert.equal(resolveActorMotion(project, 'actor', 'exit', false), undefined);
   assert.equal(resolveActorMotion(project, 'actor', 'exit')?.duration, .6);
 });

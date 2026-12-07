@@ -3,7 +3,7 @@ import { completionScore } from '../core/text-completion';
 import type { BlueprintGraph, BlueprintLink, Project } from '../core/model';
 import { storyGroupIndex, storyGroupNodeId, storySceneNodeId } from '../core/story-groups';
 import { storyChapterNodeId, type StoryGraphScope } from '../core/story-graph';
-import { uiPages } from '../core/ui-pages';
+import { uiAuthoringPages as uiPages } from '../core/ui-page-authoring-visibility';
 import { gameFlowCanvasNodes, pageFlowNodeId } from './game-flow-view';
 
 export interface CanvasSearchItem { id: string; name: string; location: string; detail: string; alias?: string }

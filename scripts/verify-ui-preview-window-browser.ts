@@ -26,15 +26,15 @@ await editor.addInitScript(({ project, assets }) => {
 }, { project: projectSchema.parse(project), assets });
 let preview: Page = editor;
 const open = async () => {
- const opened = editor.waitForEvent('popup'); await editor.getByRole('button', { name: '预览窗口', exact: true }).click(); preview = await opened;
+ const opened = editor.waitForEvent('popup'); await editor.getByRole('button', { name: '测试当前界面', exact: true }).click(); preview = await opened;
  await expect(preview.getByLabel('UI 交互预览', { exact: true })).toBeVisible();
 };
 try {
  await editor.goto(`http://127.0.0.1:${address.port}`); await expect(editor.locator('.project-title strong')).toHaveText(project.name);
  await editor.locator('[data-workspace-tab="ui"]').click(); await open();
  await expect(editor.locator('.ui-logic-preview')).toHaveCount(0); await expect(preview.getByLabel('参数联动预演画面')).toContainText('浏览器同步原文');
- await editor.getByRole('button', { name: '预览窗口', exact: true }).click(); assert.equal(context.pages().length, 2);
- await preview.reload(); await expect(editor.getByRole('button', { name: '预览窗口', exact: true })).toHaveAttribute('aria-pressed', 'true');
+ await editor.getByRole('button', { name: '测试当前界面', exact: true }).click(); assert.equal(context.pages().length, 2);
+ await preview.reload(); await expect(editor.getByRole('button', { name: '测试当前界面', exact: true })).toHaveAttribute('aria-pressed', 'true');
  await editor.locator('[data-hierarchy-id="window_text"]').click(); await editor.getByLabel('文字', { exact: true }).fill('浏览器未保存的修改');
  await expect(preview.getByLabel('参数联动预演画面')).toContainText('浏览器未保存的修改'); await preview.screenshot({ path: path.join(output, 'preview.png') });
  await editor.getByRole('button', { name: '撤销', exact: true }).click(); await expect(preview.getByLabel('参数联动预演画面')).toContainText('浏览器同步原文');
@@ -42,7 +42,7 @@ try {
  await showUiPreviewTestData(preview); await preview.getByText('语音测试数据', { exact: true }).click(); await preview.getByRole('button', { name: '收藏全部语音', exact: true }).click();
  await preview.locator('[data-voice-control="play:voice_0"]').click(); await expect.poll(() => preview.getByLabel('语音预演播放器').evaluate((a: HTMLAudioElement) => a.currentSrc.startsWith('data:audio/wav') && !a.paused && a.currentTime > .01)).toBe(true);
  await preview.getByRole('button', { name: '关闭预览', exact: true }).click(); await expect.poll(() => preview.isClosed()).toBe(true);
- await expect(editor.getByRole('button', { name: '预览窗口', exact: true })).toHaveAttribute('aria-pressed', 'false');
+ await expect(editor.getByRole('button', { name: '测试当前界面', exact: true })).toHaveAttribute('aria-pressed', 'false');
  await open(); await expect(preview.getByLabel('当前预演页面')).toHaveText('标题'); await editor.goto('about:blank'); await expect.poll(() => preview.isClosed()).toBe(true);
  assert.deepEqual(errors, []);
  await fs.writeFile(path.join(output, 'report.json'), JSON.stringify({ status: 'passed', browser: 'Edge', renderer: 'dist', checks: ['独立浏览器弹出窗口与重复聚焦', '弹窗重载后继续同步草稿', '同源素材 URL 同步与真实 WAV 播放', '关闭、重开与父页面离开清理'], errors }, null, 2));

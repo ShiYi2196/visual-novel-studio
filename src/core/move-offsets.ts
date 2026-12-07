@@ -60,7 +60,7 @@ export function moveOffsetTimelineFrames(node: BlueprintNode, property: typeof a
 export function setMoveOffsetTimelineFrames(node: BlueprintNode, property: typeof actorCurveProperties[number], duration: number, frames: NonNullable<NonNullable<Show['moveOffsets']>[typeof property]>) {
   if (!Number.isFinite(duration) || duration <= 0) throw new Error('入场时长必须大于 0 才能在秒刻度上移动偏移帧。');
   const previous = moveOffsetTimelineFrames(node, property, duration);
-  const changed = frames.findIndex((frame, index) => frame.at !== previous?.[index]?.at);
+  const changed = frames.length === previous?.length ? frames.findIndex((frame, index) => frame.at !== previous[index].at) : -1;
   const ordered = changed < 0 ? frames : [...frames.filter((_, index) => index !== changed), frames[changed]];
   setMoveOffsetCurve(node, property, ordered.map(frame => ({ ...frame, at: Math.max(0, Math.min(1, frame.at / duration)) })));
 }

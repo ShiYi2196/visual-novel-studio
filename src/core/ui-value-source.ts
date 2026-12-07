@@ -2,7 +2,7 @@ import { componentIdentitySchema, type ComponentValue } from './component-v2-sch
 import { gameData, gameDataEntry } from './game-data';
 import type { GameDataKey, Project, UiComponent } from './model';
 import { playerPreferences, preferenceInfo, type PlayerPreference } from './preferences';
-import { confirmationPageInterface } from './ui-confirmation';
+import { confirmationMessageInputId, confirmationPageInterface, isConfirmationPage } from './ui-confirmation';
 import { uiPageInterface, uiPageInterfaceKnown, uiPageParameterDefault } from './ui-page-interface';
 import { uiComponentPageId } from './ui-page-settings';
 import { uiRepeatSource } from './ui-repeat';
@@ -15,14 +15,16 @@ export type { UiValueSourceScope, UiValueSourcePort } from './ui-value-source-da
 
 type Values = Readonly<Record<string, unknown>>;
 export interface UiValueSourceContext {
-  page?: { id: string; instance: string | number; inputs: Values; variables: Values; confirmation?: boolean };
+  page?: { id: string; instance: string | number; inputs: Values; variables: Values; confirmation?: boolean; dialog?: boolean };
   variables?: Values;
+  gameData?: Readonly<Partial<Record<GameDataKey, unknown>>>;
   preferences?: Readonly<Partial<Record<PlayerPreference, unknown>>>;
   characterVolumes?: Values;
   row?: Readonly<Partial<Record<UiValueRowField, unknown>>>;
   stepOutputs?: Readonly<Record<string, Values>>;
   planInputs?: Values;
   system?: Readonly<Partial<Record<UiValueSystemField, unknown>>>;
+  content?: Readonly<{ tooltip?: unknown; confirmation?: unknown }>;
   design?: ComponentValue;
 }
 
@@ -39,6 +41,24 @@ function readAtom(project: Project, atom: UiValueAtom, context: UiValueSourceCon
   switch (atom.kind) {
     case 'design': return read(context.design, '属性设计值');
     case 'literal': return read(atom.value, '固定值');
+    case 'gameData': {
+      const entry = gameDataEntry(atom.field);
+      const value = ownUiValue(context.gameData, atom.field);
+      return read(value === undefined ? (entry.type === 'boolean' ? false : entry.type === 'number' ? 0 : '') : value, entry.name, entry.type);
+    }
+    case 'content': {
+      if (atom.binding === 'title') return read(project.name, '作品名称', 'string');
+      if (atom.binding === 'tooltip') {
+        const value = ownUiValue(context.content, 'tooltip');
+        return read(value === undefined ? '' : value, '当前悬停提示', 'string');
+      }
+      const page = context.page;
+      const validInstance = page && (typeof page.instance === 'string' && page.instance.length || typeof page.instance === 'number' && Number.isSafeInteger(page.instance));
+      if (!validInstance || !page.confirmation && !page.dialog) return '';
+      const messageId = confirmationMessageInputId(project, page.id);
+      const message = messageId && Object.hasOwn(page.inputs, messageId) ? ownUiValue(page.inputs, messageId) : ownUiValue(context.content, 'confirmation');
+      return read(message === undefined ? '' : message, '本次弹窗提示', 'string');
+    }
     case 'resource':
       if (!uiValueResourceExists(project, atom.resource, atom.id)) throw new Error('来源资源不存在：' + atom.id);
       return atom.id;
@@ -54,9 +74,9 @@ function readAtom(project: Project, atom: UiValueAtom, context: UiValueSourceCon
       if (!page || page.id !== atom.pageId || !(typeof page.instance === 'string' && page.instance.length || typeof page.instance === 'number' && Number.isSafeInteger(page.instance))) throw new UiValueSourceUnavailableError('页面来源只能读取本次打开的同一页面实例。');
       if (atom.kind === 'pageState') {
         const definition = project.ui.pageVariables?.[atom.pageId]?.find(item => item.id === atom.variableId);
-        if (!definition) throw new Error('页面状态已不存在：' + atom.variableId);
+        if (!definition) throw new Error('页面变量已不存在：' + atom.variableId);
         const value = Object.hasOwn(page.variables, definition.id) ? ownUiValue(page.variables, definition.id) : definition.initial;
-        return read(value, '页面状态「' + definition.name + '」', definition.type);
+        return read(value, '页面变量「' + definition.name + '」', definition.type);
       }
       const definition = page.confirmation ? confirmationPageInterface(project, atom.pageId) : uiPageInterface(project, atom.pageId);
       if (!uiPageInterfaceKnown(definition)) throw new Error('页面接口版本不受支持。');
@@ -134,13 +154,17 @@ export function evaluateUiStackInputs(project: Project, stacks: UiStackInputs | 
 
 export const uiValueComponentPageId = uiComponentPageId;
 
-export function uiValueSourceDesignContext(project: Project, options: { pageId?: string; component?: UiComponent; design?: ComponentValue; confirmation?: boolean } = {}): UiValueSourceContext {
+export function uiValueSourceDesignContext(project: Project, options: { pageId?: string; component?: UiComponent; design?: ComponentValue; confirmation?: boolean; content?: UiValueSourceContext['content'] } = {}): UiValueSourceContext {
   const pageId = options.pageId ?? (options.component && uiValueComponentPageId(project, options.component));
-  const definition = pageId && (options.confirmation ? confirmationPageInterface(project, pageId) : uiPageInterface(project, pageId));
+  const confirmation = options.confirmation;
+  const definition = pageId && (confirmation ? confirmationPageInterface(project, pageId) : uiPageInterface(project, pageId));
+  const message = pageId && isConfirmationPage(project, pageId) ? confirmationPageInterface(project, pageId).inputs.find(input => input.id === confirmationMessageInputId(project, pageId) && input.dataType === 'string') : undefined;
   const rowList = options.component && uiRepeatSource(project, options.component);
   return {
     design: options.design,
+    gameData: Object.fromEntries(gameData.filter(entry => !entry.list).map(entry => [entry.key, entry.sample])),
+    content: message ? { confirmation: uiPageParameterDefault(message), ...options.content } : options.content,
     ...(rowList ? { row: Object.fromEntries(gameData.filter(entry => entry.list === rowList).map(entry => [entry.key, entry.sample])) } : {}),
-    ...(pageId ? { page: { id: pageId, instance: 'design', inputs: Object.fromEntries((definition && uiPageInterfaceKnown(definition) ? definition.inputs : []).filter(port => !port.required || port.defaultValue !== undefined).map(port => [port.id, uiPageParameterDefault(port)])), variables: {}, confirmation: options.confirmation } } : {}),
+    ...(pageId ? { page: { id: pageId, instance: 'design', inputs: Object.fromEntries((definition && uiPageInterfaceKnown(definition) ? definition.inputs : []).filter(port => !port.required || port.defaultValue !== undefined).map(port => [port.id, uiPageParameterDefault(port)])), variables: {}, confirmation, dialog: !!message || options.content?.confirmation !== undefined } } : {}),
   };
 }

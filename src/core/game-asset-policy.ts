@@ -1,6 +1,6 @@
 const mediaSuffixes = new Set(['png', 'jpg', 'jpeg', 'webp', 'avif', 'gif', 'bmp', 'svg', 'ogg', 'opus', 'wav', 'mp3', 'flac', 'm4a', 'webm', 'mp4', 'ogv', 'ttf', 'otf', 'ttc', 'json', 'atlas', 'bytes', 'skel']);
 const codeSuffixes = new Set(['rpy', 'py', 'pyd', 'dll']);
-const reservedDirectories = new Set(['cache', 'saves', 'python-packages', 'vns-runtime-code', 'vns-runtime-extensions', 'libs']);
+const reservedDirectories = new Set(['cache', 'saves', 'python-packages', 'vns-runtime-code', 'vns-runtime-extensions', 'vns-timed-images', 'libs']);
 
 function suffix(file: string) {
   const final = file.split(/[\\/]/).at(-1) ?? '';

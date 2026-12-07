@@ -1,16 +1,19 @@
 import { declaredUiComponents, type Project, type UiComponent } from '../core/model';
 import { uiRepeatExtent, uiRepeatGrowingText, uiRepeatGrowthChain, uiRepeatPageSize, uiRepeatParts } from '../core/ui-repeat';
-import { gameDataEntry, gameListEntry } from '../core/game-data';
+import { gameListEntry } from '../core/game-data';
 import { projectUiObjectComponents } from '../core/ui-object-projection';
 import { galleryRuntimeEntries } from '../core/gallery';
-import { uiValueSourceAtoms } from '../core/ui-value-stack-schema';
-import { uiPageUsesValueStacks } from './ui-value-stack-runtime';
+import { uiPageUsesValueStacks, uiValueStackDependencies } from './ui-value-stack-runtime';
 
 /** What the game needs to draw one repeated row (core/ui-repeat.ts) for each record. */
 export function uiRepeatSpec(project: Project, components: readonly UiComponent[], row: UiComponent) {
   components = projectUiObjectComponents(components);
   const parts = uiRepeatParts(components, row), growing = uiRepeatGrowingText(project, components, row);
-  const valueRows = parts.some(part => Object.values(part.propertyControls ?? {}).some(control => control.stack && uiValueSourceAtoms(control.stack.base).some(atom => atom.kind === 'row' || atom.kind === 'variable' && project.variables.some(variable => variable.id === atom.variableId && variable.source && gameDataEntry(variable.source).list))));
+  const valueRows = parts.some(part => {
+    const transform = part.objectRoot ? part.transformInput?.stack : undefined;
+    return !!(transform && uiValueStackDependencies(project, transform).rowScoped)
+      || Object.values(part.propertyControls ?? {}).some(control => control.stack && uiValueStackDependencies(project, control.stack).rowScoped);
+  });
   const gallery = row.repeat?.source === 'galleryEntries' ? {
     entries: galleryRuntimeEntries(project, row), fit: row.list?.galleryFit ?? 'contain', endAction: row.list?.galleryEndAction ?? 'close',
     showControls: row.list?.galleryShowControls ?? true, thumbnailFit: row.list?.thumbnailFit ?? 'contain',

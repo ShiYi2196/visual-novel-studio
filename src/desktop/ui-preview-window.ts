@@ -1,5 +1,7 @@
 import { checkedUiPreviewAction, uiPreviewActionResultSchema, type UiPreviewActionResult } from '../core/ui-preview-actions';
-import { BrowserWindow, ipcMain, screen, type IpcMainInvokeEvent, type Rectangle } from 'electron';
+import { BrowserWindow, screen, type IpcMainInvokeEvent, type Rectangle } from 'electron';
+import { desktopIpc as ipcMain } from './desktop-ipc';
+import { desktopWindows, secureDesktopWindow } from './desktop-window-security';
 import path from 'node:path';
 import { z } from 'zod';
 import { aiDraftProjectSchema } from '../core/ai-draft-schema';
@@ -19,9 +21,11 @@ export class UiPreviewWindowController {
  private cancelAction() { this.pendingAction?.resolve({ status: 'cancelled', message: '预览已关闭，操作请求已结束。' }); this.pendingAction = undefined; }
  constructor(private options: { editor: () => BrowserWindow; desktopDir: string; devUrl?: string }) {}
  private editor(event: IpcMainInvokeEvent) {
+  desktopWindows.assert(event, ['editor']);
   if (event.sender !== this.options.editor().webContents) throw Error('请从主编辑器打开或更新预览。');
  }
  private preview(event: IpcMainInvokeEvent) {
+  desktopWindows.assert(event, ['preview']);
   if (!this.window || event.sender !== this.window.webContents) throw Error('请从预览窗口读取当前界面。');
  }
  private update(raw: UiPreviewWindowContext) {
@@ -52,7 +56,7 @@ export class UiPreviewWindowController {
   preview.setBounds({ x: Math.max(area.x, Math.min(area.x + area.width - width, saved?.x ?? editor.x + 70)), y: Math.max(area.y, Math.min(area.y + area.height - height, saved?.y ?? editor.y + 50)), width, height });
   this.window = preview;
   preview.setMenuBarVisibility(false);
-  preview.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  secureDesktopWindow(preview, 'preview', this.options);
   preview.on('close', () => {
    this.bounds = preview.getNormalBounds();
    if (!preview.isMaximized() && !preview.isMinimized() && !preview.isFullScreen()) {

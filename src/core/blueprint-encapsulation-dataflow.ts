@@ -75,7 +75,7 @@ export function encapsulationOutputUseError(graph: BlueprintGraph, selected: Set
       if ([...consumers.get(id)!].some(key => !available.has(key))) throw new OutputUseError('“' + node.name + '”的输出读取不一定在用户节点调用完成之后，或外部来源已再次执行。请调整执行顺序，或把使用节点一并选择。', id);
     }
     const after = invalidate(available, id);
-    if (['return', 'switchScene', 'finishMinigame'].includes(node.type)) return;
+    if (['return', 'switchScene', 'finishMinigame', 'startGame'].includes(node.type) || node.type === 'playStory' && node.properties.mode === 'jump') return;
     if (node.type === 'switchValue') return node.pins.filter(pin => pin.direction === 'output' && pin.dataType === 'exec').map(pin => follow(node, pin.id, after, active)).reduce<Set<string> | undefined>(join, undefined);
     if (node.type === 'branch' || node.type === 'confirmMessage') {
       const pins = node.type === 'branch' ? ['true', 'false'] : ['yes', 'no'];

@@ -1,67 +1,123 @@
-import { useId, useMemo, useRef } from 'react';
-import { PanelsTopLeft, Clapperboard, ArrowUpRight } from 'lucide-react';
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Check, ChevronDown, ChevronRight, Search } from 'lucide-react';
 import type { Project } from '../core/model';
 import { builtinUiPages, type BuiltinUiPage } from '../core/ui-page-catalog';
-import { chapterEditorEntries, enableUiPage, uiPickerPages } from '../core/ui-page-authoring';
-import { uiPages } from '../core/ui-pages';
-import { uiPageUsageSummary, type UiPageUsage } from '../core/ui-page-usages';
-import type { PerformanceTarget } from '../core/performance-workspace';
-import type { Commit } from './editor';
-import { UiToolbarPopover } from './UiToolbarPopover';
+import type { UiPageDescriptor } from '../core/ui-pages';
+import { searchUiPageDirectory, uiPickerDirectory } from '../core/ui-page-directory';
+import { uiAuthoringPages } from '../core/ui-page-authoring-visibility';
+import type { UiPageUsage } from '../core/ui-page-usages';
 import './ui-page-picker.css';
 
 interface Props {
-  project: Project; selectedId?: string; advanced: boolean; commit: Commit;
+  project: Project; selectedId?: string; advanced: boolean;
   usages: ReadonlyMap<string, readonly UiPageUsage[]>;
-  onSelect: (pageId: string) => void; onChapter?: (target: PerformanceTarget) => void;
+  onSelect: (pageId: string) => void;
 }
-export function UiPagePicker({ project, selectedId, advanced, commit, usages, onSelect, onChapter }: Props) {
+export function UiPagePicker({ project, selectedId, advanced, usages, onSelect }: Props) {
   const picker = useRef<HTMLSelectElement>(null);
-  const moreTriggerId = useId();
-  const pages = uiPickerPages(project, selectedId, usages);
-  const chapters = useMemo(() => chapterEditorEntries(project), [project.nodes, project.blueprints, project.timelinePresets]);
-  const all = uiPages(project), current = all.find(page => page.id === selectedId);
-  const value = (id: string) => advanced || !id.startsWith('ui:') ? id : id.slice(3);
-  const regular = pages.filter(page => page.template), custom = pages.filter(page => !page.template);
-  const select = (id: string) => { onSelect(id); requestAnimationFrame(() => picker.current?.focus()); };
-  const optional = all.filter(page => page.template && (page.disabled || builtinUiPages[page.kind as BuiltinUiPage].group !== 'common'));
+  const pickerId = `ui-page-picker-${advanced ? 'events' : 'design'}-${project.id}`;
+  const directoryId = useId();
+  const panel = useRef<HTMLDivElement>(null), search = useRef<HTMLInputElement>(null);
+  const [open, setOpen] = useState(false), [query, setQuery] = useState('');
+  const [collapsed, setCollapsed] = useState(new Set<string>());
+  const available = useMemo(() => uiAuthoringPages(project), [project]);
+  const directories = useMemo(() => uiPickerDirectory(project, available, selectedId, usages), [project, available, selectedId, usages]);
+  const filtered = useMemo(() => searchUiPageDirectory(directories, query), [directories, query]);
+  const currentGroup = directories.find(group => group.pages.some(page => page.id === selectedId));
+  const current = currentGroup?.pages.find(page => page.id === selectedId);
+  const value = (page: UiPageDescriptor) => page.template && !advanced ? page.kind : !advanced && Object.hasOwn(builtinUiPages, page.id) ? '@page:' + page.id : page.id;
+  const caption = (page: UiPageDescriptor) => page.name + (page.disabled ? '（已停用）' : page.template && builtinUiPages[page.kind as BuiltinUiPage].group === 'legacy' ? '（旧版布局）' : '');
+  const select = (id: string) => {
+    setOpen(false); onSelect(id);
+    requestAnimationFrame(() => {
+      const trigger = document.getElementById(pickerId);
+      if (trigger instanceof HTMLSelectElement && trigger.selectedOptions[0]?.dataset.pageId === id) trigger.focus({ preventScroll: true });
+    });
+  };
+  const collapse = (id: string, fold: boolean) => setCollapsed(previous => {
+    if (previous.has(id) === fold) return previous;
+    const next = new Set(previous); if (fold) next.add(id); else next.delete(id); return next;
+  });
+  const show = (text = '') => {
+    if (currentGroup) {
+      collapse(currentGroup.id, false);
+    }
+    setQuery(text); setOpen(true);
+  };
+  const pageEntry = (page: UiPageDescriptor) => <button key={page.id} type="button" data-page-id={page.id} aria-current={page.id === selectedId ? 'page' : undefined} onClick={() => select(page.id)}><span>{caption(page)}</span>{page.id === selectedId && <Check size={13} />}</button>;
+  useLayoutEffect(() => {
+    const menu = panel.current, anchor = picker.current;
+    if (!open || !menu || !anchor) return;
+    menu.showPopover();
+    const position = () => {
+      const bounds = anchor.getBoundingClientRect();
+      menu.style.left = Math.max(8, Math.min(bounds.left, innerWidth - menu.offsetWidth - 8)) + 'px';
+      menu.style.top = Math.max(8, Math.min(bounds.bottom + 4, innerHeight - menu.offsetHeight - 8)) + 'px';
+    };
+    const dismissOutside = (event: Event) => { if (event.target instanceof Node && !menu.contains(event.target) && !anchor.contains(event.target)) setOpen(false); };
+    position(); search.current?.focus();
+    menu.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' });
+    const resize = new ResizeObserver(position); resize.observe(menu); resize.observe(anchor);
+    window.addEventListener('resize', position); window.addEventListener('scroll', position, true);
+    document.addEventListener('pointerdown', dismissOutside, true); document.addEventListener('focusin', dismissOutside, true);
+    return () => {
+      resize.disconnect(); window.removeEventListener('resize', position); window.removeEventListener('scroll', position, true);
+      document.removeEventListener('pointerdown', dismissOutside, true); document.removeEventListener('focusin', dismissOutside, true);
+      menu.hidePopover();
+    };
+  }, [open]);
   return <>
-    <label className="ui-blueprint-page ui-page-picker"><span>当前页面</span><select ref={picker} aria-label={advanced ? '事件图页面' : '设计页面'} title={current?.name} value={selectedId ? value(selectedId) : 'custom'} onChange={event => {
-      const id = event.target.value;
-      if (id === '@more') {
-        event.currentTarget.value = selectedId ? value(selectedId) : 'custom';
-        const trigger = document.getElementById(moreTriggerId); trigger?.focus(); trigger?.click(); return;
-      }
-      onSelect(advanced || !Object.hasOwn(builtinUiPages, id) ? id : 'ui:' + id);
+    <label className="ui-blueprint-page ui-page-picker"><span>当前页面</span><select id={pickerId} ref={picker} data-choice-search="off" aria-label={advanced ? '事件图页面' : '设计页面'} aria-expanded={open} aria-controls={open ? directoryId : undefined} aria-haspopup="dialog" title={current?.name} value={current ? value(current) : '@empty'} onMouseDown={event => { if (event.button === 0) { event.preventDefault(); event.currentTarget.focus(); } }} onClick={() => open ? setOpen(false) : show()} onKeyDown={event => {
+      if (event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
+      if (['ArrowDown', 'ArrowUp', 'Enter', ' ', 'F4'].includes(event.key)) { event.preventDefault(); show(); }
+      else if (!event.altKey && event.key.length === 1) { event.preventDefault(); show(event.key); }
+    }} onChange={event => {
+      const id = event.target.selectedOptions[0]?.dataset.pageId;
+      if (id) select(id);
     }}>
-      {regular.map(page => <option key={page.id} value={value(page.id)}>{page.name}{page.disabled ? '（已停用）' : builtinUiPages[page.kind as BuiltinUiPage].group === 'legacy' ? '（旧版布局）' : ''}</option>)}
-      {custom.length ? <optgroup label="自定义页面">{custom.map(page => <option key={page.id} value={page.id}>{page.name}</option>)}</optgroup> : <option value="custom">自定义页面</option>}
-      <option value="@more">更多内置页面 / 章节演出…</option>
+      {!current && <option value="@empty">选择页面</option>}
+      {directories.map(group => <optgroup key={group.id} label={group.name}>{group.pages.map(page => <option key={page.id} value={value(page)} data-page-id={page.id}>{caption(page)}</option>)}</optgroup>)}
     </select></label>
-    <UiToolbarPopover triggerId={moreTriggerId} label="更多内置页面" icon={<PanelsTopLeft size={16} />}>
-      <div className="ui-page-library">
-        <section aria-label="章节演出入口"><h4><Clapperboard size={14} />章节演出</h4>
-          <p>打开正在使用的演出时间轴，修改文字、布局和动画。</p>
-          {chapters.length ? chapters.map(entry => <button type="button" className="ui-page-library-entry" data-close-ui-popover key={entry.id} disabled={!onChapter} onClick={() => onChapter?.(entry.target)}><span>{entry.name}<small>{entry.used ? '剧情中使用' : '演出预设'}</small></span><ArrowUpRight size={14} /></button>) : <p>还没有章节演出，可在台词上方的 @ 菜单添加“章节进入演出”。</p>}
-        </section>
-        <section aria-label="可选内置页面"><h4>可选页面</h4><p>打开备用页面只切换编辑对象。启用已停用的页面后，可从“使用位置”设置入口。</p>
-          {optional.filter(page => builtinUiPages[page.kind as BuiltinUiPage].group !== 'legacy').map(page => <div className="ui-page-library-row" key={page.id}>
-            <span>{page.name}<small>{page.disabled ? '已停用' : uiPageUsageSummary(usages.get(page.id) ?? [])}</small></span>
-            <button type="button" className="small-button" data-close-ui-popover aria-label={(page.disabled ? '启用并编辑' : '编辑') + page.name} onClick={() => {
-              if (page.disabled) commit('启用' + page.name, draft => enableUiPage(draft, page.kind as BuiltinUiPage), { separate: true });
-              select(page.id);
-            }}>{page.disabled ? '启用并编辑' : '编辑'}</button>
-          </div>)}
-        </section>
-        <details><summary>旧版章节布局</summary><p>保留旧工程和生成默认演出所需的配置。这里的修改不会同步到已生成的时间轴。</p><button type="button" className="small-button" data-close-ui-popover onClick={() => {
-          if (project.ui.disabledPages?.includes('chapterTitle')) commit('启用旧版章节布局', draft => enableUiPage(draft, 'chapterTitle'), { separate: true });
-          select('ui:chapterTitle');
-        }}>编辑旧版章节布局</button></details>
-      </div>
-    </UiToolbarPopover>
+    {open && createPortal(<div ref={panel} id={directoryId} popover="manual" className="ui-page-directory" role="dialog" aria-label="页面目录" onKeyDown={event => {
+      event.stopPropagation();
+      if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+      if (event.key === 'Escape') { event.preventDefault(); setOpen(false); picker.current?.focus(); return; }
+      const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button'));
+      const target = event.target, index = buttons.findIndex(button => button === target);
+      if (target === search.current) {
+        if (!['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key)) return;
+        event.preventDefault();
+        const entries = buttons.filter(button => button.dataset.pageId);
+        const first = !query.trim() && entries.find(button => button.dataset.pageId === selectedId) || (event.key === 'ArrowUp' ? entries.at(-1) : entries[0]);
+        if (event.key === 'Enter') first?.click(); else (first || buttons[0])?.focus();
+      } else if (index >= 0) {
+        const button = buttons[index], source = button.closest('section')?.querySelector<HTMLButtonElement>('[data-source-group]');
+        const group = source;
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End') {
+          event.preventDefault();
+          const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : event.key === 'ArrowDown' ? Math.min(index + 1, buttons.length - 1) : index - 1;
+          (buttons[next] ?? search.current)?.focus();
+        } else if (group && ['ArrowLeft', 'ArrowRight'].includes(event.key)) {
+          event.preventDefault();
+          if (button === group && !query.trim()) {
+            if (group.dataset.sourceGroup) collapse(group.dataset.sourceGroup, event.key === 'ArrowLeft');
+          }
+          if (event.key === 'ArrowLeft') group.focus();
+          if (event.key === 'ArrowRight' && button === group) requestAnimationFrame(() => {
+            const first = group.parentElement?.querySelector<HTMLButtonElement>('[data-page-id]');
+            first?.focus();
+          });
+        }
+      }
+    }}>
+      <div className="ui-page-directory-search"><Search size={14} /><input ref={search} aria-label="搜索页面或扩展" placeholder="搜索页面或扩展…" value={query} onChange={event => setQuery(event.target.value)} /></div>
+      <div className="ui-page-directory-results">{filtered.map(group => {
+        const expanded = !!query.trim() || !collapsed.has(group.id);
+        return <section key={group.id} aria-label={group.name}><button type="button" data-source-group={group.id} aria-expanded={expanded} aria-disabled={query.trim() ? true : undefined} title={group.id === '@local' ? group.name : `${group.name} · ${group.id}`} onClick={() => { if (!query.trim()) collapse(group.id, expanded); }}>
+          {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}<strong>{group.name}</strong><small>{group.pages.length}</small></button>
+          {expanded && group.pages.map(pageEntry)}</section>;
+      })}{!filtered.length && <p role="status">没有匹配的页面</p>}</div>
+    </div>, document.body)}
   </>;
-}
-
-export function UiPageUsageHint({ usages, onOpen }: { usages: readonly UiPageUsage[]; onOpen: () => void }) {
-  return <button type="button" className="ui-page-usage-hint" aria-label="查看页面使用位置" title="查看系统入口、按钮、剧情调用和引用位置" onClick={onOpen}><span>{uiPageUsageSummary(usages)}</span><ArrowUpRight size={13} /></button>;
 }

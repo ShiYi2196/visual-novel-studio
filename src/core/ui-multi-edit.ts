@@ -63,7 +63,7 @@ function displaysOwnText(component: UiComponent): boolean {
 /** Repeated/native captions are a different editing surface, even at the same property ID. */
 export function uiMultiPropertyApplies(project: Project, component: UiComponent, property: UiMultiProperty): boolean {
   if (property === 'active') return true;
-  if (property === 'visible') return !component.pageAudio && !component.pageSound;
+  if (property === 'visible') return !component.audioSource;
   return (property === 'opacity' || displaysOwnText(component)) && uiDesignPropertyApplies(component, property, project);
 }
 

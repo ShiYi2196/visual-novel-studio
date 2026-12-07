@@ -170,7 +170,7 @@ try {
 
   phase = '本机资源、影响预览与取消';
   await openManager(); await button('本机可用').click();
-  await expect(choice('studio.attribute-check')).toBeVisible(); await expect(choice(wayfarerId)).toHaveCount(0);
+  await expect(choice('studio.tide-archive')).toBeVisible(); await expect(choice(wayfarerId)).toHaveCount(0);
   await addSource(wayfarerManifest, wayfarerId);
   await expect(manager().locator('[data-extension-resource="dialogue"]')).toBeVisible(); await expect(manager().locator('[data-extension-resource="choices"]')).toBeVisible();
   await addSource(source1);
@@ -310,7 +310,7 @@ try {
   await expect.poll(async () => fs.stat(portableFile).then(stat => stat.isFile(), () => false)).toBe(true);
   assert.equal(sha256(await bytes(path.join(path.dirname(portableFile), image.path))), sha256(picture));
   await closeEditor(); await openEditor(portableFile, freshProfile);
-  await openManager(); await button('本机可用').click(); await expect(choice('studio.attribute-check')).toBeVisible(); await expect(choice(wayfarerId)).toHaveCount(0); await expect(choice()).toHaveCount(0);
+  await openManager(); await button('本机可用').click(); await expect(choice('studio.tide-archive')).toBeVisible(); await expect(choice(wayfarerId)).toHaveCount(0); await expect(choice()).toHaveCount(0);
   await installed(); await expect(button('恢复原对话页')).toBeVisible();
   const reopened = await read(); assert.deepEqual(lock(reopened), lock(updated)); assert.deepEqual(widgets(reopened, 'say'), widgets(updated, 'say'));
   assert.deepEqual(narrative(reopened), narrative(initial)); await shot('05-offline-installed');

@@ -1,62 +1,11 @@
 import { cloneData } from "./project-mutation";
-import { projectGraphs } from './project-resources';
-import { actionSchema, orderedUiComponents, type Project, type StageAction, type VisualObject } from './model';
+import { orderedUiComponents, type Project, type StageAction, type VisualObject } from './model';
 import { uiPageTheme } from './ui-page-settings';
 import { chapterPresentation, chapterSource, chapterTitleRect, type ChapterContent } from './chapter';
 import { uiComponentFontSize } from './ui';
 import { createVisualObject } from './visual-object';
 
 export type ChapterTextLayout = Record<string, { title: { x: number; y: number; width: number; height: number }; subtitle?: { x: number; y: number; width: number; height: number } }>;
-
-/** Repair only the old generated fade; preserve object paths, bindings and authored animation. */
-export function normalizeChapterCompositions(project: Project): boolean {
-  let changed = false;
-  const keysEqual = (a: VisualObject['curves'], b: VisualObject['curves']) => {
-    const left = a?.opacity, right = b?.opacity;
-    return left?.length === right?.length && !!left && !!right && left.every((key, index) => {
-      const other = right[index];
-      return Math.abs(key.at - other.at) < 1e-9 && key.value === other.value && key.easing === other.easing;
-    });
-  };
-  const defaultPose = (object: VisualObject) => object.keyframes.length === 1 && object.keyframes[0].opacity === 1 && !object.startAt;
-  const visit = (action: StageAction): boolean => {
-    if (action.kind !== 'visual') return false;
-    let repaired = false;
-    const [black, presence] = action.children ?? [];
-    const duration = action.duration || action.retimeBasisDuration;
-    const generated = action.content === 'group' && action.name === '标题演出组合' && action.children?.length === 2
-      && black?.content === 'solid' && black.name === '黑色底层' && presence?.content === 'group' && presence.name === '整体淡入淡出';
-    if (generated && action.chapterPresentation === undefined) { action.chapterPresentation = true; repaired = true; }
-    if (generated && duration && black.color === '#000000' && !black.curves && black.duration === duration
-      && presence.duration === duration && !action.curves?.opacity && defaultPose(action) && defaultPose(black) && defaultPose(presence)) {
-      const key = (at: number, value: number, easing: 'linear' | 'outquad' = 'linear') => ({ at, value, easing });
-      const t = chapterSource.timing, ratio = duration / t.duration;
-      const ink = { opacity: [key(0, 0), key(t.fadeIn * ratio, 1, 'outquad'), key((t.fadeIn + t.holdBackground) * ratio, 1), key(duration, 1 - t.fadeTarget, 'outquad')] };
-      const fade = { opacity: [key(0, 0), key(duration * .22, 1), key(duration * .83, 1), key(duration, 0)] };
-      if (keysEqual(presence.curves, ink) || keysEqual(presence.curves, fade)) {
-        action.curves = { ...action.curves, opacity: presence.curves!.opacity };
-        delete presence.curves!.opacity;
-        if (!Object.keys(presence.curves!).length) delete presence.curves;
-        repaired = true;
-      }
-    }
-    for (const child of action.children ?? []) repaired = visit(child) || repaired;
-    changed ||= repaired;
-    return repaired;
-  };
-  project.nodes.forEach(node => { if (node.kind === 'passage') node.lines.forEach(line => line.actions.forEach(visit)); });
-  project.scenes.forEach(scene => scene.entryActions?.forEach(visit));
-  project.effects.forEach(effect => effect.actions?.forEach(visit));
-  project.characters.forEach(character => character.features?.forEach(feature => feature.actions?.forEach(visit)));
-  for (const graph of projectGraphs(project)) for (const node of graph.nodes) {
-    if (node.type !== 'savedAction' || typeof node.properties.action !== 'string') continue;
-    try {
-      const result = actionSchema.safeParse(JSON.parse(node.properties.action));
-      if (result.success && visit(result.data)) node.properties.action = JSON.stringify(result.data);
-    } catch { /* Invalid saved actions are reported by project validation. */ }
-  }
-  return changed;
-}
 
 /** Creates independent editable data; does not mutate the source chapter or theme. */
 export function chapterComposition(project: Project, chapter: ChapterContent & { wait?: boolean }, textLayout: ChapterTextLayout = {}, options: { includeEmptySubtitle?: boolean; titleMode?: 'text' | 'image'; fourPartText?: boolean } = {}) {

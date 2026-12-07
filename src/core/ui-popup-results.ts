@@ -18,7 +18,7 @@ export function dataDialogCompletion(project: Project, pageId: string, actionId:
   const actual = choice === dialogRoleActionId(project, pageId, 'cancel') && !forced ? 'cancelled' : reason;
   const completion = uiPageCompletion(project, pageId, result, actual, supplied);
   const outputs = completion.outputs ?? {};
-  if (pageId === defaultConfirmationPageId) outputs.confirmed = actual === 'completed';
+  if (pageId === defaultConfirmationPageId && !project.ui.pageInterfaces?.[pageId]?.confirmationAdapter) outputs.confirmed = actual === 'completed';
   return { ...completion, outputs, actionId: choice };
 }
 

@@ -1,12 +1,14 @@
-import { memo, useEffect, useId, useRef, useState, isValidElement, cloneElement, type ButtonHTMLAttributes, type HTMLAttributes, type ReactNode, type ReactElement } from "react";
+import { memo, useEffect, useId, useRef, useState, isValidElement, cloneElement, type HTMLAttributes, type ReactNode, type ReactElement } from "react";
 import { flushSync } from 'react-dom';
-import { ChevronDown, CircleHelp, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, CircleHelp, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { NumberInput } from './NumberInput';
+import { IconButton } from './IconButton';
 import { useUiPropertyControlField } from './UiPropertyControl';
 import type { UiProperty } from '../core/ui-properties';
 import { parameterKind, parameterKindNames, parameterSets, parameterSetFor, setParameterKind, type ParameterKind } from '../core/parameter-sets';
 import { parameterSuits } from '../core/game-data';
 import { AssetReferenceInput } from './AssetReferenceInput';
+import './field-number.css';
 import type {
   Condition,
   Project,
@@ -14,30 +16,15 @@ import type {
   VariableValue,
 } from "../core/model";
 
-export function IconButton({
-  title,
-  children,
-  className = "",
-  ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & { title: string }) {
-  return (
-    <button
-      type="button"
-      {...props}
-      title={title}
-      aria-label={title}
-      className={`icon-button ${className}`}
-    >
-      {children}
-    </button>
-  );
-}
+export { IconButton } from './IconButton';
 export function Field({
   label,
   labelContent,
   children,
   hint,
   layout = 'auto',
+  numeric,
+  trailingAction,
   uiProperty,
   onContextMenu,
   onKeyDown,
@@ -49,6 +36,8 @@ export function Field({
   hint?: string;
   /** Simple fields may share a row with their label where the inspector has room. */
   layout?: 'auto' | 'inline' | 'stacked';
+  numeric?: { unit?: string };
+  trailingAction?: ReactNode;
   /** The runtime property represented by this root-control field. */
   uiProperty?: UiProperty;
 } & Pick<HTMLAttributes<HTMLDivElement>, 'onContextMenu' | 'onKeyDown' | 'title'>) {
@@ -66,15 +55,24 @@ export function Field({
     ? cloneElement(children as ReactElement<Record<string, unknown>>, { 'aria-labelledby': labelId }) : children;
   const ControlHost = propertyControl.bound ? 'div' : 'label';
   return (
-    <div {...targetProps} className={`field${toggle ? ' field-toggle' : ''}${simple ? ' field-simple' : ''}${hint ? ' field-with-help' : ''}`} data-ui-property={propertyControl.enabled ? uiProperty : undefined} data-ui-property-host={propertyControl.fieldId} data-ui-property-bound={propertyControl.bound || undefined} data-ui-property-stack-open={!!propertyControl.layer || undefined} onContextMenu={propertyControl.enabled ? propertyControl.onContextMenu : onContextMenu} onKeyDown={propertyControl.enabled ? propertyControl.onFieldKeyDown : onKeyDown}>
+    <div {...targetProps} className={`field${toggle ? ' field-toggle' : ''}${simple ? ' field-simple' : ''}${numeric && !propertyControl.bound ? ' field-number' : ''}${hint ? ' field-with-help' : ''}`} data-ui-property={propertyControl.enabled ? uiProperty : undefined} data-ui-property-host={propertyControl.fieldId} data-ui-property-bound={propertyControl.bound || undefined} data-ui-property-stack-open={!!propertyControl.layer || undefined} onContextMenu={propertyControl.enabled ? propertyControl.onContextMenu : onContextMenu} onKeyDown={propertyControl.enabled ? propertyControl.onFieldKeyDown : onKeyDown}>
       <ControlHost className="field-control">
         <span className="field-label" id={labelId} tabIndex={propertyControl.labelTabIndex}>{labelContent ?? label}</span>
         {propertyControl.bound ? propertyControl.replacement : control}
+        {numeric?.unit && !propertyControl.bound && <small className="field-number-unit" aria-hidden="true">{numeric.unit}</small>}
       </ControlHost>
+      {!propertyControl.bound && trailingAction && <span className="field-trailing-action">{trailingAction}</span>}
       {hint && <details className="field-help"><summary aria-label={`${label}说明`} title={hint}><CircleHelp size={13} aria-hidden="true" /></summary><small>{hint}</small></details>}
       {propertyControl.layer}
     </div>
   );
+}
+export function FieldReset({ label, onReset }: { label: string; onReset: () => void }) {
+  return <button type="button" className="field-reset" title={label} aria-label={label} onClick={event => {
+    const input = event.currentTarget.closest('.field')?.querySelector<HTMLInputElement>('input');
+    flushSync(onReset);
+    input?.focus({ preventScroll: true });
+  }}><RotateCcw size={12} aria-hidden="true" /></button>;
 }
 export function ToolbarMenu({ label, children }: { label: string; children: ReactNode }) {
   const menu = useRef<HTMLDetailsElement>(null);

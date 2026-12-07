@@ -1,4 +1,4 @@
-import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Eye, RotateCcw, Type } from 'lucide-react';
 import type { Project, VariableValue } from '../core/model';
@@ -10,7 +10,8 @@ import { UiAssetSelect } from './AssetPicker';
 import { Field } from './components';
 import { NumberInput } from './NumberInput';
 import { NumericEditContext, type NumericEditControls } from './NumericEditContext';
-import { historyShortcut } from './history-shortcut';
+import { SharedColorInput } from './SharedColorPicker';
+import { previewUiDesignColor, uiDesignColorPreviewKey } from './UiDesignColorPreview';
 import { UiInspectorProvider } from './UiInspectorContext';
 import { UiPropertyGroup } from './UiPropertyGroup';
 import './ui-inspector.css';
@@ -40,6 +41,7 @@ function MultiInspectorFields({ project, scope, selectedIds, commit, numericEdit
   const menuRef = useRef(menu); menuRef.current = menu;
   const [openSources, setOpenSources] = useState<Partial<Record<UiMultiProperty, boolean>>>({});
   const detailNodes = useRef(new Map<UiMultiProperty, HTMLDetailsElement>());
+  const colorOwner = useRef(Symbol());
   const live = useRef(true), latest = useRef({ disabled });
   latest.current = { disabled };
   useLayoutEffect(() => {
@@ -49,17 +51,18 @@ function MultiInspectorFields({ project, scope, selectedIds, commit, numericEdit
     return () => { live.current = false; numericEdit.finish(); };
   }, [numericEdit]);
   const editable = !disabled && !selection.problems.length;
-  const change = (edit: UiMultiEdit) => {
-    if (!live.current || latest.current.disabled) return;
+  const change = (edit: UiMultiEdit): false | void => {
+    if (!live.current || latest.current.disabled) return false;
     try {
       // Validate all targets inside the actual transaction. A blocked target
       // rejects the whole change; every preview is also the authored UI draft.
-      commit(`修改共同${labels[edit.property]}`, draft => {
+      const result = commit(`修改共同${labels[edit.property]}`, draft => {
         if (!live.current || latest.current.disabled) return;
         applyUiMultiEdit(draft, scope, selectedIds, [edit]);
-      }, { separate: edit.mode === 'reset' || edit.property === 'font' || isUiAuthorStateProperty(edit.property) });
+      }, { separate: edit.mode === 'reset' || edit.property === 'font' || edit.property === 'textColor' || isUiAuthorStateProperty(edit.property) });
+      if (result === false) return false;
       setNotice('');
-    } catch (error) { setNotice(error instanceof Error ? error.message : String(error)); }
+    } catch (error) { setNotice(error instanceof Error ? error.message : String(error)); return false; }
   };
   const closeMenu = useCallback((restore = false) => {
     const focus = menuRef.current?.returnFocus;
@@ -96,8 +99,9 @@ function MultiInspectorFields({ project, scope, selectedIds, commit, numericEdit
             : property === 'font' ? <Field label="字体"><UiAssetSelect project={project} assetUrl={assetUrl} kind="font" label="共同字体" allowEmpty={false}
             value={typeof value === 'string' ? value : undefined} empty={mixed ? '多个值' : '沿用页面字体'}
             onChange={value => { if (value) change({ property, mode: 'set', value }); }} /></Field>
-            : property === 'textColor' ? <Field label="文字颜色"><MultiColorInput value={typeof value === 'string' ? value : undefined}
-              mixed={mixed} placeholder={mixed ? '多个值' : '#RRGGBB 或 #RRGGBBAA'} disabled={blocked}
+            : property === 'textColor' ? <Field label="文字颜色"><SharedColorInput label="共同文字颜色" hexLabel="共同文字颜色" value={typeof value === 'string' ? value : '#ffffff'}
+              mixed={mixed} placeholder={mixed ? '多个值' : '#RRGGBB 或 #RRGGBBAA'} disabled={blocked} revision={JSON.stringify([project.id, project.ui.activeInstanceId, field.targets.map(target => [target.id, target.sourceKey, target.designValue, target.value])])}
+              onPreview={color => { for (const target of field.targets) previewUiDesignColor(uiDesignColorPreviewKey(project, target.id), colorOwner.current, property, color); }}
               onChange={value => change({ property, mode: 'set', value })} /></Field>
               : <Field label={labels[property]} hint={property === 'opacity' ? '每个选中对象各设此值；父子同时选中时，显示效果仍按原有规则叠加。' : '修改保存的字号；实际显示仍遵守控件原有的高度与最小字号规则。'}>
                 <NumberInput undoWithProject data-ui-history="true" aria-label={`共同${labels[property]}`} min={property === 'opacity' ? 0 : 1}
@@ -152,48 +156,6 @@ function MultiInspectorFields({ project, scope, selectedIds, commit, numericEdit
       </div>
     </UiInspectorProvider></div>
   </aside></NumericEditContext.Provider>;
-}
-
-function MultiColorInput({ value, mixed, placeholder, disabled, onChange }: { value?: string; mixed: boolean; placeholder: string; disabled: boolean; onChange: (value: string) => void }) {
-  const numericEdit = useContext(NumericEditContext);
-  const [draft, setDraft] = useState(value ?? '');
-  const published = useRef(value), before = useRef<string | undefined>(undefined);
-  useLayoutEffect(() => {
-    if (published.current !== value) { setDraft(value ?? ''); before.current = value ?? ''; }
-    published.current = value;
-  }, [value]);
-  const validColor = (text: string) => /^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(text);
-  const valid = validColor(draft), chosen = value && validColor(value) ? value : '#ffffff';
-  const begin = () => { before.current ??= value ?? ''; numericEdit?.begin(); };
-  const finish = (cancel = false) => {
-    // A syntactically valid color can still be rejected by the batch (for
-    // example, insufficient inherited override capacity). Show authored data.
-    setDraft(cancel ? before.current ?? value ?? '' : value ?? '');
-    published.current = value;
-    before.current = undefined; numericEdit?.finish(cancel);
-  };
-  const publish = (text: string) => {
-    setDraft(text);
-    if (!validColor(text)) return;
-    begin(); published.current = text.toLowerCase(); onChange(published.current);
-  };
-  const keyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (historyShortcut(event.nativeEvent)) {
-      const cancel = event.currentTarget.value !== (value ?? '') && !validColor(event.currentTarget.value);
-      finish(cancel);
-      if (cancel) { event.preventDefault(); event.stopPropagation(); }
-      // Valid color values join UI history, including while this text field has focus.
-    } else if (event.key === 'Escape') {
-      event.preventDefault(); event.stopPropagation(); finish(true);
-    } else if (event.key === 'Enter') finish();
-  };
-  return <span className="ui-multi-color">
-    <span className={`ui-multi-swatch${mixed ? ' is-mixed' : ''}`}><input type="color" aria-label="共同文字颜色色块" value={chosen.slice(0, 7)} disabled={disabled}
-      onFocus={begin} onBlur={() => finish()} onClick={() => { finish(); begin(); }} onKeyDown={keyDown}
-      onChange={event => publish(event.target.value + (chosen.length === 9 ? chosen.slice(7) : ''))} /></span>
-    <input type="text" aria-label="共同文字颜色" data-ui-history="true" value={draft} spellCheck={false} maxLength={9} placeholder={placeholder} disabled={disabled} aria-invalid={!!draft && !valid}
-      onFocus={begin} onChange={event => publish(event.target.value)} onBlur={() => finish()} onKeyDown={keyDown} />
-  </span>;
 }
 
 function MultiPropertyMenu({ request, close, details, reset, canReset }: { request: MenuRequest; close: (restore?: boolean) => void; details: () => void; reset: () => void; canReset: boolean }) {

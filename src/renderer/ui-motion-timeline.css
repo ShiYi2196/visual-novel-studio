@@ -1,0 +1,41 @@
+.ui-motion-monitor, .ui-motion-sheet { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
+.ui-motion-monitor { container: timeline-player / inline-size; background: var(--editor-canvas); }
+.ui-motion-monitor:fullscreen { width: 100%; height: 100%; }
+.ui-motion-stage { display: grid; flex: 1; min-width: 0; min-height: 0; place-items: center; overflow: hidden; }
+.ui-motion-stage .ui-animation-preview { box-shadow: 0 0 0 1px var(--editor-border); }
+.ui-motion-inspector, .ui-motion-library { display: flex; flex-direction: column; align-items: stretch; gap: 8px; min-width: 0; padding: 8px; }
+.ui-motion-inspector label, .ui-motion-library label { display: flex; flex-direction: column; gap: 3px; min-width: 0; font-size: 11px; color: var(--editor-muted); }
+.ui-motion-inspector fieldset { display: grid; min-width: 0; gap: 7px; margin: 3px 0; padding: 7px; border: 1px solid var(--editor-border); }
+.ui-motion-inspector legend { padding-inline: 4px; color: var(--editor-panel-text); font-size: 11px; }
+.ui-designer-motion-inspector :is(.ui-motion-inspector, .ui-motion-library) :is(input, select, button) { width: 100%; min-width: 0; max-width: 100%; }
+.ui-motion-library > button { padding: 4px 6px; text-align: start; overflow-wrap: anywhere; }
+.ui-motion-library > button.active { background: var(--editor-selection); color: var(--editor-selection-text); }
+.ui-motion-sheet .ui-motion-tools { display: flex; flex: none; align-items: center; justify-content: space-between; padding: 4px 8px; background: var(--editor-toolbar); color: var(--editor-toolbar-text); }
+.ui-motion-time-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 6px; min-width: 0; max-width: 100%; }
+.ui-motion-time-tools label { display: inline-flex; gap: 4px; align-items: center; min-width: 0; max-width: 100%; font-size: 11px; white-space: nowrap; }
+.ui-motion-time-tools input[type="number"] { width: 6.5ch; min-width: 4ch; padding: 2px 3px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.ui-motion-time-tools input[aria-label="播放头属性值"] { width: 12ch; }
+.ui-motion-time-tools input::-webkit-inner-spin-button { appearance: none; }
+.ui-motion-tools .timeline-zoom-tools { margin-left: auto; }
+.ui-motion-sheet .ui-motion-scroll { flex: 1; min-height: 0; min-width: 0; overflow: auto; }
+.ui-motion-lanes { position: relative; min-height: 100%; }
+.ui-motion-sheet .ui-motion-row { display: grid; grid-template-columns: var(--motion-label) var(--motion-inset) var(--motion-width); gap: 0; height: 29px; padding: 0; border-bottom: 1px solid var(--editor-border); }
+.ui-motion-sheet .ui-motion-lane { grid-column: 3; position: relative; height: 100%; width: var(--motion-width); background: repeating-linear-gradient(to right, var(--editor-border) 0 1px, transparent 1px var(--motion-grid)); }
+.ui-motion-ruler .timeline-ruler-ticks > :is([data-ruler-start], [data-ruler-terminal]) { padding-left: 9px; }
+.ui-motion-ruler .timeline-ruler-ticks > [data-ruler-terminal] { width: max-content; }
+.ui-motion-ruler .timeline-ruler-ticks > [data-ruler-terminal]::after { display: none; }
+.ui-motion-sheet .ui-motion-gutter { display: flex; flex-direction: row; align-items: center; gap: 5px; position: sticky; left: 0; z-index: 6; width: var(--motion-label); min-width: 0; height: 100%; padding: 0 8px; overflow: hidden; border: 0; border-right: 1px solid var(--editor-border); border-radius: 0; background: var(--editor-panel); color: var(--editor-panel-text); text-align: start; }
+.ui-motion-gutter svg { flex: none; }
+.ui-motion-gutter span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-motion-sheet .ui-animation-track-label { padding-left: 17px; font-size: 11px; }
+.ui-motion-group-heading { height: 24px; background: var(--editor-toolbar); }
+.ui-motion-group-heading .ui-motion-gutter { background: var(--editor-toolbar); color: var(--editor-toolbar-text); font-size: 11px; font-weight: 600; }
+.ui-motion-group[data-selected-owner] > .ui-motion-group-heading .ui-motion-gutter { box-shadow: inset 3px 0 var(--editor-accent); }
+.ui-motion-untracked { display: flex; align-items: center; gap: 8px; }
+.ui-motion-untracked > small { color: var(--editor-muted); }
+.ui-motion-row.selected .ui-motion-gutter { color: var(--editor-selection-text); background: var(--editor-selection); }
+.ui-motion-row.selected .ui-motion-lane { background-color: color-mix(in srgb, var(--editor-selection) 34%, transparent); }
+.ui-motion-sheet .ui-motion-key { display: grid; place-items: center; position: absolute; top: 1px; z-index: 2; width: 22px; height: calc(100% - 2px); transform: translateX(-50%); padding: 0; border: 0; border-radius: 2px; background: transparent; color: var(--editor-muted); touch-action: none; }
+.ui-motion-sheet .ui-motion-key.selected, .ui-motion-sheet .ui-motion-key:hover { color: var(--editor-accent); background: transparent; }
+.ui-motion-sheet .ui-motion-key:focus-visible { outline: 1px solid var(--editor-accent); outline-offset: -2px; }
+.ui-motion-empty { margin: 12px; color: var(--editor-muted); font-size: 12px; }

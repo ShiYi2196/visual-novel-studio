@@ -7,17 +7,20 @@ import { uiTransformFields } from '../core/ui-transform-value';
 import type { UiPageInterface } from '../core/model';
 import { pythonBlockLiteral, pythonLiteral } from './literals';
 import { usesUiAnimationPresets } from './ui-animation-preset-runtime';
+import { pageSupportsSystemRole } from '../core/ui-system-presenters';
+import { usesAuthoredDialogInterface } from '../core/ui-dialog-contract';
 
 /** Saved records share the existing page-token owner; callbacks are not a second state scope. */
 export function createUiPageInterfaceRuntime(project: Project): string {
   const presets = usesUiAnimationPresets(project);
+  const authored = Object.values(project.ui.pageInterfaces ?? {}).some(usesAuthoredDialogInterface);
   const pages = uiPages(project);
   const metadata = (definition: UiPageInterface | undefined) => {
     const parameters = (direction: 'inputs' | 'outputs') => Object.fromEntries((definition?.[direction] ?? []).map(parameter => [parameter.id, { type: parameter.dataType, name: parameter.name, required: parameter.required, hasDefault: parameter.defaultValue !== undefined, initial: uiPageParameterDefault(parameter) }]));
     return { version: definition?.version ?? 1, declared: !!definition, inputs: parameters('inputs'), outputs: parameters('outputs') };
   };
   const definitions = Object.fromEntries(pages.map(page => [page.id, metadata(uiPageInterface(project, page.id))]));
-  const confirmations = Object.fromEntries(pages.filter(page => isConfirmationPage(project, page.id)).map(page => [page.id, metadata(confirmationPageInterface(project, page.id))]));
+  const confirmations = Object.fromEntries(pages.filter(page => isConfirmationPage(project, page.id) || pageSupportsSystemRole(project, page.id, 'messageBox')).map(page => [page.id, metadata(confirmationPageInterface(project, page.id))]));
   const handlers = Object.fromEntries(pages.map(page => [page.id, Object.fromEntries(Object.keys(uiPageLifecyclePhases).map(phase => [phase, uiPageLifecycleHandlers(project, page.id, phase)]))]));
   return `default vn_ui_interface_records = {}
 default vn_ui_interface_recovery = {}
@@ -31,6 +34,7 @@ init python:
     vn_ui_confirmation_interfaces = ${pythonBlockLiteral(confirmations, 1)}
     vn_ui_lifecycle_handlers = ${pythonLiteral(handlers)}
     vn_ui_transform_fields = frozenset(${pythonLiteral(uiTransformFields)})
+    vn_ui_interface_story_ids = frozenset(${pythonLiteral(project.nodes.filter(node => node.kind === 'passage').map(node => node.id))})
 
     def vn_ui_interface_definition(page_id, confirmation=False):
         definition = (vn_ui_confirmation_interfaces if confirmation else vn_ui_interfaces).get(page_id)
@@ -60,6 +64,8 @@ init python:
     def vn_ui_interface_valid(kind, value):
         if kind == "uiTransform":
             return vn_ui_transform_valid(value)
+        if kind == "story":
+            return isinstance(value, str) and (value == "" or value in vn_ui_interface_story_ids)
         return isinstance(value, bool) if kind == "boolean" else vn_ui_interface_finite(value) if kind == "number" else isinstance(value, str)
 
     def vn_ui_interface_copy(value):
@@ -78,26 +84,25 @@ init python:
                     raise Exception("实际页面的输入或结果与蓝图声明接口不兼容：" + parameter["name"])
         return page_id
 
-    def vn_ui_interface_inputs(page_id, supplied=None, system=False, migrating=False, confirmation=False):
+    def vn_ui_interface_inputs(page_id, supplied=None, system=False, confirmation=False):
         definition = vn_ui_interface_definition(page_id, confirmation)
         supplied = dict(supplied or {})
         if not definition.get("declared"):
             return vn_ui_interface_copy_values(supplied)
         values = {}
         for name, parameter in definition["inputs"].items():
-            if name not in supplied and parameter["required"] and not parameter["hasDefault"] and not migrating:
+            if name not in supplied and parameter["required"] and not parameter["hasDefault"]:
                 raise Exception("缺少页面输入：" + parameter["name"] + ("；系统打开需要接口默认值。" if system else ""))
             value = supplied.get(name, parameter["initial"])
             if not vn_ui_interface_valid(parameter["type"], value):
-                if not migrating:
-                    raise Exception("页面输入类型不匹配：" + parameter["name"])
-                value = parameter["initial"]
+                raise Exception("页面输入类型不匹配：" + parameter["name"])
             values[name] = vn_ui_interface_copy(value)
-        if not migrating and any(name not in definition["inputs"] for name in supplied):
+        if any(name not in definition["inputs"] for name in supplied):
             raise Exception("页面输入定义已不存在。")
         return values
 
     def vn_ui_interface_key(task):
+        if task.get("gameRuntime"): return ("game", task["page"], task["pageToken"])
         if task.get("native"):
             return ("native", task["page"], task["native"]["token"])
         if task.get("minigame") is not None:
@@ -111,12 +116,12 @@ init python:
         renpy.retain_after_load()
         return record
 
-    def vn_ui_interface_prepare(page_id, inputs=None, system=False, task=None, migrated=False, confirmation=False, data_dialog=False):
+    def vn_ui_interface_prepare(page_id, inputs=None, system=False, task=None, confirmation=False, data_dialog=False):
         task = task or vn_bp_task_create(page_id)
         key = vn_ui_interface_key(task)
         confirmation = confirmation or bool((task.get("native") or {}).get("confirmation"))
         definition = vn_ui_interface_definition(page_id, confirmation and not data_dialog)
-        record = dict(version=1, page=page_id, key=key, task=task, inputs=vn_ui_interface_inputs(page_id, inputs, system, migrated, confirmation and not data_dialog), outputs={name: vn_ui_interface_copy(parameter["initial"]) for name, parameter in definition["outputs"].items()}, created=bool(migrated), createdDone=bool(migrated), focused=False, requestSerial=0)
+        record = dict(version=1, page=page_id, key=key, task=task, inputs=vn_ui_interface_inputs(page_id, inputs, system, confirmation and not data_dialog), outputs={name: vn_ui_interface_copy(parameter["initial"]) for name, parameter in definition["outputs"].items()}, created=False, createdDone=False, focused=False, requestSerial=0)
         if confirmation: record["confirmation"] = True
         if data_dialog: record["dataDialog"] = True
         return vn_ui_interface_store(key, record)
@@ -136,9 +141,7 @@ init python:
         if key in vn_ui_interface_recovery:
             raise Exception("存档中的页面接口记录版本不受支持；原记录已隔离保留，请退出页面后重新打开。")
         if record is None:
-            # A saved instance from before typed interfaces never replays Created.
-            inputs = (task.get("native") or vn_ui_page_sessions.get(page_id, {})).get("inputs", {})
-            record = vn_ui_interface_prepare(page_id, inputs, task=task, migrated=True)
+            raise Exception("页面实例缺少接口状态，请重新开始游戏。")
         if record.get("version") != 1:
             raise Exception("存档中的页面接口记录版本不受支持。")
         return record
@@ -161,8 +164,8 @@ init python:
         parameter = definition.get("inputs", {}).get(name, {})
         if definition.get("version") != 1 or parameter.get("type") != "uiTransform":
             return None
-        key = owner or vn_ui_controller_page_key(page_id)
-        record = vn_ui_interface_records.get(key)
+        key = vn_ui_controller_page_key(page_id) if owner is None else owner
+        record = vn_ui_interface_records.get(key) if key and key[1] == page_id else None
         value = record.get("inputs", {}).get(name) if record and record.get("version") == 1 and key not in vn_ui_interface_recovery else None
         return value if vn_ui_transform_valid(value) else parameter["initial"]
 
@@ -196,10 +199,15 @@ init python:
                     continue
                 outputs[name] = vn_ui_interface_copy(value)
         completion = dict(page=page_id, instanceKey=(record or {}).get("key"), result=str(result), reason=reason, outputs=outputs)
-        if record and (record.get("dataDialog") or record.get("dialogProposed") or page_id in globals().get("vn_ui_dialog_actions", {})):
+        if record and (record.get("dataDialog") or record.get("dialogProposed") or page_id in globals().get("vn_ui_dialog_actions", {})${authored ? ' or confirmation and page_id in globals().get("vn_ui_confirmation_contracts", {})' : ''}):
             proposal = record.get("dialogProposed") or (record.get("presetClose") or {}).get("completion") or {"actionId":record.get("closingActionId")}
             completion["actionId"] = (proposal.get("actionId") or vn_ui_dialog_role(page_id, "accept" if reason == "completed" else "cancel")) if reason in ("completed", "cancelled") else ""
-        return completion
+${authored ? `        if confirmation and page_id in globals().get("vn_ui_confirmation_contracts", {}):
+            identity = vn_ui_confirmation_result_output(page_id, (record or {}).get("dataDialog", False))
+            completion["confirmationOutput"] = identity
+            if identity and definition["outputs"].get(identity, {}).get("type") == "boolean":
+                outputs[identity] = reason == "completed" and completion.get("actionId", vn_ui_dialog_role(page_id, "accept")) == vn_ui_dialog_role(page_id, "accept")
+` : ''}        return completion
 
     def vn_ui_interface_result(page_id, completion, expected_key=None):
         completion = completion or {}
@@ -253,8 +261,7 @@ init python:
         key = vn_ui_interface_key(task)
         record = vn_ui_interface_records.get(key)
         if record is None:
-            inputs = (task.get("native") or vn_ui_page_sessions.get(page_id, {})).get("inputs", {})
-            record = vn_ui_interface_prepare(page_id, inputs, task=task, migrated=True)
+            raise Exception("页面实例缺少接口状态，不能执行关闭回调。")
         return record
 
     def vn_ui_interface_request_close(page_id, result, reason, supplied=None, force=False, record=None):

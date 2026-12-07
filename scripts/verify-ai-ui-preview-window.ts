@@ -85,7 +85,7 @@ try {
  await expect.poll(() => preview!.getByLabel('语音预演播放器').evaluate((audio: HTMLAudioElement) => !audio.paused && audio.currentTime > .01)).toBe(true);
  await page.screenshot({ path: path.join(output, 'blueprint.png') }); await preview!.screenshot({ path: path.join(output, 'preview.png') });
  await action('关闭 UI 预览窗口').click(); await expect(result()).toContainText('已关闭'); await expect.poll(() => app.windows().length).toBe(2); assert.ok(preview!.isClosed());
- await expect(page.getByRole('button', { name: '预览窗口', exact: true })).toHaveAttribute('aria-pressed', 'false');
+ await expect(page.getByRole('button', { name: '测试当前界面', exact: true })).toHaveAttribute('aria-pressed', 'false');
  await expect(page.getByRole('button', { name: '保存界面', exact: true })).toBeEnabled(); assert.equal(await fs.readFile(projectFile, 'utf8'), original);
  await open(); await expect(preview!.getByLabel('当前预演页面')).toHaveText('标题');
  await preview!.getByRole('button', { name: '关闭预览', exact: true }).click(); await expect.poll(() => app.windows().length).toBe(2);
@@ -106,7 +106,7 @@ try {
   if (!await remove.count() || !await remove.isEnabled()) { await page.getByRole('button', { name: '关闭页面选项', exact: true }).click(); break; }
   await remove.click(); const dialog = page.getByRole('dialog', { name: '删除页面及影响', exact: true }); await dialog.getByRole('button', { name: '删除页面', exact: true }).click(); await expect(dialog).toHaveCount(0);
  }
- await expect(page.getByRole('button', { name: '预览窗口', exact: true })).toBeDisabled();
+ await expect(page.getByRole('button', { name: '测试当前界面', exact: true })).toBeDisabled();
  await action('打开 UI 预览窗口').click(); await expect(result()).toContainText('没有可预览'); assert.equal(app.windows().length, 2);
  await page.reload(); await expect(page.locator('.project-title strong')).toHaveText(project.name);
  const reopenedAssistant = app.waitForEvent('window'); await page.getByRole('button', { name: 'AI 助手', exact: true }).click(); assistant = await reopenedAssistant;

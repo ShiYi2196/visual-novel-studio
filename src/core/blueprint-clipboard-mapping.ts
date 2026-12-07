@@ -6,7 +6,7 @@ import { blueprintFragmentWarnings } from './blueprint-clipboard-references';
 import { blueprintStatePageId, blueprintStateScopes, blueprintStateVariables, type BlueprintStateScope } from './blueprint-state';
 import { parameterSuits } from './game-data';
 import { variableAssetKind, type BlueprintGraph, type BlueprintNode, type BlueprintVariable, type Project, type Variable } from './model';
-import { requireProjectFormat, uiAnimationPresetProjectFormat, uiInteractionProjectFormat } from './project-format';
+import { creatorWorkflowProjectFormat, requireProjectFormat, uiAnimationPresetProjectFormat, uiInteractionProjectFormat, usesCreatorWorkflow } from './project-format';
 import { uiPages } from './ui-pages';
 
 type TargetVariable = { value: string; id: string; label: string; pageId?: string; type: string; source?: Variable['source'] };
@@ -129,5 +129,6 @@ export function pasteReviewedBlueprintFragment(project: Project, graph: Blueprin
   if (plans.length) (project.ui.clickPlans ??= []).push(...plans);
   if (review.fragment.version === 6) requireProjectFormat(project, uiAnimationPresetProjectFormat);
   if (review.fragment.version === 7) requireProjectFormat(project, uiInteractionProjectFormat);
+  if (project.schemaVersion < creatorWorkflowProjectFormat && usesCreatorWorkflow({ ui: { animationPresets: additions }, blueprints: [graph] })) requireProjectFormat(project, creatorWorkflowProjectFormat);
   return inserted;
 }

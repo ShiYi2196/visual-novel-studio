@@ -1,0 +1,37 @@
+.line-performance-sheet { min-width: 0; margin-block: 5px; padding: 6px 8px; border-block: 1px solid var(--editor-border); background: var(--editor-panel); color: var(--editor-text); }
+.line-performance-sheet :is(header,.line-sheet-tools,.line-sheet-clock,.line-track-controls,.line-cue-picker,.line-cue-detail), .line-sheet-switcher { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; min-width: 0; }
+.line-performance-sheet :is(select,input),.line-sheet-switcher select { min-width: 0; max-width: 100%; }
+.line-performance-sheet header,.line-sheet-tools,.line-sheet-clock,.line-track-controls,.line-cue-detail,.line-cue-picker,.line-sheet-switcher { padding-block: 4px; }
+.line-performance-sheet small,.line-sheet-clock output,.line-sheet-origins { color: var(--editor-panel-muted,var(--editor-muted)); font-size: 11px; }
+.line-performance-sheet header strong { overflow-wrap: anywhere; }
+.line-sheet-tools input[type=range] { width: 66px; }
+.line-sheet-tools button,.line-cue-picker button,.line-track-controls button { display: inline-flex; align-items: center; gap: 3px; }
+.line-performance-sheet .line-sheet-scroll { overflow: auto; min-width: 0; max-height: 310px; position: relative; border: 1px solid var(--editor-border); border-radius: 3px; }
+.line-sheet-grid { position: relative; min-height: 54px; }
+.line-sheet-ruler { height: 26px; position: relative; touch-action: none; cursor: crosshair; border-bottom: 1px solid var(--editor-border); }
+.line-sheet-ruler b,.line-sheet-row .line-track-name { position: sticky; left: 0; top: 0; z-index: 3; width: 152px; flex: 0 0 152px; box-sizing: border-box; background: var(--editor-raised); font-size: 11px; }
+.line-sheet-ruler b { padding-inline: 9px; }
+.line-sheet-ruler b { display: flex; height: 100%; align-items: center; }
+.line-sheet-row { display: flex; height: 31px; border-bottom: 1px solid var(--editor-border); }
+.line-sheet-row .line-track-name { padding: 0; }
+.line-track-name span,.line-cue-clip span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.line-track-name svg,.line-cue-clip svg { flex: none; }
+.line-sheet-row.selected .line-track-name,.line-sheet-lane .line-cue-clip[aria-pressed=true] { background: var(--editor-selection); color: var(--editor-selection-text); }
+.line-sheet-lane { position: relative; flex: 1; }
+.line-cue-container { position: absolute; top: 3px; height: 24px; }
+.line-sheet-lane .line-cue-container .line-cue-clip { inset: 0; width: 100%; padding-inline: 8px; }
+.line-sheet-parameters { border: 0; padding: 0; margin: 0; min-width: 0; }
+.line-sheet-visual-fields { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding-block: 8px; }
+.line-sheet-lane .line-cue-clip { position: absolute; z-index: 1; top: 3px; min-width: 0; height: 24px; display: flex; align-items: center; justify-content: flex-start; gap: 3px; padding: 0 2px; background: var(--editor-raised); border: 1px solid var(--editor-border); border-inline-start: 2px solid var(--editor-accent); border-radius: 3px; cursor: grab; touch-action: none; }
+.line-sheet-lane .line-cue-clip:focus-visible { z-index: 2; }
+.line-sheet-playhead { position: absolute; top: 0; bottom: 0; width: 1px; z-index: 2; background: var(--editor-accent); pointer-events: none; }
+.line-sheet-playhead::before { content: ''; display: block; width: 7px; height: 7px; margin-left: -3px; background: inherit; clip-path: polygon(0 0,100% 0,100% 55%,50% 100%,0 55%); }
+.line-performance-sheet .field { display: inline-flex; flex-flow: row wrap; align-items: center; gap: 4px; margin: 0; }
+.line-performance-sheet .field input[type=number] { width: 70px; }
+.line-cue-detail details,.line-cue-picker input { flex-basis: 100%; }
+.line-sheet-actor-fields > .field { margin-inline-end: 8px; padding-block: 2px; }
+.line-sheet-actor-fields summary { cursor: pointer; }
+.line-performance-sheet p[role=alert],.line-performance-sheet p[role=status] { margin: 4px 0; overflow-wrap: anywhere; }
+.author-dialog-host > .dialog.line-sheet-dialog { display: flex; flex-direction: column; width: min(1120px,96vw); height: min(980px,94vh); max-width: none; padding: 14px; }
+.line-sheet-dialog > header { display: flex; justify-content: space-between; align-items: center; }
+.line-sheet-dialog > .story-preview-content { flex: 1; min-height: 0; }

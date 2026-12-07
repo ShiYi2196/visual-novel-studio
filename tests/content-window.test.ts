@@ -1,11 +1,41 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { assertContentWindowRevision, checkedContentWindowEdit, checkedContentWindowRemoval, contentWindowRequestSchema, deletedContentWindowKeys, isContentWindowShortcut, prepareContentWindowEdit } from '../src/core/content-window';
+import { assertContentWindowRevision, checkedContentWindowEdit, checkedContentWindowRemoval, contentWindowRequestSchema, contentWindowResultSchema, deletedContentWindowKeys, isContentWindowShortcut, prepareContentWindowEdit } from '../src/core/content-window';
 import { contentState, createContentFolder, moveContent, projectContent, removeContentSelection, renameContent } from '../src/core/content-browser';
 import { createProject } from '../src/core/model';
 import { mutateProject } from '../src/core/project-mutation';
-import { mergeUiDraft } from '../src/core/ui-draft';
 import { checkedBrowserResourceSelection, resourceDragSessionType, resourceDropMatches } from '../src/core/resource-session';
+
+test('独立资源窗保留磁盘原件、未保存标记和保存后位置，不接受无关定位字段', () => {
+  const location = { file: 'E:/project/assets/原名.vnsui.json', directory: false, temporary: false, source: 'project', modified: true, pendingFile: 'E:/project/assets/新名.vnsui.json' };
+  assert.deepEqual(contentWindowResultSchema.parse({ ok: true, location }).location, location);
+  assert.throws(() => contentWindowResultSchema.parse({ ok: true, location: { ...location, overwrite: true } }));
+});
+
+test('独立窗参数集改名与删除使用统一历史，删除不带走组内参数', () => {
+  const project = createProject();
+  project.parameterSets = [{ id: 'custom_parameters', name: '数值', kind: 'story' }];
+  project.variables = [{ id: 'counter', name: '计数', type: 'number', initial: 4, persistent: false, parameterSetId: 'custom_parameters' }];
+  const key = 'parameterSet:custom_parameters';
+  const { patches } = prepareContentWindowEdit(project, draft => renameContent(draft, projectContent(draft).find(item => item.key === key)!, '游戏数值'));
+  const renamed = mutateProject(project, checkedContentWindowEdit(project, patches));
+  assert.equal(renamed.parameterSets?.[0].name, '游戏数值');
+  assert.equal(project.parameterSets[0].name, '数值');
+  const { next, patches: removal } = prepareContentWindowEdit(renamed, draft => { removeContentSelection(draft, [key]); });
+  assert.deepEqual(deletedContentWindowKeys(renamed, next), [key]);
+  assert.throws(() => checkedContentWindowEdit(renamed, removal), /身份必须通过删除确认/);
+  assert.deepEqual(mutateProject(renamed, checkedContentWindowRemoval(renamed, renamed, [key])), next);
+  assert.equal(next.variables[0].id, 'counter'); assert.equal(next.variables[0].initial, 4);
+});
+
+test('独立窗分享操作接受稳定资源键和票据，拒绝路径及自由文件写入参数', () => {
+  const packet = (operation: unknown) => contentWindowRequestSchema.parse({ session: 'shared-session', revision: 1, operation });
+  assert.equal(packet({ kind: 'exportResources', keys: ['parameterSet:parameters_story'], includeAssets: true }).operation.kind, 'exportResources');
+  assert.equal(packet({ kind: 'locateContent', key: 'ui-page:ui:main', reveal: false }).operation.kind, 'locateContent');
+  assert.equal(packet({ kind: 'importResourceShare', ticket: 'abc32497-c2f1-4b77-9059-36c16be7e72a', options: { assetMappings: { old: 'new' } } }).operation.kind, 'importResourceShare');
+  assert.throws(() => packet({ kind: 'importResourceShare', ticket: '../outside', options: {} }));
+  assert.throws(() => packet({ kind: 'exportResources', keys: ['asset:image'], includeAssets: true, file: '../outside' }));
+});
 
 test('独立窗从发送副本生成补丁，主窗保留未改分支和原始撤销快照', () => {
   const project = createProject();
@@ -46,6 +76,32 @@ test('Ctrl + 物理空格可覆盖输入法 Process 标记，但不误接普通�
   assert.equal(isContentWindowShortcut({ ...event, shiftKey: true }), false);
 });
 
+test('独立窗以同一资源键定位界面蓝图的设计、事件和动画，复制是显式主窗操作', () => {
+  const stamp = { session: 'current-project', revision: 3 };
+  for (const pageView of ['design', 'events', 'animation']) {
+    const operation = { kind: 'open', key: 'ui-page:dialogue', pageView };
+    assert.deepEqual(contentWindowRequestSchema.parse({ ...stamp, operation }).operation, operation);
+  }
+  assert.throws(() => contentWindowRequestSchema.parse({ ...stamp, operation: { kind: 'open', key: 'blueprint:dialogue', pageView: 'animation' } }));
+  const operation = { kind: 'duplicateUiPage', pageId: 'dialogue' };
+  assert.deepEqual(contentWindowRequestSchema.parse({ ...stamp, operation }).operation, operation);
+  assert.throws(() => contentWindowRequestSchema.parse({ ...stamp, operation: { ...operation, patches: [] } }));
+});
+
+test('独立资源窗只可改自定义页名称，不能替换页面或触碰页面身份和组件', () => {
+  const project = createProject();
+  project.ui.customPages.push({ id: 'existing', name: '旧名', modal: true, components: [] });
+  const { patches } = prepareContentWindowEdit(project, draft => {
+    renameContent(draft, projectContent(draft).find(item => item.key === 'ui-page:existing')!, '新名');
+  });
+  const next = mutateProject(project, checkedContentWindowEdit(project, patches));
+  assert.deepEqual(next.ui.customPages, [{ ...project.ui.customPages[0], name: '新名' }]);
+  assert.equal(next.ui.components, project.ui.components);
+  for (const path of [['ui', 'customPages', 0], ['ui', 'customPages', 0, 'id'], ['ui', 'customPages', 0, 'components']]) {
+    assert.throws(() => checkedContentWindowEdit(project, [{ op: 'replace', path, value: '坏数据' }]));
+  }
+});
+
 test('跨窗删除在主窗按资源身份重做，目录清理与剧情引用保护不依赖补丁范围', () => {
   const original = createProject(); original.assets.push({ id: 'rain', kind: 'image', name: '雨', path: 'rain.png' });
   const folder = createContentFolder(original, '天气')!; moveContent(original, ['asset:rain'], folder);
@@ -68,17 +124,6 @@ test('资源身份不能通过普通补丁删除或改名，整组失败时不�
     assert.throws(() => checkedContentWindowEdit(before, patches), /身份必须通过删除确认/);
   }
   assert.equal(before.assets[0].id, 'kept'); assert.equal(before.contentBrowser?.folders[0].id, folder);
-});
-
-test('合并后的未保存界面引用参与独立窗删除预检，而界面修改不随资源删除进入正文', () => {
-  const before = createProject();
-  before.assets.push({ id: 'protected', name: '草稿图片', kind: 'image', path: 'art.png' }, { id: 'unused', name: '闲置图片', kind: 'image', path: 'empty.png' });
-  const value = mutateProject(before, draft => { draft.ui.components.push({ id: 'draft-image', name: '草稿图', page: 'say', kind: 'image', text: '', assetId: 'protected', x: 0, y: 0, width: 1, height: 1 }); });
-  const working = mergeUiDraft(before, { base: before, value }).project;
-  assert.throws(() => checkedContentWindowRemoval(before, working, ['asset:protected']), /引用/);
-  const result = mutateProject(before, checkedContentWindowRemoval(before, working, ['asset:unused']));
-  assert.ok(result.assets.some(asset => asset.id === 'protected')); assert.ok(!result.assets.some(asset => asset.id === 'unused'));
-  assert.equal(result.ui, before.ui); assert.ok(working.ui.components.some(component => component.id === 'draft-image'));
 });
 
 test('资源选择按会话验明存在的素材，明确清空不等于引用不存在的素材', () => {

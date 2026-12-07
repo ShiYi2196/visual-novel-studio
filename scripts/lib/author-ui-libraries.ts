@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { openStoryMode } from './story-workspace';
+import { expectWorkbenchSaved, saveWorkbenchProject, workbenchSaveState } from './ui-design-controls';
 
 const button = (scope: Locator | Page, name: string) => scope.getByRole('button', { name, exact: true });
 const heading = (scope: Locator, name: string) => scope.getByRole('heading', { name, exact: true });
@@ -17,15 +18,11 @@ async function sameRow(first: Locator, second: Locator) {
 }
 
 export async function verifyLibrariesUi(page: Page, shot: (name: string) => Promise<void>) {
-  const dirty = page.locator('.dirty-dot');
-  const projectSaveStatus = page.locator('.workbench-save-state');
-  const waitForProjectSave = async () => {
-    await expect(projectSaveStatus).toHaveText('已保存', { timeout: 15_000 });
-    await expect(projectSaveStatus).toHaveAttribute('data-unsaved', 'false');
-    await expect(dirty).toHaveCount(0);
+  const save = async () => {
+    await expect(workbenchSaveState(page)).toHaveAttribute('data-unsaved', 'true');
+    await saveWorkbenchProject(page);
   };
-  const save = async () => { await expect(dirty).toHaveCount(1); await button(page, '保存工程').click(); await waitForProjectSave(); };
-  await expect(dirty).toHaveCount(0);
+  await expectWorkbenchSaved(page);
 
   await page.locator('[data-workspace-tab="characters"]').click();
   const characters = page.locator('.character-library');
@@ -39,7 +36,7 @@ export async function verifyLibrariesUi(page: Page, shot: (name: string) => Prom
   await expect(heading(characters, '还没有角色')).toBeVisible();
   await shot('libraries-character-empty');
   await newFolder.click(); await folderName.fill('取消的角色目录'); await folderName.press('Escape');
-  await expect(newFolder).toBeFocused(); await expect(directory.getByText('取消的角色目录', { exact: true })).toHaveCount(0); await expect(dirty).toHaveCount(0);
+  await expect(newFolder).toBeFocused(); await expect(directory.getByText('取消的角色目录', { exact: true })).toHaveCount(0); await expectWorkbenchSaved(page);
   await createFolder('岸边人物');
   await button(characters, '添加角色').click(); await characterName.fill('云岫');
   await createFolder('塔里人物');
@@ -72,7 +69,7 @@ export async function verifyLibrariesUi(page: Page, shot: (name: string) => Prom
   const creating = page.getByRole('dialog', { name: '新建参数集', exact: true });
   const parameterSearch = field(parameters, '搜索参数集或参数');
   await addSet.click(); await field(creating, '参数集名称').fill('取消的参数集'); await field(creating, '参数集名称').press('Escape');
-  await expect(addSet).toBeFocused(); await expect(overview.getByText('取消的参数集', { exact: true })).toHaveCount(0); await expect(dirty).toHaveCount(0);
+  await expect(addSet).toBeFocused(); await expect(overview.getByText('取消的参数集', { exact: true })).toHaveCount(0); await expectWorkbenchSaved(page);
   await addSet.click(); await field(creating, '参数集名称').fill('云灯清单'); await button(creating, '创建参数集').click();
   await expect(heading(parameters, '这个参数集还没有参数')).toBeVisible();
   await button(parameters, '添加第一个数值参数').click();
@@ -114,19 +111,14 @@ export async function verifyLibrariesUi(page: Page, shot: (name: string) => Prom
   await shot('libraries-preset-no-page'); await closePresets.click(); await expect(openPresets).toBeFocused();
   await page.locator('[data-workspace-tab="ui"]').click();
   await button(page, '页面选项').click(); await button(page, '新建自定义页面').click();
-  const savePage = button(page, '保存界面'), pageSaveStatus = page.locator('.ui-editor-save-controls .ui-save-status');
-  await expect(pageSaveStatus).toHaveAttribute('data-dirty', 'true');
-  await savePage.click();
-  await expect(pageSaveStatus).toHaveAttribute('title', '界面已保存', { timeout: 15_000 });
-  await expect(pageSaveStatus).toHaveAttribute('data-dirty', 'false');
-  await waitForProjectSave();
+  await save();
   await openStoryMode(page, 'script'); await openPresets.click();
   await expect(newPreset).toBeEnabled(); await expect(heading(presets, '暂无玩法预设')).toBeVisible();
   const presetName = field(presets, '预设名称'), presetPage = field(presets, '预设游戏页面'), description = field(presets, '预设说明');
   const savePreset = button(presets, '保存预设'), cancelPreset = button(presets, '取消编辑'), editPreset = button(presets, '编辑预设');
   const presetList = presets.getByRole('navigation', { name: '玩法预设列表', exact: true });
   await newPreset.click(); await expect(presetName).toBeFocused(); await presetName.fill('取消的新预设'); await cancelPreset.click();
-  await expect(newPreset).toBeFocused(); await expect(button(presetList, '取消的新预设')).toHaveCount(0); await expect(dirty).toHaveCount(0);
+  await expect(newPreset).toBeFocused(); await expect(button(presetList, '取消的新预设')).toHaveCount(0); await expectWorkbenchSaved(page);
   await newPreset.click(); await expect(presetName).toBeFocused(); await presetName.press('Escape');
   await expect(presets).toBeVisible(); await expect(presetName).toHaveCount(0); await expect(newPreset).toBeFocused();
   await newPreset.click(); await presetName.fill('雾港调查'); await description.fill('初版说明');

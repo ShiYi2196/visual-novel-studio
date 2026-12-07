@@ -29,9 +29,9 @@ export function pasteUiPrefabSelection(project: Project, source: UiSelectionClip
   for (const found of described) if (found.role === 'define' && !['graphInput', 'graphOutput'].includes(found.kind)) declare(found.id);
   const samePlace = source.pageId === pageId && source.instanceId === owner.instanceId;
   assertUiSelectionInteraction(draft, source, pageId, samePlace, source.cut === true);
-  if (source.pageId !== pageId) for (const component of source.components) if (component.transformInput) {
-    const problem = uiTransformInputProblem(draft, pageId, component.transformInput);
-    if (problem) throw new Error(`“${component.name || component.id}”不能跨页面粘贴：${problem}请先解除位置与大小的整卡关联。`);
+  for (const component of source.components) if (component.transformInput && (source.pageId !== pageId || component.transformInput.stack)) {
+    const problem = uiTransformInputProblem(draft, pageId, component.transformInput, component, source.components);
+    if (problem) throw new Error(`“${component.name || component.id}”不能粘贴：${problem}请先调整或解除位置与大小的整卡关联。`);
   }
   const pageTargets = new Set(source.cut && samePlace ? uiPageComponents(draft, pageId).map(component => component.id) : []);
   const controllerTargets = new Map(source.components.map(component => [component.id, remap.get(component.id)!]));
@@ -61,7 +61,7 @@ export function pasteUiPrefabSelection(project: Project, source: UiSelectionClip
     const controller = remapUiControllerTargets(component, controllerTargets, pageTargets);
     return rewriteReferences(controller ? { ...component, controller } : component, componentShape,
       found => found.kind === 'component' && found.path[0] === 'controller' ? undefined : rename(found), context);
-  }), owner.page);
+  }), owner.page, owner.components);
   for (const component of prepared) if (!source.cut && source.roots.some(root => remap.get(root) === component.id)) { component.x += .02; component.y += .02; }
   const graphs = source.events.map(fragment => {
     const { managedBinding: _managed, ...sourceGraph } = fragment;

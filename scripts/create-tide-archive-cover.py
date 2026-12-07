@@ -11,7 +11,7 @@ def create_cover():
     preset = project['gamePresets'][0]
     page = next(item for item in project['ui']['customPages'] if item['id'] == preset['pageId'])
     project['ui'] = {**project['ui'], 'components': page['components']}
-    render = runpy.run_path(str(scripts / 'create-bundled-extension-covers.py'))['draw_cover']
+    render = runpy.run_path(str(scripts / 'lib' / 'extension-cover-renderer.py'))['draw_cover']
     spec = (None, None, 'custom', '潮痕档案', '双点调查 / 现场取证', '#A4DCC7', {})
     font = Path(os.environ.get('WINDIR', 'C:/Windows')) / 'Fonts' / 'msyh.ttc'
     output = package / 'preview' / 'cover.png'

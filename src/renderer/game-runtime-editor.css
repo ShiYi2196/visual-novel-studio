@@ -1,0 +1,113 @@
+.game-runtime-workspace {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  container-type: inline-size;
+}
+.game-runtime-workspace > .workspace-toolbar {
+  height: auto;
+  min-height: 46px;
+  flex: none;
+  flex-wrap: wrap;
+}
+.game-runtime-workspace > .workspace-toolbar > strong { overflow-wrap: anywhere; }
+.game-runtime-layout {
+  display: grid;
+  grid-template-columns: minmax(155px, 220px) minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+.game-runtime-objects, .game-runtime-inspector {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  background: var(--editor-panel);
+  color: var(--editor-panel-text);
+}
+.game-runtime-objects { padding: 8px; border-inline-end: 1px solid var(--border); }
+.game-runtime-inspector { padding: 12px; }
+.game-runtime-objects > header, .game-runtime-component > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+  margin-bottom: 6px;
+}
+.game-runtime-workspace :is(h2, h3) {
+  margin: 0;
+  font-size: 13px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.game-runtime-component h3 { display: flex; align-items: center; gap: 6px; }
+.game-runtime-component h3 > svg { flex: none; }
+.game-runtime-object {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  text-align: start;
+  gap: 6px;
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 6px;
+  background: transparent;
+  border: 1px solid transparent;
+}
+.game-runtime-object > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.game-runtime-object[aria-pressed='true'] { background: var(--editor-selection); color: var(--editor-selection-text); }
+.game-runtime-object-header, .game-runtime-components, .game-runtime-fields { display: grid; min-width: 0; gap: 7px; }
+.game-runtime-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.game-runtime-actions > label { display: inline-flex; align-items: center; gap: 3px; overflow-wrap: anywhere; font-size: 12px; }
+.game-runtime-add { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 5px; margin: 10px 0; }
+.game-runtime-component { min-width: 0; border: 1px solid var(--border); border-radius: 6px; padding: 8px; }
+.game-runtime-component:focus { outline: 1px solid var(--editor-accent); }
+.game-runtime-fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); }
+.game-runtime-field { padding-block: 4px; min-width: 0; }
+.game-runtime-source { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-width: 0; }
+.game-runtime-source > small, .game-runtime-object > small { overflow-wrap: anywhere; }
+.game-runtime-problem, .game-runtime-problems { color: var(--danger, var(--editor-panel-text)); overflow-wrap: anywhere; font-size: 12px; margin: 6px 0; }
+.game-runtime-problem { padding-inline: 12px; }
+.game-runtime-problems { padding-inline-start: 18px; }
+.game-runtime-event-list { display: flex; flex-wrap: wrap; gap: 3px 12px; list-style: none; padding: 0; margin: 4px 0 8px; color: var(--muted); font-size: 11px; }
+.game-runtime-event-list > li { min-width: 0; overflow-wrap: anywhere; }
+.game-runtime-inspector :is(.field, .field-control, input, select, textarea) { min-width: 0; max-width: 100%; }
+.game-runtime-inspector select { width: 100%; }
+.game-runtime-inspector .field-label { white-space: normal; overflow-wrap: anywhere; }
+.game-runtime-inspector .parameter-name-input { min-width: 0; width: 100%; }
+.game-runtime-workspace .empty { padding: 12px; }
+.game-runtime-visual > .ui-workspace { flex: 1; min-height: 0; }
+.game-runtime-visual .ui-inspector-shell { height: 100%; }
+.game-runtime-page-settings { padding: 8px; min-width: 0; }
+.game-runtime-page-settings dl { display: grid; gap: 3px; margin: 0; }
+.game-runtime-page-settings dt { font-weight: 600; }
+.game-runtime-page-settings dd { margin: 0 0 6px; color: var(--muted); overflow-wrap: anywhere; }
+.game-runtime-reuse { display: grid; gap: 4px; min-width: 0; }
+.game-runtime-reuse :is(.field-control,select) { min-width: 0; max-width: 100%; }
+.ui-inline-cards .game-runtime-component { border: 0; padding: 0; }
+.ui-inline-cards .game-runtime-field :is(select,input) { min-width: 0; max-width: 100%; }
+.game-runtime-volume-list { display: grid; gap: 8px; min-width: 0; container-type: inline-size; }
+.game-runtime-volume-row { display: grid; grid-template-columns: minmax(95px, .9fr) minmax(120px, 1.1fr); align-items: start; gap: 6px; padding-bottom: 8px; border-bottom: 1px solid var(--border); min-width: 0; }
+.game-runtime-volume-character { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.game-runtime-volume-character > select { flex: 1; min-width: 0; width: 0; }
+.game-runtime-volume-character > input { flex: 0 0 auto; }
+.game-runtime-volume-list :is(select,input,.field,.field-control) { min-width: 0; max-width: 100%; }
+.game-runtime-volume-list .field { margin: 0; }
+.game-runtime-volume-row .field-label { display: none; }
+.game-runtime-volume-row .parameter-reference-field { display: flex; flex-wrap: wrap; gap: 4px; }
+.game-runtime-volume-row .parameter-reference-field > .field { flex: 1 1 75px; }
+.game-runtime-volume-row .parameter-reference-field > .field + .field { flex-basis: 52px; }
+.game-runtime-volume-list .parameter-reference-tools { flex: 1 1 100%; flex-wrap: wrap; }
+.game-runtime-volume-add { display: flex; flex-wrap: wrap; align-items: end; gap: 4px; }
+.game-runtime-volume-add > .field { flex: 1 1 110px; min-width: 0; }
+.game-runtime-volume-empty { margin: 0; font-size: 12px; color: var(--muted); }
+@container (max-width: 290px) {
+  .game-runtime-volume-row { grid-template-columns: minmax(0, 1fr); }
+}
+@container (max-width: 440px) {
+  .game-runtime-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .game-runtime-objects { max-height: min(28vh, 172px); border-inline-end: 0; border-bottom: 1px solid var(--border); }
+  .game-runtime-inspector { padding: 8px; }
+}

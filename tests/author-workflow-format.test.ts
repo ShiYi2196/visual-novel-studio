@@ -7,7 +7,6 @@ import { createProject, projectSchema, type Project, type StageAction } from '..
 import { defaultShowCharacter } from '../src/core/character-presets';
 import { blueprintNodeDefaults, createBlueprintGraph } from '../src/core/blueprint';
 import { authorWorkflowProjectFormat, pageAndBindingFormat, withAuthorWorkflowFormat, withStoredTextFormat } from '../src/core/project-format';
-import { mergeUiDraft } from '../src/core/ui-draft';
 import { projectDraftSchema } from '../src/core/project-draft-schema';
 import { applyTextScript } from '../src/core/text-script';
 import { currentScriptText } from '../src/core/script-text';
@@ -45,15 +44,6 @@ test('玩法、按轨控制、角色的显式无动画分别要求新格式；�
   }
 });
 
-test('未改写角色或剧情的主稿合并界面草稿后仍可自动恢复', () => {
-  const before = createProject(), next: Project = { ...before, scenes: before.scenes.map(scene => ({ ...scene, entryActions: [music(2)] })) };
-  const changedUi = { ...before, ui: { ...before.ui, background: '#244488' } };
-  const merged = mergeUiDraft(next, { base: before, value: changedUi }).project;
-  assert.equal(merged.schemaVersion, 19);
-  assert.deepEqual(merged.scenes[0].entryActions, [music(2)]);
-  assert.equal(projectDraftSchema.parse(merged).ui.background, '#244488');
-});
-
 test('保存和恢复使用的原文格式识别不改写草稿，不把台词、注释或默认轨误判为新功能', () => {
   const raw = (content: string) => ({ schemaVersion: 1 as const, scriptText: { content } });
   for (const content of ['旁白：示例 @玩法预设：现场。\n; @停止音乐：0，轨道=2', '@背景音乐：晨曲，轨道=1', '@显示角色：立绘']) {
@@ -76,17 +66,42 @@ test('文本编辑未应用的第二轨命令：自动恢复与正式重开均�
   await fs.utimes(file, new Date(0), new Date(0));
   const content = '# 章节：夜雨\n# 段落：街口\n/停止音乐：0.5，轨道=2\n; 手写注释\n旁白：天晴了。';
   const draft = { ...base, scriptText: currentScriptText(content, '夜雨') };
-  await autosaveProject(file, draft, true, { uiDraft: draft });
+  await autosaveProject(file, draft);
   const recovered = await loadProject(file);
   assert.equal(recovered.recovered, true);
   assert.equal(recovered.project.schemaVersion, 19);
-  assert.equal(recovered.uiDraft?.schemaVersion, 19);
   assert.equal(recovered.project.scriptText?.content, content);
   assert.equal((await saveProject(file, draft)).project.schemaVersion, 19);
   const saved = await loadProject(file);
   assert.equal(saved.project.scriptText?.content, content);
   assert.equal(saved.project.schemaVersion, 19);
   assert.equal(saved.recovered, false);
+});
+
+test('未应用的旋转原文在写盘校验前升级，保存和恢复均不修改结构化剧情', async context => {
+  const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'vns-rotation-save-'));
+  context.after(() => fs.rm(folder, { recursive: true, force: true }));
+  const file = path.join(folder, 'project.vns.json'), base = createProject();
+  await saveProject(file, base);
+  await fs.utimes(file, new Date(0), new Date(0));
+  const content = '# 章节：旋转\n# 段落：街口\n@显示角色：变换={"横向位置":0.75,"旋转":12}\n旁白：未应用正文。';
+  const draft = { ...base, scriptText: currentScriptText(content) };
+  assert.equal(projectSchema.safeParse(draft).success, false);
+  await autosaveProject(file, draft);
+  const recovered = await loadProject(file);
+  assert.equal(recovered.recovered, true);
+  assert.equal(recovered.project.schemaVersion, 31);
+  assert.equal(recovered.project.scriptText?.content, content);
+  assert.deepEqual(recovered.project.nodes, base.nodes);
+  const saved = await saveProject(file, draft);
+  assert.equal(saved.project.schemaVersion, 31);
+  const reopened = await loadProject(file);
+  assert.equal(reopened.project.scriptText?.content, content);
+  assert.deepEqual(reopened.project.nodes, base.nodes);
+  assert.equal(draft.schemaVersion, base.schemaVersion);
+  const invalid = { ...draft, scriptText: { ...draft.scriptText, content: 12 } };
+  await assert.rejects(autosaveProject(file, invalid as unknown as Project));
+  assert.equal((await loadProject(file)).project.scriptText?.content, content);
 });
 
 test('蓝图封装、效果指令和导入剧本文本不会把第二轨存成旧格式', () => {

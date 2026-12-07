@@ -48,7 +48,7 @@ test('新建按钮把布局留在对象上，图像、文字和交互能独立�
   assert.deepEqual([click.name, click.action, click.text, click.skin], ['点击交互', 'start', '', { hideText: true }]);
   for (const field of ['background', 'hoverBackground', 'pressedBackground', 'selectedBackground', 'disabledBackground'] as const) assert.equal(click.style?.[field], '#00000000');
   const restored = reopen(project);
-  assert.equal(restored.schemaVersion, 17);
+  assert.equal(restored.schemaVersion, 32);
   assert.equal(restored.ui.components.find(component => component.id === caption.id)?.style?.textBox, 'caption');
   assert.deepEqual(restored.ui.components[0], legacy);
   const before = resolveUiHierarchy(components, { viewport: project }).find(row => row.component.id === caption.id)!.geometry;
@@ -93,6 +93,7 @@ test('只提供悬停皮肤时保持普通底色；按下和选中沿用悬停�
     ['#193944', '#00000000', '#00000000', '#00000000', '#555555']);
   assert.equal(image.assetId, undefined);
   assert.equal(image.skin?.hover, 'highlight');
+  assert.equal(image.imageMode, undefined);
   assert.equal(member(project.ui.components, owner, 'button').skin?.hover, undefined);
 });
 
@@ -110,6 +111,7 @@ test('图文按钮各次新建有独立身份和可定位的空图标；交互�
   assert.deepEqual(rect(iconOwner), [.055, .16, .16, .68]);
   const image = member(components, iconOwner, 'image'), click = member(components, first, 'button');
   assert.equal(image.assetId, undefined);
+  assert.equal(image.imageMode, 'image');
   assert.equal(image.style?.imageFit, 'contain');
   assert.equal(click.action, undefined);
   assert.equal(member(components, first, 'text').style?.fontSize, 30);
@@ -150,7 +152,7 @@ test('音量行生成真实标题和设置滑条，按当前方案选择下一�
   assert.deepEqual(project.ui.components, oldParts);
   assert.equal(readUiTemplate(project, main, old.id)?.kind, 'imageButton');
   assert.equal(effectiveUiComponents(reopen(project).ui).length, oldParts.length + 10);
-  assert.match(uiObjectRecipeProblem(project, main, 'volumeRow') ?? '', /设置.*角色音量/);
+  assert.equal(uiObjectRecipeProblem(project, main, 'volumeRow'), undefined);
   assert.equal(uiObjectRecipeProblem(project, 'ui:voiceSettings', 'volumeRow'), undefined);
   assert.ok(uiObjectRecipeProblem(project, settings, 'volumeRow', { preference: 'textSpeed' }));
 });
@@ -159,7 +161,7 @@ test('容量按整个预设树预检，子对象及附着组件也计数；最�
   const project = createProject();
   project.ui.components.push(fill('sentinel'));
   const local = project.ui.components, entry = local[0], before = structuredClone(project);
-  assert.throws(() => insertUiObjectRecipe(project, main, 'button', { action: 'confirmYes' }), /确认对话框/);
+  assert.throws(() => insertUiObjectRecipe(project, main, 'button', { action: 'minigameSuccess' }), /小游戏/);
   assert.deepEqual(project, before);
   assert.equal(local, project.ui.components);
   assert.equal(entry, local[0]);
@@ -192,5 +194,5 @@ test('新建可在同一撤销事务内连续嵌套；传入锁定状态不会�
   assert.equal(next.ui.components[0], original);
   assert.equal(base.ui.components.length, 1);
   assert.equal(base.schemaVersion, 1);
-  assert.equal(reopen(next).schemaVersion, 17);
+  assert.equal(reopen(next).schemaVersion, 32);
 });

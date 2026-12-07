@@ -20,6 +20,7 @@ import { shippedExtensionOrigins } from '../core/extension-provenance';
 import { prepareRuntimeExtensions, type RuntimeExtensionSnapshot } from '../desktop/runtime-extension-library';
 import { runtimeExtensionCodeDirectory } from '../core/runtime-extension-schema';
 import { copyGameAssets, GameAssetError, planGameAssets, retainGameAssetTrust, verifyGameAssetTrust, type GameAssetPlan } from './game-asset-copy';
+import { timedGifDirectory, writeTimedGifAssets } from './timed-gif-assets';
 
 export function sampleCredits(project: Project): string {
   const lines = ['# 素材来源与许可', '', '请依据实际使用的素材及其授权条款填写来源和许可。', ''];
@@ -33,7 +34,7 @@ export function sampleCredits(project: Project): string {
 export { preserveCompiledGame } from './release-baseline';
 
 export async function clearGeneratedGameFolders(gameRoot: string): Promise<void> {
-  for (const folder of ['assets', 'scripts', extensionMediaDirectory, runtimeExtensionCodeDirectory]) await fs.rm(containedPath(gameRoot, folder), { recursive: true, force: true });
+  for (const folder of ['assets', 'scripts', extensionMediaDirectory, runtimeExtensionCodeDirectory, timedGifDirectory]) await fs.rm(containedPath(gameRoot, folder), { recursive: true, force: true });
 }
 
 export async function clearRuntimeExtensionBuild(gameRoot: string) {
@@ -109,7 +110,10 @@ export async function buildProject(options: BuildOptions): Promise<RunResult> {
   if (options.previewHost) await atomicWrite(path.join(gameRoot, '99-studio-preview.rpy'), createPreviewRuntime());
   else for (const file of ['99-studio-preview.rpy', '99-studio-preview.rpyc']) await fs.rm(containedPath(gameRoot, file), { force: true });
   try {
-    if (assetPlan) await copyGameAssets(assetPlan, gameRoot, options.signal);
+    if (assetPlan) {
+      await copyGameAssets(assetPlan, gameRoot, options.signal);
+      await writeTimedGifAssets(project, gameRoot, options.signal);
+    }
     for (const extension of runtimeExtensions) for (const file of extension.files) {
       options.signal?.throwIfAborted();
       const destination = containedPath(gameRoot, `${runtimeExtensionCodeDirectory}/${extension.fingerprint}/${file.path}`);

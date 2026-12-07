@@ -11,6 +11,7 @@ import { parameterKind, parameterKindNames } from '../core/parameter-sets';
 import type { Commit } from './editor';
 import { Field } from './components';
 import './ui-prefab.css';
+import { OfficialBaseLink } from './OfficialBaseContext';
 
 export function UiPrefabBindings({ project, prefab, value, onChange, disabled }: { project: Project; prefab: UiPrefab; value: Record<string, string>; onChange: (value: Record<string, string>) => void; disabled?: boolean }) {
   return <div className="ui-prefab-bindings">{prefab.bindings.length > 0 && <p>每个实例单独选择要读写的作品变量。</p>}{prefab.bindings.map(binding => <Field key={binding.id} label={`${binding.name} · ${parameterKindNames[binding.type]} · ${binding.access === 'readWrite' ? '读写' : '只读'}`}>
@@ -69,7 +70,7 @@ export function UiPrefabLibrary({ project, pageId, selectedIds, commit, onSelect
     <header><Box size={19} /><h2>预制体库</h2><button type="button" className="icon-button" aria-label="关闭预制体库" onClick={onClose}><X size={18} /></button></header>
     <div className="ui-prefab-library-body"><nav aria-label="预制体列表"><h3>我的预制体</h3>{prefabs.map(item => <button type="button" key={item.id} aria-pressed={item.id === selected} data-prefab-id={item.id} onClick={() => { setSelected(item.id); setNotice(''); }}><Box size={16} /><span>{item.name}<small>{item.components.length} 个对象 · 修订 {item.revision}</small></span></button>)}{!prefabs.length && <p>暂无自建预制体</p>}
       <h3>官方基础界面</h3>{systemUiPrefabs.map(item => <button type="button" key={item.id} data-system-prefab-id={item.id} aria-pressed={selected === officialKey(item.id)} onClick={() => { setSelected(officialKey(item.id)); setNotice(''); }}><Box size={16} /><span>{item.name}</span></button>)}</nav>
-      <section>{official ? <><h3>{official.name}</h3><p>{official.description}</p><p>适用页面：{official.id === 'messageBox' ? '确认对话框、等待交互的叠加弹窗' : official.page ? builtinUiPages[official.page].name : '任意页面'}</p>
+      <section>{official ? <><h3>{official.name}</h3><p>{official.description}</p><OfficialBaseLink label="查看与复制内置来源…" /><p title="布局可放入任意页面；对白、选项等在收到对应请求时显示。">推荐用途：{official.id === 'messageBox' ? '确认对话框、等待交互的叠加弹窗' : official.page ? builtinUiPages[official.page].name : '通用布局'}</p>
         <label className="ui-system-prefab-linked"><input type="checkbox" checked={linked} onChange={event => setLinked(event.currentTarget.checked)} />保留预制体关联</label>
         <div className="ui-prefab-actions"><button type="button" className="primary" disabled={disabled || !!officialProblems?.page} title={officialProblems?.page} onClick={() => placeOfficial()}><Plus size={15} />放入当前页面</button>
         <button type="button" className="small-button" disabled={disabled || !!officialProblems?.object} title={officialProblems?.object} onClick={() => placeOfficial(parent?.id)}><Plus size={15} />放入选中对象</button></div>

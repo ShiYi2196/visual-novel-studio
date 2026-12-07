@@ -1,9 +1,21 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { applyTextDocumentEdit, sourceTextOffset, sourceTextSelection, textDocument, textEdit, unfoldedTextOffset, visibleLineNumberAt, visibleLineRange, visibleTextOffset } from '../src/core/text-document';
-import { foldTextDocument, textSections, visibleTextSections } from '../src/core/text-folding';
+import { foldTextDocument, textSections, textSourceLineIsCollapsed, visibleTextSections } from '../src/core/text-folding';
 
 const source = '# 章节：一\n# 小章节：庭院\n# 段落：相遇\n旁白：藏起来的台词。\n# 段落：离开\n旁白：仍可编辑。\n# 章节：二\n旁白：后续。';
+test('定位折叠段落标题也须展开正文，未折叠标题不受影响', () => {
+  for (const newline of ['\n', '\r\n']) {
+    const base = textDocument(source.replaceAll('\n', newline));
+    const section = textSections(base.text).find(section => section.name === '相遇')!;
+    const folded = foldTextDocument(base, new Set([section.key]));
+    assert.equal(folded.projection[2].hidden, false);
+    assert.equal(textSourceLineIsCollapsed(folded, 3), true);
+    assert.equal(textSourceLineIsCollapsed(folded, 4), true);
+    assert.equal(textSourceLineIsCollapsed(folded, 5), false);
+    assert.equal(textSourceLineIsCollapsed(base, 3), false);
+  }
+});
 test('章节、小章节、段落按层级折叠，嵌套状态保留且原文不变', () => {
   const base = textDocument(source), sections = textSections(base.text);
   const collapsed = new Set(sections.filter(section => ['一', '相遇'].includes(section.name)).map(section => section.key));

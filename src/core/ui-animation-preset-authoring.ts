@@ -1,6 +1,7 @@
 import { makeId, type Project } from './model';
 import { sameProjectValue } from './project-history';
-import { requireProjectFormat, uiAnimationPresetProjectFormat } from './project-format';
+import { creatorWorkflowProjectFormat, requireProjectFormat, uiAnimationPresetProjectFormat } from './project-format';
+import { usesStepEasing } from './step-easing-format';
 import { cloneData } from './project-mutation';
 import { projectReferences } from './project-references';
 import { builtinUiAnimationPresets, customUiAnimationPresetSchema, sampleUiAnimationPreset, uiAnimationPresetNeutral, uiAnimationPresets, type UiAnimationPreset, type UiAnimationPresetProperty } from './ui-animation-presets';
@@ -33,7 +34,7 @@ export function saveUiAnimationPresetDraft(project: Project, preset: UiAnimation
   if (!saved && presets.length >= 256) throw new Error('作品最多可保存 256 个自定义动画预设。');
   const next = customUiAnimationPresetSchema.parse(preset);
   project.ui.animationPresets = saved ? presets.map(item => item.id === next.id ? next : item) : [...presets, next];
-  requireProjectFormat(project, uiAnimationPresetProjectFormat);
+  requireProjectFormat(project, usesStepEasing({ ui: { animationPresets: [next] } }) ? creatorWorkflowProjectFormat : uiAnimationPresetProjectFormat);
   return next;
 }
 

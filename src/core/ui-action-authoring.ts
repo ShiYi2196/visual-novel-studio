@@ -1,15 +1,15 @@
 import type { Project, UiComponent } from './model';
 import { uiActionAvailable, uiActionHostProblem } from './ui-availability';
-import { isConfirmationPage } from './ui-confirmation';
+import { retiredUiPagesInUse } from './ui-page-authoring-visibility';
 
 type Action = NonNullable<UiComponent['action']>;
-const groups = ['游戏与导航', '打开界面', '剧情播放', '显示与设置', '音乐播放', '自定义逻辑', '确认与小游戏'] as const;
+const groups = ['游戏与导航', '打开界面', '剧情播放', '显示与设置', '音乐播放', '自定义逻辑', '弹窗结果', '玩法结果'] as const;
 type Group = typeof groups[number];
 interface ActionInfo { name: string; group: Group; description: string }
 
 /** Authoring labels describe the existing action; saved IDs and player behavior stay unchanged. */
 export const uiActionInfo = {
-  start: { name: '开始游戏', group: '游戏与导航', description: '从作品设置的剧情入口开始新游戏。' },
+  start: { name: '开始新游戏', group: '游戏与导航', description: '恢复本局参数，执行初始化蓝图，再进入选定剧情；可沿用作品默认流程。' },
   return: { name: '返回上一层', group: '游戏与导航', description: '返回当前菜单的上一层；在标题页会回到标题菜单。' },
   mainMenu: { name: '返回标题', group: '游戏与导航', description: '离开当前剧情，返回标题菜单。' },
   quit: { name: '退出游戏', group: '游戏与导航', description: '询问玩家是否退出，确认后关闭游戏。' },
@@ -45,20 +45,20 @@ export const uiActionInfo = {
   musicShuffle: { name: '切换随机播放', group: '音乐播放', description: '开启或关闭音乐鉴赏播放器的随机播放。' },
   blueprint: { name: '执行蓝图', group: '自定义逻辑', description: '调用下方选定的蓝图。若要编写此控件自己的逻辑，可使用“点击时”事件。' },
   setPlayerPreference: { name: '设置玩家选项', group: '自定义逻辑', description: '将下方选定的音量、文字速度等玩家设置改为指定值。' },
-  confirmYes: { name: '确认当前对话框', group: '确认与小游戏', description: '确认当前询问，并执行它的确认操作。' },
-  confirmNo: { name: '取消当前对话框', group: '确认与小游戏', description: '关闭当前询问，并执行它的取消操作。' },
-  minigameSuccess: { name: '结束小游戏：成功', group: '确认与小游戏', description: '结束当前小游戏，并向剧情返回成功结果。' },
-  minigameFailure: { name: '结束小游戏：失败', group: '确认与小游戏', description: '结束当前小游戏，并向剧情返回失败结果。' },
-  minigameCancel: { name: '结束小游戏：取消', group: '确认与小游戏', description: '结束当前小游戏，并向剧情返回取消结果。' },
+  confirmYes: { name: '返回弹窗结果：确认', group: '弹窗结果', description: '等待关闭流程完成后返回确认结果，由调用方继续执行。' },
+  confirmNo: { name: '返回弹窗结果：取消', group: '弹窗结果', description: '等待关闭流程完成后返回取消结果，由调用方处理取消。' },
+  minigameSuccess: { name: '结束玩法：成功', group: '玩法结果', description: '结束当前玩法，并向剧情返回成功结果。' },
+  minigameFailure: { name: '结束玩法：失败', group: '玩法结果', description: '结束当前玩法，并向剧情返回失败结果。' },
+  minigameCancel: { name: '结束玩法：取消', group: '玩法结果', description: '结束当前玩法，并向剧情返回取消结果。' },
 } satisfies Record<Action, ActionInfo>;
 
 export function uiActionGroups(project: Project, component: UiComponent, pageId?: string) {
   const owner = pageId ?? (component.page === 'custom' ? project.ui.customPages.find(page => page.components.some(item => item.id === component.id))?.id : 'ui:' + component.page);
   const minigame = component.page === 'custom' && (project.minigames.some(game => game.uiPageId === owner) || component.action?.startsWith('minigame'));
-  const confirmation = component.page === 'custom' && !!owner && isConfirmationPage(project, owner);
   const actions = (Object.keys(uiActionInfo) as Action[]).filter(action =>
     uiActionAvailable(project.ui, action)
+    && (action !== 'chapterSelect' || component.action === action || retiredUiPagesInUse(project).has('chapterSelect'))
     && (!action.startsWith('minigame') || minigame)
-    && !uiActionHostProblem(action, component.page, confirmation));
+    && !uiActionHostProblem(action, component.page));
   return groups.map(name => ({ name, actions: actions.filter(action => uiActionInfo[action].group === name) })).filter(group => group.actions.length);
 }

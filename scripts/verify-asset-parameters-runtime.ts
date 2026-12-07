@@ -11,7 +11,7 @@ import { gameParametersId, storyParametersId } from '../src/core/parameter-sets'
 import { compileProject } from '../src/runtime/compiler';
 import { buildProject, runRenpy } from '../src/runtime/service';
 import { cleanVerificationDirectories } from './lib/verification-cleanup';
-import { endingPerformanceNodes } from '../src/core/ending-migration';
+import { endingPerformanceNodes } from '../src/core/ending-performance';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const example = path.join(root, 'resources', 'example'), sdk = path.join(root, 'resources', 'runtime');

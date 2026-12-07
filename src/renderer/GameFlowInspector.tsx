@@ -1,4 +1,6 @@
-import { uiPages, uiPage } from '../core/ui-pages';
+import { presentedUiPageId, uiPage } from '../core/ui-pages';
+import { uiAuthoringPages as uiPages } from '../core/ui-page-authoring-visibility';
+import { systemPageTarget } from '../core/ui-system-presenters';
 import { UiPageArgumentsEditor } from './UiPageArgumentsEditor';
 import { useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
@@ -53,9 +55,9 @@ export function GameFlowInspector({ project, nodeId, commit, openPage, openBluep
         <p className="muted">默认每次应用启动执行一次。返回标题时，只有“每次进入标题”会重播连接的内容；其他情况直接显示标题。预览的首次记录与玩家资料隔离。</p>
         <button className="small-button" disabled={busy} onClick={() => preview('launch')}>从启动预览</button>
       </>}
-      {nodeId === flowNodeIds.title && <><p className="muted">启动内容完成后显示标题。出口来自实际菜单按钮；双击标题卡片查看页面事件，按钮外观在界面设计中编辑。</p><button className="text-button" onClick={() => openPage('ui:main')}><ExternalLink size={14} />编辑标题菜单</button><button className="small-button" disabled={busy} onClick={() => preview('title')}>从标题预览</button></>}
+      {nodeId === flowNodeIds.title && <><p className="muted">启动内容完成后显示标题。出口来自实际菜单按钮；双击标题卡片查看页面事件，按钮外观在界面设计中编辑。</p><button className="text-button" onClick={() => openPage(systemPageTarget(project, 'main'))}><ExternalLink size={14} />编辑标题菜单</button><button className="small-button" disabled={busy} onClick={() => preview('title')}>从标题预览</button></>}
       {nodeId === flowNodeIds.newGame && <p className="muted">玩家开始新游戏后，先把非持久变量恢复为设计初始值，保留持久玩家设置，再执行连线上的页面、视频或演出，最后进入故事入口。标题按钮改过的本局变量也会重置；读取存档不会经过这里。</p>}
-      {nodeId === flowNodeIds.load && <><p className="muted">打开读档页面。选择存档后恢复保存时的剧情位置与状态，不重新执行启动内容或新游戏内容。</p><button className="text-button" onClick={() => openPage('ui:save', 'load')}><ExternalLink size={14} />编辑读档页面</button></>}
+      {nodeId === flowNodeIds.load && <><p className="muted">打开读档页面。选择存档后恢复保存时的剧情位置与状态，不重新执行启动内容或新游戏内容。</p><button className="text-button" onClick={() => openPage(systemPageTarget(project, 'save'), 'load')}><ExternalLink size={14} />编辑读档页面</button></>}
       {nodeId === flowNodeIds.story && <><p className="muted">故事入口位于其他场景，当前节点是同一入口的导航引用。</p><button className="text-button" onClick={openStory}><ExternalLink size={14} />进入故事入口所在场景</button></>}
       {step && <>
         <p className="muted">{attachment === 'beforeTitle' ? '游戏启动 → 标题菜单' : attachment === 'beforeNewGame' ? '新游戏 → 故事入口' : '尚未接入流程。把入口或其他模块的出口连到这里，再连接后续模块。'}</p>
@@ -65,7 +67,7 @@ export function GameFlowInspector({ project, nodeId, commit, openPage, openBluep
             {!uiPage(project, step.pageId) && <option value={step.pageId}>页面已不存在</option>}
             {uiPages(project).map(p => <option key={p.id} value={p.id} disabled={p.disabled || !!p.openProblem}>{p.name}{p.openProblem ? ' · 系统内容' : ''}</option>)}
           </select></Field>
-          <button className="text-button" disabled={!uiPage(project, step.pageId)} onClick={() => openPage(step.pageId, step.saveMode)}><ExternalLink size={14} />编辑页面与内部事件</button>
+          <button className="text-button" disabled={!uiPage(project, step.pageId)} onClick={() => openPage(presentedUiPageId(project, step.pageId), step.saveMode)}><ExternalLink size={14} />编辑页面与内部事件</button>
           {step.pageId === 'ui:save' && <Field label="存读档用途"><select aria-label="节点存读档用途" value={step.saveMode ?? 'load'} onChange={event => edit(target => { if (target.kind === 'page') target.saveMode = event.target.value as 'save' | 'load'; })}><option value="save">保存游戏</option><option value="load">读取存档</option></select></Field>}
           <UiPageArgumentsEditor project={project} pageId={step.pageId} values={step.inputs} label="页面步骤输入" onChange={values => edit(target => { if (target.kind === 'page') target.inputs = values; })} />
           <p className="muted">页面输入在进入步骤时固定；若要把返回结果接到数据线，请调用“打开页面”蓝图节点。</p>

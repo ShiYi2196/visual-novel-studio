@@ -138,7 +138,7 @@ function messagePage(work: ReturnType<typeof component>, hostPage: 'main' | 'pre
   const event = blueprintNodeDefaults('eventComponentMessage'); event.properties = { pageId: graph.uiPageId, message: 'updated' };
   graph.nodes.push(event); work.project.blueprints.push(graph);
   work.project.ui.components.push(uiComponentSchema.parse({ id: 'sender', name: '发送对象', kind: 'panel', page: hostPage, x: .2, y: .2, width: .2, height: .2,
-    scriptBehaviors: [{ id: 'attached', graphId: work.graph.id, event: 'click', version: 2, inputs: {} }] }));
+    scriptBehaviors: [{ id: 'attached', graphId: work.graph.id, event: 'click', definition: true, version: 2, inputs: {} }] }));
   synchronizeBlueprintSignatures(work.project);
   return { project: work.project, graph, event };
 }
@@ -179,7 +179,7 @@ function routeGraph(project: Project, id: string, field: 'caption' | 'speaker') 
   const graph = createBlueprintGraph('function', id);
   graph.id = id;
   graph.exposedInputs = [blueprintPin('caption', '正文', 'input', 'component'), blueprintPin('speaker', '发言人', 'input', 'component')];
-  graph.componentDefinition = { version: 1, routes: { [field]: { kind: 'text', binding: field === 'caption' ? 'dialogue' : 'speaker' } } };
+  graph.componentDefinition = { version: 2, routes: { [field]: { kind: 'text', binding: field === 'caption' ? 'dialogue' : 'speaker' } } };
   project.blueprints.push(graph);
   return graph;
 }

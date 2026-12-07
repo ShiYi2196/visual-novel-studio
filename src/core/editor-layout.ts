@@ -17,7 +17,7 @@ const timelinePanel=z.enum(['library','preview','timeline','inspector']);
 const dimensions=z.object({left:z.number().min(12).max(30),right:z.number().min(15).max(32),top:z.number().min(35).max(85)});
 const panelMap=<T extends z.ZodType<string>>(panel:T)=>z.object({left:panel,top:panel,bottom:panel,right:panel}).strict().refine(p=>new Set(Object.values(p)).size===4);
 export const editorLayoutStateSchema=z.object({
- ui:dimensions.extend({panels:panelMap(uiPanel)}).strict(),
+ ui:dimensions.extend({panels:panelMap(uiPanel),inspectorCollapsed:z.boolean().optional()}).strict(),
  uiLogic:uiEventSizes.extend({propertiesCollapsed:z.boolean(),directoryCollapsed:z.boolean()}).strict(),
  timeline:dimensions.extend({panels:panelMap(timelinePanel),inspectorFullHeight:z.boolean().optional()}).strict(),
  blueprint:z.object({palette:z.number().min(140).max(500),properties:z.number().min(180).max(600),reversed:z.boolean()}).strict(),
@@ -41,7 +41,7 @@ export function readDockLayout<W extends DockWorkspace>(storage:LayoutReader,wor
  const raw=storedLayout(storage,editorLayoutKeys[workspace]);
  const stored=raw&&typeof raw==='object'?raw as Record<string,unknown>:{};
  const candidate=editorLayoutStateSchema.shape[workspace].shape.panels.safeParse(stored.panels);
- return {left:dimension(stored.left,defaults.left,12,30),right:dimension(stored.right,defaults.right,15,32),top:dimension(stored.top,defaults.top,35,85),panels:candidate.success?{...candidate.data}:{...defaults.panels},...(workspace==='timeline'&&stored.inspectorFullHeight===true?{inspectorFullHeight:true}:{})} as EditorLayoutState[W];
+ return {left:dimension(stored.left,defaults.left,12,30),right:dimension(stored.right,defaults.right,15,32),top:dimension(stored.top,defaults.top,35,85),panels:candidate.success?{...candidate.data}:{...defaults.panels},...(workspace==='timeline'&&stored.inspectorFullHeight===true?{inspectorFullHeight:true}:{}),...(workspace==='ui'&&stored.inspectorCollapsed===true?{inspectorCollapsed:true}:{})} as EditorLayoutState[W];
 }
 /** Read without writing. Mounting the workspace or an explicit layout change persists the migration. */
 export function readUiEventLayout(storage:LayoutReader):EditorLayoutState['uiLogic']{

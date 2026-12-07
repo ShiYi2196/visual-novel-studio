@@ -97,10 +97,9 @@ export function uiRepeatProblem(components: readonly UiComponent[], row: UiCompo
   if (!row.repeat) return;
   const name = row.name || (row.objectRoot ? '按数据重复的对象' : '按数据重复的面板');
   if (row.kind !== 'panel') return `「${name}」不是面板，不能按数据重复。请取消重复，或把内容放进一个面板再重复那个面板。`;
-  if (row.repeat.source === 'choices' && row.page !== 'choice') return `「${name}」读取当前剧情选项，需要放在系统选项页。`;
   if (row.repeat.source === 'choices' && row.repeat.limit !== undefined) return `「${name}」不能限制当前选项的显示条数，以免玩家无法选择被隐藏的路线。`;
   const list = gameListEntry(row.repeat.source);
-  if (uiSystemRepeat(list.key) && (row.page !== list.page || row.repeat.limit !== undefined)) return `「${name}」要放在对应的系统页面，并设置每页条数而非限制总条数。`;
+  if (uiSystemRepeat(list.key) && row.repeat.limit !== undefined) return `「${name}」需要设置每页条数，不能限制总条数。`;
   if (row.repeat.pageSize !== undefined && !uiSystemRepeat(list.key)) return `「${name}」的数据来源不支持分页。`;
   const byId = new Map(components.map(component => [component.id, component])), area = row.parentId ? byId.get(row.parentId) : undefined;
   if (!area || area.kind !== 'panel') return row.objectRoot ? `请为「${name}」指定一个父对象或旧版面板作为列表显示区域。它自己是其中的一行。` : `「${name}」要放在另一个面板里：外面的面板决定这个列表显示在哪里、有多大，它自己是其中的一行。`;

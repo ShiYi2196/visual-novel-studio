@@ -4,7 +4,7 @@ import { behaviorScriptPins, compileBehaviorScript } from '../src/core/behavior-
 import { buildExtension } from '../src/core/extension-authoring';
 import { extensionResourceModified, planExtension } from '../src/core/extensions';
 import { createProject, projectSchema, type BlueprintGraph } from '../src/core/model';
-import { uiBehaviorProjectFormat } from '../src/core/project-format';
+import { componentV2ProjectFormat } from '../src/core/project-format';
 import { captureUiSelection, pasteUiSelection } from '../src/core/ui-component-clipboard';
 import { hideInheritedUiObject, removeUiObject } from '../src/core/ui-hierarchy-edit';
 import { createUiPrefab, instantiateUiPrefab } from '../src/core/ui-prefab';
@@ -12,12 +12,12 @@ import { control, expectCandidate, install, packageSource, sha256 } from './help
 
 function fixture() {
   const project = createProject('自定义组件复制');
-  project.schemaVersion = uiBehaviorProjectFormat;
+  project.schemaVersion = componentV2ProjectFormat;
   const source = 'function update(text: component): void { setText(text, "更新"); }';
   const graph: BlueprintGraph = { id: 'update_text', name: '更新文字组件', kind: 'function', nodes: [], links: [],
-    script: { language: 'vns-ts', version: 1, source }, ...behaviorScriptPins(compileBehaviorScript(source)),
-    componentDefinition: { version: 1, targets: { text: 'text' } } };
-  const owner = control('owner', 'main', 'panel', { objectRoot: true, name: '装载对象', scriptBehaviors: [{ id: 'update_instance', name: '此处文字',
+    script: { language: 'vns-ts', version: 2, source }, ...behaviorScriptPins(compileBehaviorScript(source, { version: 2 })),
+    componentDefinition: { version: 2, targets: { text: 'text' } } };
+  const owner = control('owner', 'main', 'panel', { objectRoot: true, name: '装载对象', scriptBehaviors: [{ version: 2 as const, id: 'update_instance', name: '此处文字',
     graphId: graph.id, definition: true, event: 'click', sourceId: 'trigger', inputs: { text: { source: 'component', componentId: 'text' } } }] });
   const trigger = control('trigger', 'main', 'button', { parentId: owner.id, name: '触发按钮' });
   const label = control('text', 'main', 'text', { parentId: owner.id, name: '目标文字' });
@@ -47,7 +47,7 @@ test('custom component copy remaps internal targets and trigger but not its publ
   assert.notEqual(copied.id, owner.scriptBehaviors![0].id);
   assert.notEqual(copied.sourceId, owner.scriptBehaviors![0].sourceId);
   assert.deepEqual(Object.keys(copied.inputs), ['text']);
-  assert.equal(projectSchema.parse(project).schemaVersion, uiBehaviorProjectFormat);
+  assert.equal(projectSchema.parse(project).schemaVersion, componentV2ProjectFormat);
 });
 
 test('deleting, hiding and cross-page cutting a remaining custom component trigger are refused atomically', () => {
@@ -99,13 +99,13 @@ test('extension carries prefab and shared definition, updates compatibly, and ca
   const target = instantiateUiPrefab(consumer, installedPrefab.id, 'ui:main', {});
   const original = verifyCopy(consumer, target, definitionId);
   assert.deepEqual(consumer.blueprints[0].componentDefinition?.targets, { text: 'text' });
-  assert.equal(consumer.schemaVersion, uiBehaviorProjectFormat);
+  assert.equal(consumer.schemaVersion, componentV2ProjectFormat);
   graph.description = '新版，只改变说明';
   const compatible = release('1.0.1');
   consumer = expectCandidate(install(consumer, compatible));
   assert.deepEqual(verifyCopy(consumer, target, definitionId), original);
   assert.equal(consumer.blueprints[0].description, graph.description);
-  graph.componentDefinition = { version: 1 };
+  graph.componentDefinition = { version: 2 };
   const incompatible = install(consumer, release('1.0.2'));
   assert.equal(incompatible.canApply, false);
   assert.match(incompatible.problems.join('；'), /接口已经改变/);
@@ -121,8 +121,8 @@ test('extension carries prefab and shared definition, updates compatibly, and ca
 test('a declarative route remaps its work parameter but keeps the public pin and target enum stable', () => {
   const { project, graph } = fixture();
   const source = 'function display(text: component): void { return; }';
-  graph.script = { language: 'vns-ts', version: 1, source };
-  Object.assign(graph, behaviorScriptPins(compileBehaviorScript(source)));
+  graph.script = { language: 'vns-ts', version: 2, source };
+  Object.assign(graph, behaviorScriptPins(compileBehaviorScript(source, { version: 2 })));
   graph.componentDefinition!.routes = { text: { kind: 'display', property: 'text', parameterId: 'text' } };
   project.variables.push({ id: 'text', name: '来源正文', type: 'string', initial: '', persistent: false });
   const built = buildExtension(project, { pages: [], blueprints: [graph.id] }, { id: 'transfer.custom-route', name: '声明联动包', version: '1.0.0', author: '测试', license: '允许使用' }, {});
@@ -132,7 +132,7 @@ test('a declarative route remaps its work parameter but keeps the public pin and
   consumer.variables.push({ id: 'recipient_text', name: '接收正文', type: 'string', initial: '另一份', persistent: false });
   const installed = expectCandidate(install(consumer, { manifest: { ...built.manifest, project: sha256(JSON.stringify(built.project)) }, project: built.project },
     { bindings: { text: 'recipient_text' } }));
-  assert.deepEqual(installed.blueprints[0].componentDefinition, { version: 1, targets: { text: 'text' }, routes: { text: { kind: 'display', property: 'text', parameterId: 'recipient_text' } } });
+  assert.deepEqual(installed.blueprints[0].componentDefinition, { version: 2, targets: { text: 'text' }, routes: { text: { kind: 'display', property: 'text', parameterId: 'recipient_text' } } });
 });
 
 test('same-name same-ID definitions from different packages stay distinct during install, upgrade and removal', () => {

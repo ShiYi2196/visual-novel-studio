@@ -5,7 +5,7 @@ import { effectiveUiComponents, effectiveUiTheme, type Project, type UiComponent
 import { playerFlowEntries } from '../../src/core/player-flow-content';
 import { preferenceInfo } from '../../src/core/preferences';
 import { projectUiControllersForPlayback } from '../../src/core/ui-controller-project';
-import { pageAudioSetting } from '../../src/core/ui-page-media';
+import { samplePageAudio } from './sample-audio-source';
 import { pythonLiteral as quote } from '../../src/runtime/literals';
 import { flowRuntimeTraceSource } from './flow-runtime-verification';
 import { renderedScreenTextHelper } from './renpy-screen-test';
@@ -71,8 +71,8 @@ const message = (needle: string) => [open('confirm'), check(`${quote(needle)} in
 function titleAndSettings(project: Project, data: Inputs) {
   const slider = data.one('preferences', '音乐音量滑条', part => part.kind === 'preference' && part.preference === 'musicVolume');
   const actorId = quote(data.actor.id);
-  const titleAudio = pageAudioSetting(project, 'ui:main');
-  const titleTrack = project.assets.find(asset => asset.id === titleAudio?.setting.assetId && asset.kind === 'audio');
+  const titleAudio = samplePageAudio(project);
+  const titleTrack = project.assets.find(asset => asset.id === titleAudio?.assetId && asset.kind === 'audio');
   assert.ok(titleTrack, '标题页必须有采用后可播放的真实配乐。');
   const playingTitle = `renpy.music.get_playing(channel="music") == ${quote(titleTrack.path.replaceAll('\\', '/'))}`;
   const toggle = (key: 'skipAll' | 'voiceSustain', value: boolean) => {
@@ -177,7 +177,7 @@ function memoryPages(project: Project, data: Inputs) {
   assert.ok(entries.length === 2 && entries.every(group => group.variants.length && group.variants.every(variant => !variant.unlockWhen)));
   const tracks = musicCollectionView(project, music).entries.map(track => ({ id: track.id, name: track.name, path: track.path.replaceAll('\\', '/') }));
   const played = tracks.find(track => data.first.actions.some(action => action.kind === 'music' && action.assetId === track.id));
-  assert.ok(played && tracks.length === 1 && played.id !== pageAudioSetting(project, 'ui:main')?.setting.assetId, '音乐室应只使用接收作品首句实际播放的曲目，而不是扩展标题曲。');
+  assert.ok(played && tracks.length === 1 && played.id !== samplePageAudio(project)?.assetId, '音乐室应只使用接收作品首句实际播放的曲目，而不是扩展标题曲。');
   const staffTitle = data.kind('staff', 'staffRoll').text.split(/\r?\n/).find(line => line.trim());
   assert.ok(staffTitle, '制作名单不能是空页。');
   const identities = quote(entries.map(group => group.id)), chosen = entries[0], chosenWidget = 'vn_gallery_' + chosen.id, trackWidget = widget(music) + '_' + played.path;

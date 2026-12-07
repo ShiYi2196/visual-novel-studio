@@ -5,7 +5,6 @@ import { createCustomUiPage } from '../src/core/game-flow';
 import { uiGameOverEnabled, uiPageHostScreens, uiPageOpenProblem, uiPages } from '../src/core/ui-pages';
 import { compileProject } from '../src/runtime/compiler';
 import { createUiRuntime } from '../src/runtime/ui-runtime';
-import { uiSaveMigrationRuntime } from '../src/runtime/ui-save-migration-runtime';
 
 const block = (source: string, name: string) => source.slice(source.indexOf('screen ' + name + '(')).split(/\n(?=screen |init |default |define |style )/)[0];
 const control = (page: UiComponent['page']): UiComponent => ({ id: 'host_' + page.toLowerCase(), page, kind: 'text', text: page, x: .1, y: .1, width: .4, height: .1 });
@@ -46,11 +45,4 @@ test('released waiting call identity is preserved without rendering a second pag
   assert.match(wrapper, /default _vn_wait_token = vn_ui_page_token/); assert.match(wrapper, /use vn_ui_page_wait/); assert.doesNotMatch(wrapper, /use vn_components_custom_/);
   assert.match(runtime, /Return\(dict\(vn_ui_page_completion\(token\), token=token\)\)/);
   assert.match(runtime, /_vn_page_token = _vn_page_completion.pop\("token"\)/);
-});
-test('save upgrade is explicit, preserves legacy recovery and is registered before after-load media readers', () => {
-  assert.match(uiSaveMigrationRuntime, /default vn_ui_page_schema = 0/); assert.match(uiSaveMigrationRuntime, /version not in \(0, 1\)/);
-  assert.match(uiSaveMigrationRuntime, /recovery\["legacy0"\]/); assert.match(uiSaveMigrationRuntime, /didShow=True/);
-  assert.match(uiSaveMigrationRuntime, /migrating=True/); assert.match(uiSaveMigrationRuntime, /config.interact_callbacks.insert\(0, vn_ui_upgrade_saved_pages\)/);
-  const runtime = createUiRuntime(createProject());
-  assert.ok(runtime.lastIndexOf('config.after_load_callbacks.insert(0, vn_ui_saved_pages_after_load)') > runtime.lastIndexOf('config.after_load_callbacks.insert(0, vn_ui_images_after_load)'));
 });

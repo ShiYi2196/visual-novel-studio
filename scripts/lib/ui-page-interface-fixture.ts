@@ -5,6 +5,7 @@ import { blueprintNodeDefaults, connectBlueprintPins, createBlueprintGraph, sync
 import { createCustomUiPage } from '../../src/core/game-flow';
 import { uiPage, uiPages } from '../../src/core/ui-pages';
 import { uiPageParameterTypes } from '../../src/core/ui-page-interface';
+import { requireProjectFormat, sceneInteractionProjectFormat } from '../../src/core/project-format';
 
 /** Author data shared by interpreter, editor, and real Ren'Py acceptance. */
 export function createUiPageInterfaceFixture({ allMenus = false }: { allMenus?: boolean } = {}) {
@@ -24,7 +25,7 @@ export function createUiPageInterfaceFixture({ allMenus = false }: { allMenus?: 
   for (const page of [parent, child]) { const parts = defaultPageParts(page); parts.titleObject.y = .02; parts.closeObject.y = .88; }
   project.assets.push({ id: 'page_only_asset', name: '页面接口独占引用', kind: 'image', path: 'assets/interface.png', width: 1, height: 1 });
   project.characters.push({ id: 'page_character', name: '引用角色', color: '#ffffff', expressions: [] });
-  const supplied: Record<string, VariableValue> = { number: 0, boolean: false, string: '', asset: 'page_only_asset', scene: project.scenes[0].id, character: 'page_character', ui: parent.id, component: defaultPageParts(parent).closeInput.id };
+  const supplied: Record<string, VariableValue> = { number: 0, boolean: false, string: '', asset: 'page_only_asset', scene: project.scenes[0].id, story: project.nodes.find(node => node.kind === 'passage')!.id, character: 'page_character', ui: parent.id, component: defaultPageParts(parent).closeInput.id };
   const inputs: UiPageParameter[] = Object.entries(uiPageParameterTypes).filter(([type]) => type !== 'uiTransform').map(([type, name]) => ({ id: type, name: name + '输入', dataType: type as UiPageParameter['dataType'], direction: 'input', required: false, defaultValue: type === 'number' ? 17 : type === 'boolean' ? true : type === 'string' ? '输入默认' : supplied[type] }));
   const outputs: UiPageParameter[] = inputs.map(pin => ({ ...pin, id: pin.id + '_result', name: pin.name.replace('输入', '结果'), direction: 'output', defaultValue: pin.dataType === 'number' ? -7 : pin.dataType === 'boolean' ? true : pin.dataType === 'string' ? '输出默认' : '' }));
   project.ui.pageInterfaces = {};
@@ -88,6 +89,7 @@ export function createUiPageInterfaceFixture({ allMenus = false }: { allMenus?: 
   wire(savedCall, savedTail, increment(savedCall, 'resumed_count'));
   const saved = newNode('passage', project.scenes[0].id); assert.equal(saved.kind, 'passage'); Object.assign(saved, { id: 'page_interface_saved', next: intro.id }); saved.lines[0].text = '存档页面已返回。'; saved.lines[0].actions = [{ kind: 'blueprint', blueprintId: savedCall.id }]; project.nodes.push(saved);
   synchronizeBlueprintSignatures(project);
+  requireProjectFormat(project, sceneInteractionProjectFormat);
   return { saved, savedCall, savedOpen, project, parent, child, parentGraph, childGraph, childHooks, childOpen, menus, preferences, open, interactive, supplied, inputs, outputs, graph, node, wire, chain, increment, attach };
 }
 

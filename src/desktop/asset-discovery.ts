@@ -4,12 +4,12 @@ import path from 'node:path';
 import type { Asset, Project } from '../core/model';
 import { z } from 'zod';
 import { projectSchema } from '../core/model';
-import { assetCategoryNames, ensureAssetFolder, inferAssetCategory, type AssetDiscoveryInput } from '../core/asset-library';
+import { assetCategoryNames, ensureAssetFolder, inferAssetCategory, projectAssetRootId, type AssetDiscoveryInput } from '../core/asset-library';
 import { containedPath, importAsset } from './project-store';
 import { resolveAssetDiscoveryPaths } from './resource-paths';
 import { checkResourceLinksAsync } from './asset-local-path';
 
-const media = /\.(png|jpe?g|webp|avif|ogg|opus|wav|mp3|flac|webm|mp4|ogv|ttf|otf)$/i;
+const media = /\.(png|jpe?g|webp|avif|gif|ogg|opus|wav|mp3|flac|webm|mp4|ogv|ttf|otf)$/i;
 const key = (file: string) => process.platform === 'win32' ? path.resolve(file).toLowerCase() : path.resolve(file);
 type Measure = (file: string) => { width: number; height: number; visibleBounds?: Asset['visibleBounds'] };
 
@@ -75,9 +75,10 @@ export class AssetDiscovery {
           if (`${stat.size}:${stat.mtimeMs}` !== signature) continue;
           this.seen.set(id, signature);
           const relative = path.relative(resourceRoot, file);
-          let parts = (!relative.startsWith('..') && !path.isAbsolute(relative) ? relative : asset.path).replaceAll('\\', '/').split('/').slice(0, -1);
-          if (Object.values(assetCategoryNames).includes(parts[0])) parts = parts.slice(1);
-          const folder = ensureAssetFolder(next, asset.category, parts);
+          const local = !relative.startsWith('..') && !path.isAbsolute(relative);
+          let parts = (local ? relative : asset.path).replaceAll('\\', '/').split('/').slice(0, -1);
+          if (!local && Object.values(assetCategoryNames).includes(parts[0])) parts = parts.slice(1);
+          const folder = ensureAssetFolder(next, asset.category, parts, local ? projectAssetRootId : undefined);
           next.contentBrowser!.assignments['asset:' + asset.id] = folder;
           next.assets.push(asset); ids.add(asset.id); added++;
         } catch (error) {

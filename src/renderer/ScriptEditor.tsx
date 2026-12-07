@@ -95,7 +95,7 @@ export function ScriptEditor({
   const renameTrigger = useRef<HTMLButtonElement>(null);
   const menuTrigger = useRef<HTMLButtonElement | null>(null);
   const menuPanel = useRef<HTMLDivElement>(null);
-  const [menu, setMenu] = useState<{ x: number; y: number; nodeId?: string; lineId?: string }>();
+  const [menu, setMenu] = useState<{ x: number; y: number; nodeId?: string; lineId?: string; problem?: string }>();
   const [clipboard, setClipboard] = useState<StoryNode>();
   const [lineClipboard, setLineClipboard] = useState<StoryLine>();
   const localSelection = useRef<{ projectId: string; nodeId: string; lineId: string; request?: number } | undefined>(undefined);
@@ -173,6 +173,16 @@ export function ScriptEditor({
     select(nodeId, line.id); setMenu(undefined);
   };
   const menuNode = project.nodes.find(node => node.id === menu?.nodeId);
+  const removeModule = (node: StoryNode, cut: boolean) => {
+    try {
+      let removed = false;
+      if (commit(cut ? '剪切模块' : '删除模块', draft => { removed = removeStoryModule(draft, node.id); }) === false) return;
+      if (cut && removed) setClipboard(cloneData(node));
+      setMenu(undefined);
+    } catch (error) {
+      setMenu(current => current && { ...current, problem: error instanceof Error ? error.message : String(error) });
+    }
+  };
   const menuLine = menuNode?.kind === 'passage' ? menuNode.lines.find(line => line.id === menu?.lineId) : undefined;
   const [palette, setPalette] = useState(() => editorPalette(readEditorTheme()));
   useEffect(() => {
@@ -348,8 +358,9 @@ export function ScriptEditor({
             <button role="menuitem" onClick={() => { setRenaming({ id: menuNode.id, name: menuNode.name }); setMenu(undefined); }}>重命名</button>
             <button role="menuitem" onClick={() => { toggle(menuNode.id); setMenu(undefined); }}>{collapsed.has(menuNode.id) ? '展开模块' : '收起模块'}</button>
             <button role="menuitem" disabled={menuNode.kind === 'start'} onClick={() => { setClipboard(cloneData(menuNode)); setMenu(undefined); }}>复制模块</button>
-            <button role="menuitem" disabled={menuNode.kind === 'start'} onClick={() => { setClipboard(cloneData(menuNode)); commit('剪切模块', draft => removeStoryModule(draft, menuNode.id)); setMenu(undefined); }}>剪切模块</button>
-            <button role="menuitem" disabled={menuNode.kind === 'start'} onClick={() => { commit('删除模块', draft => removeStoryModule(draft, menuNode.id)); setMenu(undefined); }}>删除模块</button><hr />
+            <button role="menuitem" disabled={menuNode.kind === 'start'} onClick={() => removeModule(menuNode, true)}>剪切模块</button>
+            <button role="menuitem" disabled={menuNode.kind === 'start'} onClick={() => removeModule(menuNode, false)}>删除模块</button>
+            {menu.problem && <p className="field-hint" role="alert">{menu.problem}</p>}<hr />
             {menuNode.kind !== 'passage' && menuNode.kind !== 'start' && <button role="menuitem" onClick={() => { inspectModule(menuNode.id, false); setMenu(undefined); }}>编辑内容</button>}
           </>}
           {(menuNode ? ['above', 'below'] as const : ['below'] as const).map(placement => <div key={placement}>
@@ -370,11 +381,15 @@ function summary(project: Project, node: StoryNode) {
     {node.hotspots.map((hotspot, index) => <span className="choice-summary" key={hotspot.id}><b>{index + 1}</b>{hotspot.name || `区域 ${index + 1}`}<ChevronRight size={13} /><span className="muted">{project.nodes.find(target => target.id === hotspot.target)?.name ?? "未连接"}</span></span>)}
     <span className="muted">{node.timeoutSeconds > 0 ? `${node.timeoutSeconds} 秒后超时` : "不限时"} · {node.showHints ? "显示区域提示" : "隐藏区域提示"}</span>
   </>;
-  if (node.kind === "minigame") return <>
-    <p>{node.template === 'preset' ? project.gamePresets?.find(item => item.id === node.presetId)?.name ?? '未选择玩法预设' : node.title || (node.template === "password" ? "密码锁" : node.template === "custom" ? "自定义小游戏" : "限时点击")}</p>
-    <p>{node.template === 'preset' ? '调用玩法预设' : node.template === "password" ? `密码锁 · ${node.attempts} 次尝试` : node.template === "custom" ? "自定义 UI · 蓝图或脚本" : `${node.timeLimit} 秒内点击 ${node.targetClicks} 次`}</p>
-    {([['success', '成功'], ['failure', '失败'], ['cancel', '取消']] as const).map(([port, label]) => <span className="choice-summary" key={port}>{label}<ChevronRight size={13} /><span className="muted">{project.nodes.find(target => target.id === node[port])?.name ?? "未连接"}</span></span>)}
-  </>;
+  if (node.kind === "minigame") {
+    const preset = node.template === 'preset' ? project.gamePresets?.find(item => item.id === node.presetId) : undefined;
+    const common = preset?.scene && node.success === node.failure && node.success === node.cancel && !Object.keys(node.transitions ?? {}).length;
+    return <>
+      <p>{node.template === 'preset' ? preset?.name ?? '未选择玩法预设' : node.title || (node.template === "password" ? "密码锁" : node.template === "custom" ? "自定义小游戏" : "限时点击")}</p>
+      <p>{node.template === 'preset' ? preset?.scene ? '场景交互' : '调用玩法预设' : node.template === "password" ? `密码锁 · ${node.attempts} 次尝试` : node.template === "custom" ? "自定义 UI · 蓝图或脚本" : `${node.timeLimit} 秒内点击 ${node.targetClicks} 次`}</p>
+      {(common ? [['success', '结束后']] as const : [['success', '成功'], ['failure', '失败'], ['cancel', '取消']] as const).map(([port, label]) => <span className="choice-summary" key={port}>{label}<ChevronRight size={13} /><span className="muted">{project.nodes.find(target => target.id === node[port])?.name ?? "未连接"}</span></span>)}
+    </>;
+  }
   if (node.kind === "choice")
     return (
       <>

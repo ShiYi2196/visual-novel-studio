@@ -6,7 +6,7 @@ import { characterDisplayPreset, characterDisplayPresets } from './character-pre
 import { validateProject } from './validate';
 import { defaultShowCharacter } from './character-presets';
 import type { AiWorkflowDetail } from './ai-workflow';
-import { endingPerformanceNodes } from './ending-migration';
+import { endingPerformanceNodes } from './ending-performance';
 import { pruneStoryGroups } from './story-groups';
 import { assertNoNewAiProjectErrors } from './ai-project-validation';
 

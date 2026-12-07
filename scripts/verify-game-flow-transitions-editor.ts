@@ -251,15 +251,15 @@ async function expectRoute(source: string, target: string) {
   await expect(inspector()).toHaveAttribute('data-flow-transition-port', 'next');
   await expect(inspector()).toHaveAttribute('data-flow-transition-target', target);
 }
-async function modeIs(mode: Mode) { await expect(field('过渡方式').locator('option:checked')).toHaveText(mode); }
-async function setMode(mode: Mode) { await field('过渡方式').selectOption({ label: mode }); }
+const modeLabel = (mode: Mode) => ['淡黑', '淡白', '经过颜色'].includes(mode) ? '经过纯色' : mode;
+async function modeIs(mode: Mode) { await expect(field('过渡方式').locator('option:checked')).toHaveText(modeLabel(mode)); }
+async function setMode(mode: Mode) { await field('过渡方式').selectOption({ label: modeLabel(mode) }); if (mode === '淡黑' || mode === '淡白') await field('过渡颜色').fill(mode === '淡黑' ? '#000000' : '#ffffff'); }
 async function number(name: string, value: number) {
   await field(name).fill(String(value)); await field(name).press('Tab');
   await expect.poll(async () => Number(await field(name).inputValue())).toBeCloseTo(value, 8);
 }
 async function details() {
-  const summary = inspector().locator('summary').filter({ hasText: '分段时间与颜色' });
-  if (!await summary.locator('..').evaluate(element => (element as HTMLDetailsElement).open)) await summary.click();
+  await expect(field('过渡颜色')).toBeVisible(); await expect(field('总时长（秒）')).toHaveCount(0);
 }
 async function undo() { await page!.getByRole('button', { name: /^撤销/ }).first().click(); await settle(); }
 async function redo() { await page!.getByRole('button', { name: /^重做/ }).first().click(); await settle(); }
@@ -378,7 +378,7 @@ try {
       else if (value.expected.mode === 'color') {
         await details(); await number('淡出（秒）', .25); await number('停留（秒）', .125); await number('淡入（秒）', .625);
         if (value.mode === '经过颜色') {
-          await field('过渡颜色').fill(value.expected.color); await field('过渡颜色').press('Tab'); await number('总时长（秒）', 2);
+          await field('过渡颜色').fill(value.expected.color); await field('过渡颜色').press('Tab'); await number('淡出（秒）', value.expected.outDuration); await number('停留（秒）', value.expected.hold); await number('淡入（秒）', value.expected.inDuration);
         }
       }
       let saved = await save(); assert.deepEqual(transition(saved, openingId), value.expected);
@@ -398,8 +398,8 @@ try {
       await screenshot(`02-reopened-${index}-${value.expected.mode}`);
     }
     evidence.reopenings = reopenings;
-    await field('总时长（秒）').fill(''); await field('总时长（秒）').press('Tab');
-    await expect.poll(async () => Number(await field('总时长（秒）').inputValue())).toBeCloseTo(2, 8);
+    await field('淡入（秒）').fill(''); await field('淡入（秒）').press('Tab');
+    assert.ok(color.mode === 'color'); await expect.poll(async () => Number(await field('淡入（秒）').inputValue())).toBeCloseTo(color.inDuration, 8);
     await expect(page!.locator('.dirty-dot')).toHaveCount(0); assert.deepEqual(transition(await read(), openingId), color);
   });
 
@@ -495,7 +495,7 @@ try {
     assert.equal(transition(added.saved, videoStepId), undefined); assert.deepEqual(transition(added.saved, openingId), color);
     await undo(); assert.deepEqual((await save()).gameFlow, before.gameFlow); await redo(); assert.deepEqual((await save()).gameFlow, added.saved.gameFlow);
     await fit(); await selectNext(pageStepId); await expectRoute(pageStepId, videoStepId); await modeIs('不单独设置'); await setMode('淡黑');
-    await number('总时长（秒）', 1); await selectNext(videoStepId); await expectRoute(videoStepId, flowNodeIds.story); await modeIs('不单独设置'); await setMode('直接切换');
+    await number('淡出（秒）', .5); await number('淡入（秒）', .5); await selectNext(videoStepId); await expectRoute(videoStepId, flowNodeIds.story); await modeIs('不单独设置'); await setMode('直接切换');
     const saved = await save(); assert.deepEqual(transition(saved, videoStepId), { mode: 'none' });
     assert.deepEqual(transition(saved, pageStepId), { mode: 'color', color: '#000000', outDuration: .5, hold: 0, inDuration: .5 });
     assert.deepEqual(transition(saved, openingId), color); await screenshot('06-context-added-video');
@@ -635,7 +635,7 @@ try {
         });
         assert.ok(layout.width > 200); assert.equal(layout.documentOverflow, false); assert.ok(layout.scrollWidth <= layout.clientWidth + 1);
         for (const control of layout.controls) assert.ok(control.width > 0 && control.left >= layout.left - 1 && control.right <= layout.right + 1, JSON.stringify(control));
-        await field('总时长（秒）').focus(); await expect(field('总时长（秒）')).toBeFocused(); await field('总时长（秒）').press('Tab');
+        await field('淡出（秒）').focus(); await expect(field('淡出（秒）')).toBeFocused(); await field('淡出（秒）').press('Tab');
         const beforeHash = await fileHash(); await openAdd('toolbar'); await expect(addDialog().getByLabel('流程节点插入位置')).toHaveCount(0);
         const dialogRect = await bounds(addDialog()); assert.ok(dialogRect.x >= 0 && dialogRect.width <= width);
         await cancelModule(beforeHash, true); layouts.push({ theme, windowWidth: width, ...layout });

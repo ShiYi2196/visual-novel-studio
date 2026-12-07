@@ -1,11 +1,12 @@
 import { VisualTransitionsEditor } from './VisualTransitionsEditor';
+import { SharedColorInput } from './SharedColorPicker';
 import { AssetReferenceInput } from './AssetReferenceInput';
 import type { Project, VisualObject } from '../core/model';
 import { TextMotionFields } from './TextMotionFields';
 import { KeyframeEditor, NumberField } from './Inspector';
 import { Field } from './components';
 import { VisualCurvesEditor } from './VisualCurvesEditor';
-import { createVisualObject, retimeVisualObject, type VisualTransformProperty } from '../core/visual-object';
+import { createVisualObject, retimeVisualObject, visualVariableModeAtPath, type VisualCurveProperty, type VisualTransformProperty } from '../core/visual-object';
 import { CompositionTimeline } from './CompositionTimeline';
 import { ParticleInspector } from './ParticleInspector';
 import { ImageTransformFields } from './ImageTransformFields';
@@ -14,14 +15,19 @@ import { isSimpleMediaVisual, mediaLifetime, mediaLifetimeNames, withMediaLifeti
 import { VisualTextAppearanceFields } from './VisualTextAppearanceFields';
 import { TimelineVariableField, type TimelineVariableActionFor } from './TimelineVariableLabel';
 import { NumberInput } from './NumberInput';
-import { dissolveFieldLabels, visualEffectCurveForField, visualEffectVariableBlockReason } from '../core/visual-effect-variables';
+import { dissolveFieldLabels, visualEffectVariableBlockReason } from '../core/visual-effect-variables';
+import { editPoseKeyframe } from '../core/timeline-keyframe-edit';
+import { PoseKeyframeHeading } from './PoseKeyframeHeading';
 
-export function VisualObjectEditor({ project, object, onChange, onSeek, onOpenObject, start = 0, trackLayer = false, effectsOnly = false, textAppearanceInBasics = false, lockedPose, variableAction, computed, boundEffects }: { project: Project; object: VisualObject; onChange: (object: VisualObject) => void; onSeek?: (time: number) => void; onOpenObject?: (instanceId: string) => void; start?: number; trackLayer?: boolean; effectsOnly?: boolean; lockedPose?: ReadonlySet<VisualTransformProperty>; variableAction?: TimelineVariableActionFor; computed?: ReadonlySet<string>; boundEffects?: ReadonlySet<string>; /** The caller already exposes the complete static text appearance in its basic tab. */ textAppearanceInBasics?: boolean }) {
+export function VisualObjectEditor({ project, object, onChange, onSeek, onOpenObject, start = 0, trackLayer = false, effectsOnly = false, textAppearanceInBasics = false, lockedPose, lockedEffectCurves, boundEffects, variableAction, computed }: { project: Project; object: VisualObject; onChange: (object: VisualObject, separate?: boolean) => void; onSeek?: (time: number) => void; onOpenObject?: (instanceId: string) => void; start?: number; trackLayer?: boolean; effectsOnly?: boolean; lockedPose?: ReadonlySet<VisualTransformProperty>; lockedEffectCurves?: ReadonlySet<VisualCurveProperty>; boundEffects?: ReadonlySet<'dissolve' | 'ripple'>; variableAction?: TimelineVariableActionFor; computed?: ReadonlySet<string>; /** The caller already exposes the complete static text appearance in its basic tab. */ textAppearanceInBasics?: boolean }) {
   const scaleTiming = !!object.retimeOnDuration;
   const simpleImage = object.content === 'image' && isSimpleMediaVisual(object) ? canonicalImageVisual(project, object) : undefined;
   const simpleText = object.content === 'text' && isSimpleMediaVisual(object);
-  const lockedCurves = new Set([...lockedPose ?? [], ...Array.from(boundEffects ?? [], visualEffectCurveForField).filter(key => key !== undefined)]);
-  const effectNumber = (key: string, label: string, value: number, onEdit: (value: number) => void, step: number, min?: number, max?: number) => <TimelineVariableField key={key} fieldKey={key} variableAction={variableAction} label={label}><NumberInput aria-label={label} value={Number(value.toPrecision(15))} min={min} max={max} step={step} disabled={computed?.has('object_' + key) || !!visualEffectVariableBlockReason(object, key)} onChange={event => onEdit(event.target.valueAsNumber)} /></TimelineVariableField>;
+  const lockedCurves = new Set<VisualCurveProperty>();
+  for (const key of lockedPose ?? []) lockedCurves.add(key);
+  for (const key of lockedEffectCurves ?? []) lockedCurves.add(key);
+  const dissolveBound = boundEffects?.has('dissolve'), rippleBound = boundEffects?.has('ripple');
+  const effectNumber = (key: string, label: string, value: number, onEdit: (value: number) => void, step: number, min?: number, max?: number) => <TimelineVariableField key={key} fieldKey={key} variableAction={variableAction} label={label}><NumberInput aria-label={label} value={Number(value.toPrecision(15))} min={min} max={max} step={step} disabled={computed?.has('object_' + key) || !!visualEffectVariableBlockReason(object, key, visualVariableModeAtPath(object, key.split('_')))} onChange={event => onEdit(event.target.valueAsNumber)} /></TimelineVariableField>;
   let time = start;
   return <section aria-label="演出对象属性">
     {!effectsOnly && object.content === 'group' && <details open className="ui-property-group"><summary>组合内容</summary>
@@ -55,16 +61,16 @@ export function VisualObjectEditor({ project, object, onChange, onSeek, onOpenOb
     {(object.content === 'text' || object.glyphParticles?.source === 'text') && !textAppearanceInBasics && <VisualTextAppearanceFields project={project} object={object} includeContent={!effectsOnly} typographyOnly={object.content === 'particles'} onChange={patch => onChange({ ...object, ...patch })} />}
     {effectsOnly && variableAction && <VisualTransitionsEditor variableAction={variableAction} computed={computed} value={object.visualTransitions} onChange={visualTransitions => onChange({ ...object, visualTransitions })} />}
     {object.content === 'text' && <TextMotionFields motion={object.textMotion} variableAction={variableAction} computed={computed} onChange={textMotion => onChange({ ...object, textMotion })} />}
-    {!effectsOnly && ['solid', 'group'].includes(object.content) && <Field label="对象颜色"><input type="color" value={object.color} onChange={event => onChange({ ...object, color: event.target.value })} /></Field>}
+    {!effectsOnly && ['solid', 'group'].includes(object.content) && <Field label="对象颜色"><SharedColorInput label="对象颜色" hexLabel="对象颜色" value={object.color} allowAlpha={false} revision={`${project.id}/${object.instanceId}`} onChange={color => onChange({ ...object, color }, true)} /></Field>}
     {!effectsOnly && object.content === 'particles' && <ParticleInspector key={object.instanceId} project={project} object={object} onChange={onChange} />}
     <details className="ui-property-group"><summary>遮罩与消散</summary>
       <TimelineVariableField label="透明度遮罩" fieldKey="maskAssetId" variableAction={variableAction}><AssetReferenceInput project={project} kind="image" label="透明度遮罩" disabled={computed?.has('object_maskAssetId')} value={object.maskAssetId} empty="无遮罩" onChange={value => onChange({ ...object, maskAssetId: value })} /></TimelineVariableField>
-      <Field label="启用笔触消散"><input type="checkbox" checked={!!object.dissolve} disabled={lockedCurves.has('dissolveStrength')} title={lockedCurves.has('dissolveStrength') ? '先解除消散属性的关联' : undefined} onChange={event => onChange({ ...object, dissolve: event.target.checked ? { start: object.duration * .4, end: object.duration * .9, from: 1, to: -1 } : undefined })} /></Field>
+      <Field label="启用笔触消散"><input type="checkbox" checked={!!object.dissolve} disabled={dissolveBound} title={dissolveBound ? '先解除消散属性的关联' : undefined} onChange={event => onChange({ ...object, dissolve: event.target.checked ? { start: object.duration * .4, end: object.duration * .9, from: 1, to: -1 } : undefined })} /></Field>
       {object.dissolve && (['start', 'end', 'from', 'to'] as const).map(key => effectNumber('dissolve_' + key, dissolveFieldLabels[key], object.dissolve![key], value => onChange({ ...object, dissolve: { ...object.dissolve!, [key]: value } }), .1, key === 'start' || key === 'end' ? 0 : -1, key === 'from' || key === 'to' ? 1 : undefined))}
     </details>
-    {object.content === 'image' && <details className="ui-property-group"><summary>背景波动</summary><Field label="启用背景波动"><input type="checkbox" checked={!!object.ripple} disabled={lockedCurves.has('rippleSpeed') || lockedCurves.has('rippleStrength')} onChange={event => onChange({ ...object, ripple: event.target.checked ? { strength: .01, speed: 1 } : undefined })} /></Field>{object.ripple && <>{effectNumber('ripple_strength', '波动强度', object.ripple.strength, strength => onChange({ ...object, ripple: { ...object.ripple!, strength } }), .001, 0, 1)}{effectNumber('ripple_speed', '波动速度', object.ripple.speed, speed => onChange({ ...object, ripple: { ...object.ripple!, speed } }), .1)}</>}</details>}
-    <VisualCurvesEditor object={object} locked={lockedCurves} onChange={onChange} onSeek={onSeek} start={start} />
-    <details className="ui-property-group"><summary>整帧动画</summary>{object.keyframes.map((frame, index) => { time += frame.duration; const at = time; return <details key={index} className="timeline-keyframe"><summary>对象关键帧 {index + 1} · {at.toFixed(2)} 秒</summary>{onSeek && <button onClick={() => onSeek(at)}>定位对象帧</button>}<KeyframeEditor frame={frame} locked={lockedPose} onChange={next => onChange({ ...object, keyframes: object.keyframes.map((item, i) => i === index ? next : item) })} /><button disabled={object.keyframes.length <= 1} onClick={() => onChange({ ...object, keyframes: object.keyframes.filter((_, i) => i !== index) })}>删除对象帧</button></details>; })}
+    {object.content === 'image' && <details className="ui-property-group"><summary>背景波动</summary><Field label="启用背景波动"><input type="checkbox" checked={!!object.ripple} disabled={rippleBound} title={rippleBound ? '先解除波动属性的关联' : undefined} onChange={event => onChange({ ...object, ripple: event.target.checked ? { strength: .01, speed: 1 } : undefined })} /></Field>{object.ripple && <>{effectNumber('ripple_strength', '波动强度', object.ripple.strength, strength => onChange({ ...object, ripple: { ...object.ripple!, strength } }), .001, 0, 1)}{effectNumber('ripple_speed', '波动速度', object.ripple.speed, speed => onChange({ ...object, ripple: { ...object.ripple!, speed } }), .1)}</>}</details>}
+    <VisualCurvesEditor context={project} object={object} locked={lockedCurves} onChange={onChange} onSeek={onSeek} start={start} />
+    <details className="ui-property-group" data-pose-keyframe-list=""><summary>整帧动画</summary>{object.keyframes.map((frame, index) => { time += frame.duration; const at = time; return <details key={index} className="timeline-keyframe"><PoseKeyframeHeading context={project} frames={object.keyframes} index={index} start={start} maxTime={object.duration} label={'对象关键帧 ' + (index + 1)} change={keyframes => onChange({ ...object, keyframes }, true)} seek={onSeek} />{onSeek && <button onClick={() => onSeek(at)}>定位对象帧</button>}<KeyframeEditor frame={frame} locked={lockedPose} onChange={next => onChange({ ...object, keyframes: object.keyframes.map((item, i) => i === index ? next : item) })} /><button disabled={object.keyframes.length <= 1} onClick={() => { const result = editPoseKeyframe(object.keyframes, index, { kind: 'delete' }); if (result) onChange({ ...object, keyframes: result.frames }, true); }}>删除对象帧</button></details>; })}
     <button disabled={object.keyframes.length >= 32} onClick={() => onChange({ ...object, keyframes: [...object.keyframes, { ...object.keyframes.at(-1)!, duration: 1 }] })}>添加对象关键帧</button></details>
   </section>;
 }

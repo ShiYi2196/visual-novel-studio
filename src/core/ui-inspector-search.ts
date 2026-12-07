@@ -49,7 +49,7 @@ const propertyLabels: Partial<Record<UiProperty, readonly string[]>> = {
   opacity: ['控件不透明度 %'], radius: ['边框与圆角', '圆角半径'], borderWidth: ['边框宽度'], borderColor: ['边框颜色'],
   background: ['背景颜色', '底色'], hoverBackground: ['背景颜色', '鼠标经过背景'], pressedBackground: ['背景颜色', '按住背景'], selectedBackground: ['背景颜色', '开启背景'], disabledBackground: ['背景颜色', '不可用背景'],
   idleImage: ['普通图片'], hoverImage: ['鼠标经过图片'], pressedImage: ['按住图片'], selectedImage: ['开启图片'], disabledImage: ['不可用图片'],
-  image: ['图片来源', '图片素材', '固定图片', '参数为空时显示'], imageFit: ['图片缩放', '九宫格边距', '四角', '切片', '源图像素', '图片左边距', '图片上边距', '图片右边距', '图片下边距'],
+  image: ['图片来源', '图片素材', '固定图片', '参数为空时显示'], imageFit: ['图片缩放', '横向缩放', '纵向缩放', '缩放倍率', '原图尺寸', '九宫格边距', '四角', '切片', '源图像素', '图片左边距', '图片上边距', '图片右边距', '图片下边距'],
   imageCropX: ['图片裁切、翻转与乘色', '横向裁切起点'], imageCropY: ['纵向裁切起点'], imageCropWidth: ['裁切宽度'], imageCropHeight: ['裁切高度'], imageTint: ['图片乘色', '图片染色'],
   video: ['视频来源', '视频素材', '固定视频', '参数为空时显示'], videoPoster: ['加载时显示图片'], videoLoop: ['循环播放'],
   spineSkin: ['骨骼皮肤'], spineLoop: ['动画循环'], spineSpeed: ['动画速度'], spineFit: ['骨骼布局'], spineScale: ['骨骼缩放'], spineOriginX: ['横向原点 %'], spineOriginY: ['纵向原点 %'], spineRotation: ['骨骼旋转'],
@@ -198,6 +198,7 @@ function addCollectionLabels(component: UiComponent, group: UiInspectorSearchGro
 /** Search reads the same capabilities as the fields. It never needs to mount a
  * collapsed group, inspect DOM, materialize defaults, or change a component. */
 export function uiInspectorSearchLabels(project: Project, component: UiComponent, group: UiInspectorSearchGroup): readonly string[] {
+  if (group === 'visibility' && (component.objectRoot || component.kind === 'button' && !uiClickComponentHasOwnAppearance(component))) return [];
   if (group === 'appearance' && component.kind === 'button' && component.objectId && !uiClickComponentHasOwnAppearance(component)) return [];
   if (group === 'collection-layout' && !collectionSupports(component)) return [];
   const contentTitle = group === 'content' ? uiInspectorContentTitle(component) : undefined;
@@ -234,6 +235,7 @@ export function uiInspectorSearchLabels(project: Project, component: UiComponent
   }
   const control = uiControlDefinition(project, component), isControl = component.kind === 'preference' || component.kind === 'preferenceChoice';
   if (group === 'content') {
+    if (component.kind === 'image') for (const label of ['图像类型', '图片', '自定义色块']) labels.add(label);
     if (uiInspectorUsesTextSection(component)) {
       for (const label of ['文字格式', '恢复文字外观', '恢复文字样式']) labels.add(label);
       if (states.length > 1) for (const label of ['预览状态', '文字预览状态', '文字颜色状态']) labels.add(label);
@@ -269,9 +271,9 @@ export function uiInspectorSearchLabels(project: Project, component: UiComponent
     if (uiInspectorSkinApplies(project, component)) {
       if (component.kind !== 'image') for (const state of states) labels.add(uiInspectorStateNames[state] + '图片');
       if (component.kind !== 'image') for (const label of ['图片缩放', '图片缩放方式', '九宫格边距', '左边距', '上边距', '右边距', '下边距', '恢复图片缩放']) labels.add(label);
-      labels.add('图片亮度 %');
+      if (component.kind !== 'image') labels.add('图片亮度 %');
     }
-    if (component.kind === 'image') labels.add('图片亮度 %');
+    if (component.kind === 'image') for (const label of ['色块颜色', '乘色', '取图', '原图', '裁剪', '左 %', '上 %', '宽 %', '高 %', '左右翻转', '上下翻转']) labels.add(label);
     if (component.kind === 'progress') for (const label of ['轨道颜色', '填充颜色']) labels.add(label);
     if (control?.slider) labels.add('滑条外观');
     if (control?.choice && !component.parameterId) {
@@ -307,14 +309,14 @@ export function uiInspectorTextSearchLabels(project: Project, component: UiCompo
 
 export function uiObjectMemberSearchLabels(project: Project, member: UiComponent): readonly string[] {
   const labels = new Set<string>();
+  if (member.objectId && !member.audioSource && !member.dialogueIndicator) for (const label of ['区域', '跟随对象', '自定义区域', '横向', '纵向', '宽', '高']) labels.add(label);
+  if (member.audioSource) for (const label of ['音频播放', '音乐', '音效', '语音', '混音分组', '循环播放', '自动播放', '音量', '淡入', '淡出', '默认背景音乐']) labels.add(label);
   if (member.name) labels.add(member.name);
   for (const group of ['content', 'appearance', 'interaction', 'visibility', 'collection-layout', 'bindings'] as const) {
     for (const label of uiInspectorSearchLabels(project, member, group)) labels.add(label);
   }
   if (member.stageDisplay) for (const label of ['演出显示', '演出', '舞台', '背景', '立绘', '完整显示', '填充裁切']) labels.add(label);
-  if (member.pageAudio) for (const label of ['页面音乐', '标题音乐', '背景音乐', '循环', '音量', '淡入', '淡出']) labels.add(label);
-  if (member.dialogueIndicator) for (const label of ['对白继续提示', '继续图标', '句末', '对白']) labels.add(label);
-  if (member.pageSound) for (const label of ['页面默认音效', '悬停音效', '点击音效', '静音']) labels.add(label);
+  if (member.dialogueIndicator) for (const label of ['对白继续提示', '继续图标', '句末', '对白', '图片来源', '图片参数']) labels.add(label);
   if (member.kind === 'image') for (const label of ['图像', '图片', '底板', '底图', '背景颜色', '边框', '圆角']) labels.add(label);
   return [...labels];
 }

@@ -11,6 +11,7 @@ import { browserBridge } from './browserBridge';
 import type { AssetUrl } from './StageEditor';
 import { GamePresetHotspotCanvas } from './GamePresetHotspotCanvas';
 import { NumberInput } from './NumberInput';
+import { SharedColorInput } from './SharedColorPicker';
 import './game-presets.css';
 
 type Values = Record<string, VariableValue>;
@@ -80,7 +81,7 @@ function FieldControl({ project, dataType, field, value, label, assetUrl, onChan
     const write = (next: number) => { if (Number.isFinite(next)) onChange(Math.min(maximum, Math.max(minimum, next))); };
     return <div className="game-preset-slider"><input aria-label={`${label}滑条`} type="range" min={minimum} max={maximum} step={field.step ?? .001} value={typeof value === 'number' ? value : minimum} onChange={event => write(event.target.valueAsNumber)} /><NumberInput aria-label={label} type="number" min={minimum} max={maximum} step={field.step ?? .001} value={typeof value === 'number' ? value : ''} onChange={event => write(event.target.valueAsNumber)} />{field.unit && <small>{field.unit}</small>}</div>;
   }
-  if (widget === 'color') return <div className="game-preset-color"><input type="color" aria-label={`${label}取色器`} value={/^#[0-9a-f]{6}$/i.test(String(value)) ? String(value) : '#000000'} onChange={event => onChange(event.target.value)} /><input aria-label={label} maxLength={7} placeholder="#000000" value={String(value)} onChange={event => onChange(event.target.value)} /></div>;
+  if (widget === 'color') return <SharedColorInput label={label} triggerLabel={`${label}取色器`} hexLabel={label} value={String(value)} allowAlpha={false} rawInline placeholder="#000000" revision={`${project.id}/${field.inputId}`} onChange={onChange} />;
   if (widget === 'variable') return <ResourceSelect label={label} value={value} choices={project.variables} onChange={onChange} />;
   if (dataType === 'asset') return <GamePresetAssetField project={project} label={label} value={String(value)} kind={field.assetKind} assetUrl={assetUrl} onChange={onChange} />;
   if (dataType === 'character') return <ResourceSelect label={label} value={value} choices={project.characters} onChange={onChange} />;

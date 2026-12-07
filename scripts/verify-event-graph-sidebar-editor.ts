@@ -12,8 +12,10 @@ import { addUiAnimationTrack, createUiAnimationClip } from '../src/core/ui-anima
 import { storyParametersId } from '../src/core/parameter-sets';
 import { saveProject } from '../src/desktop/project-store';
 import { launchDesktopFixture } from './lib/desktop-fixture';
+import { readSavedProjectSource } from './lib/saved-project-data';
 import { cleanVerificationDirectories } from './lib/verification-cleanup';
 import { fitBlueprintCanvas, setBlueprintOption } from './lib/blueprint-canvas';
+import { expectWorkbenchSaved, saveWorkbenchProject, workbenchSaveState } from './lib/ui-design-controls';
 
 // Pending desktop acceptance. Run only after all product changes and the unified
 // build are complete. This script never opens an author project or old artifacts.
@@ -100,7 +102,7 @@ const search = () => library().getByRole('textbox', { name: '搜索我的界面'
 const card = (id: string) => page!.locator(`.react-flow__node[data-id="${id}"]`);
 const widthSeparator = () => workspace().getByRole('separator', { name: '调整事件图属性栏宽度', exact: true });
 const directorySeparator = () => workspace().getByRole('separator', { name: '调整事件图目录宽度', exact: true });
-const read = async () => projectSchema.parse(JSON.parse(await fs.readFile(projectFile, 'utf8')));
+const read = async () => projectSchema.parse((await readSavedProjectSource(projectFile, fixtureDirectory)).value);
 const graph = (project: Project, graphId = ids.graph) => { const found = project.blueprints.find(item => item.id === graphId); assert.ok(found, '缺少蓝图：' + graphId); return found; };
 const hash = (value: Buffer) => createHash('sha256').update(value).digest('hex');
 const writeReport = () => fs.writeFile(path.join(output, 'report.json'), JSON.stringify(report, null, 2));
@@ -186,13 +188,12 @@ async function selectPageParameter(direction: 'inputs' | 'outputs', id = directi
   await expectDetail(direction === 'inputs' ? 'page-input' : 'page-output', `${direction === 'inputs' ? 'page-input' : 'page-output'}:${pageId}:${id}`);
 }
 async function graphSettings() { await search().fill(''); await library().getByRole('button', { name: '本图设置', exact: true }).click(); await expectDetail('graph'); }
-async function saveUi() {
-  if (await button('保存界面').isEnabled()) await button('保存界面').click();
-  await expect(button('保存界面')).toBeDisabled(); await expect(page!.locator('.ui-save-status')).toHaveText('已保存', { timeout: 30000 });
+async function save() {
+  await saveWorkbenchProject(page!);
   await settle(); return read();
 }
 async function assertBrowsingOnly(bytes: string) {
-  await expect(button('保存界面')).toBeDisabled(); assert.equal(await fs.readFile(projectFile, 'utf8'), bytes);
+  await expectWorkbenchSaved(page!); assert.equal(await fs.readFile(projectFile, 'utf8'), bytes);
 }
 async function canvasState() {
   return page!.locator('.react-flow').evaluate(element => {
@@ -271,10 +272,11 @@ try {
   await fs.mkdir(fixtureDirectory); temporaryNames.push('fixture'); await fs.mkdir(profile); temporaryNames.push('profile');
   await saveProject(projectFile, initial); await launch(); await openPage(); await chooseGraph();
   await check('目录、画布与唯一属性面板各占一栏，底部不再重复显示绑定', async () => {
+    const bytes = await fs.readFile(projectFile, 'utf8');
     await graphSettings(); await assertLayout('1600px 初始布局'); await expect(widthSeparator()).toHaveAttribute('aria-valuenow', '340'); await expect(directorySeparator()).toHaveAttribute('aria-valuenow', '224');
     await expect(detail().getByRole('region', { name: '调用输入', exact: true })).toBeVisible(); await expect(detail().getByRole('region', { name: '调用输出', exact: true })).toBeVisible();
     await expect(pageParameters()).toHaveCount(1); await expect(variables()).toHaveCount(1); await screenshot('01-single-sidebar');
-    await saveUi();
+    await assertBrowsingOnly(bytes);
   });
   await check('目录选择与画布选择独立，控件事件定位重复操作不创建节点', async () => {
     const bytes = await fs.readFile(projectFile, 'utf8'), beforeCount = graph(await read()).nodes.length;
@@ -446,7 +448,7 @@ try {
   });
   await check('未保存变量与动画详情在旧事件定位后进入返回仍保留，可撤销重做', async () => {
     const beforeDisk = await fs.readFile(projectFile, 'utf8'); await selectVariable('page');
-    const value = detail().getByRole('spinbutton', { name: '状态初始值 同名状态', exact: true }); await value.fill('17'); await value.press('Tab'); await expect(button('保存界面')).toBeEnabled();
+    const value = detail().getByRole('spinbutton', { name: '状态初始值 同名状态', exact: true }); await value.fill('17'); await value.press('Tab'); await expect(workbenchSaveState(page!)).toHaveAttribute('data-unsaved', 'true');
     assert.equal(await fs.readFile(projectFile, 'utf8'), beforeDisk);
     await selectComponent(); await detail().getByRole('button', { name: '点击时', exact: true }).click(); await expectDetail('node', `node:${ids.graph}:sidebar_click`); await expect(card('sidebar_click')).toHaveClass(/selected/);
     await expect.poll(() => page!.locator('.react-flow__viewport').evaluate(async viewport => {
@@ -455,13 +457,23 @@ try {
       return true;
     })).toBe(true); const beforeCanvas = await canvasState();
     const animationRow = library().locator(`[data-ui-animation-id="${ids.animation}"]`).getByRole('button', { name: '左栏淡入动画', exact: true }); await animationRow.click(); await expectDetail('animation', 'animation:' + ids.animation);
-    await expect(page!.locator('.ui-animation-editor')).toHaveCount(0); const directoryTop = await directory().evaluate(element => element.scrollTop);
-    await detail().getByRole('button', { name: '编辑关键帧', exact: true }).click(); await expect(page!.locator('.ui-animation-editor')).toBeVisible(); await expect(page!.getByRole('textbox', { name: '界面动画名称', exact: true })).toHaveValue('左栏淡入动画');
-    await button('返回事件图').click(); await settle(); await expectDetail('animation', 'animation:' + ids.animation); await assertCanvasSame(beforeCanvas); await expect.poll(() => directory().evaluate(element => Math.round(element.scrollTop))).toBe(Math.round(directoryTop));
-    await settle(); await expectDetail('animation', 'animation:' + ids.animation);
-    await animationRow.dblclick(); await expect(page!.locator('.ui-animation-editor')).toBeVisible(); await button('返回事件图').click(); await settle(); await expectDetail('animation', 'animation:' + ids.animation); await assertCanvasSame(beforeCanvas);
+    const directoryTop = await directory().evaluate(element => element.scrollTop);
+    const shelf = page!.getByRole('region', { name: '动画时间轴', exact: true }), modes = page!.getByLabel('界面编辑模式', { exact: true });
+    await expect(shelf).toHaveCount(0);
+    const checkDesignAndReturn = async () => {
+      await expect(modes.getByRole('button')).toHaveText(['设计', '事件图']);
+      await expect(modes.getByRole('button', { name: '设计', exact: true })).toHaveAttribute('aria-pressed', 'true');
+      await expect(page!.getByLabel('设计页面', { exact: true })).toHaveValue(ids.page);
+      await expect(shelf).toHaveAttribute('data-expanded', 'true'); await expect(shelf.getByLabel('当前页面动画', { exact: true })).toHaveValue(ids.animation);
+      await expect(page!.locator(`[data-page-animation="${ids.animation}"]`).getByLabel('界面动画名称', { exact: true })).toHaveValue('左栏淡入动画');
+      await modes.getByRole('button', { name: '事件图', exact: true }).click(); await settle();
+      await expectDetail('animation', 'animation:' + ids.animation); await assertCanvasSame(beforeCanvas);
+      await expect.poll(() => directory().evaluate(element => Math.round(element.scrollTop))).toBe(Math.round(directoryTop));
+    };
+    await detail().getByRole('button', { name: '在设计器编辑关键帧', exact: true }).click(); await checkDesignAndReturn();
+    await animationRow.dblclick(); await checkDesignAndReturn();
     await selectVariable('page'); await expect(value).toHaveValue('17'); await button('撤销').click(); await expect(value).toHaveValue('3'); await button('重做').click(); await expect(value).toHaveValue('17');
-    assert.equal(await fs.readFile(projectFile, 'utf8'), beforeDisk); const saved = await saveUi(); assert.equal(saved.ui.pageVariables?.[ids.page].find(item => item.id === ids.variable)?.initial, 17); await screenshot('09-animation-return-and-draft');
+    assert.equal(await fs.readFile(projectFile, 'utf8'), beforeDisk); const saved = await save(); assert.equal(saved.ui.pageVariables?.[ids.page].find(item => item.id === ids.variable)?.initial, 17); await screenshot('09-animation-return-and-draft');
   });
   await check('真实拖放页面与调用变量、输入和结果，节点保留成员范围和类型', async () => {
     await setBlueprintOption(page!, '自动接线', false); const added: { id: string; type: BlueprintNode['type']; property: string; scope?: 'page' | 'call'; dataType: string }[] = [];
@@ -471,7 +483,7 @@ try {
     }
     await selectPageParameter('inputs'); const inputDrag = await realMemberDrag(pageDirection('inputs'), ids.input, 'Control'); added.push({ id: inputDrag.addedId, type: 'getPageInput', property: 'parameterId', dataType: 'number' });
     await selectPageParameter('outputs'); const resultDrag = await realMemberDrag(pageDirection('outputs'), ids.result, 'Alt'); added.push({ id: resultDrag.addedId, type: 'setPageOutput', property: 'parameterId', dataType: 'string' });
-    const saved = await saveUi();
+    const saved = await save();
     for (const item of added) {
       const node = graph(saved).nodes.find(node => node.id === item.id); assert.ok(node); assert.equal(node.type, item.type); assert.equal(node.pins.find(pin => pin.id === 'value')?.dataType, item.dataType);
       assert.equal(node.properties[item.property], item.scope ? ids.variable : item.type === 'getPageInput' ? ids.input : ids.result);
@@ -484,10 +496,12 @@ try {
     const sharedBefore = graph(await read(), ids.sharedGraph); await chooseGraph(ids.sharedGraph); await expect(page!.locator('.ui-event-notice')).toContainText('共用蓝图');
     await selectComponent(ids.sharedButton); await expect(detail().getByRole('button', { name: '悬停时', exact: true })).toHaveText('＋ 添加');
     await detail().getByRole('button', { name: '悬停时', exact: true }).click(); await expect(page!.getByLabel('当前页面事件图', { exact: true })).toHaveValue(ids.graph); await expectDetail('node');
-    const saved = await saveUi(); assert.deepEqual(graph(saved, ids.sharedGraph), sharedBefore);
+    const saved = await save(); assert.deepEqual(graph(saved, ids.sharedGraph), sharedBefore);
     const event = graph(saved).nodes.find(node => node.type === 'eventButton' && node.properties.componentId === ids.sharedButton && node.properties.trigger === 'hover'); assert.ok(event); assert.equal(graph(saved).uiPageId, ids.page);
     await selectComponent(ids.sharedButton); await expect(detail().getByRole('button', { name: '悬停时', exact: true })).toHaveText('定位 →'); const beforeCount = graph(saved).nodes.length;
-    await detail().getByRole('button', { name: '悬停时', exact: true }).click(); await expectDetail('node', `node:${ids.graph}:${event.id}`); assert.equal(graph(await saveUi()).nodes.length, beforeCount);
+    const bytes = await fs.readFile(projectFile, 'utf8');
+    await detail().getByRole('button', { name: '悬停时', exact: true }).click(); await expectDetail('node', `node:${ids.graph}:${event.id}`);
+    await assertBrowsingOnly(bytes); assert.equal(graph(await read()).nodes.length, beforeCount);
   });
   await check('旧自动联动仍可定位和显式转换，转换前后可撤销重做', async () => {
     await selectComponent(); await detail().getByRole('button', { name: '属性关联', exact: true }).click(); await expectDetail('bindings', 'bindings');
@@ -499,7 +513,7 @@ try {
     await detail().getByRole('button', { name: '应用关联', exact: true }).click(); await expect(detail().locator(`[data-binding-graph="${legacyBindingId}"]`)).toHaveCount(0);
     await expect(detail().getByRole('combobox', { name: '属性控制方式', exact: true })).toHaveValue('follow');
     await button('撤销').click(); await expect(detail().locator(`[data-binding-graph="${legacyBindingId}"]`)).toHaveCount(1); await button('重做').click(); await expect(detail().locator(`[data-binding-graph="${legacyBindingId}"]`)).toHaveCount(0);
-    const saved = await saveUi(); assert.deepEqual(saved.ui.customPages.find(item => item.id === ids.page)?.components.find(item => item.id === ids.button)?.propertyControls?.opacity, { mode: 'follow', parameterId: 'sidebar_opacity' });
+    const saved = await save(); assert.deepEqual(saved.ui.customPages.find(item => item.id === ids.page)?.components.find(item => item.id === ids.button)?.propertyControls?.opacity, { mode: 'follow', parameterId: 'sidebar_opacity' });
     assert.ok(!saved.blueprints.some(item => item.id === legacyBindingId)); await screenshot('11-legacy-binding-converted');
   });
   await check('保存重开保留工程与折叠尺寸，布局浏览不改工程', async () => {
@@ -508,7 +522,7 @@ try {
     await expect(widthSeparator()).toHaveAttribute('aria-valuenow', '311'); await directorySeparator().press('Home'); await directorySeparator().press('ArrowRight');
     await expect(directorySeparator()).toHaveAttribute('aria-valuenow', '180'); await button('收起事件图目录').click(); await button('收起事件图属性栏').click();
     await expect.poll(() => page!.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '{}'), eventLayoutKey)).toEqual({ directoryWidth: 180, propertiesWidth: 311, propertiesCollapsed: true, directoryCollapsed: true, eventSidebarVersion: 2 });
-    const saved = await read(); await fs.copyFile(projectFile, path.join(output, 'saved-project.json')); await close(); await launch(); await openPage(ids.page, false);
+    const saved = await read(); await fs.writeFile(path.join(output, 'saved-project.json'), JSON.stringify(saved, null, 2), { flag: 'wx' }); await close(); await launch(); await openPage(ids.page, false);
     await expect(sidebar()).toHaveCount(0); await button('展开事件图属性栏').click(); await expect(directory()).toBeHidden(); await expect(widthSeparator()).toHaveAttribute('aria-valuenow', '311');
     await button('展开事件图目录').click(); await expect(directorySeparator()).toHaveAttribute('aria-valuenow', '180'); await selectVariable('page'); await expect(detail().getByRole('spinbutton', { name: '状态初始值 同名状态', exact: true })).toHaveValue('17');
     await selectVariable('call'); await expect(detail().getByRole('textbox', { name: '状态初始值 同名状态', exact: true })).toHaveValue('本次调用初始文字'); assert.deepEqual(await read(), saved); await screenshot('12-saved-and-reopened');

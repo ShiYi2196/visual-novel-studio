@@ -2,6 +2,7 @@ import { isBlueprintFlowControl } from './blueprint-flow-control';
 import type { BlueprintNode } from './model';
 import { isComponentBlueprintNode } from './component-v2-blueprint';
 import { stageObjectNodeTypes } from './stage-object-schema';
+import { isUiObjectBlueprintNode } from './blueprint-ui-object-nodes';
 
 export const blueprintCapabilityNames = { page: '页面事件', stage: '剧情舞台', dialogue: '当前台词', minigame: '小游戏会话' } as const;
 export type BlueprintCapability = keyof typeof blueprintCapabilityNames;
@@ -12,6 +13,8 @@ export const blueprintEnvironments: Record<BlueprintEnvironment, readonly Bluepr
 
 /** Requirements describe execution, independently of palette categories and display names. */
 export function blueprintNodeCapabilities(node: Pick<BlueprintNode, 'type'> & Partial<Pick<BlueprintNode, 'properties'>>): BlueprintCapability[] {
+  if (isUiObjectBlueprintNode(node.type)) return ['page'];
+  if (['playAudio', 'pauseAudio', 'stopAudio'].includes(node.type)) return ['page'];
   if (['getMinigameValue', 'setMinigameValue', 'finishMinigame', ...stageObjectNodeTypes].includes(node.type)) return ['minigame'];
   if ((['getVariable', 'setVariable', 'throttle', 'startTask', 'debounce'].includes(node.type) || isBlueprintFlowControl(node.type)) && node.properties?.scope === 'page') return ['page'];
   if (node.type === 'startDialogue') return ['dialogue'];

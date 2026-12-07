@@ -6,7 +6,6 @@ import { uiControlBindingName } from '../core/ui-control-authoring';
 import { uiControlDefinition } from '../core/ui-control-properties';
 import { uiInspectorButtonBehaviorSearchLabels, uiInspectorSearchLabels, uiInspectorTextSearchLabels } from '../core/ui-inspector-search';
 import { uiInspectorSearchMatches } from '../core/ui-inspector-session';
-import { uiClickHandlers } from '../core/ui-logic';
 import { uiPageFlowEvents } from '../core/ui-page-flow';
 import { addUiPart, removeUiPart, uiPartOptions, uiPartParameterCandidates, type UiPartKind } from '../core/ui-component-parts';
 import { uiAttachedPartCatalog } from '../core/ui-component-catalog';
@@ -18,7 +17,7 @@ import { UiButtonBehaviorFields } from './UiButtonBehaviorFields';
 import { UiComponentMenu, type UiBuiltinMenuItem } from './UiComponentMenu';
 import { uiBuiltinMenuItemsForHost } from './ui-builtin-authoring';
 import { UiInspectorContent } from './UiInspectorContent';
-import { UiInspectorInteraction } from './UiInspectorInteraction';
+import { UiInspectorInteraction, uiInspectorClickExecutionSteps } from './UiInspectorInteraction';
 import { UiPropertyControlProvider } from './UiPropertyControl';
 import { UiInspectorSearchScope, useUiInspectorContext, useUiInspectorGroupActive } from './UiInspectorContext';
 import { UiTextStyleFields } from './UiTextStyleFields';
@@ -89,7 +88,7 @@ function inlinePartSearch(project: Project, target: UiComponent, kind: UiPartKin
   for (const label of uiInspectorSearchLabels(project, target, 'appearance')) labels.add(label);
   labels.add('按钮底图与边框');
   if (uiInspectorSearchMatches(query, ['点击执行顺序', '按钮执行顺序'])) {
-    if (target.action || uiClickHandlers(project, pageId, target.id).length) labels.add('按钮执行顺序');
+    if (uiInspectorClickExecutionSteps(project, pageId, target).length > 1) labels.add('按钮执行顺序');
     else labels.delete('点击执行顺序');
   }
   if (uiInspectorSearchMatches(query, ['出口名称', '按钮流程图出口名称'])) {
@@ -102,14 +101,14 @@ function inlinePartSearch(project: Project, target: UiComponent, kind: UiPartKin
 interface Props {
   project: Project; component: UiComponent; peers: UiComponent[]; pageId: string; commit: Commit; assetUrl: AssetUrl; disabled: boolean; actualKind: string;
   state?: UiButtonState; onStateChange?: (state: UiButtonState) => void;
-  onSelect?: (id: string) => void; onParameter?: (id: string) => void; onOpenGraph?: (id: string, nodeId?: string) => void;
+  onSelect?: (id: string, groupId?: string) => void; onParameter?: (id: string) => void; onOpenGraph?: (id: string, nodeId?: string) => void; onOpenDefinition?: (id: string, nodeId?: string) => void;
   onReveal: (groupId: string, inputLabel?: string) => void;
   interactionIconLink?: ReactNode;
   describedBuiltins?: readonly UiBuiltinMenuItem[];
   scriptOptions?: BlueprintGraph[]; onAddScript?: (id: string) => string | undefined; onCreateScript?: (kind: 'script' | 'blueprint') => string | undefined;
 }
 
-export function UiComponentShelf({ project, component, peers, pageId, commit, assetUrl, disabled, actualKind, state, onStateChange, onSelect, onParameter, onOpenGraph, onReveal, interactionIconLink, scriptOptions, describedBuiltins, onAddScript, onCreateScript }: Props) {
+export function UiComponentShelf({ project, component, peers, pageId, commit, assetUrl, disabled, actualKind, state, onStateChange, onSelect, onParameter, onOpenGraph, onOpenDefinition, onReveal, interactionIconLink, scriptOptions, describedBuiltins, onAddScript, onCreateScript }: Props) {
   const parts = useMemo(() => uiPartOptions(project, pageId, component.id), [project, pageId, component.id]);
   const projection = useMemo(() => peers.some(item => item.controller) || hasUiBehaviorRoutes(project, peers) ? resolveUiControllerPage(project, peers, pageId) : undefined, [project, peers, pageId]);
   const button = component.kind === 'button' ? component : parts.find(part => part.kind === 'button')?.component;
@@ -212,19 +211,20 @@ export function UiComponentShelf({ project, component, peers, pageId, commit, as
         <UiPropertyGroup id="attached-button-surface" title="按钮底图与边框" searchKeywords={inspectorSearch ? uiInspectorSearchLabels(project, target, 'appearance') : []}>
           <UiCommonAppearance project={project} component={target} edit={edit} assetUrl={assetUrl} state={state} onStateChange={onStateChange} includeVisibility={false} />
         </UiPropertyGroup>
-        <UiInspectorInteraction project={project} component={target} pageId={pageId} edit={edit} commit={targetCommit} assetUrl={assetUrl} onOpenGraph={onOpenGraph} onSelectComponent={onSelect} onParameter={onParameter} includeVisibility={false} controllerLinks={links} />
+        <UiInspectorInteraction project={project} component={target} pageId={pageId} edit={edit} commit={targetCommit} assetUrl={assetUrl} onOpenGraph={onOpenGraph} onOpenDefinition={onOpenDefinition} onSelectComponent={onSelect} onParameter={onParameter} includeVisibility={false} controllerLinks={links} />
       </>
       : <>
         <UiInspectorContent project={project} component={target} peers={peers} pageId={pageId} edit={edit} commit={targetCommit} assetUrl={assetUrl} onOpenGraph={onOpenGraph} onParameter={onParameter} includeBindings={false} controllerLinks={links} controlledInput={controlledInput} />
         {entry.kind === 'title' && <UiTextStyleFields project={project} component={target} edit={edit} assetUrl={assetUrl} state={state} onStateChange={onStateChange} />}
         {entry.kind === 'parameterControl' && <UiPreferenceFields project={project} component={controlledInput ?? target} edit={edit} assetUrl={assetUrl} section="appearance" onParameter={onParameter} />}
+        {entry.kind === 'icon' && <UiCommonAppearance project={project} component={target} edit={edit} assetUrl={assetUrl} state={state} onStateChange={onStateChange} includeVisibility={false} compact />}
         {['progress', 'video', 'spine'].includes(entry.kind) && <UiCommonAppearance project={project} component={target} edit={edit} assetUrl={assetUrl} state={state} onStateChange={onStateChange} includeVisibility={false} />}
-        {['video', 'spine', 'parameterControl'].includes(entry.kind) && <UiInspectorInteraction project={project} component={target} pageId={pageId} edit={edit} commit={targetCommit} assetUrl={assetUrl} onOpenGraph={onOpenGraph} onSelectComponent={onSelect} onParameter={onParameter} includeVisibility={false} controllerLinks={links} controlledInput={controlledInput} />}
+        {['video', 'spine', 'parameterControl'].includes(entry.kind) && <UiInspectorInteraction project={project} component={target} pageId={pageId} edit={edit} commit={targetCommit} assetUrl={assetUrl} onOpenGraph={onOpenGraph} onOpenDefinition={onOpenDefinition} onSelectComponent={onSelect} onParameter={onParameter} includeVisibility={false} controllerLinks={links} controlledInput={controlledInput} />}
       </>;
     const matchesNested = !!inspectorSearch && !allMatched && (search.get(entry.kind)?.openNested || uiInspectorSearchMatches(inspectorSearch, [entry.name]));
     return <div className="ui-installed-fields" data-ui-installed-settings={entry.kind} key={target.id + ':' + entry.kind}>
       <h4 className="ui-inspector-region-title" data-ui-installed-settings-title>{entry.name}</h4>
-      {target.id !== component.id && <UiPageControllerLinkNotice links={links} title={uiPageControllerTitle(project, pageId)} onSelect={onSelect} />}
+      {target.id !== component.id && <UiPageControllerLinkNotice links={links} title={uiPageControllerTitle(project, pageId)} onSelect={onSelect} omitActions={entry.kind === 'button'} />}
       <UiInspectorSearchScope matched={matchesNested} active={active} searchChildren="title">
         {target.id === component.id ? content : <UiPropertyControlProvider project={project} component={target} pageId={pageId} commit={targetCommit} disabled={disabled || !active} onOpenGraph={onOpenGraph} onParameter={onParameter} externallyDriven={uiPageControllerProperties(target, links)}>{content}</UiPropertyControlProvider>}
       </UiInspectorSearchScope>

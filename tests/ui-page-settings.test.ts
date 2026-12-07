@@ -11,7 +11,6 @@ import { nativePreferencePreview } from '../src/core/ui-native-preview';
 import { validateProject } from '../src/core/validate';
 import { createScreens } from '../src/runtime/screens';
 import { createUiRuntime } from '../src/runtime/ui-runtime';
-import { applyUiDraft } from '../src/core/ui-draft';
 import { uiHoverSound } from '../src/core/ui-sound';
 import { uiStateColor } from '../src/core/ui';
 import { chapterComposition } from '../src/core/chapter-composition';
@@ -185,13 +184,4 @@ test('page interface, local state and shared parameter bindings coexist without 
   const run = previewUiLogic(project, project.ui.customPages[0].components, 'first', { visible: false }, [], { pageInputs: { [input.id]: 3 } });
   assert.equal(run.layers[0].components.find(row => row.component.id === 'first_text')?.visible, false);
   assert.equal(project.ui.pageVariables?.first?.length, 1); assert.equal(project.ui.pageVariables?.second, undefined);
-});
-
-test('page drafts merge without overwriting unrelated global preferences or another page', () => {
-  const base = fixture(), value = structuredClone(base), current = structuredClone(base);
-  setUiPageAppearance(value, 'first', 'fontSize', 43);
-  setUiPageAppearance(current, 'second', 'textColor', '#123456'); current.playerDefaults = { musicVolume: .3 };
-  const merged = applyUiDraft(current, { base, value });
-  assert.equal(uiPageTheme(merged, 'first').fontSize, 43); assert.equal(uiPageTheme(merged, 'second').textColor, '#123456');
-  assert.equal(merged.playerDefaults?.musicVolume, .3); assert.deepEqual(merged.ui.customPages.map(page => page.components), base.ui.customPages.map(page => page.components));
 });

@@ -1,4 +1,5 @@
 import type { BlueprintGraph, BlueprintPin, Project, UiComponent } from './model';
+import { uiBehaviorTargetMatches } from './ui-behavior-target';
 import type { UiBehaviorDefinitionV2, UiScriptBehavior, UiScriptInput } from './behavior-script-schema';
 import { componentValueSchema, type ComponentEvent, type ComponentField, type ComponentValue } from './component-v2-schema';
 import { isUiTransform } from './ui-transform-value';
@@ -140,7 +141,7 @@ export function componentReferenceValueProblem(project: Project, peers: readonly
     if (!target || target.page !== owner.page) return '目标必须属于当前页面。';
     if (field.type === 'object' && !target.objectRoot) return '需要对象根。';
     if (field.type === 'component' && target.objectRoot) return '需要对象上的组件。';
-    if (field.targetKind && (field.targetKind === 'stageDisplay' ? !target.stageDisplay : !!target.stageDisplay || target.kind !== field.targetKind)) return '目标组件类型不匹配。';
+    if (field.targetKind && !uiBehaviorTargetMatches(target, field.targetKind)) return '目标组件类型不匹配。';
   }
 }
 

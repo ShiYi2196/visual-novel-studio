@@ -4,12 +4,16 @@ import { actorAnimationDuration } from './actor-animation';
 import { cameraAnimationDuration } from './camera-animation';
 import { previewVisualAction, advancePreviewVisual, type PreviewVisual } from './preview-visuals';
 import { visualTransitionSeconds } from './visual-transitions';
-import { previewActorMotions } from './actor-motion';
+import { combinedActorMotionDuration, previewActorMotions } from './actor-motion';
 
 /** Seconds, shared by tracks, preview and native blueprint scheduling. */
 export function actionTiming(action: StageAction): { duration: number; wait: boolean } {
   const motion = previewActorMotions(action)?.motion;
-  if (motion && (action.kind === 'show' || action.kind === 'hide')) return { duration: motion.duration, wait: action.wait !== false };
+  if (action.kind === 'playActorMotion') return { duration: motion?.duration ?? action.motion.duration ?? 0, wait: action.wait };
+  if (motion && (action.kind === 'show' || action.kind === 'hide')) {
+    const rule = action.kind === 'show' ? action.actorTransitions?.enter : undefined;
+    return { duration: combinedActorMotionDuration(motion, (rule?.mode ?? action.transition) === 'none' ? 0 : rule?.duration ?? action.duration ?? (action.transition === 'fade' ? 1 : .5)), wait: action.wait !== false };
+  }
   if ('transition' in action) return { duration: action.transition === 'none' ? 0 : action.duration ?? (action.transition === 'fade' ? 1 : .5), wait: action.wait !== false };
   switch (action.kind) {
     case 'pause': return { duration: action.seconds, wait: true };

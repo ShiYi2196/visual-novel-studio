@@ -46,7 +46,7 @@ export const StoryGraphNode = memo(function StoryGraphNode({ id, data, selected 
               : node.kind === "interaction"
                 ? node.prompt || `${node.hotspots.length} 个互动区域`
                 : node.kind === "minigame"
-                  ? node.template === 'preset' ? `玩法预设 · ${project.gamePresets?.find(item => item.id === node.presetId)?.name ?? '未选择'}` : `${node.template === "password" ? "密码锁" : node.template === "custom" ? "自定义小游戏" : "限时点击"} · ${node.title}`
+                  ? node.template === 'preset' ? `${project.gamePresets?.find(item => item.id === node.presetId)?.scene ? '场景交互' : '玩法预设'} · ${project.gamePresets?.find(item => item.id === node.presetId)?.name ?? '未选择'}` : `${node.template === "password" ? "密码锁" : node.template === "custom" ? "自定义小游戏" : "限时点击"} · ${node.title}`
                   : nodeNames[node.kind];
   return (
     <div className={`graph-node ${node.kind} ${selected ? "selected" : ""} ${data.collapsed ? "collapsed" : ""} ${isPassageCard ? 'story-editable-passage' : ''}`}

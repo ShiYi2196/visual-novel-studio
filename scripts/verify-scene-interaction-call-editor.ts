@@ -1,0 +1,174 @@
+import assert from 'node:assert/strict';
+import { expect, type Page } from '@playwright/test';
+import { scenePointOperations } from '../src/core/scene-point-operations';
+import { readInvestigationScene } from '../src/core/investigation-scene';
+import { runDesktopAcceptance } from './lib/modular-desktop-runner';
+import type { DesktopAcceptanceModule } from './lib/modular-desktop-context';
+import { sceneCallPreviewBranches } from './lib/scene-call-preview-branches';
+import { sceneCallIds as ids, sceneCallText as text, sceneInteractionCallFixture } from './lib/scene-interaction-call-fixture';
+import { openStoryMode } from './lib/story-workspace';
+
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+const scene: DesktopAcceptanceModule = {
+  fixture: () => sceneInteractionCallFixture(),
+  async run(context) {
+    let page = context.page;
+    const workspace = () => page.getByRole('region', { name: '场景交互', exact: true });
+    const operations = () => workspace().getByRole('region', { name: '互动点点击操作', exact: true });
+    const preview = () => workspace().getByRole('region', { name: 'UI 交互预览', exact: true });
+    const frame = () => preview().getByLabel('参数联动预演画面', { exact: true });
+    const open = async () => {
+      const tab = page.locator('[data-workspace-tab]').filter({ hasText: '场景交互' });
+      if (await tab.count()) await tab.click();
+      else { await button(page, '添加页面').click(); await page.getByRole('dialog', { name: '添加页面', exact: true }).getByRole('button', { name: /^场景交互/ }).click(); }
+      await expect(workspace()).toBeVisible();
+    };
+    await context.check('一条场景交互指令显示名称与剧情参数，普通出口不重复', async () => {
+      await openStoryMode(page, 'text');
+      const source = page.getByRole('textbox', { name: '中文文本剧本', exact: true });
+      await expect(source).toHaveValue(/@场景交互：信号室的夜潮，便签剧情位置=便签新记录/);
+      assert.doesNotMatch(await source.inputValue(), /@玩法(?:预设|成功|失败|取消)/);
+      assert.doesNotMatch(await source.inputValue(), /【(?:signal_room|detail_target|detail_b)】/);
+      await context.capture('01-single-scene-command');
+      await openStoryMode(page, 'script');
+      await page.locator(`#node-${ids.call}`).click();
+      await expect(page.getByRole('region', { name: '场景交互调用设置' })).toBeVisible();
+      await button(page, '打开编辑页').click(); await expect(workspace()).toBeVisible();
+    });
+    await context.check('编辑页声明剧情和数值参数，默认值可修改且整步撤销', async () => {
+      await workspace().locator('.scene-parameters > summary').click();
+      const defaults = workspace().getByRole('region', { name: '场景参数 便签剧情位置', exact: true });
+      const reference = defaults.getByRole('button', { name: '场景参数默认值 便签剧情位置', exact: true });
+      await expect(reference).toContainText('便签旧记录');
+      await expect(defaults.getByLabel('剧情段落', { exact: true })).toHaveCount(0);
+      await reference.click();
+      const picker = page.getByRole('dialog', { name: '选择场景参数默认值 便签剧情位置', exact: true });
+      await expect(picker.getByRole('searchbox', { name: '搜索剧情段落', exact: true })).toBeFocused();
+      await picker.getByLabel('剧情段落', { exact: true }).selectOption(ids.detailB);
+      await picker.getByRole('button', { name: '取消', exact: true }).click();
+      await expect(reference).toBeFocused(); await expect(reference).toContainText('便签旧记录');
+      assert.equal((await context.read()).ui.pageInterfaces![ids.page].inputs.find(port => port.id === ids.detailInput)?.defaultValue, ids.detailA);
+      await reference.click(); await picker.getByRole('searchbox', { name: '搜索剧情段落', exact: true }).fill('新记录');
+      await picker.getByLabel('剧情段落', { exact: true }).selectOption(ids.detailB);
+      await context.capture('02a-story-reference-picker');
+      await picker.getByRole('button', { name: '使用此段落', exact: true }).click();
+      await expect(reference).toBeFocused(); await expect(reference).toContainText('便签新记录');
+      await button(page, '撤销').click(); await expect(reference).toContainText('便签旧记录');
+      await workspace().getByRole('button', { name: '添加参数', exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: '添加场景参数', exact: true });
+      await dialog.getByLabel('场景参数名称', { exact: true }).fill('奖励倍数');
+      await dialog.getByLabel('场景参数类型', { exact: true }).selectOption('number');
+      await dialog.getByRole('button', { name: '添加', exact: true }).click();
+      const value = workspace().getByLabel('场景参数默认值 奖励倍数', { exact: true });
+      await expect(value).toHaveValue('0');
+      await value.fill('2'); await workspace().getByLabel('场景画面标题').click();
+      await expect(value).toHaveValue('2'); await button(page, '撤销').click(); await expect(value).toHaveValue('0');
+      await button(page, '重做').click(); await expect(value).toHaveValue('2');
+      const height = await value.evaluate(element => element.getBoundingClientRect().height); assert.ok(height >= 24 && height <= 34, `数值输入不应拉伸：${height}`);
+      const columns = await workspace().locator('.scene-parameter-default').evaluateAll(elements => elements.map(element => element.getBoundingClientRect().left));
+      assert.ok(columns.every(left => Math.abs(left - columns[0]) <= 1), JSON.stringify(columns));
+      const saved = await context.save(); assert.equal(saved.schemaVersion, 36);
+      assert.equal(saved.ui.pageInterfaces![ids.page].inputs.find(port => port.name === '奖励倍数')?.defaultValue, 2);
+      await context.capture('02-scene-parameters');
+      await workspace().locator('.scene-parameters > summary').click();
+    });
+    await context.check('互动点添加播放剧情，改用场景参数，复制和删除各自的操作', async () => {
+      await workspace().getByRole('button', { name: '添加互动点', exact: true }).click();
+      await workspace().getByLabel('互动点名称', { exact: true }).fill('控制台'); await workspace().getByLabel('互动点点击后内容').click();
+      await workspace().getByLabel('互动点纵向', { exact: true }).fill('60'); await workspace().getByLabel('互动点点击后内容').click();
+      await operations().getByRole('button', { name: '添加操作', exact: true }).click();
+      const menu = page.getByRole('dialog', { name: '可添加的点击步骤', exact: true });
+      await menu.getByRole('button', { name: '播放剧情', exact: true }).click();
+      await menu.getByLabel('剧情段落', { exact: true }).selectOption(ids.detailA);
+      await menu.getByRole('button', { name: '添加选定步骤', exact: true }).click();
+      await operations().getByLabel('剧情来源', { exact: true }).selectOption('parameter');
+      await operations().getByRole('button', { name: '剧情位置来源与叠加', exact: true }).click();
+      const base = operations().getByLabel('基础来源', { exact: true });
+      await base.selectOption(JSON.stringify(['pageInput', ids.page, ids.exitInput]));
+      await expect(operations().getByLabel('剧情位置结果预览', { exact: true })).toContainText('沿北堤出发');
+      await operations().getByLabel('剧情播放方式', { exact: true }).selectOption('jump');
+      const before = await context.save(), original = readInvestigationScene(before, before.gamePresets![0]).points.find(point => point.name === '控制台')!;
+      const sourcePlan = scenePointOperations(before, ids.preset, original.id).plan!;
+      assert.deepEqual(sourcePlan.steps[0], { id: sourcePlan.steps[0].id, kind: 'playStory', mode: 'jump', target: { version: 1, type: 'story', base: { kind: 'pageInput', pageId: ids.page, parameterId: ids.exitInput } } });
+      await context.capture('03-point-dynamic-story');
+      await workspace().getByRole('button', { name: '复制互动点', exact: true }).click();
+      await expect(workspace().getByLabel('互动点名称', { exact: true })).toHaveValue('控制台 副本');
+      const copiedProject = await context.save(), copied = readInvestigationScene(copiedProject, copiedProject.gamePresets![0]).points.find(point => point.name === '控制台 副本')!;
+      const copiedPlan = scenePointOperations(copiedProject, ids.preset, copied.id).plan!;
+      assert.notEqual(copiedPlan.id, sourcePlan.id); assert.deepEqual(copiedPlan.steps, sourcePlan.steps);
+      await workspace().getByRole('button', { name: '删除互动点', exact: true }).click();
+      const removed = await context.save(); assert.ok(!removed.ui.clickPlans?.some(plan => plan.id === copiedPlan.id));
+      assert.ok(removed.ui.clickPlans?.some(plan => plan.id === sourcePlan.id));
+      await button(page, '撤销').click(); await expect(workspace().getByLabel('互动点列表').getByRole('button', { name: '控制台 副本', exact: true })).toBeVisible();
+      await button(page, '重做').click(); await context.save();
+    });
+    await context.check('真实页面预演读取输入，剧情返回同一场景且尾步执行一次', async () => {
+      await workspace().getByLabel('互动点列表').getByRole('button', { name: text.note, exact: true }).click();
+      await workspace().getByRole('button', { name: '测试互动', exact: true }).click();
+      const project = await context.read(), binding = project.gamePresets![0].scene!.bindings.points.find(point => point.id === ids.note)!;
+      const initialInstance = await frame().locator(`[data-preview-component="${binding.buttonId}"]`).evaluate(element => element.closest('[data-preview-instance]')?.getAttribute('data-preview-instance'));
+      await preview().locator('.ui-preview-test-data > summary').click();
+      await preview().getByRole('group', { name: '预演页面输入 便签剧情位置', exact: true }).getByLabel('剧情段落', { exact: true }).selectOption(ids.detailB);
+      await preview().locator('.ui-preview-test-data > summary').click();
+      const frameFit = await preview().locator('.ui-logic-preview-frame').evaluate(element => {
+        const viewport = element.getBoundingClientRect(), surface = element.querySelector('[data-ui-zoom-surface]')!.getBoundingClientRect();
+        return { viewport: [viewport.width, viewport.height], surface: [surface.width, surface.height], clipped: surface.width > element.clientWidth + 2 || surface.height > element.clientHeight + 2 };
+      });
+      assert.equal(frameFit.clipped, false, JSON.stringify(frameFit)); assert.ok(frameFit.viewport[1] >= 280, JSON.stringify(frameFit)); context.evidence.previewFrame = frameFit;
+      await frame().locator(`[data-preview-component="${binding.buttonId}"]`).click();
+      await expect(frame()).toContainText(text.detailB); await context.capture('04-story-call-override');
+      await preview().getByRole('button', { name: '继续剧情', exact: true }).click(); await expect(frame()).toContainText(text.detailBSecond);
+      await preview().getByRole('button', { name: '继续剧情', exact: true }).click();
+      await expect(frame().locator(`[data-preview-component="${binding.buttonId}"]`)).toBeVisible();
+      assert.equal(await frame().locator(`[data-preview-component="${binding.buttonId}"]`).evaluate(element => element.closest('[data-preview-instance]')?.getAttribute('data-preview-instance')), initialInstance);
+      await preview().locator('.ui-preview-test-data > summary').click();
+      await expect(preview().getByLabel('预演参数 便签播放次数', { exact: true })).toHaveValue('1');
+      await preview().locator('.ui-preview-test-data > summary').click();
+      await preview().getByRole('button', { name: '恢复测试值', exact: true }).click();
+      await frame().locator(`[data-preview-component="${binding.buttonId}"]`).click(); await expect(frame()).toContainText(text.detailA);
+      await preview().getByRole('button', { name: '继续剧情', exact: true }).click();
+      await expect(page.locator('.workbench-save-state')).toHaveAttribute('data-unsaved', 'false');
+      await context.capture('05-scene-restored');
+    });
+    await context.check('结束页面并跳转不会继续执行该互动点剩余步骤', async () => {
+      await preview().getByRole('button', { name: '恢复测试值', exact: true }).click();
+      const project = await context.read(), binding = project.gamePresets![0].scene!.bindings.points.find(point => point.id === ids.door)!;
+      await frame().locator(`[data-preview-component="${binding.buttonId}"]`).click(); await expect(frame()).toContainText(text.departure);
+      await expect(frame().locator(`[data-preview-component="${binding.buttonId}"]`)).toHaveCount(0);
+      await preview().locator('.ui-preview-test-data > summary').click(); await expect(preview().getByLabel('预演参数 跳转后执行次数', { exact: true })).toHaveValue('0');
+      await preview().locator('.ui-preview-test-data > summary').click(); await context.capture('06-scene-jump');
+      await workspace().getByRole('button', { name: '返回布置', exact: true }).click();
+    });
+    for (const theme of ['codexDark', 'codexLight'] as const) await context.check(`${theme} 窄窗口参数和点击操作布局`, async () => {
+      await context.setTheme(theme); await context.setWindowWidth(1080);
+      await workspace().locator('.scene-parameters > summary').click();
+      await workspace().getByLabel('场景参数默认值 奖励倍数', { exact: true }).scrollIntoViewIfNeeded();
+      const parameterHeight = await workspace().getByLabel('场景参数默认值 奖励倍数', { exact: true }).evaluate(element => element.getBoundingClientRect().height);
+      assert.ok(parameterHeight <= 34, `${theme}: ${parameterHeight}`);
+      await context.assertNoHorizontalOverflow('场景参数', workspace().locator('.scene-parameters'));
+      await context.capture(`07a-parameters-${theme}`);
+      await workspace().locator('.scene-parameters > summary').click();
+      await workspace().getByLabel('互动点列表').getByRole('button', { name: text.note, exact: true }).click();
+      await operations().locator('[data-ui-click-step-id="read_story"] .ui-click-steps-row-title').click();
+      await expect(operations().getByLabel('剧情来源', { exact: true })).toBeVisible();
+      await operations().getByLabel('剧情来源', { exact: true }).scrollIntoViewIfNeeded();
+      await context.assertNoHorizontalOverflow('场景编辑页', workspace());
+      await context.assertNoHorizontalOverflow('互动点操作', operations());
+      await context.capture(`07-scene-${theme}`);
+      await operations().locator('[data-ui-click-step-id="read_story"] .ui-click-steps-row-title').click();
+      await context.restoreWidth();
+    });
+    await context.check('保存重开保留操作和引用，编辑页事件入口直达实际图', async () => {
+      const saved = await context.save(); await context.reopen(); page = context.page; await open();
+      await expect(workspace().getByLabel('场景名称', { exact: true })).toHaveValue(text.title);
+      assert.deepEqual((await context.read()).ui.clickPlans, saved.ui.clickPlans);
+      await workspace().getByLabel('互动点列表').getByRole('button', { name: text.note, exact: true }).click();
+      await operations().getByRole('button', { name: '事件图', exact: true }).click();
+      await expect(page.locator('[data-workspace-tab="ui"]')).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.locator('.react-flow')).toBeVisible(); await context.capture('08-scene-event-graph');
+      context.evidence.final = { format: saved.schemaVersion, parameterCount: saved.ui.pageInterfaces![ids.page].inputs.length, pointCount: saved.gamePresets![0].scene!.bindings.points.length };
+    });
+  },
+};
+
+await runDesktopAcceptance({ label: '参数化场景交互', artifactFolder: 'scene-interaction-call-2026-12-03', fingerprintTemplates: true, modules: { scene, branches: sceneCallPreviewBranches } });

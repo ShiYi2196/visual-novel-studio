@@ -86,7 +86,8 @@ export async function checkEngineComponentDefinition(page: Page, fixture: Defini
   await mode.card.getByLabel('同行宽度', { exact: true }).selectOption('half');
 
   const tone = await addField('颜色设置', 'color');
-  await tone.card.locator('input[type="color"]').fill('#333555');
+  const toneColor = tone.card.locator('.shared-color-input > input');
+  await toneColor.fill('#333555'); await toneColor.press('Tab');
   await tone.card.locator('summary').filter({ hasText: /^条件显示$/ }).click();
   await tone.card.getByLabel('依赖字段', { exact: true }).selectOption(enabled.id);
   await tone.card.getByLabel('显示高级字段条件值', { exact: true }).selectOption('true');

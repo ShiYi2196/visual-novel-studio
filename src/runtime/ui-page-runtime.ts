@@ -41,11 +41,13 @@ export const uiPageRuntime = `
         # Native menus occupy their own context. Preserve, but do not render or
         # route input to, unrelated pages underneath that context.
         menu = vn_ui_native_current_menu()
+        hidden = globals().get("vn_story_hidden_pages", ())
+        order = [page for page in vn_ui_page_order if (page, vn_ui_page_token(page)) not in hidden] if hidden else vn_ui_page_order
         if not menu:
-            return list(vn_ui_page_order)
+            return list(order)
         depth = next((index + 1 for index, context in enumerate(renpy.game.contexts) if context.info is menu.get("owner")), len(renpy.game.contexts))
         visible = []
-        for page_id in vn_ui_page_order:
+        for page_id in order:
             session = vn_ui_page_sessions.get(page_id, {})
             parent_task = session.get("parentTask")
             if parent_task:
@@ -75,6 +77,8 @@ export const uiPageRuntime = `
         return not any(vn_ui_page_modal(other) for other in pages[index + 1:])
 
     def vn_ui_page_token(page_id):
+        if page_id is not None and page_id == globals().get("vn_game_ui_page"):
+            return 0 if vn_game_ui_alive(vn_game_ui_task()) else None
         return vn_ui_page_sessions.get(page_id, {}).get("token")
 
     def vn_ui_overlay_task(page_id, token):
@@ -110,6 +114,8 @@ export const uiPageRuntime = `
         global vn_ui_page_serial
         if page_id not in vn_custom_pages:
             raise Exception("页面不存在，请重新选择。")
+        if page_id == globals().get("vn_game_ui_page"):
+            raise Exception("常驻画布随游戏自动启动，不能通过页面切换打开。")
         if page_id in vn_ui_open_pages:
             vn_ui_focus_page(page_id)
             return None
@@ -159,6 +165,7 @@ export const uiPageRuntime = `
     def vn_ui_pages_enter_scene(scene_id):
         for page_id in list(reversed(vn_ui_page_order)):
             session = vn_ui_page_sessions.get(page_id, {})
+            if (page_id, session.get("token")) in globals().get("vn_story_hidden_pages", ()): continue
             if session.get("opening", {}).get("lifetime") != "scene":
                 continue
             if session.get("scene") is None:
@@ -197,7 +204,6 @@ export const uiPageRuntime = `
             return
         vn_ui_page_sessions[page_id] = vn_ui_page_session_update(session, didShow=True)
         renpy.retain_after_load()
-        vn_ui_page_audio_show(page_id, ("custom", token))
         task = vn_ui_overlay_task(page_id, token)
         vn_ui_interface_created(page_id, task)
         if page_id in vn_ui_open_pages and vn_ui_page_token(page_id) == token:
@@ -211,7 +217,6 @@ export const uiPageRuntime = `
         return vn_ui_page_sessions.get(page_id, {}).get("inputs", {}).get(name, fallback)
 
     def vn_ui_page_release(page_id):
-        vn_ui_page_audio_end(page_id)
         component_ids = vn_custom_pages.get(page_id, {}).get("componentIds", vn_ui_native_page_components.get(page_id, []))
         vn_ui_cancel_pointer(component_ids)
         for key in list(vn_ui_animations):
@@ -253,10 +258,11 @@ export const uiPageRuntime = `
             native = page_task.get("native")
         else:
             native = vn_ui_confirmation_current(page_id)
+            if page_id in globals().get("vn_system_presenter_hosts", {}): native = vn_ui_native_page_scope(page_id, create=False)
         if native and native.get("confirmation"):
             if token is None or token == native["token"]: return vn_ui_confirmation_request_close(native, result, reason, outputs, force)
             if page_task is not None: return
-        if page_id in vn_ui_native_page_screens:
+        if native and native.get("systemRole") or page_id in vn_ui_native_page_screens:
             return vn_ui_close_native_page(page_id, result, reason, outputs, force, session=native)
         if page_id not in vn_ui_open_pages or token is not None and token != vn_ui_page_token(page_id):
             return
@@ -348,13 +354,14 @@ export const uiPageRuntime = `
             vn_ui_page_tasks_prune.running = False
 
     def vn_ui_clear_pages():
-        vn_ui_page_audio_clear()
+        vn_audio_source_prune()
         vn_ui_pages_auto_tick.samples = {}
         vn_ui_native_pages_clear()
         for page_id in list(reversed(vn_ui_page_order)):
             vn_ui_close_page(page_id, "", "navigated", force=True, page_task=vn_ui_overlay_task(page_id, vn_ui_page_token(page_id)))
             vn_ui_page_cleanup(page_id)
         for record in list(vn_ui_interface_records.values()):
+            if record["key"] == globals().get("vn_game_ui_key"): continue
             vn_ui_interface_end(record, vn_ui_interface_completion(record["page"], "", "navigated", record=record))
         vn_ui_page_sessions.clear()
         vn_ui_page_results.clear()

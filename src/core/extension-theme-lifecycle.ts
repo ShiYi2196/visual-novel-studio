@@ -13,7 +13,7 @@ export function themeModified(project: Project, resource: ManagedTheme): boolean
 function checkSetting(project: Project, resource: ManagedTheme, setting: ExtensionThemeValue, source: string) {
   if (!setting.assetId) return;
   const kind = extensionThemeAssetKinds[resource.slot];
-  if (!project.assets.some(asset => asset.id === setting.assetId && asset.kind === kind)) throw new Error(`${extensionThemeNames[resource.slot]}${source}引用的${kind === 'audio' ? '音频' : '图片'}已不存在或类型不同。请先补回原素材，再操作。`);
+  if (!project.assets.some(asset => asset.id === setting.assetId && asset.kind === kind)) throw new Error(`${extensionThemeNames[resource.slot]}${source}引用的图片已不存在或类型不同。请先补回原素材，再操作。`);
 }
 
 function restoreTheme(project: Project, resource: ManagedTheme, impacts: string[]) {
@@ -38,7 +38,7 @@ export function applyTheme(project: Project, state: ProjectExtensions, resource:
       return;
     }
     if (project.ui.activeInstanceId && readThemeSetting(effectiveUiTheme(project.ui), resource.slot).assetId !== readThemeSetting(project.ui, resource.slot).assetId) {
-      impacts.push(`当前界面方案指定了自己的${extensionThemeNames[resource.slot]}素材，仍优先使用该素材；${resource.slot === 'menuMusic' ? '淡入秒数' : '显示宽度'}沿用基础主题。`);
+      impacts.push(`当前界面方案指定了自己的${extensionThemeNames[resource.slot]}素材，仍优先使用该素材；显示宽度沿用基础主题。`);
     }
   };
   if (command === 'restore') { restoreTheme(project, resource, impacts); noteOverride(); return true; }
@@ -55,7 +55,7 @@ export function applyTheme(project: Project, state: ProjectExtensions, resource:
   checkSetting(project, resource, resource.previous, '采用前');
   writeThemeSetting(project.ui, resource.slot, value);
   delete resource.local;
-  impacts.push(`只更换基础主题的${extensionThemeNames[resource.slot]}${resource.slot === 'menuMusic' ? '和淡入秒数' : resource.slot === 'continueIndicator' ? '和显示宽度' : ''}；菜单入口、页面、剧情和玩家存档不变。`);
+  impacts.push(`只更换基础主题的${extensionThemeNames[resource.slot]}${resource.slot === 'continueIndicator' ? '和显示宽度' : ''}；菜单入口、页面、剧情和玩家存档不变。`);
   noteOverride();
   return true;
 }

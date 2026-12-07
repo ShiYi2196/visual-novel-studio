@@ -18,7 +18,7 @@ export interface TimelineClip { nodeId: string; trackId: string; at: number; dur
 export interface TimelineTrack { id: string; name: string }
 export interface TimelineLifetime { nodeId: string; instanceId: string; name: string; kind: 'actor' | 'visual'; at: number; until: number; openEnded: boolean; persistent?: boolean; depth?: number; objectPath?: number[] }
 const actorActionKey = (action: StageAction) => {
-  if (!['show', 'hide', 'animate', 'characterFeature'].includes(action.kind) || !('characterId' in action) || typeof action.characterId !== 'string') return;
+  if (!['show', 'hide', 'animate', 'playActorMotion', 'characterFeature'].includes(action.kind) || !('characterId' in action) || typeof action.characterId !== 'string') return;
   const instanceId = 'instanceId' in action && typeof action.instanceId === 'string' ? action.instanceId : undefined;
   return actorKey({ characterId: action.characterId, ...(instanceId ? { instanceId } : {}) });
 };
@@ -161,7 +161,7 @@ export function insertTimelineAction(project: Project, graph: BlueprintGraph, ac
 }
 const executable = (node: BlueprintNode) => node.pins.some(pin => pin.dataType === 'exec');
 const execLink = (graph: BlueprintGraph, id: string, pin: string) => graph.nodes.find(node => node.id === id)?.pins.find(p => p.id === pin)?.dataType === 'exec';
-const supported = (node: BlueprintNode, project?: Project) => (node.type === 'callFunction' && !!projectGraphs(project).some(graph => graph.id === node.properties.graphId && (graph.timelineComponent || graph.timeline))) || node.type === 'savedAction' && ['audioClip', 'visual', 'camera', 'show'].includes(savedBlueprintAction(node)?.kind ?? '') || (timelineNodeTypes as readonly string[]).includes(node.type) || (node.type === 'savedAction' && savedBlueprintAction(node)?.kind === 'animate' && !(savedBlueprintAction(node) as Extract<StageAction, { kind: 'animate' }>).repeat);
+const supported = (node: BlueprintNode, project?: Project) => (node.type === 'callFunction' && !!projectGraphs(project).some(graph => graph.id === node.properties.graphId && (graph.timelineComponent || graph.timeline))) || node.type === 'savedAction' && ['audioClip', 'visual', 'camera', 'show', 'playActorMotion'].includes(savedBlueprintAction(node)?.kind ?? '') || (timelineNodeTypes as readonly string[]).includes(node.type) || (node.type === 'savedAction' && savedBlueprintAction(node)?.kind === 'animate' && !(savedBlueprintAction(node) as Extract<StageAction, { kind: 'animate' }>).repeat);
 
 /** A track is an ordinary execution chain; branching and interactive graphs stay intact. */
 export function timelinePath(graph: BlueprintGraph, project?: Project) {
@@ -263,7 +263,7 @@ export function setTimelineVisualPropertiesAt(project: Project, graph: Blueprint
   let object = root; for (const index of path) object = object.children![index];
   const originalPatch = { ...patch };
   if (originalPatch.rippleSpeed !== undefined) originalPatch.rippleSpeed *= resolved.scale;
-  setVisualPropertiesAt(object, (time - resolved.at) / resolved.scale, originalPatch);
+  setVisualPropertiesAt(object, (time - resolved.at) / resolved.scale, originalPatch, resolved.action.kind === 'visual' ? resolved.action : object);
   node.properties.action = JSON.stringify(actionSchema.parse(root));
 }
 function timelineActorName(project: Project, actor: { characterId: string; instanceId?: string }): string {
@@ -287,10 +287,10 @@ function trackFor(project: Project, node: BlueprintNode, actions: StageAction[])
   if (type === 'showChapter') return { id: 'track_chapter', name: '章节' };
   if (type === 'showBackground') return { id: 'track_background', name: '背景' };
   if (['showCharacter', 'hideCharacter', 'savedAction'].includes(type)) {
-    const saved = savedBlueprintAction(node), actor = saved?.kind === 'animate' || saved?.kind === 'show' || saved?.kind === 'hide' ? saved : undefined;
+    const saved = savedBlueprintAction(node), actor = saved?.kind === 'animate' || saved?.kind === 'show' || saved?.kind === 'hide' || saved?.kind === 'playActorMotion' ? saved : undefined;
     const characterId = String(node.properties.characterId ?? actor?.characterId ?? 'speaker');
     const instanceId = String(blueprintInputValue(node, 'instanceId') ?? actor?.instanceId ?? ''), number = actorInstanceNumber(instanceId);
-    const resolved = actions.find((action): action is Extract<StageAction, { kind: 'show' | 'hide' | 'animate' }> => action.kind === 'show' || action.kind === 'hide' || action.kind === 'animate');
+    const resolved = actions.find((action): action is Extract<StageAction, { kind: 'show' | 'hide' | 'animate' | 'playActorMotion' }> => action.kind === 'show' || action.kind === 'hide' || action.kind === 'animate' || action.kind === 'playActorMotion');
     const resolvedNumber = resolved && actorInstanceNumber(resolved.instanceId);
     if (resolved && resolvedNumber !== undefined && resolvedNumber > 1) return { id: numberedActorTrackId(resolved.characterId, resolvedNumber), name: '角色 · ' + timelineActorName(project, resolved) };
     const id = number !== undefined && number > 1 ? numberedActorTrackId(characterId, number) : 'track_actor_' + (number === 1 ? characterId : 'instance_' + instanceId);
@@ -324,6 +324,14 @@ export function addTimelineActorAnimation(project: Project, graph: BlueprintGrap
   arrangePerformanceTimeline(project, graph, [...model.clips, { nodeId: animation.id, trackId: track.id, at: sourceClip.at, duration: 1 }], [...model.tracks, track]);
   return animation.id;
 }
+export function appendTimelineActorMotion(project: Project, graph: BlueprintGraph, sourceId: string) {
+  const source = graph.nodes.find(node => node.id === sourceId), clip = performanceTimeline(project, graph).clips.find(item => item.nodeId === sourceId);
+  if (!source || !clip || graph.links.some(link => link.toNodeId === sourceId && ['characterId', 'instanceId'].includes(link.toPinId))) throw new Error('请先选中角色实例已确定的片段。');
+  const actor = timelineNodeActions(project, graph, source).find(action => action.kind === 'show' || action.kind === 'animate' || action.kind === 'playActorMotion');
+  if (!actor) throw new Error('当前片段没有可接续的角色。');
+  return insertTimelineAction(project, graph, { kind: 'playActorMotion', ...actorReference(actor), motion: { source: 'inline', duration: 1, curves: {} }, wait: false }, clip.at + clip.duration, clip.trackId);
+}
+
 export function performanceTimeline(project: Project, graph: BlueprintGraph, samplingFallback?: ReadonlySet<string>) {
   const path = timelinePath(graph, project), tracks = [...(graph.timeline?.tracks ?? [])], clips: TimelineClip[] = [];
   const actionsByNode = new Map<string, StageAction[]>();

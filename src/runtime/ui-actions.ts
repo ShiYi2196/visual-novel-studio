@@ -2,15 +2,15 @@ import type { UiComponent } from '../core/model';
 
 /** Shared by authored controls, default menus and collection widgets. */
 export const componentActions: Partial<Record<NonNullable<UiComponent['action']>, string>> = {
-  start: 'Start()', load: 'VnUiMenu("load")', preferences: 'VnUiMenu("preferences")',
+  start: 'VnStartGame()', load: 'VnUiMenu("load")', preferences: 'VnUiMenu("preferences")',
   gallery: 'VnUiMenu("gallery")', music: 'VnUiMenu("music_room")', quit: 'Quit(confirm=True)',
   save: 'VnUiMenu("save")', history: 'VnUiMenu("history")',
   advanceDialogue: 'VnAdvanceDialogue()',
   auto: 'Preference("auto-forward", "toggle")', skip: 'VnSkip()',
   return: 'VnUiNavigate(Jump("vn_bp_menu_return") if vn_bp_menu_active else VnUiMenu("main_menu") if main_menu else Return())', mainMenu: 'MainMenu()', rollback: 'Rollback()',
-  window: 'Preference("display", "window")', fullscreen: 'Preference("display", "fullscreen")',
-  mute: 'Preference("all mute", "toggle")', skipSeen: 'Preference("skip", "seen")',
-  skipAll: 'Preference("skip", "all")', transitions: 'Preference("transitions", "toggle")',
+  window: 'vn_bound_preference_action("fullscreen", False, Preference("display", "window"))', fullscreen: 'vn_bound_preference_action("fullscreen", True, Preference("display", "fullscreen"))',
+  mute: 'Preference("all mute", "toggle")', skipSeen: 'vn_bound_preference_action("skipAll", False, Preference("skip", "seen"))',
+  skipAll: 'vn_bound_preference_action("skipAll", True, Preference("skip", "all"))', transitions: 'Preference("transitions", "toggle")',
   pause: 'VnUiMenu("pause_menu")', chapterSelect: 'VnUiMenu("chapter_select")', voiceCollection: 'VnUiMenu("voice_collection")',
   flowchart: 'VnUiMenu("flowchart")', staff: 'VnUiMenu("staff_roll")',
   hideInterface: 'HideInterface()', musicPrevious: 'vn_music_room.Previous()', musicNext: 'vn_music_room.Next()',

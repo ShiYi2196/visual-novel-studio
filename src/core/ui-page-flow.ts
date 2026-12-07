@@ -1,5 +1,6 @@
 import { editableUiComponent, effectiveUiTheme, type BlueprintGraph, type BlueprintNode, type Condition, type Project, type UiComponent } from './model';
-import { uiPage, uiPages } from './ui-pages';
+import { presentedUiPageId, uiPage } from './ui-pages';
+import { uiAuthoringPages as uiPages } from './ui-page-authoring-visibility';
 import { uiMenuButtons } from './ui-page-catalog';
 import { uiActionAvailable } from './ui-availability';
 import { materializeMainButton, nativeMainButtons } from './ui-native-main';
@@ -14,12 +15,16 @@ import { uiButtonSourceContext } from './ui-button-source-context';
 import { mutateProject, projectReadSnapshot } from './project-mutation';
 import { uiButtonClickPlan } from './ui-click-steps';
 import { projectUiClickPlanFlow, uiFlowActionTarget as actionTarget } from './ui-click-steps-flow';
+import { uiStoryPlaybackTarget, type UiStoryPlaybackMode } from './ui-story-playback-target';
+import type { NewGameOptions } from './new-game-schema';
+import { resolveStoryEntry } from './story-entry';
 
 export { uiFlowEventRouteSummary, uiFlowRouteBadges, uiFlowRouteOpeningSummary } from './ui-flow-route-explanation';
 export type { UiFlowRouteAnalysis, UiFlowRoutePath, UiFlowRouteStep } from './ui-flow-route-explanation';
 
 export type UiFlowTarget = { kind: 'page'; pageId: string; saveMode?: 'save' | 'load' }
-  | { kind: 'system'; action: 'start' | 'mainMenu' | 'quit' | 'return'; reason?: string }
+  | { kind: 'system'; action: 'start' | 'mainMenu' | 'quit' | 'return'; reason?: string; newGame?: Pick<NewGameOptions, 'target' | 'graphId'> }
+  | { kind: 'story'; nodeId: string; mode: UiStoryPlaybackMode }
   | { kind: 'logic'; graphId: string; nodeId?: string; dynamic?: boolean };
 export interface UiFlowRoute {
   target: UiFlowTarget; label: string; graphId?: string; nodeId?: string; opening?: UiPageOpening;
@@ -39,11 +44,25 @@ export function uiFlowEventStatus(event: UiFlowEvent): string {
 }
 export function uiFlowTargetKey(target: UiFlowTarget): string {
   return target.kind === 'page' ? 'page:' + target.pageId + ':' + (target.saveMode ?? 'load')
-    : target.kind === 'system' ? 'system:' + target.action : 'logic:' + target.graphId + ':' + (target.nodeId ?? '');
+    : target.kind === 'story' ? 'story:' + target.nodeId + ':' + target.mode
+    : target.kind === 'system' ? 'system:' + target.action + (target.newGame ? ':' + JSON.stringify([target.newGame.graphId ?? '', target.newGame.target?.kind ?? '', target.newGame.target?.id ?? '']) : '') : 'logic:' + target.graphId + ':' + (target.nodeId ?? '');
 }
 export function uiFlowTargetName(project: Project, target: UiFlowTarget) {
-  if (target.kind === 'page') return target.pageId === 'ui:save' ? target.saveMode === 'save' ? '保存游戏' : '读取存档' : uiPage(project, target.pageId)?.name ?? '页面已不存在';
-  if (target.kind === 'system') return ({ start: '开始新游戏', mainMenu: '返回标题', quit: '退出游戏', return: '关闭并返回打开处' })[target.action];
+  if (target.kind === 'page') {
+    const pageId = presentedUiPageId(project, target.pageId), name = uiPage(project, pageId)?.name ?? '页面已不存在';
+    if (target.pageId !== 'ui:save') return name;
+    const action = target.saveMode === 'save' ? '保存游戏' : '读取存档';
+    return pageId !== target.pageId || project.ui.systemPageNames?.save ? `${action} · ${name}` : action;
+  }
+  if (target.kind === 'system') {
+    if (target.action === 'start') {
+      const entry = target.newGame?.target ? resolveStoryEntry(project, target.newGame.target) : { node: project.nodes.find(node => node.id === project.entryId) };
+      const initializer = target.newGame?.graphId ? projectGraphs(project).find(graph => graph.id === target.newGame!.graphId)?.name ?? '初始化蓝图已不存在' : '作品新游戏前流程';
+      return '开始新游戏 · ' + initializer + ' → ' + (entry.node?.name ?? entry.problem ?? '入口已不存在');
+    }
+    return ({ start: '开始新游戏', mainMenu: '返回标题', quit: '退出游戏', return: '关闭并返回打开处' })[target.action];
+  }
+  if (target.kind === 'story') return (target.mode === 'jump' ? '进入剧情 · 跳转 · ' : '进入剧情 · 调用 · ') + (project.nodes.find(node => node.id === target.nodeId)?.name ?? '入口已不存在');
   return (target.dynamic ? '运行时决定 · ' : '执行事件 · ') + (projectGraphs(project).find(g => g.id === target.graphId)?.name ?? '蓝图已不存在');
 }
 function simplePageCall(project: Project, graph: BlueprintGraph | undefined): BlueprintNode | undefined {
@@ -67,7 +86,7 @@ export function uiPageFlowEvents(project: Project, pageId: string): UiFlowEvent[
     const controlled = !!actionTargets?.has(component.id);
     const attachment = uiButtonClickPlan(project.ui, component);
     const handlers = uiClickHandlers(project, pageId, component.id, [component]).filter(handler => !attachment || handler.source !== 'action');
-    const primary = attachment ? undefined : actionTarget(component.action);
+    const primary = attachment ? undefined : actionTarget(component.action, component.newGame);
     const stages = handlers.length + Number(!!primary || !!attachment);
     const analyzed = handlers.map((handler, index) => {
       const graph = graphs.find(graph => graph.id === handler.graphId);
@@ -124,7 +143,7 @@ export function uiFlowTargets(project: Project, sourcePageId: string): UiFlowTar
 export function setUiFlowTarget(project: Project, pageId: string, eventId: string, target?: UiFlowTarget, opening?: UiPageOpening) {
   const event = uiPageFlowEvents(project, pageId).find(e => e.id === eventId);
   if (!event?.editable) throw new Error(event?.problem ?? '这个页面事件已不存在。');
-  if (target?.kind === 'logic') throw new Error('复杂逻辑请在原事件图中编辑。');
+  if (target?.kind === 'logic' || target?.kind === 'story') throw new Error('此操作请在原按钮或事件图中编辑。');
   if (target && !uiFlowTargets(project, pageId).some(t => uiFlowTargetKey(t) === uiFlowTargetKey(target))) throw new Error('此目标不可用，可能已停用或需要游戏上下文。');
   if (target && opening === undefined && event.routes.length === 1 && uiFlowTargetKey(event.routes[0].target) === uiFlowTargetKey(target)) return;
   if (event.componentId) {
@@ -146,11 +165,12 @@ function samePageCall(event: UiFlowEvent, target: Extract<UiFlowTarget, { kind: 
   return !!event.call && event.routes.length === 1 && event.routes[0].target.kind === 'page' && event.routes[0].target.pageId === target.pageId;
 }
 
-function writeUiFlowTarget(project: Project, pageId: string, event: UiFlowEvent, target?: Exclude<UiFlowTarget, { kind: 'logic' }>, opening?: UiPageOpening) {
+function writeUiFlowTarget(project: Project, pageId: string, event: UiFlowEvent, target?: Exclude<UiFlowTarget, { kind: 'logic' | 'story' }>, opening?: UiPageOpening) {
   const component = event.componentId ? pageId.startsWith('ui:') ? editableUiComponent(project.ui, event.componentId) : project.ui.customPages.find(p => p.id === pageId)?.components.find(c => c.id === event.componentId)
     : event.nativeSlot ? materializeMainButton(project, event.nativeSlot, uiPageControllerProjection(project, pageId).components) : undefined;
   if (!component) throw new Error('按钮已不存在或当前方案的控件数量已达上限。');
   component.flowEvent = { ...component.flowEvent, visible: true };
+  if (target?.kind !== 'system' || target.action !== 'start') delete component.newGame;
   if (target?.kind === 'page') {
     if (event.call && samePageCall(event, target)) {
       const graph = projectGraphs(project).find(g => g.id === event.call!.graphId)!, node = graph.nodes.find(n => n.id === event.call!.nodeId)!;

@@ -10,6 +10,7 @@ import { blueprintNodeDefaults, connectBlueprintPins, synchronizeBlueprintSignat
 import { createProject, type Project, type UiComponent } from '../../src/core/model';
 import { createUiEventGraph } from '../../src/core/ui-logic';
 import { parseProject, saveProject } from '../../src/desktop/project-store';
+import { readSavedProjectSource } from './saved-project-data';
 import { installedExecutable, launchDesktopFixture } from './desktop-fixture';
 import { containedStoragePath, storageDigest, storageTreeHashes } from './extension-storage-fixture';
 
@@ -163,7 +164,7 @@ export async function generalizationBuildIdentity(root: string, harness: readonl
 }
 
 export async function readGeneralizationProject(run: GeneralizationRun, file: string) {
-  return parseProject(JSON.parse(await fs.readFile(containedStoragePath(run.scratch, file), 'utf8'))).project;
+  return parseProject((await readSavedProjectSource(containedStoragePath(run.scratch, file), run.scratch)).value).project;
 }
 
 export async function launchGeneralizationEditor(run: GeneralizationRun, role: string, file: string, editors?: GeneralizationEditor[]): Promise<GeneralizationEditor> {

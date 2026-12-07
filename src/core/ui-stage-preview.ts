@@ -53,7 +53,7 @@ function timedActions(events:UiStageEvent[]) {
   }
   switch(action.kind){
    case 'pause':break;
-   case 'background':case 'show':case 'hide':case 'chapter':case 'shake':case 'animate':case 'camera':case 'visual':case 'audioClip':actions.push({...action,wait:false});break;
+   case 'background':case 'show':case 'hide':case 'chapter':case 'shake':case 'animate':case 'playActorMotion':case 'camera':case 'visual':case 'audioClip':actions.push({...action,wait:false});break;
    default:actions.push(action);
   }
  }

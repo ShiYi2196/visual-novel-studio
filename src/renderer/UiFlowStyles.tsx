@@ -7,7 +7,6 @@ import { playerFlowAllEntries } from '../core/player-flow-content';
 import { isStandaloneNode } from '../core/standalone-performance';
 import { Field } from './components';
 import { UiFlowStyleFields } from './UiFlowStyleFields';
-import { UiPropertyGroup } from './UiPropertyGroup';
 import { storyFlowSourceLabel } from '../core/story-flow-authoring';
 import { UiFlowNodeSample, type FlowCaptionNode } from './UiFlowNodePreview';
 import type { Commit } from './editor';
@@ -113,7 +112,12 @@ export function UiFlowStyles({ project, component, commit, assetUrl, selectedId,
     if (removed) { setNotice(''); onSelect(''); }
   };
   return <div className="ui-flow-styles" data-flow-preset-id={current?.id}>
-    <Field label="编辑节点外观预设"><select aria-label="编辑节点外观预设" value={current?.id ?? ''} onChange={event => onSelect(event.target.value)}><option value="">选择要编辑的节点外观预设</option>{styles.map(style => <option key={style.id} value={style.id}>{style.name}</option>)}</select></Field>
+    <div className="flow-preset-toolbar">
+      <Field label="编辑节点外观预设"><select aria-label="编辑节点外观预设" value={current?.id ?? ''} onChange={event => onSelect(event.target.value)}><option value="">选择要编辑的节点外观预设</option>{styles.map(style => <option key={style.id} value={style.id}>{style.name}</option>)}</select></Field>
+      {current && <Field label="预设名称"><input aria-label="预设名称" maxLength={120} disabled={textPending} value={current.name} onChange={event => { const name = event.target.value; if (name.trim()) edit(style => { style.name = name; }); }} /></Field>}
+      <div className="flow-preset-actions"><button type="button" className="small-button" disabled={styles.length >= 128} onClick={() => add()}>新建预设</button><button type="button" className="small-button" disabled={!current || styles.length >= 128} onClick={() => add(current?.id)}>复制预设</button>{current && <button type="button" className="danger-text small-button" title={usage.length ? '请先替换使用此预设的剧情引用' : undefined} disabled={usage.length > 0} onClick={remove}>删除预设</button>}</div>
+      {current && <details className="flow-preset-usages"><summary>查看使用位置 · {usage.length} 处</summary>{usage.length ? <ul className="flow-usage-list">{usage.map(item => <li key={item.id}>{'componentId' in item ? item.name : storyFlowSourceLabel(project, { kind: project.chapters.some(chapter => chapter.id === item.id) ? 'chapter' : project.scenes.some(scene => scene.id === item.id) ? 'scene' : 'node', id: item.id }) || item.name}</li>)}</ul> : <p className="muted ui-field-help">尚未使用。</p>}</details>}
+    </div>
     {notice && <p className="ui-event-notice" role="alert">{notice}</p>}
     {current && sample && <div key={current.id}>
       {showSample && <>
@@ -122,17 +126,5 @@ export function UiFlowStyles({ project, component, commit, assetUrl, selectedId,
       </>}
       <UiFlowStyleFields project={project} component={component} value={current} effective={flowNodeAppearance(project, component, sample.node)} edit={(change, options) => edit(style => change(style), options)} assetUrl={assetUrl} state={state} onStateChange={setState} shared node={sample.node} selectedPart={selectedPart} onSelectPart={onSelectPart} onFocusProperty={onFocusProperty} showStateControl={showStateControl} />
     </div>}
-    <UiPropertyGroup id="flow-preset-manage" title="管理外观预设" summary={current ? `${usage.length} 处剧情引用` : `${styles.length} 个预设`} searchKeywords={uiFlowPresetSearchLabels} searchChildren="title" defaultOpen={!current}>
-      <div className="button-row"><button type="button" className="small-button" disabled={styles.length >= 128} onClick={() => add()}>新建预设</button><button type="button" className="small-button" disabled={!current || styles.length >= 128} onClick={() => add(current?.id)}>复制预设</button></div>
-      {current && <>
-        <Field label="预设名称"><input aria-label="预设名称" maxLength={120} disabled={textPending} value={current.name} onChange={event => { const name = event.target.value; if (name.trim()) edit(style => { style.name = name; }); }} /></Field>
-        <UiPropertyGroup id="flow-preset-usages" title="查看使用位置" summary={`${usage.length} 处剧情引用`} searchKeywords="剧情引用 章节 小章节 段落 隐藏 同入口" searchChildren="title">
-          {usage.length ? <ul className="flow-usage-list">{usage.map(item => <li key={item.id}>{'componentId' in item ? item.name : storyFlowSourceLabel(project, { kind: project.chapters.some(chapter => chapter.id === item.id) ? 'chapter' : project.scenes.some(scene => scene.id === item.id) ? 'scene' : 'node', id: item.id }) || item.name}</li>)}</ul> : <p className="muted ui-field-help">尚未使用。选中剧情节点后，可以为它指定此预设。</p>}
-          {!!usage.length && <small className="muted">修改预设会同步这些引用；包含隐藏和同入口被覆盖的剧情。</small>}
-        </UiPropertyGroup>
-        <button type="button" className="danger-text small-button" disabled={usage.length > 0} onClick={remove}>删除预设</button>
-        {!!usage.length && <small className="muted">使用中的预设不能删除，请先替换上方列出的剧情引用。</small>}
-      </>}
-    </UiPropertyGroup>
   </div>;
 }

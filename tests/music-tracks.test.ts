@@ -72,8 +72,8 @@ test('compile legacy music unchanged and register only authored numbered channel
   node.lines[0].actions = [play('main'), { kind: 'stopMusic', fade: 0 }];
   const legacy = compileProject(project);
   assert.deepEqual(legacy.diagnostics.filter(issue => issue.severity === 'error'), []);
-  assert.match(legacy.files['game/story.rpy'], /play music "main\.ogg" loop fadein 0\.5/);
-  assert.match(legacy.files['game/story.rpy'], /stop music fadeout 0/);
+  assert.match(legacy.files['game/story.rpy'], /vn_audio_story_play\("music", "main\.ogg", True, 0\.5\)/);
+  assert.match(legacy.files['game/story.rpy'], /vn_audio_stop\("music", 0\)/);
   assert.equal(project.schemaVersion, 1);
   project.schemaVersion = latestProjectFormat;
   const graph = blueprintFromPerformance(project, [play('third', 11), volume(.4, 11, .7), { kind: 'stopMusic', fade: .2, track: 11 }]);
@@ -83,12 +83,12 @@ test('compile legacy music unchanged and register only authored numbered channel
   const built = compileProject(project);
   assert.deepEqual(built.diagnostics.filter(issue => issue.severity === 'error'), []);
   const story = built.files['game/story.rpy'];
-  assert.match(story, /play vn_music_track_2 "second\.ogg" loop fadein 0\.5/);
-  assert.match(story, /channel="vn_music_track_11"/);
+  assert.match(story, /vn_audio_story_play\("vn_music_track_2", "second\.ogg", True, 0\.5\)/);
+  assert.match(story, /vn_audio_story_play\("vn_music_track_11"/);
   assert.match(story, /vn_bgm_set_volume\(.+"vn_music_track_11"\)/);
   assert.match(story, /vn_bgm_reset\(stop_main=True\)/);
   assert.match(built.files['game/01-vn-music-tracks.rpy'], /^define vn_bgm_extra_channels = \["vn_music_track_11", "vn_music_track_2"\]$/m);
-  assert.match(built.files['game/01-vn-game-flow.rpy'], /vn_bgm_reset\(\)\n    if "ui:main" in vn_ui_page_audio_definitions:\n        \$ vn_ui_page_audio_show\("ui:main", "title", title=True\)\n    elif vn_main_menu_music:\n        \$ renpy\.music\.play\(vn_main_menu_music, channel="music", if_changed=True, fadein=vn_main_menu_music_fadein\)/);
+  assert.doesNotMatch(built.files['game/01-vn-game-flow.rpy'], /vn_ui_page_audio|vn_main_menu_music/);
   assert.equal(musicTrackChannel(), 'music');
   assert.equal(musicTrackChannel(1), 'music');
   assert.equal(musicTrackChannel(11), 'vn_music_track_11');

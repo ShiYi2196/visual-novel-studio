@@ -1,11 +1,33 @@
 import { expect, type Page } from '@playwright/test';
 import { openDisclosureAncestors } from './ui-disclosures';
 
+export const workbenchSaveState = (page: Page) => page.locator('.workbench-save-state');
+export const workbenchSaveButton = (page: Page) => page.getByRole('button', { name: '保存工程', exact: true });
+
+export async function expectWorkbenchSaved(page: Page, timeout?: number) {
+  await expect(workbenchSaveState(page)).toHaveText('已保存', { timeout });
+  await expect(workbenchSaveState(page)).toHaveAttribute('data-unsaved', 'false');
+  await expect(workbenchSaveButton(page)).toBeEnabled();
+}
+
+export async function saveWorkbenchProject(page: Page, timeout?: number) {
+  await workbenchSaveButton(page).click();
+  await expectWorkbenchSaved(page, timeout);
+}
+
 export async function openUiObjectPalette(page: Page) {
   await page.getByRole('button', { name: '创建对象', exact: true }).click();
   const menu = page.getByLabel('创建对象菜单', { exact: true });
   await expect(menu).toBeVisible();
   return menu;
+}
+
+export async function openUiPrefabLibrary(page: Page) {
+  const menu = await openUiObjectPalette(page);
+  await menu.getByRole('button', { name: '预制体库…', exact: true }).click();
+  const library = page.getByRole('dialog', { name: '预制体库', exact: true });
+  await expect(library).toBeVisible();
+  return library;
 }
 
 export async function createUiDesignObject(page: Page, kind: 'empty' | 'text' | 'image' | 'button') {

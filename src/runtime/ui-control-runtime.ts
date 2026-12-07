@@ -32,6 +32,11 @@ ${uiControlOptionsRuntime}
         get = get or vn_ui_get
         if component_id is None:
             return True
+        if 'vn_game_settings' in globals():
+            info = vn_ui_controls.get(component_id, {})
+            slot = vn_game_control_slot(component_id, info, get)
+            if vn_game_settings.get(slot, {}).get('source') == 'constant': return False
+            if slot == ('windowSize', None) and (_preferences.fullscreen or not renpy.get_renderer_info().get('resizable', False)): return False
         return vn_ui_control_binding_active(component_id, get) and vn_ui_component_available(component_id, layout_rows, get) and not get(component_id, "readOnly") and vn_ui_property_user_writable(component_id, vn_ui_controls[component_id]["primary"], get)
 
     def vn_ui_control_owner_get(owner):
@@ -177,9 +182,14 @@ ${uiControlOptionsRuntime}
         output = vn_ui_controls.get(component_id, {}).get("pageOutput")
         return output["pageId"] if output else vn_script_input_pages.get(component_id)
 
-    def vn_ui_control_event_key(component_id):
+    def vn_ui_control_event_key(component_id, list_key=None):
         if component_id is None: return None
         page = vn_ui_control_event_page(component_id)
+        part = globals().get('vn_managed_list_parts', {}).get(component_id, {})
+        if part.get('role') == 'slider':
+            page_key = list_key if list_key is not None else vn_ui_controller_page_key(vn_ui_controls[component_id]['pageId'])
+            leases = vn_ui_component_bind_task({}, component_id, part['owner'])["componentLeases"]
+            return ('managedSlider', page_key or False, leases, vn_managed_list_show(component_id, page_key)['item'])
         if "vn_ui_value_stack" in globals():
             page_key = vn_ui_value_stack_owner(vn_ui_controls[component_id]["pageId"], False)
             if not page_key: return False
@@ -192,6 +202,7 @@ ${uiControlOptionsRuntime}
         return ("component", page_key, leases)
 
     def vn_ui_control_key_owner(page_key):
+        if isinstance(page_key, tuple) and len(page_key) == 4 and page_key[0] == 'managedSlider': return page_key[1]
         if "vn_ui_value_stack" not in globals(): return None
         return page_key[1] if isinstance(page_key, tuple) and len(page_key) == 3 and page_key[0] == "component" else page_key
 
@@ -212,6 +223,11 @@ ${uiControlOptionsRuntime}
         page = vn_ui_control_event_page(component_id)
         owner = vn_ui_control_key_owner(page_key)
         if owner is not None and vn_ui_control_key_task(component_id, page_key) is None: return False
+        if isinstance(page_key, tuple) and len(page_key) == 4 and page_key[0] == 'managedSlider':
+            part = globals().get('vn_managed_list_parts', {}).get(component_id, {})
+            if part.get('role') != 'slider' or not vn_managed_list_active(owner, part['owner']): return False
+            current = vn_managed_list_show(component_id, owner)
+            return bool(current['visible'] and current['enabled'] and current['item'] == page_key[3] and vn_ui_component_task_alive(dict(componentLeases=page_key[2]), vn_ui_control_owner_get(owner)))
         if isinstance(page_key, tuple) and len(page_key) == 3 and page_key[0] == "component":
             leases = dict(componentLeases=page_key[2])
             if owner is not None:
@@ -255,7 +271,10 @@ ${uiControlOptionsRuntime}
         valid = isinstance(value, bool) if kind == "boolean" else isinstance(value, str) if kind == "string" else not isinstance(value, bool) and isinstance(value, (int, float)) and __import__("math").isfinite(value)
         span = vn_ui_control_range(component_id, parameter_values=parameter_values, local_values=local_values, owner=owner, strict=strict, preference_values=preference_values) if info.get("range") else None
         if valid and span and not source_read: valid = span["min"] <= value <= span["max"]
-        if valid and info.get("choice"): valid = any(vn_preference_equal(value, option["value"]) for option in vn_ui_control_options(component_id))
+        if valid and info.get("choice"):
+            size_source = False
+            if source_read and 'vn_game_settings' in globals(): size_source = vn_game_control_slot(component_id, info, vn_ui_control_owner_get(owner)) == ('windowSize', None)
+            valid = size_source and vn_game_valid_size(value) or any(vn_preference_equal(value, option["value"]) for option in vn_ui_control_options(component_id))
         if valid and info["textInput"]: valid = len(value) <= vn_ui_property_candidate(component_id, "maxLength", parameter_values, local_values, owner, preference_values, "available" if parameter_values is not None else False)
         return bool(valid)
 

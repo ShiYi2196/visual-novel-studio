@@ -2,6 +2,7 @@ import { makeId, type Project } from './model';
 import { applyTextScript, projectToText, textReference, type TextParseResult } from './text-script';
 import { textChapters } from './text-chapters';
 import { textHeading } from './text-headings';
+import { uiStoryPlaybackDeletionProblem } from './ui-story-playback-target';
 
 export function readStoryStructure(project: Project) {
   return applyTextScript(project, project.scriptText?.content ?? projectToText(project));
@@ -32,6 +33,9 @@ function headings(source: string, project: Project) {
 export function deleteStorySection(project: Project, kind: 'chapter' | 'scene', id: string): TextParseResult {
   const parsed = readStoryStructure(project), before = parsed.project, source = before.scriptText!.content;
   const scenes = new Set(kind === 'chapter' ? before.scenes.filter(scene => scene.chapterId === id).map(scene => scene.id) : [id]);
+  const nodeIds = new Set(before.nodes.filter(node => scenes.has(node.sceneId)).map(node => node.id));
+  const playbackProblem = uiStoryPlaybackDeletionProblem(before, nodeIds, kind === 'chapter' ? '章节' : '小章节');
+  if (playbackProblem) throw new Error(playbackProblem);
   if (before.nodes.some(node => node.id === before.entryId && scenes.has(node.sceneId))) throw new Error('此目录包含故事入口，请先在作品设置中更换入口。');
   if ((kind === 'scene' && before.scenes.length <= 1) || (kind === 'chapter' && before.chapters.length <= 1)) throw new Error('请至少保留一个章节和小章节。');
   const all = headings(source, before), headingKind = kind === 'chapter' ? '章节' : '小章节';

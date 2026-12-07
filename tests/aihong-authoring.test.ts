@@ -16,7 +16,8 @@ import { linePreviewSnapshot } from '../src/core/line-preview';
 test('the bundled template opens on current syntax and remains unchanged when timelines are viewed', async () => {
   const project = projectSchema.parse(JSON.parse(await fs.readFile(new URL('../resources/templates/aihong/project.vns.json', import.meta.url), 'utf8')));
   const source = project.scriptText!.content;
-  assert.equal(source, projectToText(project));
+  const canonical = projectToText(project);
+  assert.equal(source.replace(/^@跳转：/gm, '@剧本跳转：'), canonical);
   assert.doesNotMatch(source, /@实例[:：]|@章节标题[:：]|@结局[:：]|@解锁CG[:：]/);
   assert.equal((source.match(/@条件[:：]/g) ?? []).length, 2);
   assert.equal((source.match(/@结局演出/g) ?? []).length, 3);
@@ -33,6 +34,9 @@ test('the bundled template opens on current syntax and remains unchanged when ti
   const parsed = applyTextScript(project, source);
   assert.deepEqual(parsed.issues, []);
   assert.deepEqual(JSON.parse(JSON.stringify(parsed.project.nodes)), JSON.parse(JSON.stringify(project.nodes)));
+  const canonicalParsed = applyTextScript(project, canonical);
+  assert.deepEqual(canonicalParsed.issues, []);
+  assert.deepEqual(canonicalParsed.project.nodes, parsed.project.nodes);
   for (const id of ['ai_ending_shelter', 'ai_ending_dream', 'ai_ending_boat']) {
     const node = project.nodes.find(node => node.id === id);
     assert.ok(node?.kind === 'passage');
@@ -43,10 +47,11 @@ test('the bundled template opens on current syntax and remains unchanged when ti
     assert.ok(next?.kind === 'end');
     assert.equal('unlockIds' in next || 'text' in next || 'mode' in next, false);
   }
-  prepareAihongAuthoring(project);
+  const prepared = structuredClone(project);
+  prepareAihongAuthoring(prepared);
+  assert.deepEqual(prepared, { ...before, scriptText: { ...before.scriptText!, content: canonical } });
   assert.deepEqual(project, before);
   const saved = parseProject(JSON.parse(JSON.stringify(project)));
-  assert.equal(saved.migrated, false);
   assert.equal(saved.project.scriptText!.content, source);
   assert.deepEqual(compileProject(saved.project).diagnostics.filter(issue => issue.severity === 'error'), []);
 });

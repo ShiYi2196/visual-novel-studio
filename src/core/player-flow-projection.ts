@@ -3,6 +3,7 @@ import type { PlayerFlowGroup } from './player-flow-content-schema';
 import { storyFlowConnections, projectFlowConnections, type FlowConnection } from './story-flow-connections';
 import { storyNodeReturnsTitle } from './story-graph';
 import type { StoryMenuEntry } from './story-menu';
+import { storyCallMembers } from './story-call-scope';
 
 export interface PlayerFlowView {
   id?: string;
@@ -46,19 +47,49 @@ export function playerFlowCallAnalysis(project: Project) {
     }
   }
   const mayReturn = new Set(project.nodes.filter(node => node.kind === 'return').map(node => node.id));
+  const scopedCalls = project.nodes.filter((node): node is Extract<StoryNode, { kind: 'call' }> => node.kind === 'call' && !!node.callScope);
+  const scopedReturns = new Set<string>();
+  const callReturns = (node: Extract<StoryNode, { kind: 'call' }>) => node.callScope ? scopedReturns.has(node.id) : !!node.target && mayReturn.has(node.target);
+  if (scopedCalls.length) {
+    const members = new Map(scopedCalls.map(node => [node.id, storyCallMembers(project, node.callScope!)]));
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const call of scopedCalls) {
+        if (scopedReturns.has(call.id) || !call.target || !nodes.has(call.target)) continue;
+        const visited = new Set<string>(), pending = [call.target];
+        for (let cursor = 0; cursor < pending.length; cursor++) {
+          const id = pending[cursor], node = nodes.get(id);
+          if (!node || visited.has(id)) continue;
+          visited.add(id);
+          if (storyNodeReturnsTitle(node, project)) continue;
+          const edges = node.kind === 'call' ? callReturns(node) ? [{ port: 'next', target: node.next }] : [] : targets(node);
+          if (node.kind === 'return' || edges.some(edge => !edge.target || !members.get(call.id)!.has(edge.target))) {
+            scopedReturns.add(call.id); changed = true; break;
+          }
+          for (const edge of edges) if (edge.target) pending.push(edge.target);
+        }
+      }
+      for (const node of project.nodes) {
+        if (mayReturn.has(node.id) || storyNodeReturnsTitle(node, project)) continue;
+        const returns = node.kind === 'call' ? callReturns(node) && !!node.next && mayReturn.has(node.next) : ordinary.get(node.id)!.some(edge => mayReturn.has(edge.target!));
+        if (returns) { mayReturn.add(node.id); changed = true; }
+      }
+    }
+  }
   const queue = [...mayReturn];
   for (let index = 0; index < queue.length; index++) {
     for (const id of dependents.get(queue[index]) ?? []) {
       if (mayReturn.has(id)) continue;
       const node = nodes.get(id)!;
       const returns = node.kind === 'call'
-        ? !!node.target && !!node.next && mayReturn.has(node.target) && mayReturn.has(node.next)
+        ? callReturns(node) && !!node.next && mayReturn.has(node.next)
         : ordinary.get(id)!.some(edge => mayReturn.has(edge.target!));
       if (returns) { mayReturn.add(id); queue.push(id); }
     }
   }
   const exits = (node: StoryNode): ReturnType<typeof targets> => node.kind === 'call'
-    ? node.target && mayReturn.has(node.target) && node.next && nodes.has(node.next) ? [{ port: 'next', target: node.next }] : []
+    ? callReturns(node) && node.next && nodes.has(node.next) ? [{ port: 'next', target: node.next }] : []
     : ordinary.get(node.id) ?? [];
   const reachable = (starts: Iterable<string>, stopBefore?: ReadonlySet<string>) => {
     const result = new Set<string>(), pending = [...starts];
@@ -70,7 +101,7 @@ export function playerFlowCallAnalysis(project: Project) {
     }
     return result;
   };
-  return { nodes, mayReturn, exits, reachable };
+  return { nodes, mayReturn, exits, reachable, callReturns };
 }
 
 function displayGroups(project: Project, entries: readonly StoryMenuEntry[], groups: readonly PlayerFlowGroup[], parentViewId?: string, derived = false) {
@@ -129,10 +160,13 @@ export function projectPlayerFlow(project: Project, entries: StoryMenuEntry[], g
   const analysis = playerFlowCallAnalysis(project);
   const calls = project.nodes.filter((node): node is Extract<StoryNode, { kind: 'call' }> => node.kind === 'call');
   const byId = new Map(entries.map(entry => [entry.id, entry]));
-  const bodies = new Map<string, { members: Set<string>; source?: StoryMenuEntry }>();
-  for (const call of calls) if (call.target && analysis.nodes.has(call.target) && !bodies.has(call.target)) {
-    const members = analysis.reachable([call.target]);
-    bodies.set(call.target, { members, source: byId.get(call.target) ?? entries.find(entry => members.has(entry.id)) });
+  const bodyIdentity = (call: Extract<StoryNode, { kind: 'call' }>) => call.target + (call.callScope ? `:${call.callScope.kind}:${call.callScope.id}` : '');
+  const bodies = new Map<string, { targetId: string; members: Set<string>; source?: StoryMenuEntry }>();
+  for (const call of calls) if (call.target && analysis.nodes.has(call.target) && !bodies.has(bodyIdentity(call))) {
+    const limit = call.callScope && storyCallMembers(project, call.callScope);
+    const outside = limit ? new Set(project.nodes.filter(node => !limit.has(node.id)).map(node => node.id)) : undefined;
+    const members = analysis.reachable([call.target], outside);
+    bodies.set(bodyIdentity(call), { targetId: call.target, members, source: byId.get(call.target) ?? entries.find(entry => members.has(entry.id)) });
   }
   // A body containing only calls can still expose selected content in a nested
   // body. Propagation, unlike recursive expansion, also terminates on cycles.
@@ -140,8 +174,8 @@ export function projectPlayerFlow(project: Project, entries: StoryMenuEntry[], g
   while (changed) {
     changed = false;
     for (const body of bodies.values()) if (!body.source) {
-      for (const call of calls) if (body.members.has(call.id) && call.target && bodies.get(call.target)?.source) {
-        body.source = bodies.get(call.target)!.source; changed = true; break;
+      for (const call of calls) if (body.members.has(call.id) && call.target && bodies.get(bodyIdentity(call))?.source) {
+        body.source = bodies.get(bodyIdentity(call))!.source; changed = true; break;
       }
     }
   }
@@ -149,12 +183,12 @@ export function projectPlayerFlow(project: Project, entries: StoryMenuEntry[], g
   const rootSeeds = new Set([project.entryId, ...entries.filter(entry => !allBodyMembers.has(entry.id)).map(entry => entry.id)]);
   let rootMembers = analysis.reachable(rootSeeds);
   const reachableBodies = (members: ReadonlySet<string>) => {
-    const seen = new Set<string>(), pending = calls.filter(call => members.has(call.id) && call.target).map(call => call.target!);
+    const seen = new Set<string>(), pending = calls.filter(call => members.has(call.id) && call.target).map(bodyIdentity);
     for (let index = 0; index < pending.length; index++) {
       const target = pending[index], body = bodies.get(target);
       if (!body || seen.has(target)) continue;
       seen.add(target);
-      for (const call of calls) if (body.members.has(call.id) && call.target && !seen.has(call.target)) pending.push(call.target);
+      for (const call of calls) if (body.members.has(call.id) && call.target && !seen.has(bodyIdentity(call))) pending.push(bodyIdentity(call));
     }
     return seen;
   };
@@ -179,11 +213,11 @@ export function projectPlayerFlow(project: Project, entries: StoryMenuEntry[], g
   }
   rootMembers = analysis.reachable(rootSeeds);
   const callEntry = (call: Extract<StoryNode, { kind: 'call' }>): StoryMenuEntry | undefined => {
-    const source = call.target && bodies.get(call.target)?.source;
+    const source = call.target && bodies.get(bodyIdentity(call))?.source;
     if (!source || !call.target) return;
     return {
       id: playerFlowCallId(call.id), name: source.name, title: source.title ?? source.name,
-      nodeId: call.target, targetId: call.target, callId: call.id, viewId: playerFlowCallViewId(call.target), sourceEntryId: source.id,
+      nodeId: call.target, targetId: call.target, callId: call.id, viewId: playerFlowCallViewId(bodyIdentity(call)), sourceEntryId: source.id,
       ...(source.parts ? { parts: [...source.parts] } : {}), ...(source.styleId ? { styleId: source.styleId } : {}),
     };
   };
@@ -243,9 +277,9 @@ export function projectPlayerFlow(project: Project, entries: StoryMenuEntry[], g
     return result;
   };
   const root = makeScope(rootMembers, { kind: 'root' });
-  for (const [targetId, body] of bodies) {
-    const id = playerFlowCallViewId(targetId);
-    views.set(id, makeScope(body.members, { id, kind: 'call', targetId, ...(body.source ? { name: body.source.name } : {}) }));
+  for (const [key, body] of bodies) {
+    const id = playerFlowCallViewId(key);
+    views.set(id, makeScope(body.members, { id, kind: 'call', targetId: body.targetId, ...(body.source ? { name: body.source.name } : {}) }));
   }
   return { root, views, hasCalls: true };
 }

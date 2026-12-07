@@ -19,7 +19,7 @@ function author() {
     { id: 'arrow', name: '继续箭头', kind: 'image', path: 'assets/arrow.png', width: 30, height: 20 },
     { id: 'other', name: '仅本机', kind: 'image', path: 'assets/private.png' },
   ];
-  Object.assign(project.ui, { menuMusicId: 'music', menuMusicFade: 0, continueIndicatorId: 'arrow', continueIndicatorWidth: 42,
+  Object.assign(project.ui, { continueIndicatorId: 'arrow', continueIndicatorWidth: 42,
     dialogueHeight: .394, disabledPages: ['save'], menuShortcutPage: 'preferences', menuBackgroundId: 'other' });
   return project;
 }
@@ -39,20 +39,19 @@ function installedRecord(): InstalledExtension {
   return { id: manifest.id, name: manifest.name, version: manifest.version, manifest, idMap, bindings: {}, resources: placed.map(resource => ({ ...resource, baselineVersion: manifest.version })) };
 }
 
-test('基础主题两项可分别制包：保留真实数值和来源映射，不附带方案、菜单行为或其他作品素材', () => {
+test('图片主题保留真实数值和来源映射，不附带方案、菜单行为或其他作品素材', () => {
   for (const slot of mediaSlots) {
-    const source = packaged([slot]), music = slot === 'menuMusic', assetId = music ? 'music' : 'arrow';
-    assert.deepEqual(source.manifest.provides, [{ kind: 'theme', id: music ? 'theme_menu_music' : 'theme_continue_indicator', name: music ? '标题音乐' : '对白继续图标', slot }]);
+    const source = packaged([slot]), assetId = 'arrow';
+    assert.deepEqual(source.manifest.provides, [{ kind: 'theme', id: 'theme_continue_indicator', name: '对白继续图标', slot }]);
     assert.deepEqual(source.manifest.bindings, []); assert.equal(source.manifest.files.length, 1);
     assert.deepEqual(source.project.assets.map(asset => asset.id), [assetId]); assert.equal(source.project.assets[0].sourcePath, undefined);
-    assert.deepEqual(readThemeSetting(source.project.ui, slot), { assetId, value: music ? 0 : 42 });
-    assert.deepEqual(readThemeSetting(source.project.ui, music ? 'continueIndicator' : 'menuMusic'), {});
+    assert.deepEqual(readThemeSetting(source.project.ui, slot), { assetId, value: 42 });
     const base = createProject().ui, remaining = structuredClone(source.project.ui);
     writeThemeSetting(remaining, slot, {}); assert.deepEqual(remaining, base);
   }
   const record = installedRecord();
   for (const theme of record.resources.filter(resource => resource.kind === 'theme')) {
-    const original = theme.slot === 'menuMusic' ? 'music' : 'arrow';
+    const original = 'arrow';
     assert.equal(theme.baseline.assetId, record.idMap[original]);
     assert.ok(record.resources.some(resource => resource.kind === 'asset' && resource.projectId === theme.baseline.assetId));
   }
@@ -67,8 +66,8 @@ test('基础主题不取当前方案覆盖；混合分享时复用页面已经�
   assert.deepEqual(built.manifest.provides.map(item => item.kind), ['page', 'theme']);
   assert.deepEqual(readThemeSetting(built.project.ui, 'continueIndicator'), { assetId: 'arrow' });
   assert.deepEqual(built.project.assets.map(asset => asset.id), ['arrow']); assert.equal(built.manifest.files.length, 1);
-  const work = structuredClone(project.ui), snapshot = readThemeSetting(work, 'menuMusic');
-  writeThemeSetting(work, 'menuMusic', {}); writeThemeSetting(work, 'menuMusic', snapshot);
+  const work = structuredClone(project.ui), snapshot = readThemeSetting(work, 'continueIndicator');
+  writeThemeSetting(work, 'continueIndicator', {}); writeThemeSetting(work, 'continueIndicator', snapshot);
   assert.deepEqual(work, project.ui);
 });
 
@@ -77,19 +76,20 @@ test('主题来源、类型和数值不正确时制作与读取都给出原因',
     const project = author(); change(project);
     return draftExtension(project, themeSelection([slot]), metadata).problems.join('；');
   };
-  assert.match(refused('menuMusic', project => { delete project.ui.menuMusicId; }), /未设置标题音乐/);
-  assert.match(refused('menuMusic', project => { project.ui.menuMusicId = 'missing'; }), /不存在/);
-  assert.match(refused('menuMusic', project => { project.ui.menuMusicId = 'arrow'; }), /需要音频/);
+  assert.match(refused('continueIndicator', project => { delete project.ui.continueIndicatorId; }), /未设置/);
+  assert.match(refused('continueIndicator', project => { project.ui.continueIndicatorId = 'missing'; }), /不存在/);
+  assert.match(refused('continueIndicator', project => { project.ui.continueIndicatorId = 'music'; }), /需要图片/);
   assert.match(refused('continueIndicator', project => { project.assets[1].path = 'assets/caption.ogg'; }), /需要图片/);
   assert.match(refused('continueIndicator', project => { project.ui.continueIndicatorWidth = 0; }), /宽度必须是正数/);
-  assert.match(refused('menuMusic', project => { project.ui.menuMusicFade = -1; }), /淡入时间必须是非负数/);
-  assert.equal(extensionSelectionSchema.safeParse(themeSelection(['menuMusic', 'menuMusic'])).success, false);
-  const imported = packaged(['menuMusic']); imported.project.assets[0].kind = 'image';
-  assert.match(packageContents(imported).problems.join('；'), /需要音频/);
-  const record = installedRecord(), theme = record.resources.find(resource => resource.kind === 'theme' && resource.slot === 'menuMusic');
+  assert.match(refused('continueIndicator', project => { project.ui.continueIndicatorWidth = -1; }), /宽度必须是正数/);
+  assert.equal(extensionSelectionSchema.safeParse(themeSelection(['continueIndicator', 'continueIndicator'])).success, false);
+  assert.equal(extensionSelectionSchema.safeParse({ pages: [], blueprints: [], themes: ['menuMusic'] }).success, false);
+  const imported = packaged(['continueIndicator']); imported.project.assets[0].kind = 'audio';
+  assert.match(packageContents(imported).problems.join('；'), /需要图片/);
+  const record = installedRecord(), theme = record.resources.find(resource => resource.kind === 'theme' && resource.slot === 'continueIndicator');
   assert.ok(theme?.kind === 'theme'); theme.previous = {};
   const linked = author(); linked.extensions = { formatVersion: 2, adoptions: [], installed: [record] };
-  const shared = draftExtension(linked, themeSelection(['menuMusic']), { ...metadata, id: 'book.remix' });
+  const shared = draftExtension(linked, themeSelection(['continueIndicator']), { ...metadata, id: 'book.remix' });
   assert.deepEqual(shared.problems, []);
   assert.deepEqual(shared.contents!.resources.find(resource => resource.kind === 'theme')?.sources?.map(origin => origin.id), [metadata.id]);
 });

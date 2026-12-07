@@ -1,29 +1,41 @@
 import { useContext, useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, ChevronRight, FolderPlus, MapPin, Plus, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronRight, FolderPlus, List, MapPin, Plus, Trash2 } from 'lucide-react';
 import type { Project, UiComponent } from '../core/model';
 import { playerFlowAllEntries, playerFlowGroups, playerFlowMissingEntries } from '../core/player-flow-content';
-import { addPlayerFlowEntry, createPlayerFlowGroup, playerFlowSources, removePlayerFlowEntry, reorderPlayerFlowEntries, repairPlayerFlowEntry } from '../core/player-flow-authoring';
-import { storyFlowSourceLabel, type FlowOwner } from '../core/story-flow-authoring';
+import { addPlayerFlowEntries, applyScriptPlayerFlowSelection, createPlayerFlowGroup, playerFlowSourceKey, removePlayerFlowEntry, reorderPlayerFlowEntries, repairPlayerFlowEntry } from '../core/player-flow-authoring';
+import { storyFlowContentEdit, storyFlowSourceLabel } from '../core/story-flow-authoring';
 import { UiFlowEditContext } from './UiFlowEditing';
+import { UiFlowSourcePicker } from './UiFlowSourcePicker';
 import { Field, IconButton } from './components';
+import type { Commit } from './editor';
 
-export type UiFlowContentChange = (label: string, change: (draft: Project, component: UiComponent) => void) => void;
-const sourceKey = (owner: FlowOwner) => `${owner.kind}:${owner.id}`;
-const sourceKind = { chapter: '章节', scene: '小章节', node: '段落' };
+export type UiFlowContentChange = (label: string, change: (draft: Project, component: UiComponent) => void) => ReturnType<Commit>;
+
+export function UiFlowScriptContentSources({ project, component, commit, disabled }: { project: Project; component: UiComponent; commit: Commit; disabled?: boolean }) {
+  const [choosing, setChoosing] = useState(false);
+  const entries = useMemo(() => playerFlowAllEntries(project, component), [project, component]);
+  const current = useMemo(() => new Map(entries.flatMap(entry => entry.owner ? [[entry.id, playerFlowSourceKey(entry.owner)] as const] : [])), [entries]);
+  return <>
+    <button type="button" className="flow-navigation-card" disabled={disabled} onClick={() => setChoosing(true)}><List size={15} /><span><strong>选择显示的剧情</strong><small>{entries.length} 个入口 · 跟随剧本的图共用</small></span><ChevronRight size={15} /></button>
+    {choosing && <UiFlowSourcePicker project={project} mode="script" title="选择显示的剧情" current={current} disabled={disabled} close={() => setChoosing(false)} onApply={changes => {
+      let applied = false;
+      const result = commit(storyFlowContentEdit, draft => { applied = applyScriptPlayerFlowSelection(draft, changes); }, { separate: true });
+      return applied && result !== false;
+    }} />}
+  </>;
+}
 
 /** A custom map chooses real story entrances; it never creates another route. */
 export function UiFlowContentSources({ project, component, change, disabled, sourceDisabled }: {
   project: Project; component: UiComponent; change: UiFlowContentChange; disabled?: boolean; sourceDisabled?: boolean;
 }) {
   const editing = useContext(UiFlowEditContext);
-  const [query, setQuery] = useState(''), [addition, setAddition] = useState(''), [limit, setLimit] = useState(40);
+  const [choosing, setChoosing] = useState(false), [limit, setLimit] = useState(40);
   const [selection, setSelection] = useState<string[]>([]), [groupName, setGroupName] = useState('');
-  const sources = useMemo(() => playerFlowSources(project), [project.nodes, project.scenes, project.chapters]);
   const entries = playerFlowAllEntries(project, component), rawEntries = component.list?.flowContent?.custom?.entries ?? [];
   const missing = playerFlowMissingEntries(project, component), groups = playerFlowGroups(component);
-  const available = sources.filter(source => !rawEntries.some(entry => entry.nodeId === source.nodeId));
-  const filteredSources = available.filter(source => source.path.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
-  const source = available.find(item => sourceKey(item.owner) === addition);
+  const occupied = new Set([...rawEntries.map(entry => entry.nodeId), ...groups.map(group => group.id)]);
+  const existing = new Map(rawEntries.map(entry => [entry.nodeId, playerFlowSourceKey(entry.owner ?? { kind: 'node', id: entry.nodeId })]));
   const selectedIds = selection.filter(id => entries.some(entry => entry.id === id));
   const selectedInGroup = groups.some(group => group.nodeIds.some(id => selectedIds.includes(id)));
   const move = (nodeId: string, direction: -1 | 1) => change('排列剧情图节点', (_draft, object) => {
@@ -34,14 +46,14 @@ export function UiFlowContentSources({ project, component, change, disabled, sou
   return <div className="flow-custom-content" data-flow-custom-content>
     <p className="flow-edit-scope">只影响当前图。每个节点对应一个已有剧情入口；连线根据真实剧情自动生成。</p>
     <div className="flow-content-add">
-      <Field label="查找可添加剧情"><input type="search" aria-label="查找可添加剧情" placeholder="章节、小章节或段落名称" value={query} onChange={event => { setQuery(event.target.value); setAddition(''); }} /></Field>
-      <Field label="剧情入口"><select data-native-select aria-label="添加到本图的剧情入口" value={source ? addition : ''} disabled={disabled || sourceDisabled || !filteredSources.length} onChange={event => setAddition(event.target.value)}><option value="">{filteredSources.length ? '选择已有剧情' : query ? '没有匹配的可添加剧情' : '所有可用入口均已加入'}</option>{filteredSources.map(item => <option key={sourceKey(item.owner)} value={sourceKey(item.owner)}>{sourceKind[item.owner.kind]} · {item.path}</option>)}</select></Field>
-      {source?.preview && <small className="muted flow-source-preview" data-flow-source-preview={source.nodeId}>{source.preview}</small>}
-      <button type="button" className="small-button" aria-label="添加剧情节点" disabled={disabled || sourceDisabled || !source} onClick={() => {
-        if (!source) return;
-        change('添加剧情图节点', (draft, object) => { addPlayerFlowEntry(draft, object, source.owner); });
-        setAddition('');
-      }}><Plus size={13} />添加剧情节点</button>
+      <button type="button" className="small-button" disabled={disabled || sourceDisabled} onClick={() => setChoosing(true)}><Plus size={13} />添加剧情节点</button>
+      {choosing && <UiFlowSourcePicker project={project} mode="add" title="添加剧情节点" occupied={occupied} existing={existing} disabled={disabled || sourceDisabled} close={() => setChoosing(false)} onApply={changes => {
+        let applied = false;
+        const result = change('添加剧情图节点', (draft, object) => {
+          applied = addPlayerFlowEntries(draft, object, changes.flatMap(item => item.owner ? [{ nodeId: item.nodeId, owner: item.owner }] : []));
+        });
+        return applied && result !== false;
+      }} />}
       {sourceDisabled && <small className="muted">同步剧本文本后可添加或修复剧情入口。</small>}
     </div>
     {!!missing.length && <div className="flow-content-missing" role="status">
@@ -82,13 +94,18 @@ export function UiFlowContentSources({ project, component, change, disabled, sou
 function UiFlowContentRepair({ project, component, nodeId, name, reason, change, disabled, sourceDisabled }: {
   project: Project; component: UiComponent; nodeId: string; name: string; reason: 'node' | 'owner'; change: UiFlowContentChange; disabled?: boolean; sourceDisabled?: boolean;
 }) {
-  const [replacement, setReplacement] = useState('');
-  const sources = playerFlowSources(project).filter(source => !component.list?.flowContent?.custom?.entries.some(entry => entry.nodeId !== nodeId && entry.nodeId === source.nodeId));
-  const source = sources.find(item => sourceKey(item.owner) === replacement);
+  const [choosing, setChoosing] = useState(false);
+  const custom = component.list?.flowContent?.custom;
+  const occupied = new Set([...(custom?.entries ?? []).filter(entry => entry.nodeId !== nodeId).map(entry => entry.nodeId), ...(custom?.groups ?? []).map(group => group.id)]);
   return <div className="flow-content-repair" data-flow-missing-node={nodeId}>
     <strong>{name}</strong><small>{reason === 'node' ? '剧情入口已删除' : '原章节或段落已不存在'}</small>
-    <Field label="重新指定剧情"><select aria-label={`修复剧情入口：${name}`} value={source ? replacement : ''} disabled={disabled || sourceDisabled} onChange={event => setReplacement(event.target.value)}><option value="">选择替代入口</option>{sources.map(item => <option key={sourceKey(item.owner)} value={sourceKey(item.owner)}>{sourceKind[item.owner.kind]} · {item.path}</option>)}</select></Field>
-    {source?.preview && <small className="muted flow-source-preview" data-flow-source-preview={source.nodeId}>{source.preview}</small>}
-    <div className="button-row"><button type="button" className="small-button" disabled={disabled || sourceDisabled || !source} onClick={() => { if (source) change('修复剧情图入口', (draft, object) => { repairPlayerFlowEntry(draft, object, nodeId, source.owner); }); }}>修复入口</button><button type="button" className="text-button" disabled={disabled} onClick={() => change('移除缺失剧情入口', (_draft, object) => { removePlayerFlowEntry(object, nodeId); })}>从本图移除</button></div>
+    <div className="button-row"><button type="button" className="small-button" disabled={disabled || sourceDisabled} onClick={() => setChoosing(true)}>修复入口</button><button type="button" className="text-button" disabled={disabled} onClick={() => change('移除缺失剧情入口', (_draft, object) => { removePlayerFlowEntry(object, nodeId); })}>从本图移除</button></div>
+    {choosing && <UiFlowSourcePicker project={project} mode="repair" title="修复剧情入口" occupied={occupied} disabled={disabled || sourceDisabled} close={() => setChoosing(false)} onApply={changes => {
+      const { owner, nodeId: expectedNodeId } = changes[0] ?? {};
+      if (!owner) return false;
+      let applied = false;
+      const result = change('修复剧情图入口', (draft, object) => { applied = repairPlayerFlowEntry(draft, object, nodeId, owner, expectedNodeId); });
+      return applied && result !== false;
+    }} />}
   </div>;
 }

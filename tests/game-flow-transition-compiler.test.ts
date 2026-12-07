@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { configureSampleBackgroundMusic } from '../scripts/lib/sample-audio-source';
 import test from 'node:test';
 import { blueprintNodeDefaults, createBlueprintGraph } from '../src/core/blueprint';
 import { createCustomUiPage } from '../src/core/game-flow';
@@ -26,7 +27,7 @@ test('空新游戏入口仅在有效连线有设置时执行，菜单画面在�
   const compiled = compileProject(project);
   assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []);
   const body = labelBody(compiled.files['game/story.rpy'], 'start:');
-  assert.match(body, /label start:\n    \$ vn_flow_start_game\(\)\n    \$ vn_bp_async_clear/);
+  assert.match(body, /\$ vn_flow_start_game\(\)\n    \$ vn_bp_async_clear/);
   assert.match(body, /call vn_game_flow_before_new_game/);
   assert.match(labelBody(compiled.files['game/01-vn-game-flow.rpy'], 'vn_game_flow_before_new_game'), /vn_game_flow_transition_queue\(.*"flow:newGame"\)/);
   connectGameFlowNodes(project, flowNodeIds.newGame, undefined);
@@ -93,28 +94,24 @@ test('原生菜单保留SDK宿主参数且只显示一次，目标会话在过�
   assert.match(runtime, /config\.underlay\.append\(VnGameFlowInputGuard\(\)\)/);
 });
 
-test('标题音乐在真实菜单呈现时接管，SDK进入开场之前不再预播', () => {
+test('标题音乐由真实页面事件播放，SDK开场不再预播主题配置', () => {
   const project = createProject();
   project.assets.push({ id: 'title_music', kind: 'audio', name: '标题音乐', path: 'assets\\title.ogg' });
-  project.ui.menuMusicId = 'title_music'; project.ui.menuMusicFade = .6;
+  configureSampleBackgroundMusic(project, 'ui:main', 'title_music', .6);
   const page = createCustomUiPage(project, '静音开场');
   addGameFlowStep(project, 'beforeTitle', { id: 'opening', kind: 'page', pageId: page.id });
   const compiled = compileProject(project);
   assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []);
   const options = compiled.files['game/options.rpy'];
   assert.match(options, /^define config\.main_menu_music = None$/m);
-  assert.match(options, /^define vn_main_menu_music = "assets\/title\.ogg"$/m);
-  assert.match(options, /^define vn_main_menu_music_fadein = 0\.6$/m);
+  assert.doesNotMatch(options, /vn_main_menu_music/);
   const runtime = compiled.files['game/01-vn-game-flow.rpy'];
   const before = labelBody(runtime, 'before_main_menu:');
-  assert.ok(before.indexOf('if vn_flow_should_play():') < before.indexOf('renpy.music.stop('));
-  assert.ok(before.indexOf('renpy.music.stop(') < before.indexOf('call vn_game_flow_before_title'));
+  assert.ok(before.includes('call vn_game_flow_before_title'));
   assert.doesNotMatch(labelBody(runtime, 'vn_game_flow_before_title'), /renpy\.music\.stop\(/, '开场的各步骤保留作者自己的连续音乐');
   const menu = labelBody(runtime, 'main_menu:');
-  assert.ok(menu.indexOf('renpy.show_screen(') < menu.indexOf('renpy.music.play('));
-  assert.ok(menu.indexOf('renpy.music.play(') < menu.indexOf('vn_game_flow_transition_flush()'));
-  assert.match(menu, /if vn_main_menu_music:\n        \$ renpy\.music\.play\(vn_main_menu_music, channel="music", if_changed=True, fadein=vn_main_menu_music_fadein\)/);
-  assert.match(menu, /else:\n        \$ renpy\.music\.stop\(channel="music", fadeout=0\)/, '无标题音乐时不继承开场背景音乐');
+  assert.doesNotMatch(menu, /vn_main_menu_music|renpy\.music\.play/);
+  assert.match(compiled.files['game/story.rpy'], /vn_audio_story_play\("music", vn_bp_asset\("title_music", "audio"\)/);
 });
 
 test('只有入口过渡或没有开场时不打断已有标题曲，未配置音乐保留明确空值', () => {
@@ -124,5 +121,5 @@ test('只有入口过渡或没有开场时不打断已有标题曲，未配置�
   assert.doesNotMatch(labelBody(createGameFlowRuntime(project), 'before_main_menu:'), /renpy\.music\.stop\(/);
   const compiled = compileProject(project);
   assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []);
-  assert.match(compiled.files['game/options.rpy'], /^define vn_main_menu_music = None$/m);
+  assert.doesNotMatch(compiled.files['game/options.rpy'], /vn_main_menu_music/);
 });

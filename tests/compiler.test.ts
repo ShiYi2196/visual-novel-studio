@@ -208,29 +208,14 @@ test('all node families and stage actions produce native engine statements', () 
   const output = compileProject(fixture()).files['game/story.rpy'];
   for (const statement of [
     'scene vn_background_background', 'show vn_actor_hero normal at vn_stage(0.5, 1, 0.8) zorder 3',
-    'vn_actor_legacy_transition(fade, 1)', 'vn_actor_legacy_transition(dissolve, 0.5)', 'vn_actor_legacy_transition(move, 0.5)', 'play music "assets/music.opus" loop fadein 0.5',
-    'play sound "assets/voice.ogg"', 'voice "assets/voice.ogg"', 'pause 0.2',
-    'vn_bp_hide("hero"', 'stop music fadeout 0.5', 'menu:', '$ vn_parameter_set("trust", vn_var_trust + 1, False)',
+    'vn_actor_legacy_transition(fade, 1)', 'vn_actor_legacy_transition(dissolve, 0.5)', 'vn_actor_legacy_transition(move, 0.5)', 'vn_audio_story_play("music", "assets/music.opus", True, 0.5)',
+    'vn_audio_play("sound", "assets/voice.ogg", owner=("story", "sound"), restart=True)', 'voice "assets/voice.ogg"', 'pause 0.2',
+    'vn_bp_hide("hero"', 'vn_audio_stop("music", 0.5)', 'menu:', '$ vn_parameter_set("trust", vn_var_trust + 1, False)',
     'if (vn_var_trust > 0):', 'call vn_node_subroutine from vn_return_call',
     'jump vn_node_end', '$ renpy.set_return_stack([])',
   ]) assert.ok(output.includes(statement), statement);
   assert.match(output, /label vn_node_return:[\s\S]*?    return/);
   assert.match(output, /default persistent\.vn_var_unlocked = False/);
-});
-
-test('legacy chapter title nodes migrate to ordinary blueprints and survive Chinese text round-trip', async () => {
-  const project = fixture();
-  const title = { id: 'chapter_title', sceneId: 'scene', name: '标题节点', x: 40, y: 120, kind: 'chapterTitle' as const, title: '归', subtitle: '崇祯五年', duration: 3.2, next: 'passage' };
-  const start = project.nodes.find(node => node.id === 'start'); if (start?.kind === 'start') start.next = title.id; project.nodes.push(title);
-  const { parseProject } = await import('../src/desktop/project-store');
-  const migrated = parseProject(project).project;
-  const { applyTextScript, projectToText } = await import('../src/core/text-script');
-  const source = projectToText(migrated); assert.doesNotMatch(source, /@章节标题/); assert.match(source, /@独立演出/);
-  const parsed = applyTextScript(migrated, source); assert.deepEqual(parsed.issues, []);
-  assert.deepEqual(parsed.project.nodes, migrated.nodes);
-  const compiled = compileProject(parsed.project); assert.deepEqual(compiled.diagnostics.filter(item => item.severity === 'error'), []);
-  assert.match(compiled.files['game/story.rpy'], /call vn_blueprint_chapter_/);
-  assert.ok(JSON.stringify(parsed.project.blueprints).includes('崇祯五年'));
 });
 
 test('generic blueprint sequence emits every execution output', () => {
@@ -457,7 +442,12 @@ test('preview uses an isolated save identity and validates its entry and variabl
   assert.deepEqual(preview.diagnostics.filter(item => item.severity === 'error'), []);
   assert.match(normal.files['game/options.rpy'], /config.save_directory = "vns_fixture"/);
   assert.match(preview.files['game/options.rpy'], /config.save_directory = "vns_fixture_preview"/);
-  assert.match(preview.files['game/story.rpy'], /label start:\n    \$ vn_flow_start_game\(\)\n    \$ vn_bp_async_clear\(\)\n    \$ vn_ui_clear_pages\(\)\n    stop music fadeout 0\n    \$ vn_performance_reset\(\)\n    \$ vn_actor_reset_transitions\(\)\n    \$ vn_ui_animations\.clear\(\)\n    \$ vn_parameter_flush_animations\(\)\n    \$ vn_var_trust = 0\n    \$ vn_var_nickname = "旅人"\n    \$ vn_var_trust = 4\n    \$ persistent.vn_var_unlocked = True\n    jump vn_node_choice/);
+  const start = preview.files['game/story.rpy'].split('label start:')[1].split('\nlabel ')[0];
+  const sequence = ['vn_new_game_take_request()', 'vn_flow_start_game()', 'vn_bp_async_clear()', 'vn_ui_clear_pages()', 'stop music fadeout 0', 'vn_performance_reset()', 'vn_actor_reset_transitions()', 'vn_ui_animations.clear()', 'vn_parameter_flush_animations()', '$ vn_var_trust = 0', '$ vn_var_nickname = "旅人"', 'vn_parameter_set_many(', '$ vn_var_trust = 4', '$ persistent.vn_var_unlocked = True'];
+  let previous = -1;
+  for (const statement of sequence) { const index = start.indexOf(statement); assert.ok(index > previous, statement); previous = index; }
+  assert.ok(start.indexOf('$ vn_var_trust = 4') < start.indexOf('call vn_new_game_initialize'));
+  assert.match(start, /\n    jump vn_node_choice\s*$/);
   for (const options of [{ preview: { entryId: 'missing' } }, { preview: { variables: { trust: 'bad type' } } }]) {
     const result = compileProject(project, options);
     assert.ok(result.diagnostics.some(item => item.severity === 'error'));
@@ -526,14 +516,17 @@ test('custom choice, save, and preference components preserve native actions and
   assert.match(screens, /null height 72/);
 });
 
-test('UI schema rejects misplaced native controls and invalid style values', () => {
+test('UI schema accepts cross-page controls and rejects invalid bindings and style values', () => {
   const base = { id: 'control', text: '', x: 0.1, y: 0.1, width: 0.5, height: 0.3 };
   assert.equal(uiComponentSchema.safeParse({ ...base, kind: 'text', page: 'main' }).success, true);
-  for (const invalid of [
+  for (const valid of [
     { kind: 'choiceList', page: 'main' },
     { kind: 'saveSlots', page: 'choice' },
-    { kind: 'preference', page: 'preferences' },
     { kind: 'text', page: 'main', binding: 'dialogue' },
+  ]) assert.equal(uiComponentSchema.safeParse({ ...base, ...valid }).success, true);
+  for (const invalid of [
+    { kind: 'preference', page: 'preferences' },
+    { kind: 'choiceList', page: 'main', binding: 'dialogue' },
     { kind: 'text', page: 'say', style: { opacity: 2 } },
   ]) assert.equal(uiComponentSchema.safeParse({ ...base, ...invalid }).success, false);
 });

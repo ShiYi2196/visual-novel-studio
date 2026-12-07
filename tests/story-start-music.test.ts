@@ -11,7 +11,9 @@ test('new stories and previews stop menu music before entering the selected stor
   for (const options of [{}, { preview: { entryId: passage.id } }]) {
     const built = compileProject(project, options);
     assert.deepEqual(built.diagnostics.filter(issue => issue.severity === 'error'), []);
-    assert.match(built.files['game/story.rpy'], /label start:\n    \$ vn_flow_start_game\(\)\n    \$ vn_bp_async_clear\(\)\n    \$ vn_ui_clear_pages\(\)\n    stop music fadeout 0\n/);
-    assert.match(built.files['game/story.rpy'], /play music "story\.ogg" loop fadein 0\.5/);
+    const start = built.files['game/story.rpy'].split('label start:')[1].split('\nlabel ')[0];
+    assert.match(start, /\$ vn_flow_start_game\(\)\n    \$ vn_bp_async_clear\(\)\n    \$ vn_ui_clear_pages\(\)\n    \$ vn_audio_source_reset\(\)\n    stop music fadeout 0\n/);
+    assert.ok(start.indexOf('stop music fadeout 0') < start.indexOf('call vn_new_game_initialize'));
+    assert.match(built.files['game/story.rpy'], /vn_audio_story_play\("music", "story\.ogg", True, 0\.5\)/);
   }
 });

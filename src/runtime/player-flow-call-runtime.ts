@@ -5,6 +5,7 @@ import { pythonLiteral } from './literals';
  * Ren'Py's own call stack, including its existing stable return labels. */
 export function createPlayerFlowCallRuntime(project: Project): string {
   const calls = Object.fromEntries(project.nodes.flatMap(node => node.kind === 'call' && node.target ? [[node.id, node.target]] : []));
+  const scoped = project.nodes.some(node => node.kind === 'call' && node.callScope);
   return `
 init python:
     import builtins as vn_flow_builtins
@@ -191,9 +192,9 @@ label vn_flow_replay:
         # as well, so real return, rollback and saved calls remain consistent.
         while context.get_return_stack():
             context.pop_call()
-        for call_id in request["calls"]:
+${scoped ? '        store.vn_scoped_story_frames = ()\n' : ''}        for call_id in request["calls"]:
             context.goto_label(vn_story_nodes[call_id]["label"])
-            context.call(vn_story_nodes[vn_story_call_targets[call_id]]["label"], return_site="vn_return_" + call_id)
+${scoped ? '            vn_scoped_story_enter(call_id)\n' : ''}            context.call(vn_story_nodes[vn_story_call_targets[call_id]]["label"], return_site="vn_return_" + call_id)
             vn_mark_story_visit(call_id)
         renpy.jump(vn_story_nodes[request["nodeId"]]["label"])
 `;

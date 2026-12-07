@@ -17,13 +17,13 @@ import { managedResourceOrigins, packageResourceOrigins, retainExtensionOrigins 
 import { uiControllerSlotSource, type UiController, type UiControllerSlotSource } from './ui-controller-schema';
 import { resolveUiControllerPage, uiControllerRouteKey } from './ui-controller-routes';
 import { uiControllerSingletonSlot } from './ui-controller-sharing';
-import { uiComponentCatalog, uiContentBindings } from './ui-component-catalog';
 import { uiStageDisplayAttachmentProblem } from './ui-stage-display';
 import { uiStageDisplayPlacementProblems, uiStageDisplayTransferProblems } from './ui-stage-display-transfer';
 import { uiPageMediaProblems } from './ui-page-media';
 import { uiPageMediaPlacementProblems } from './ui-page-media-transfer';
-import { isConfirmationPage } from './ui-confirmation';
-import { adaptSystemConfirmationPrefab, isSystemConfirmationWindow, systemLibraryPrefab } from './ui-system-prefabs';
+import { confirmationMessageInputId, isConfirmationPage } from './ui-confirmation';
+import { uiTransformInputProblem } from './ui-transform-input';
+import { adaptSystemConfirmationPrefab, isSystemConfirmationWindow } from './ui-system-prefabs';
 import { uiActionHostProblem } from './ui-availability';
 import { uiBuiltinFieldProblem, uiBuiltinPrefabPublicField } from './ui-builtin-components';
 import { findUiAnimationPreset } from './ui-animation-presets';
@@ -31,6 +31,7 @@ import { isExternalPopupPort, uiPrefabClickPlanProblems } from './ui-prefab-inte
 import { uiClickPlanComponentProblems, uiClickPlanProblems } from './ui-click-steps-validation';
 import { findUiClickPlan, isUiClickStepsMount } from './ui-click-steps';
 import { dataDialogNodeTransferProblem, isDataDialogTransferNode } from './ui-interaction-transfer';
+import { confirmationSlot } from './ui-native-confirmation';
 
 export const uiPrefabPartReference = (kind: CollectedReference['kind']) => ['component', 'galleryGroup', 'uiScriptBehavior', 'graph', 'graphNode', 'graphLink', 'graphVariable', 'timelineTrack', 'uiAnimation', 'uiAnimationTrack', 'uiAnimationKey'].includes(kind);
 
@@ -285,19 +286,11 @@ function retainCapturedPrefabOrigins(project: Project, prefab: UiPrefab, capture
   if (origins.length) retainExtensionOrigins(project.extensions ??= { formatVersion: 2, installed: [], adoptions: [] }, origins, { resourceIds: [prefab.id] });
 }
 
-export function uiControllerPrefabPageProblem(prefab: UiPrefab, page: UiComponent['page'], target?: { project: Project; pageId: string }): string | undefined {
-  const official = systemLibraryPrefab(prefab.id);
-  if (isSystemConfirmationWindow(prefab) && page !== 'messageBox' && !(target && isConfirmationPage(target.project, target.pageId))) return '确认框窗口需要系统确认页或等待交互的叠加弹窗。';
-  if (official?.page && official.page !== page && !(official.id === 'messageBox' && target && isConfirmationPage(target.project, target.pageId))) return `“${official.name}”需要对应系统页的上下文。`;
+export function uiControllerPrefabPageProblem(prefab: UiPrefab, page: UiComponent['page'], _target?: { project: Project; pageId: string }): string | undefined {
   if (!prefab.controllerOnly) return;
-  const confirmation = page === 'custom' && target ? isConfirmationPage(target.project, target.pageId) : undefined;
   for (const slot of prefab.components[0]?.controller?.openSlots ?? []) {
-    const content = slot.kind === 'text' ? uiContentBindings[slot.binding] : undefined;
-    const required = content && 'page' in content ? content.page : slot.kind === 'view' ? uiComponentCatalog[slot.view].requiredPage
-      : slot.kind === 'stage' ? 'say' : slot.kind === 'action' && slot.action.startsWith('minigame') ? 'custom' : undefined;
-    const actionProblem = slot.kind === 'action' && uiActionHostProblem(slot.action, page, confirmation);
-    if (actionProblem) return `${actionProblem}请切换到适用页面后再放入。`;
-    if ((required && required !== page) || (slot.kind === 'preference' && page !== 'preferences' && page !== 'voiceSettings')) return '此控制器包含仅适用于其他页面的槽位，请切换到适用页面后再放入。';
+    const actionProblem = slot.kind === 'action' && uiActionHostProblem(slot.action, page);
+    if (actionProblem) return actionProblem;
   }
 }
 
@@ -315,9 +308,9 @@ export function materializeUiPrefab(project: Project, prefab: UiPrefab, instance
   const rewrite = (found: CollectedReference) => found.kind === 'variable' ? instance.bindings[found.id] : uiPrefabPartReference(found.kind) ? instance.ids[found.id] : undefined;
   const placed = rewriteReferences(cloneData(prefab), uiPrefabShape, rewrite, uiPrefabContext(project, prefab));
   const parsedPage = instance.pageId.startsWith('ui:') ? uiPageSchema.parse(instance.pageId.slice(3)) : 'custom';
-  placed.components = prepareUiComponentsForPaste(placed.components, parsedPage);
-  adaptSystemConfirmationPrefab(prefab, placed.components, instance.pageId, 'instance');
-  for (const component of placed.components) component.nativeSlot = nativeSlotForCopy(component);
+  placed.components = prepareUiComponentsForPaste(placed.components, parsedPage, parsedPage === 'custom' ? uiPageComponents(project, instance.pageId) : undefined);
+  adaptSystemConfirmationPrefab(prefab, placed.components, instance.pageId, 'instance', isConfirmationPage(project, instance.pageId) ? confirmationMessageInputId(project, instance.pageId) ?? false : false);
+  for (const component of placed.components) component.nativeSlot = isSystemConfirmationWindow(prefab) && instance.pageId === 'ui:messageBox' && (component.action === 'confirmYes' || component.action === 'confirmNo') ? confirmationSlot[component.action] : nativeSlotForCopy(component);
   for (const graph of placed.graphs) {
     graph.uiPageId = instance.pageId;
     graph.uiInstanceId = instance.uiInstanceId;
@@ -341,6 +334,10 @@ export function materializeUiPrefab(project: Project, prefab: UiPrefab, instance
 
 export function uiPrefabInteractionPlacementProblem(project: Project, prefab: UiPrefab, pageId: string): string | undefined {
   for (const item of prefab.components) {
+    if (item.transformInput?.stack) {
+      const issue = uiTransformInputProblem(project, pageId, item.transformInput, item, prefab.components);
+      if (issue) return `对象“${item.name || item.id}”的位置与大小：${issue}`;
+    }
     const problem = uiClickPlanComponentProblems(project, pageId, item)[0];
     if (problem) return `按钮“${item.name || item.id}”：${problem.message}`;
   }

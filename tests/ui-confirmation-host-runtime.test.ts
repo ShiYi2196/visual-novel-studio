@@ -23,7 +23,9 @@ function fixture() {
   const group: UiComponent = { kind: 'panel', objectRoot: true, id: 'ticket_group', page: 'custom', text: '', x: 0, y: 0, width: 1, height: 1 };
   for (const part of custom.components) if ([custom.maskRootId, custom.windowRootId].includes(part.id)) part.parentId = group.id;
   custom.components.push(decorative, group);
-  custom.components.find(component => component.id === custom.windowRootId)!.controller!.routes.push({ kind: 'pageInput', pageId: 'ticket', parameterId: 'cancel_text', property: 'text', targetId: 'ticket_no_text' });
+  custom.components.find(component => component.id === 'ticket_no_text')!.propertyControls = {
+    text: { mode: 'follow', stack: { version: 1, type: 'string', base: { kind: 'pageInput', pageId: 'ticket', parameterId: 'cancel_text' }, modifiers: [] } },
+  };
   project.ui.customPages = [{ id: 'ticket', name: '购票确认', modal: true, opening: { presentation: 'overlay', wait: true, input: 'block' }, components: custom.components, cancellation: { escape: true, backdrop: true },
     dialogMotion: { preset: 'scale', duration: .4, windowId: custom.windowRootId } }];
   project.ui.pageInterfaces = { ticket: { version: 1, inputs: [confirmationMessageParameter(), { id: 'cancel_text', direction: 'input', dataType: 'string', name: '取消按钮文字', required: false, defaultValue: '取消' }], outputs: [] } };
@@ -78,7 +80,7 @@ test('自定义确认与原生三参共享顶层；单按钮隐藏的是对象�
   assert.match(screen(source, 'vn_custom_page_body_ticket'), /key "mouseup_3" action Function\(vn_ui_cancel_page, "ticket", _vn_session\["token"\], "escape"\)/);
   assert.ok(!host.includes('key "mouseup_1"'));
   assert.match(host, /use vn_components_messageBox\(message, yes_action, no_action\)/);
-  assert.match(host, /use vn_custom_page_body_ticket\(_vn_session=_vn_confirm, _vn_interactive=_vn_accepts\)/);
+  assert.match(host, /use vn_custom_page_body_ticket\(_vn_session=_vn_confirm, _vn_interactive=_vn_accepts, _vn_host="messageBox"\)/);
   for (const [prefix, pageId] of [['vn_components_messageBox_component_base_', 'ui:messageBox'], ['vn_components_custom_ticket_component_ticket_', 'ticket']]) {
     const object = screen(source, prefix + 'no');
     assert.ok(object.includes(`vn_ui_confirmation_button_visible("${pageId}", False, `));
@@ -88,7 +90,7 @@ test('自定义确认与原生三参共享顶层；单按钮隐藏的是对象�
     assert.ok(screen(source, prefix + 'text').includes('use vn_confirmation_text('));
   }
   assert.ok(screen(source, 'vn_components_custom_ticket_component_ticket_no').includes('stamp'));
-  assert.match(screen(source, 'vn_components_custom_ticket_component_ticket_no_click'), /VnUiPanelAnswer\("ticket", False\)/);
+  assert.match(screen(source, 'vn_components_custom_ticket_component_ticket_no_click'), /VnUiContextAction\("ticket", "confirmNo", _vn_context\)/);
   assert.match(screen(source, 'vn_components_custom_ticket_component_ticket_window'), /vn_ui_confirmation_transform/);
   assert.match(source, /label vn_confirm_prompt\(message, page_id="ui:messageBox", inputs=None\)/);
 });

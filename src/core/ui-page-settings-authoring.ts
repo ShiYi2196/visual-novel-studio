@@ -1,11 +1,9 @@
-import { effectiveUiTheme, inheritanceReaches, uiComponentLimit, type Project, type UiComponent } from './model';
-import { sameProjectValue } from './project-history';
-import { cloneData } from './project-mutation';
+import { effectiveUiTheme, uiComponentLimit, type Project, type UiComponent } from './model';
 import { stageController } from './stage-viewport';
 import { templatePage } from './ui-component-templates';
 import { componentName, uiStageDisplayName } from './ui-names';
 import { addUiObjectPageMedia, addUiObjectStageDisplay, insertUiObject } from './ui-objects';
-import { pageSoundSetting, uiPageMediaNames } from './ui-page-media';
+import { uiPageMediaNames } from './ui-page-media';
 import { localUiPageAppearance, setUiPageAppearance, uiPageAppearance } from './ui-page-settings';
 import { uiPage } from './ui-pages';
 
@@ -19,7 +17,6 @@ export function uiPageFeatureComponents(components: readonly UiComponent[], feat
 function pageFeatureProblem(project: Project, pageId: string, feature: UiPageFeature) {
   const page = templatePage(project, pageId);
   if (!page) return '页面或界面方案已不存在，请重新选择。';
-  if ((feature === 'dialogueIndicator' || feature === 'stageDisplay') && page.page !== 'say') return `${uiPageFeatureNames[feature]}只能添加到对话页面。`;
   if (page.local.length + 2 > uiComponentLimit) return '添加此功能需要两个位置，当前页面或方案的控件数量已达到上限。';
   if (page.components.some(component => component[feature])) return `本页已有${uiPageFeatureNames[feature]}。`;
 }
@@ -28,7 +25,7 @@ export function uiPageFeatureAddProblem(project: Project, pageId: string, featur
   return pageFeatureProblem(project, pageId, feature);
 }
 
-const mediaKind = { pageAudio: 'audio', pageSound: 'sound', dialogueIndicator: 'indicator' } as const;
+const mediaKind = { dialogueIndicator: 'indicator' } as const;
 
 export function addUiPageFeature(project: Project, pageId: string, feature: UiPageFeature): UiComponent {
   const problem = pageFeatureProblem(project, pageId, feature);
@@ -42,12 +39,7 @@ export function addUiPageFeature(project: Project, pageId: string, feature: UiPa
       ...(feature === 'stageDisplay' ? { layer: Math.min(0, ...page.components.map((component, index) => component.layer ?? index)) - 1 } : {}),
     });
     if (feature === 'stageDisplay') return addUiObjectStageDisplay(project, pageId, root.id);
-    const member = addUiObjectPageMedia(project, pageId, root.id, mediaKind[feature]);
-    if (member.pageAudio && pageId === 'ui:main') {
-      const theme = effectiveUiTheme(project.ui);
-      member.pageAudio = { ...member.pageAudio, assetId: theme.menuMusicId || undefined, fadeIn: theme.menuMusicFade ?? .3, fadeOut: 0, onClose: 'keep' };
-    }
-    return member;
+    return addUiObjectPageMedia(project, pageId, root.id, mediaKind[feature]);
   } catch (error) {
     page.local.splice(start);
     project.schemaVersion = schemaVersion;
@@ -57,7 +49,6 @@ export function addUiPageFeature(project: Project, pageId: string, feature: UiPa
 
 const backdropFields = ['backgroundId', 'background', 'backgroundOpacity'] as const;
 const appearanceFields = ['fontSize', 'fontAssetId', 'textColor', 'accent', 'hoverSoundId', 'clickSoundId'] as const;
-export const legacyPageSoundFields = ['hoverSoundId', 'clickSoundId'] as const;
 export type UiLegacyPageSetting = 'background' | 'appearance' | 'stageViewport' | 'showGraph' | 'native' | 'quickMenu' | 'motion';
 
 function pageSettingsOwner(project: Project) {
@@ -129,33 +120,6 @@ export function clearUiLegacyPageSetting(project: Project, pageId: string, setti
   if (setting === 'motion') delete settings.dialogMotion;
   if (!Object.keys(settings).length) delete owner.pages![page.kind];
   if (!Object.keys(owner.pages!).length) delete owner.pages;
-}
-
-export function canMoveLegacyUiPageSound(project: Project, pageId: string) {
-  const local = localUiPageAppearance(project, pageId);
-  return legacyPageSoundFields.some(field => local[field] !== undefined) && !pageFeatureProblem(project, pageId, 'pageSound');
-}
-
-export function moveLegacyUiPageSound(project: Project, pageId: string): string {
-  if (!canMoveLegacyUiPageSound(project, pageId)) throw new Error('没有可转入的本页音效，或本页已有页面交互音效组件。');
-  const candidate = cloneData(project), original = localUiPageAppearance(project, pageId);
-  const member = addUiPageFeature(candidate, pageId, 'pageSound');
-  for (const field of legacyPageSoundFields) {
-    if (original[field] === undefined) continue;
-    member.pageSound![field] = original[field] || null;
-    setUiPageAppearance(candidate, pageId, field, undefined);
-  }
-  const active = project.ui.activeInstanceId, schemes = project.ui.instances ?? [];
-  const affected = schemes.filter(scheme => scheme.id !== active && (!pageId.startsWith('ui:') || !active || inheritanceReaches(schemes, scheme.id, active, item => item.baseUiId)));
-  for (const scheme of [{ id: active, name: '当前方案' }, ...affected]) {
-    const scoped = (source: Project) => ({ ...source, ui: { ...source.ui, activeInstanceId: scheme.id } });
-    if (!sameProjectValue(pageSoundSetting(scoped(project), pageId), pageSoundSetting(scoped(candidate), pageId))) {
-      throw new Error(`未转入：会改变“${scheme.name}”中的页面音效。请保留原配置，在对应方案中分别设置。`);
-    }
-  }
-  project.ui = candidate.ui;
-  project.schemaVersion = candidate.schemaVersion;
-  return member.id;
 }
 
 export function uiPageFeatureComponentLabel(components: readonly UiComponent[], component: UiComponent, feature: UiPageFeature, multiple: boolean) {

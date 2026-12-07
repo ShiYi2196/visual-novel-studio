@@ -19,7 +19,7 @@ export function blueprintNodePresentation(node: BlueprintNode): { family: Bluepr
 /** Single-source reads render like UE "Get" nodes: one row with the source
  * name and its value pin. Their source is chosen in the details panel. */
 export function blueprintGetterNode(node: BlueprintNode) {
-  return ['getVariable', 'getInput', 'getPlayerPreference', 'getMinigameValue'].includes(node.type)
+  return ['getUiObject', 'getGameData', 'getVariable', 'getInput', 'getPlayerPreference', 'getMinigameValue'].includes(node.type)
     && !node.pins.some(pin => pin.direction === 'input') && node.pins.filter(pin => pin.direction === 'output').length === 1;
 }
 export interface BlueprintNumericPresentation { unit?: string; min?: number; max?: number; step?: number | 'any' }

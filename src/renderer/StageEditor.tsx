@@ -8,6 +8,8 @@ import { IconButton } from "./components";
 import { setStoryTransition } from '../core/flow-transitions';
 import { StageViewportPreview } from './StageViewportPreview';
 import './story-authoring-controls.css';
+import { CharacterActorImage } from './CharacterActorImage';
+import { previewActorLook } from '../core/character-appearance';
 
 export type AssetUrl = (id?: string) => string | undefined;
 function precedingPassage(nodes: Project['nodes'], nodeId: string) {
@@ -105,9 +107,10 @@ export function InteractionStage({ project, node, commit, assetUrl, editable = t
         {stage.backgroundId && <img className="stage-background" src={assetUrl(stage.backgroundId)} alt="互动场景背景" draggable={false} />}
         {[...stage.actors.values()].sort((left, right) => left.layer - right.layer).map(actor => {
           const character = effectiveCharacter(project, actor.characterId);
-          const expression = character?.expressions.find(item => item.id === actor.expressionId);
+          const look = previewActorLook(actor, stage.lineActorAppearance);
+          const expression = character?.expressions.find(item => item.id === look.expressionId);
           const asset = project.assets.find(asset => asset.id === expression?.assetId);
-          return expression ? <div className="text-stage-actor" key={actorKey(actor)} style={{ left: `${actor.x * 100}%`, top: `${actor.y * 100}%`, height: `${((asset?.height ?? project.height * .88) / project.height) * 100}%`, width: asset?.width ? `${asset.width / project.width * 100}%` : undefined, transform: `translate(-50%, -100%) scale(${actor.scale}) rotate(${actor.rotation}deg)`, transformOrigin: "50% 100%", opacity: actor.opacity, zIndex: actor.layer, pointerEvents: "none" }}><img src={assetUrl(expression.assetId)} alt={character?.name} draggable={false} /></div> : null;
+          return expression ? <div className="text-stage-actor" key={actorKey(actor)} style={{ left: `${actor.x * 100}%`, top: `${actor.y * 100}%`, height: `${((asset?.height ?? project.height * .88) / project.height) * 100}%`, width: asset?.width ? `${asset.width / project.width * 100}%` : undefined, transform: `translate(-50%, -100%) scale(${actor.scale}) rotate(${actor.rotation}deg)`, transformOrigin: "50% 100%", opacity: look.opacity, zIndex: actor.layer, pointerEvents: "none" }}><CharacterActorImage src={assetUrl(expression.assetId)} alt={character?.name ?? ''} tint={look.tint} /></div> : null;
         })}
         </div>
         {node.hotspots.map((hotspot, index) => {

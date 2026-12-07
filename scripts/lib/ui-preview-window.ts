@@ -3,10 +3,10 @@ import { expect, type ElectronApplication, type Locator, type Page } from '@play
 /** Exercise the actual independent renderer rather than an embedded test preview. */
 export async function openUiPreviewWindow(app: ElectronApplication, editor: Page): Promise<Page> {
  let preview = app.windows().find(page => page.url().endsWith('#ui-preview'));
- if (preview) await editor.getByRole('button', { name: '预览窗口', exact: true }).click();
+ if (preview) await editor.getByRole('button', { name: '测试当前界面', exact: true }).click();
  else {
   const opened = app.waitForEvent('window', { predicate: page => page !== editor });
-  await editor.getByRole('button', { name: '预览窗口', exact: true }).click();
+  await editor.getByRole('button', { name: '测试当前界面', exact: true }).click();
   preview = await opened;
  }
  await expect(preview.getByLabel('UI 交互预览', { exact: true })).toBeVisible();

@@ -1,6 +1,7 @@
 import type { UiButtonState, UiComponent } from './model';
 import { uiHierarchyDepthLimit } from './ui-component-state';
 import { uiControllerPageInputs } from './ui-controller-page-ports';
+import { uiComponentRegion } from './ui-component-region';
 
 export { uiHierarchyDepthLimit };
 
@@ -80,11 +81,12 @@ export function projectUiObjectComponents(components: readonly UiComponent[], op
     const owner = roots.get(component.objectId);
     if (!owner || owner.page !== component.page) return component;
     const input = inputs.get(owner.id);
-    if (component.pageAudio || component.dialogueIndicator || component.pageSound) return { ...component, parentId: owner.id, x: 0, y: 0, width: 0, height: 0, layout: undefined,
+    if (component.audioSource || component.dialogueIndicator) return { ...component, parentId: owner.id, x: 0, y: 0, width: 0, height: 0, layout: undefined,
       style: { background: '#00000000', borderWidth: 0 }, inheritState: false };
     const drawing = !uiObjectComponentHasInput(component);
-    return { ...component, parentId: drawing && input?.kind === 'button' && !uiInputPaintsIndependently(input) ? input.id : owner.id,
-      x: 0, y: 0, width: 1, height: 1, layout: undefined,
+    const region = uiComponentRegion(component);
+    return { ...component, parentId: drawing && input?.kind === 'button' && !uiInputPaintsIndependently(input) && input.region?.mode !== 'custom' && component.region?.mode !== 'custom' ? input.id : owner.id,
+      x: region.x, y: region.y, width: region.width, height: region.height, layout: undefined,
       inheritState: drawing, childLayer: component.childLayer ?? 'foreground' };
   });
 }

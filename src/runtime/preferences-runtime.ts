@@ -2,13 +2,15 @@ import type { Project } from '../core/model';
 import { playerPreferenceKeys, preferenceInfo } from '../core/preferences';
 import { pythonLiteral } from './literals';
 
+export const preferenceNativeFields = { textSpeed: 'text_cps', autoForwardTime: 'afm_time', fullscreen: 'fullscreen', skipAll: 'skip_unseen', voiceSustain: 'voice_sustain' };
+export const preferenceNativeMixers = { masterVolume: 'main', musicVolume: 'music', soundVolume: 'sfx', ambientVolume: 'ambient', voiceVolume: 'voice' };
+
 /** One player preference store for native menus, authored controls and blueprints. */
 export function createPreferencesRuntime(project: Project): string {
   // Each setting as the author presents it: name, slider range and engine limits.
   const info = Object.fromEntries(playerPreferenceKeys.map(key => { const { help: _help, ...item } = preferenceInfo(project, key); return [key, item]; }));
   const defaults = Object.fromEntries(playerPreferenceKeys.map(key => [key, info[key].initial]));
-  const fields = { textSpeed: 'text_cps', autoForwardTime: 'afm_time', fullscreen: 'fullscreen', skipAll: 'skip_unseen', voiceSustain: 'voice_sustain' };
-  const mixers = { masterVolume: 'main', musicVolume: 'music', soundVolume: 'sfx', ambientVolume: 'ambient', voiceVolume: 'voice' };
+  const fields = preferenceNativeFields, mixers = preferenceNativeMixers;
   const tags = Object.fromEntries([["", "vn_voice_other"], ...project.characters.map(c => [c.id, `vn_voice_${c.id}`])]);
   return `# Player options are persistent preferences, independent of story saves.
 ${Object.entries(fields).map(([key, field]) => `default preferences.${field} = ${pythonLiteral(defaults[key])}`).join('\n')}
@@ -37,6 +39,9 @@ init python:
             return abs(actual - expected) < 0.0000001
         return type(actual) is type(expected) and actual == expected
 
+    def vn_bound_preference_action(key, value, fallback):
+        return ${project.gameRuntime ? 'VnSetPreference(key, value) if vn_game_active_binding((key, None)) else fallback' : 'fallback'}
+
     def vn_window_dimensions(value):
         width, height = (int(part) for part in value.split("x"))
         width = min(width, round(height * ${project.width / project.height}))
@@ -64,7 +69,18 @@ init python:
         return vn_preference_equal(vn_preference_get(key, character_id), value)
 
     def vn_preference_get(key, character_id=None):
-        if key not in vn_preference_info:
+${project.gameRuntime ? `        binding = vn_game_active_binding(vn_game_slot(key, character_id))
+        return vn_game_setting_value(binding) if binding else vn_preference_native_get(key, character_id)
+
+    def vn_game_blueprint_preference_get(key, character_id=None):
+        if (globals().get('vn_bp_task') or {}).get('componentLease'):
+            binding = vn_game_active_binding(vn_game_slot(key, character_id))
+            if not binding or binding['source'] != 'parameter': raise ValueError('组件不能直接读取系统偏好；请关联已声明的参数。')
+            vn_component_guard_variable(binding['parameterId'])
+        return vn_preference_get(key, character_id)
+
+    def vn_preference_native_get(key, character_id=None):
+` : ''}        if key not in vn_preference_info:
             raise Exception("玩家设置不存在，请重新选择。")
         if key in vn_preference_fields:
             return getattr(_preferences, vn_preference_fields[key])
@@ -86,7 +102,7 @@ init python:
         kind = info["type"]
         limit = info.get("limit") or {}
         valid = isinstance(value, bool) if kind == "boolean" else isinstance(value, str) if kind == "string" else not isinstance(value, bool) and isinstance(value, (int, float)) and __import__("math").isfinite(value) and limit.get("min", 0) <= value and (limit.get("max") is None or value <= limit["max"])
-        if not valid or (info.get("options") and value not in info["options"]):
+        if not valid or (info.get("options") and value not in info["options"]${project.gameRuntime ? ' and not (key == "windowSize" and (key, None) in vn_game_settings and vn_game_valid_size(value))' : ''}):
             raise Exception(info["name"] + "的值无效，请检查蓝图输入。")
         available = key != "fullscreen" or not value or renpy.can_fullscreen()
         if require_available and not available:
@@ -103,6 +119,7 @@ init python:
             MixerValue(vn_preference_mixers[key]).set_mixer(float(value) * (1.0 if config.quadratic_volumes else config.volume_db_range))
         elif key == "characterVolume":
             persistent._character_volume[target] = float(value)
+            if 'vn_managed_list_voice_volume' in globals(): vn_managed_list_voice_volume(target, float(value))
         elif key == "dialogueOpacity":
             persistent.vn_dialogue_opacity = float(value)
         elif key == "windowSize":
@@ -110,7 +127,12 @@ init python:
         return True
 
     def vn_preference_set(key, value, character_id=None, refresh=True):
-        prepared = vn_preference_validate(key, value, character_id)
+${project.gameRuntime ? `        parameter = vn_game_setting_write_target(vn_game_slot(key, character_id))
+        if parameter:
+            if (globals().get('vn_bp_task') or {}).get('componentLease'): vn_component_guard_variable(parameter, 'write')
+            return vn_parameter_set(parameter, value, refresh)
+        if (globals().get('vn_bp_task') or {}).get('componentLease'): raise ValueError('组件不能直接写入系统偏好；请关联已声明的参数。')
+` : ''}        prepared = vn_preference_validate(key, value, character_id)
         if not prepared[3]: return
         changes = None
         if "vn_ui_value_stack" in globals():
@@ -145,7 +167,8 @@ init python:
                 return False
             if self.component_id and vn_ui_property_control(self.component_id, vn_ui_controls[self.component_id]["primary"], get) is not None:
                 return True
-            if self.key == "windowSize":
+${project.gameRuntime ? `            if (vn_game_active_binding(vn_game_slot(self.key, self.character_id)) or {}).get('source') == 'constant': return False
+` : ''}            if self.key == "windowSize":
                 return vn_window_option_available(self.value)
             return self.key != "fullscreen" or not self.value or renpy.can_fullscreen()
 
@@ -167,7 +190,7 @@ init python:
             if self.reverse:
                 ratio = 1.0 - ratio
             start, travel, instant = vn_ui_range_travel(self.range, self.key == "textSpeed")
-            return ui.adjustment(adjustable=True, range=1.0, value=ratio, changed=self.changed, step=min(1.0, self.range["step"] / travel) if travel > 0 else 1.0)
+            return ui.adjustment(adjustable=${project.gameRuntime ? "(vn_game_active_binding(vn_game_slot(self.key, self.character_id)) or {}).get('source') != 'constant'" : 'True'}, range=1.0, value=ratio, changed=self.changed, step=min(1.0, self.range["step"] / travel) if travel > 0 else 1.0)
 
         def changed(self, value):
             page_key = getattr(self, "page_key", None)
@@ -209,9 +232,11 @@ init python:
         for key, info in vn_preference_info.items():
             if info["type"] != "number":
                 continue
-            if key == "characterVolume":
+${project.gameRuntime ? `            if (key, None) in vn_game_settings: continue
+` : ''}            if key == "characterVolume":
                 for tag, value in list(persistent._character_volume.items()):
-                    persistent._character_volume[tag] = vn_preference_fit(key, value)
+${project.gameRuntime ? `                    if any(vn_voice_tags.get(character) == tag for kind, character in vn_game_settings if kind == 'characterVolume'): continue
+` : ''}                    persistent._character_volume[tag] = vn_preference_fit(key, value)
                 continue
             value = vn_preference_get(key)
             fitted = vn_preference_fit(key, value)
@@ -221,11 +246,12 @@ init python:
     config.start_callbacks.append(vn_fit_preferences)
 
     def vn_reset_preferences():
-        if "vn_ui_value_stack" in globals():
+        if ${project.gameRuntime ? 'True' : '"vn_ui_value_stack" in globals()'}:
             order = ["windowSize"] + [key for key in vn_preference_defaults if key not in ("windowSize", "fullscreen", "characterVolume")] + ["fullscreen"]
             preferences = [((key, None), vn_preference_defaults[key]) for key in order]
             preferences.extend((("characterVolume", character_id), vn_preference_defaults["characterVolume"]) for character_id in vn_voice_tags)
-            prepared_preferences = [(key, value, vn_preference_validate(key[0], value, key[1])) for key, value in preferences]
+${project.gameRuntime ? `            preferences = [(slot, value) for slot, value in preferences if slot not in vn_game_settings]
+` : ''}            prepared_preferences = [(key, value, vn_preference_validate(key[0], value, key[1])) for key, value in preferences]
             candidates = {key: value for key, value, prepared in prepared_preferences if prepared[3]}
             parameter_reset = vn_parameter_prepare_settings_reset(candidates)
         else:
@@ -245,7 +271,7 @@ init python:
         else:
             for key, value, prepared in prepared_preferences: vn_preference_commit(prepared)
         vn_parameter_reset_settings(refresh=False, _prepared=parameter_reset)
-        renpy.save_persistent()
+${project.gameRuntime ? '        vn_game_restore_settings()\n' : ''}        renpy.save_persistent()
         renpy.restart_interaction()
 
 init 1600 python:

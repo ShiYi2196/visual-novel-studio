@@ -1,5 +1,15 @@
 import type { VisualObject } from './model';
 
+export function visualInputKey(ids: readonly string[], property: string) {
+  if (!ids.length) return property;
+  let first = 2166136261, second = 5381;
+  for (const char of ids.join('/') + '/' + property) {
+    first = Math.imul(first ^ char.charCodeAt(0), 16777619);
+    second = Math.imul(second, 33) ^ char.charCodeAt(0);
+  }
+  return 'child_' + (first >>> 0).toString(16) + '_' + (second >>> 0).toString(16);
+}
+
 /** Resolve the current path each render, so sibling reordering cannot retarget edits. */
 export function visualInstancePath(root: VisualObject, instanceId: string): number[] | undefined {
   const matches: number[][] = [];

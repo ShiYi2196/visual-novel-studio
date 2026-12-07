@@ -4,7 +4,7 @@ import { createProject, newNode, projectSchema, type Project, type StoryNode } f
 import { expandEffect, applyTextScript, projectToText, textCommandAction, textReference } from '../src/core/text-script';
 import { extractDocxText } from '../src/desktop/text-import';
 import { compileProject } from '../src/runtime/compiler';
-import { endingPerformanceNodes } from '../src/core/ending-migration';
+import { endingPerformanceNodes } from '../src/core/ending-performance';
 
 function crc32(bytes: Buffer): number {
   let crc = 0xffffffff;
@@ -502,7 +502,7 @@ test('场景实例切换语法保留模式、时长、颜色和双场景引用',
   assert.equal(jump.sceneTransition?.fromSceneId, sourceSceneId);
   assert.equal(jump.sceneTransition?.toSceneId, 'scene_next');
   const serialized = projectToText(parsed.project);
-  assert.match(serialized, /@跳转：.*，淡入淡出，1\.2，#112233/);
+  assert.match(serialized, /@剧本跳转：.*，淡入淡出，1\.2，#112233/);
   if (jump.kind === 'jump') jump.sceneTransition = {
     ...jump.sceneTransition!,
     parameters: { 标题: '雨，夜', 布尔文本: 'true', 编号: '0012' },

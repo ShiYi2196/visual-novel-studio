@@ -161,8 +161,8 @@ function collectCandidates(project: Project, page: TemplatePage, preserved: UiPa
 
 function projectedInputProblem(project: Project, target: UiComponent, projected: UiComponent, legacyCustom: boolean, projectedCustom: boolean): string | undefined {
   if (!sameProjectValue(uiControlDefinition(project, target), uiControlDefinition(project, projected))) return '控件有不能等价接管的默认值、范围或选项；继续使用原配置。';
-  if (legacyCustom !== projectedCustom || playerPreferenceKeys.some(key => replacesPreferenceSlider(target, key) !== replacesPreferenceSlider(projected, key))
-      || replacesVoiceSlider(target, target.preferenceCharacterId) !== replacesVoiceSlider(projected, target.preferenceCharacterId)) {
+  if (legacyCustom !== projectedCustom || playerPreferenceKeys.some(key => replacesPreferenceSlider(target, key, project) !== replacesPreferenceSlider(projected, key, project))
+      || replacesVoiceSlider(target, target.preferenceCharacterId, project) !== replacesVoiceSlider(projected, target.preferenceCharacterId, project)) {
     return '控件的系统设置位置不能等价接管；继续使用原配置，避免产生重复设置。';
   }
 }
@@ -240,7 +240,7 @@ function collectPlan(project: Project, pageId: string, ownerId: string, takeover
   }
   const before = resolveUiControllerPage(project, page.components, pageId);
   const beforeById = new Map(before.components.map(component => [component.id, component]));
-  const legacyCustom = replacesStandardPreferences(before.components);
+  const legacyCustom = replacesStandardPreferences(before.components, project);
   const schemes = project.ui.instances ?? [], active = project.ui.activeInstanceId;
   const descendants = page.page === 'custom' ? [] : schemes.flatMap(scheme => {
     if (scheme.id === active || active && !inheritanceReaches(schemes, scheme.id, active, item => item.baseUiId)) return [];
@@ -271,14 +271,14 @@ function collectPlan(project: Project, pageId: string, ownerId: string, takeover
       .map(problem => [problem.routeIndex === undefined ? undefined : problem.routeIndex - originalRoutes.length, problem.message]));
     const errors = routeErrors(resolved);
     const projectedComponents = new Map(resolved.components.map(component => [component.id, component]));
-    const projectedCustom = replacesStandardPreferences(resolved.components);
+    const projectedCustom = replacesStandardPreferences(resolved.components, project);
     const invalidDrafts = new Set([...replacements].flatMap(([id, component]) => uiComponentSchema.safeParse(component).success ? [] : [id]));
     const descendantErrors = new Map<number, string>();
     for (const descendant of descendants) {
       const projection = projectTakeover(descendant.project, descendant.components);
       const problems = routeErrors(projection);
       const byId = new Map(projection.components.map(component => [component.id, component]));
-      const descendantCustom = replacesStandardPreferences(descendant.before.components), nextCustom = replacesStandardPreferences(projection.components);
+      const descendantCustom = replacesStandardPreferences(descendant.before.components, descendant.project), nextCustom = replacesStandardPreferences(projection.components, descendant.project);
       const hasOwner = !remaining || descendant.components.some(component => component.id === ownerId);
       entries.forEach((candidate, index) => {
         const { route, target } = candidate;

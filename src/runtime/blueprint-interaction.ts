@@ -12,8 +12,8 @@ export function blueprintInteractionArguments(graph: BlueprintGraph, node: Bluep
   return '{' + pairs.join(', ') + '}';
 }
 
-export function blueprintInteractionCall(node: BlueprintNode, args: string): string {
-  if (node.type === 'runClickPlan') return `vn_ui_click_plan_begin(vn_bp_interaction_plan(${py(node.properties.planId)}, vn_bp_task), ${args}, task=vn_bp_task)`;
+export function blueprintInteractionCall(node: BlueprintNode, args: string, scenePageId?: string): string {
+  if (node.type === 'runClickPlan') return `vn_ui_click_plan_begin(vn_bp_interaction_plan(${py(node.properties.planId)}, vn_bp_task${scenePageId ? ', ' + py(scenePageId) : ''}), ${args}, task=vn_bp_task)`;
   const page = py(node.properties.pageId || 'ui:messageBox');
   return node.type === 'finishDataDialog' ? `vn_ui_dialog_finish(${page}, ${py(node.properties.actionId)}, ${args}, task=vn_bp_task)` : `vn_ui_dialog_begin(${page}, ${args}, task=vn_bp_task)`;
 }

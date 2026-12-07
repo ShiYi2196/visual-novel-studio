@@ -44,7 +44,7 @@ const writeJson = (directory: string, name: string, value: unknown) => fs.writeF
 let phase = '创建隔离夹具';
 let failure: unknown;
 
-async function runCase(name: 'author' | 'installed' | 'legacy', project: Project, source: string, cases: ReturnType<typeof componentNativeCases>) {
+async function runCase(name: 'author' | 'installed', project: Project, source: string, cases: ReturnType<typeof componentNativeCases>) {
   phase = 'Ren’Py 8.5.3：' + name;
   const destination = path.join(output, name), game = path.join(scratch, `game-${name}`), saves = path.join(scratch, `saves-${name}`);
   const info: Record<string, unknown> = results[name] = { status: 'running', projectId: project.id, schemaVersion: project.schemaVersion, game, saves };
@@ -88,7 +88,7 @@ async function runCase(name: 'author' | 'installed' | 'legacy', project: Project
   if (error) throw error;
 }
 
-async function attempt(name: 'author' | 'installed' | 'legacy', run: () => Promise<void>) {
+async function attempt(name: 'author' | 'installed', run: () => Promise<void>) {
   try { await run(); }
   catch (error) {
     failure ??= error;
@@ -101,9 +101,9 @@ try {
   await Promise.all([...new Set(Object.values(isolated))].map(directory => fs.mkdir(directory)));
   Object.assign(process.env, isolated);
   const fixture = componentEngineFixture();
-  const authorDir = path.join(scratch, 'author'), oldDir = path.join(scratch, 'legacy'), receiverDir = path.join(scratch, 'installed');
+  const authorDir = path.join(scratch, 'author'), receiverDir = path.join(scratch, 'installed');
   const libraryDir = path.join(scratch, 'library'), bundledDir = path.join(scratch, 'empty-bundled');
-  await Promise.all([authorDir, oldDir, receiverDir, packages, libraryDir, bundledDir].map(directory => fs.mkdir(directory)));
+  await Promise.all([authorDir, receiverDir, packages, libraryDir, bundledDir].map(directory => fs.mkdir(directory)));
   await writeComponentEngineAssets(fixture.project, authorDir);
   const authorFile = path.join(authorDir, 'project.vns.json');
   const author = (await saveProject(authorFile, fixture.project)).project;
@@ -181,16 +181,6 @@ try {
     await runCase('installed', installed, receiverDir, componentNativeCases(fixture, 'installed', installedView));
   });
 
-  if (!stageOnly) await attempt('legacy', async () => {
-    const oldFile = path.join(oldDir, 'project.vns.json');
-    await fs.writeFile(oldFile, JSON.stringify(fixture.oldFormat, null, 2));
-    const oldSha256 = digest(await fs.readFile(oldFile)), old = (await loadProject(oldFile)).project;
-    assert.equal(old.schemaVersion, fixture.oldFormat.schemaVersion);
-    assert.equal(old.blueprints.find(graph => graph.id === componentEngineIds.oldProjectGraph)?.componentDefinition?.version, 1);
-    await runCase('legacy', old, oldDir, componentNativeCases(fixture, 'legacy'));
-    assert.equal(digest(await fs.readFile(oldFile)), oldSha256);
-    report.legacyUnchanged = true;
-  });
   assert.equal(digest(await fs.readFile(authorFile)), authorSha256);
   report.authorUnchanged = true;
 } catch (error) { failure ??= error; }

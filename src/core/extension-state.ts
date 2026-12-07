@@ -3,8 +3,10 @@ import { assetSchema, blueprintGraphSchema, blueprintVariableSchema, customUiPag
 import { builtinUiPages, type BuiltinUiPage } from './ui-page-catalog';
 import { extensionThemeAssetKinds, extensionThemeSlots, matchesThemeAsset, validThemeNumber } from './extension-theme';
 import { gamePresetSchema } from './game-preset-schema';
+import { editorPageSchema } from './editor-page-schema';
 import { customUiAnimationPresetSchema } from './ui-animation-preset-schema';
 import { uiClickPlanSchema } from './ui-interaction-stack-schema';
+import { confirmationAdapterProblem } from './ui-dialog-contract';
 
 const safeKey = (key: string) => !['__proto__', 'prototype', 'constructor'].includes(key);
 export const packageIdSchema = z.string().max(80).regex(/^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/).refine(safeKey);
@@ -39,6 +41,7 @@ const provided = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('animationPreset'), id: projectId, name }),
   z.strictObject({ kind: z.literal('clickPlan'), id: projectId, name }),
   z.strictObject({ kind: z.literal('gamePreset'), id: projectId, name }),
+  z.strictObject({ kind: z.literal('editorPage'), id: projectId, name }),
   z.strictObject({ kind: z.literal('theme'), id: localExtensionId, name, slot: themeSlot }),
 ]);
 export type ExtensionProvided = z.infer<typeof provided>;
@@ -96,7 +99,9 @@ export type ExtensionPageLogic = z.infer<typeof logic>;
 const storedInterface = z.lazy(() => {
   const port = uiPageParameterSchema.strict();
   return uiPageInterfaceSchema.extend({ inputs: z.array(port).max(maxBlueprintInputs), outputs: z.array(port).max(maxBlueprintOutputs) }).strict()
-    .refine(value => value.version === uiPageInterfaceVersion && value.recovery === undefined, '扩展记录含有未知版本的页面接口或未处理的恢复数据。');
+    .refine(value => value.version === uiPageInterfaceVersion && value.recovery === undefined, '扩展记录含有未知版本的页面接口或未处理的恢复数据。')
+    .refine(value => !value.confirmationAdapter || [value.confirmationAdapter.messageInputId, value.confirmationAdapter.confirmedOutputId].every(id => id === undefined || projectId.safeParse(id).success), '确认调用映射包含无效或保留的参数标识。')
+    .refine(value => !confirmationAdapterProblem(value), '确认调用映射指向不存在或类型不匹配的页面参数。');
 });
 const prefabInstances = z.array(z.lazy(() => uiPrefabInstanceSchema)).max(1024);
 const page = z.strictObject({ components, settings, logic: logic.optional(), pageInterface: storedInterface.optional(), prefabInstances: prefabInstances.optional() });
@@ -123,6 +128,7 @@ const managedResource = z.discriminatedUnion('kind', [
   z.strictObject({ ...entry, kind: z.literal('animationPreset'), baseline: customUiAnimationPresetSchema }),
   z.strictObject({ ...entry, kind: z.literal('clickPlan'), baseline: uiClickPlanSchema }),
   z.strictObject({ ...entry, kind: z.literal('gamePreset'), baseline: gamePresetSchema }),
+  z.strictObject({ ...entry, kind: z.literal('editorPage'), baseline: editorPageSchema }),
   z.strictObject({ ...entry, kind: z.literal('gamePage'), baseline: extensionGamePageSchema }),
 ]);
 export type ManagedExtensionResource = z.infer<typeof managedResource>;
@@ -149,7 +155,7 @@ export type InstalledExtension = z.infer<typeof installed>;
 const positions = z.array(z.number().int().nonnegative()).max(4096);
 const adoption = z.strictObject({
   packageId: packageIdSchema, resourceId: localExtensionId, schemeId: projectId, slot,
-  interfaceChanges: z.strictObject({ inputs: z.array(projectId).max(128), outputs: z.array(projectId).max(32), dialogActions: z.literal(true).optional(), created: z.boolean().optional() }).optional(),
+  interfaceChanges: z.strictObject({ inputs: z.array(projectId).max(128), outputs: z.array(projectId).max(32), dialogActions: z.literal(true).optional(), confirmationAdapter: z.literal(true).optional(), created: z.boolean().optional() }).optional(),
   // What the scheme itself held for this page, and for a derived scheme what it showed with inheritance applied.
   previous: z.strictObject({ components, positions, maskedIds: z.array(projectId).max(4096), settings: settings.optional(), effective: page.optional(), prefabInstances: prefabInstances.optional(),
     // The scheme's own logic for the page exactly as it was, with where its graphs and animations sat among the work's.
@@ -183,14 +189,15 @@ export const projectExtensionsSchema = z.strictObject({
       if (offered.kind === 'clickPlan' && held?.kind === 'clickPlan' && held.baseline.reusable !== true) issue('扩展清单只能直接提供可重复使用的点击步骤预设。');
     }
     for (const resource of item.resources) {
-      const presetPageId = resource.kind === 'gamePreset' ? resource.baseline.pageId : undefined;
       const consistent = resource.kind === 'theme' ? item.manifest.provides.some(offered => offered.kind === 'theme' && offered.id === resource.id && offered.slot === resource.slot)
         && [resource.baseline, resource.local, resource.previous].every(setting => !setting || validThemeNumber(resource.slot, setting.value) && (!!extensionThemeAssetKinds[resource.slot] || setting.assetId === undefined))
         && (!extensionThemeAssetKinds[resource.slot] || item.resources.some(asset => asset.kind === 'asset' && asset.projectId === resource.baseline.assetId && matchesThemeAsset(resource.slot, asset.baseline)))
         : resource.kind === 'page' ? [resource.baseline, resource.local].every(content => !content || (resource.slot === 'say' || content.settings.stageViewport === undefined) && content.components.every(control => control.page === resource.slot) && logicBelongs(content.logic, resource.slot, 'base'))
         : resource.kind === 'gamePage' ? resource.baseline.page.id === resource.projectId && resource.baseline.page.components.every(control => control.page === 'custom')
           && (!resource.baseline.logic || resource.baseline.logic.graphs.every(graph => graph.uiPageId === resource.projectId) && resource.baseline.logic.animations.every(clip => clip.pageId === resource.projectId))
-        : resource.kind === 'gamePreset' ? resource.baseline.id === resource.projectId && item.resources.some(held => held.kind === 'gamePage' && held.projectId === presetPageId)
+        : resource.kind === 'gamePreset' ? resource.baseline.id === resource.projectId && item.resources.some(held => held.kind === 'gamePage' && held.projectId === resource.baseline.pageId)
+          && (!resource.baseline.editorPageId || item.resources.some(held => held.kind === 'editorPage' && held.projectId === resource.baseline.editorPageId))
+        : resource.kind === 'editorPage' ? resource.baseline.id === resource.projectId && resource.baseline.presetIds.every(presetId => item.resources.some(held => held.kind === 'gamePreset' && held.projectId === presetId))
         : resource.baseline.id === resource.projectId;
       if (item.idMap[resource.id] !== resource.projectId || !consistent) issue('扩展资源的来源标识或基准不一致。');
     }
@@ -200,6 +207,7 @@ export const projectExtensionsSchema = z.strictObject({
     const owned = item.interfaceChanges, source = state.installed.find(entry => entry.id === item.packageId)?.resources.find(resource => resource.kind === 'page' && resource.id === item.resourceId);
     if (owned && (!unique([...owned.inputs, ...owned.outputs]) || source?.kind !== 'page' || (['inputs', 'outputs'] as const).some(direction => owned[direction].some(id => !(source.local ?? source.baseline).pageInterface?.[direction].some(parameter => parameter.id === id))))) issue('扩展页面新增接口的来源记录不一致。');
     if (owned?.dialogActions && (source?.kind !== 'page' || !(source.local ?? source.baseline).pageInterface?.dialogActions?.length)) issue('扩展页面弹窗动作的来源记录不一致。');
+    if (owned?.confirmationAdapter && (source?.kind !== 'page' || !(source.local ?? source.baseline).pageInterface?.confirmationAdapter)) issue('扩展页面确认调用映射的来源记录不一致。');
     if (item.slot !== 'say' && (previous.settings?.stageViewport !== undefined || previous.effective?.settings.stageViewport !== undefined)) issue('演出区域只能保存在对话页的还原记录。');
     if (previous.positions.length !== previous.components.length || [...previous.components, ...(previous.effective?.components ?? [])].some(control => control.page !== item.slot)
       || held && (held.graphPositions.length !== held.graphs.length || held.animationPositions.length !== held.animations.length || !logicBelongs(held, item.slot, item.schemeId))
@@ -207,50 +215,3 @@ export const projectExtensionsSchema = z.strictObject({
   }
 });
 export type ProjectExtensions = z.infer<typeof projectExtensionsSchema>;
-
-type Json = Record<string, unknown>;
-const isObject = (value: unknown): value is Json => !!value && typeof value === 'object' && !Array.isArray(value);
-const list = (value: unknown): Json[] => Array.isArray(value) ? value.filter(isObject) : [];
-
-/**
- * Rewrites the records of the first extension format, which described pages by
- * a reduced control list and kept only a page's layout mode. Runs on the stored
- * project before it is validated; anything unexpected is left for validation to report.
- */
-export function upgradeExtensionState<T>(source: T): T {
-  if (!isObject(source) || !isObject(source.extensions) || source.extensions.formatVersion !== 1) return source;
-  const state = source.extensions, ui = isObject(source.ui) ? source.ui : {};
-  const pageSettings = (layout: unknown, rest?: unknown): Json | undefined => {
-    const { layout: _current, ...kept } = isObject(rest) ? rest : {};
-    const next = { ...kept, ...(layout === 'native' || layout === 'custom' ? { layout } : {}) };
-    return Object.keys(next).length ? next : undefined;
-  };
-  const content = (controls: unknown, layout: unknown) => ({ components: controls, settings: pageSettings(layout) ?? {} });
-  const installedRecords = list(state.installed).map(record => {
-    const manifest = isObject(record.manifest) ? record.manifest : {};
-    const sources = new Map(list(manifest.resources).map(resource => [resource.id, resource]));
-    const { resources: _resources, ...described } = manifest;
-    return { ...record,
-      manifest: { ...described, formatVersion: 2, project: unknownPackageContent, files: [],
-        provides: list(manifest.resources).flatMap(resource => resource.kind === 'page' ? [{ kind: 'page', id: resource.id, name: resource.name, slot: resource.slot }]
-          : resource.kind === 'blueprint' ? [{ kind: 'blueprint', id: resource.id, name: resource.name }] : []) },
-      resources: list(record.resources).map(resource => {
-        const named: Json = { ...resource, name: sources.get(resource.id)?.name ?? resource.id };
-        if (resource.kind === 'image') { const { sha256: _sha256, ...asset } = named; return { ...asset, kind: 'asset' }; }
-        if (resource.kind !== 'page') return named;
-        const { localPage, localLayout, ...kept } = named;
-        return { ...kept, baseline: content(resource.baseline, 'custom'), ...(localPage ? { local: content(localPage, localLayout ?? 'custom') } : {}) };
-      }) };
-  });
-  const adoptions = list(state.adoptions).map(record => {
-    const previous = isObject(record.previous) ? record.previous : {};
-    // The first format changed a page's layout mode only, so the owner's other page settings are as they were before.
-    const owner = record.schemeId === 'base' ? ui : list(ui.instances).find(scheme => scheme.id === record.schemeId);
-    const current = isObject(owner?.pages) ? owner.pages[String(record.slot)] : undefined;
-    const { layout, effective, ...kept } = previous;
-    const settings = pageSettings(layout, current);
-    return { ...record, previous: { ...kept, ...(settings ? { settings } : {}),
-      ...(isObject(effective) ? { effective: content(effective.components, effective.layout) } : {}) } };
-  });
-  return { ...source, extensions: { ...state, formatVersion: 2, installed: installedRecords, adoptions } };
-}

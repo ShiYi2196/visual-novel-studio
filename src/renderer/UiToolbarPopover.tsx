@@ -2,7 +2,7 @@ import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { X } from 'lucide-react';
 import { createPortal } from 'react-dom';
 
-export function UiToolbarPopover({ label, icon, children, title = label, triggerId }: { label: string; title?: string; icon: ReactNode; children: ReactNode; triggerId?: string }) {
+export function UiToolbarPopover({ label, icon, children, title = label, triggerId, triggerText }: { label: string; title?: string; icon: ReactNode; children: ReactNode; triggerId?: string; triggerText?: string }) {
   const id = useId(), trigger = useRef<HTMLButtonElement>(null), panel = useRef<HTMLDivElement>(null);
   const composing = useRef(false);
   const [open, setOpen] = useState(false);
@@ -21,7 +21,7 @@ export function UiToolbarPopover({ label, icon, children, title = label, trigger
   }, [open]);
   const close = () => { panel.current?.hidePopover(); setOpen(false); trigger.current?.focus(); };
   return <>
-    <button ref={trigger} id={triggerId} type="button" className="icon-button ui-toolbar-popover-trigger" aria-label={label} title={title} aria-expanded={open} aria-haspopup="dialog" aria-controls={id} popoverTarget={id}>{icon}</button>
+    <button ref={trigger} id={triggerId} type="button" className={triggerText ? 'small-button' : 'icon-button ui-toolbar-popover-trigger'} aria-label={label} title={title} aria-expanded={open} aria-haspopup="dialog" aria-controls={id} popoverTarget={id}>{icon}{triggerText}</button>
     {createPortal(<div ref={panel} id={id} popover="auto" role="dialog" aria-label={label} className="ui-toolbar-popover" onToggle={event => { const visible = event.currentTarget.matches(':popover-open'); if (!visible) composing.current = false; setOpen(visible); }}
       onCompositionStartCapture={() => { composing.current = true; }} onCompositionEndCapture={() => { composing.current = false; }} onKeyDown={event => {
       if (!event.currentTarget.contains(event.target as Node)) return;

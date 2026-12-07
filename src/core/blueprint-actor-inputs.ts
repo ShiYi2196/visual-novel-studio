@@ -1,11 +1,11 @@
 import { blueprintInputSource, blueprintInputValue } from './blueprint';
 import { blueprintStaticInput, unknownBlueprintValue, type StaticBlueprintValue, type StaticValueContext } from './blueprint-static-values';
 import { isBlueprintNumericType } from './blueprint-numeric';
-import { characterDisplayPreset } from './character-presets';
+import { characterDisplayPreset, characterFramingPreset, displayPresetPlacement } from './character-presets';
 import { effectiveCharacter, type BlueprintGraph, type BlueprintNode, type Character, type Project } from './model';
 
 export interface BlueprintActorInputProblem {
-  pinId: 'characterId' | 'expressionId' | 'presetId';
+  pinId: 'characterId' | 'expressionId' | 'presetId' | 'framingId';
   severity: 'error' | 'warning';
   code: string;
   message: string;
@@ -60,6 +60,8 @@ export function blueprintActorInputs(project: Project, graph: BlueprintGraph, no
     if (character && presetValue !== unknownBlueprintValue && presetValue !== undefined && presetValue !== '' && (typeof presetValue !== 'string' || !characterDisplayPreset(project, character.id, presetValue))) {
       problem('presetId', 'error', 'blueprint-actor-preset', `站位预设“${String(presetValue)}”不属于实际角色“${character.name}”。原预设已保留，请修复预设输入。`);
     }
+    const frame = read('framingId');
+    if (character && frame !== unknownBlueprintValue && frame !== undefined && frame !== '' && (typeof frame !== 'string' || !characterFramingPreset(project, character.id, frame))) problem('framingId', 'error', 'blueprint-actor-framing', `立绘构图“${String(frame)}”不属于实际角色“${character.name}”。`);
   }
   return {
     character, characterId, characterValue, runtimeCharacter, characterLinked, characterDescription,
@@ -79,6 +81,17 @@ export function createBlueprintActorInputAnalysis(project: Project) {
     if (!result) { result = blueprintActorInputs(project, graph, node); nodes.set(node, result); }
     return result;
   };
+}
+
+export function setBlueprintActorPlacementMode(project: Project, graph: BlueprintGraph, node: BlueprintNode, mode: 'preset' | 'manual') {
+  if (node.type !== 'showCharacter' || graph.links.some(link => link.toNodeId === node.id && ['presetId', 'framingId'].includes(link.toPinId))) return;
+  if (mode === 'preset') { node.properties.presetId = 'default'; node.properties.framingId = 'default'; return; }
+  const { character, expressionValue } = blueprintActorInputs(project, graph, node), position = String(blueprintInputValue(node, 'presetId') || 'default'), frame = String(blueprintInputValue(node, 'framingId') || '');
+  if (character && characterDisplayPreset(project, character.id, position) && (!frame || characterFramingPreset(project, character.id, frame))) {
+    const expression = character.expressions.find(item => item.id === expressionValue || item.name === expressionValue) ?? character.expressions.find(item => item.id === character.defaultExpressionId) ?? character.expressions[0];
+    if (expression) Object.assign(node.properties, displayPresetPlacement(project, character.id, expression.id, position, frame || undefined));
+  }
+  node.properties.presetId = ''; node.properties.framingId = ''; node.properties.useDefaultFraming = false;
 }
 
 /** Resolve an authored ID or name without replacing the author's expression. */

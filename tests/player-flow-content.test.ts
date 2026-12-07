@@ -3,7 +3,7 @@ import test from 'node:test';
 import { createProject, projectSchema, type StoryNode, type UiComponent } from '../src/core/model';
 import { playerFlowContentSchema } from '../src/core/player-flow-content-schema';
 import { clearPlayerFlowPositions, playerFlowAllEntries, playerFlowEntries, playerFlowGroups, playerFlowMissingEntries, playerFlowMode, playerFlowPositions, setPlayerFlowPosition } from '../src/core/player-flow-content';
-import { addPlayerFlowEntry, createPlayerFlowGroup, editPlayerFlowEntry, editPlayerFlowGroup, initializePlayerFlowCustom, playerFlowSources, removePlayerFlowEntry, removePlayerFlowEntryFromGroup, removePlayerFlowGroup, repairPlayerFlowEntry, reorderPlayerFlowEntries, setPlayerFlowGroupMembers, setPlayerFlowMode } from '../src/core/player-flow-authoring';
+import { addPlayerFlowEntries, addPlayerFlowEntry, applyScriptPlayerFlowSelection, createPlayerFlowGroup, editPlayerFlowEntry, editPlayerFlowGroup, filterPlayerFlowSourceTree, initializePlayerFlowCustom, playerFlowSources, playerFlowSourceTree, playerFlowTreeItems, removePlayerFlowEntry, removePlayerFlowEntryFromGroup, removePlayerFlowGroup, repairPlayerFlowEntry, reorderPlayerFlowEntries, setPlayerFlowGroupMembers, setPlayerFlowMode } from '../src/core/player-flow-authoring';
 import { storyMenuEntries } from '../src/core/story-menu';
 import { storyFlowDirectoryLayout, storyFlowLayout } from '../src/core/story-flow';
 import { applyTextScript, projectToText } from '../src/core/text-script';
@@ -280,6 +280,93 @@ test('custom sources include implicit dialogue, preserve its identity across scr
   const restored = synchronized.project.ui.components.find(item => item.id === component.id)!;
   assert.equal(playerFlowEntries(synchronized.project, restored)[0].nodeId, passage.id);
   assert.equal(synchronized.project.nodes.find(node => node.id === passage.id)?.textHeading, false);
+});
+
+test('flow source search includes later narration and named dialogue under the same real passage', () => {
+  const parsed = applyTextScript(createProject(), '#章节：海岸\n#小章节：灯塔\n#段落：门前\n旁白：敲门。\n闻笛：钥匙在书里。\n旁白：第二道海潮正涌来。');
+  assert.deepEqual(parsed.issues, []);
+  const { project } = parsed;
+  const tree = playerFlowSourceTree(project, 'custom');
+  const chapter = tree.find(item => item.name === '海岸')!;
+  const scene = chapter.children.find(item => item.name === '灯塔')!;
+  const passage = scene.children.find(item => item.name === '门前')!;
+  assert.equal(chapter.source?.nodeId, scene.source?.nodeId);
+  assert.deepEqual(passage.lines.map(line => [line.speaker, line.text]), [['旁白', '敲门。'], ['闻笛', '钥匙在书里。'], ['旁白', '第二道海潮正涌来。']]);
+  for (const [query, expectedLine] of [['灯塔 闻笛 钥匙', '钥匙在书里。'], ['第二道海潮', '第二道海潮正涌来。']]) {
+    const match = playerFlowTreeItems(filterPlayerFlowSourceTree(tree, query)).find(item => item.name === '门前')!;
+    assert.deepEqual(match.lines.map(line => line.text), [expectedLine]);
+    assert.equal(match.source?.nodeId, passage.source?.nodeId);
+  }
+});
+
+test('adding multiple real entries validates the entire selection before writing and rejects same-entry aliases', () => {
+  const project = fixture(), component = control();
+  initializePlayerFlowCustom(project, component, 'empty');
+  const [chapter, scene] = [
+    { nodeId: 'entry', owner: { kind: 'chapter' as const, id: project.chapters[0].id } },
+    { nodeId: 'entry', owner: { kind: 'scene' as const, id: project.scenes[0].id } },
+  ];
+  const left = { nodeId: 'left', owner: owner('left') };
+  const before = structuredClone(component);
+  assert.equal(addPlayerFlowEntries(project, component, [left, chapter, scene]), false);
+  assert.equal(addPlayerFlowEntries(project, component, [left, { ...scene, nodeId: 'right' }]), false);
+  assert.deepEqual(component, before);
+  assert.equal(addPlayerFlowEntries(project, component, [chapter, left]), true);
+  assert.deepEqual(custom(component).entries, [chapter, left]);
+  assert.equal(addPlayerFlowEntries(project, component, [{ nodeId: 'right', owner: owner('right') }, scene]), false);
+  assert.deepEqual(custom(component).entries, [chapter, left]);
+});
+
+test('script visibility switches aliases explicitly and guards an out-of-date batch', () => {
+  const project = fixture(), chapter = project.chapters[0], scene = project.scenes[0];
+  project.nodes[0].flowchart = undefined;
+  assert.equal(storyMenuEntries(project, 'flowchart').find(entry => entry.id === 'entry')?.owner?.kind, 'chapter');
+  const change = { nodeId: 'entry', previousKey: `chapter:${chapter.id}`, owner: { kind: 'scene' as const, id: scene.id } };
+  const before = structuredClone(project);
+  assert.equal(applyScriptPlayerFlowSelection(project, [change, { nodeId: 'right', previousKey: 'node:stale' }]), false);
+  assert.deepEqual(project, before);
+  assert.equal(applyScriptPlayerFlowSelection(project, [change]), true);
+  assert.equal(chapter.flowchart?.visible, false);
+  assert.equal(scene.flowchart?.visible, true);
+  assert.equal(storyMenuEntries(project, 'flowchart').find(entry => entry.id === 'entry')?.owner?.kind, 'scene');
+  assert.equal(applyScriptPlayerFlowSelection(project, [{ nodeId: 'entry', previousKey: `scene:${scene.id}` }]), true);
+  assert.equal(storyMenuEntries(project, 'flowchart').some(entry => entry.id === 'entry'), false);
+});
+
+test('implicit narration selection adds a script heading without changing the passage or its route', () => {
+  const parsed = applyTextScript(createProject(), '#章节：海岸\n#小章节：灯塔\n旁白：第一道潮水。\n旁白：第二道潮水。\n#段落：回屋\n旁白：谁点起了灯？');
+  assert.deepEqual(parsed.issues, []);
+  const { project } = parsed;
+  const passage = project.nodes.find(node => node.kind === 'passage' && node.lines.some(line => line.text === '第二道潮水。'))!;
+  assert.equal(passage.kind, 'passage');
+  assert.equal(passage.textHeading, false);
+  const before = structuredClone(passage);
+  const selectByNarration = (phrase: string, mode: 'script' | 'custom') => playerFlowTreeItems(filterPlayerFlowSourceTree(playerFlowSourceTree(project, mode), phrase)).find(item => item.lines.length)!;
+  const first = selectByNarration('第一道潮水', 'custom');
+  const second = selectByNarration('第二道潮水', 'custom');
+  assert.equal(first.source?.nodeId, passage.id);
+  assert.equal(second.source?.nodeId, passage.id);
+  assert.equal(first.promotesHeading, undefined);
+  const component = control();
+  initializePlayerFlowCustom(project, component, 'empty');
+  assert.equal(addPlayerFlowEntries(project, component, [second.source!]), true);
+  assert.equal(addPlayerFlowEntries(project, component, [first.source!]), false);
+  assert.deepEqual(passage, before);
+  const shared = selectByNarration('第二道潮水', 'script');
+  assert.equal(shared.promotesHeading, true);
+  assert.equal(applyScriptPlayerFlowSelection(project, [{ nodeId: passage.id, owner: shared.source!.owner }]), true);
+  const expected = { ...before, flowchart: { ...before.flowchart, visible: true } };
+  delete expected.textHeading;
+  assert.deepEqual(passage, expected);
+  const synchronized = applyTextScript(project, projectToText(project));
+  assert.deepEqual(synchronized.issues, []);
+  const synchronizedPassage = synchronized.project.nodes.find(node => node.id === passage.id);
+  assert.ok(synchronizedPassage?.kind === 'passage' && passage.kind === 'passage');
+  assert.equal(synchronizedPassage.textHeading, undefined);
+  assert.equal(synchronizedPassage.sceneId, passage.sceneId);
+  assert.equal(synchronizedPassage.next, passage.next);
+  assert.deepEqual(synchronizedPassage.lines, passage.lines);
+  assert.equal(storyMenuEntries(synchronized.project, 'flowchart').filter(entry => entry.id === passage.id).length, 1);
 });
 
 test('group directory rows reserve header and navigation space without moving the navigation or changing root geometry', () => {

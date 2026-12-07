@@ -1,10 +1,11 @@
 import type { Project } from './model';
 import { applyTextScript, type TextParseResult } from './text-script';
 import { textDocument, type PerformanceFold, type TextSourceRange } from './text-document';
+import { scanTextComments } from './text-comments';
 
 /** Fold only successfully parsed performances with a visible, editable owner. */
 export function performanceTextFolds(source: string, parsed: TextParseResult, revealLine?: number): PerformanceFold[] {
-  const rows = source.replace(/\r\n?/g, '\n').split('\n');
+  const rows = scanTextComments(source.replace(/\r\n?/g, '\n')).masked.split('\n');
   const errors = new Set(parsed.issues.filter(issue => issue.severity === 'error').map(issue => issue.sourceLine));
   const locations = parsed.sourceMap.filter(location => Number.isInteger(location.sourceLine) && location.sourceLine >= 1 && location.sourceLine <= rows.length);
   const dialogue = new Map<string, number>();

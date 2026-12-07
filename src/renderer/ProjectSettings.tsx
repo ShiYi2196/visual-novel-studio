@@ -1,7 +1,7 @@
 import { NumberInput } from './NumberInput';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowDownToLine, FileText, FolderOpen, Palette, Play, Search, Settings2, Sparkles, X } from 'lucide-react';
+import { ArrowDownToLine, FileText, FolderOpen, Gamepad2, Palette, Play, Search, Settings2, Sparkles, X } from 'lucide-react';
 import { projectSchema, type Project, type VariableValue } from '../core/model';
 import type { PreviewMode, StudioBridge } from '../core/bridge';
 import type { Commit } from './editor';
@@ -10,6 +10,7 @@ import { ExportSettingsPanel, type ExportSettingsEdits } from './ExportSettingsP
 import { AiSettings } from './AiSettings';
 import { EditorAppearance } from './EditorAppearance';
 import { UiThemeSettings } from './UiThemeSettings';
+import type { OpenGameRuntime } from './game-runtime-navigation';
 import './compact-parameters.css';
 import './project-settings-author.css';
 import { findSettingsTopics, type SettingsSection, type SettingsTopic } from './project-settings-navigation';
@@ -28,13 +29,14 @@ const settingsSections = [
 
 const sectionLabel = (id: SettingsSection) => settingsSections.find(section => section.id === id)?.label;
 
-export function ProjectSettings({ project, commit, themeProject = project, commitTheme = commit, playMode, setPlayMode, testEntry, setTestEntry, testVariables, setTestVariables, selectedNodeId, onClose, onPreview, busy, initialSection = 'project', bridge, assetUrl, onExport, exportEdits }: {
+export function ProjectSettings({ project, commit, themeProject = project, commitTheme = commit, playMode, setPlayMode, testEntry, setTestEntry, testVariables, setTestVariables, selectedNodeId, onClose, onPreview, busy, initialSection = 'project', bridge, assetUrl, onExport, exportEdits, onOpenGameRuntime }: {
   project: Project; commit: Commit; playMode: PreviewMode; setPlayMode: (mode: PreviewMode) => void;
   testEntry?: string; setTestEntry: (id?: string) => void; testVariables: Record<string, VariableValue>;
   setTestVariables: (values: Record<string, VariableValue>) => void; selectedNodeId?: string;
   onClose: () => void; onPreview: () => void; busy: boolean;
   initialSection?: SettingsSection; bridge: StudioBridge; assetUrl: (id?: string) => string | undefined; onExport: () => void;
   themeProject?: Project; commitTheme?: Commit;
+  onOpenGameRuntime?: OpenGameRuntime;
   exportEdits: ExportSettingsEdits;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -99,12 +101,15 @@ export function ProjectSettings({ project, commit, themeProject = project, commi
           </div>
           <Field label="故事入口" hint="玩家选择开始游戏时，首先播放这里。可以选择任意段落，不要求添加 @开始。"><TargetSelect project={project} label="故事入口" value={project.entryId} onChange={id => { if (id) commit('故事入口', draft => { draft.entryId = id; }); }} /></Field>
           <details className="ui-property-group"><summary>入口指令说明</summary><p className="test-state-note"><code>@入口：开始</code> 表示从名为「开始」的段落进入；冒号后的「开始」是段落名称，可以换成其他名称。<code>@开始</code> 只创建连接下一段的流程起点，用于整理蓝图或小章节入口。普通顺序剧情通常不用手写这两条指令。</p></details>
-        </> : section === 'interface' ? <><h3>全局主题与玩家设置</h3><p className="muted">作为所有页面的默认值；页面和控件的独立设置优先。玩家已有的个人设置不会被覆盖。</p><UiThemeSettings project={themeProject} commit={commitTheme} assetUrl={assetUrl} /></> : section === 'resources' ? <><h3>资源管理</h3><p className="muted">决定新素材如何进入作品，以及保存时如何整理文件。</p>
+        </> : section === 'interface' ? <><h3>全局主题与玩家设置</h3><p className="muted">作为所有页面的默认值；页面和控件的独立设置优先。玩家已有的个人设置不会被覆盖。</p>
+          {onOpenGameRuntime && <button type="button" data-project-game-runtime className="small-button" onClick={() => { onClose(); onOpenGameRuntime(); }}><Gamepad2 size={15} />打开游戏运行时常驻对象</button>}
+          <UiThemeSettings project={themeProject} commit={commitTheme} assetUrl={assetUrl} /></> : section === 'resources' ? <><h3>资源管理</h3><p className="muted">决定新素材如何进入作品，以及保存时如何整理文件。</p>
           <Field label="素材导入方式"><select aria-label="素材导入方式" value={resources.importMode} onChange={event => commit('素材导入方式', draft => { draft.resourceSettings = { ...resources, importMode: event.target.value as 'copy' | 'reference' }; })}><option value="copy">复制到项目文件夹</option><option value="reference">引用原文件路径</option></select></Field>
           <div className="compact-parameter-wide"><Field label="项目资源文件夹" layout="stacked"><input ref={resourceDirectory} key={resources.directory} aria-label="项目资源文件夹" aria-invalid={!!resourceError} aria-describedby={resourceError ? 'project-resource-directory-error' : undefined} defaultValue={resources.directory} maxLength={120} onBlur={event => { const result = projectSchema.shape.resourceSettings.safeParse({ ...resources, directory: event.target.value.replaceAll('\\', '/') }); if (!result.success || !result.data) { setResourceError('请输入项目内的相对文件夹，例如 assets 或 resources/images。原设置尚未改变。'); return; } setResourceError(''); if (result.data.directory !== resources.directory) commit('项目资源文件夹', draft => { draft.resourceSettings = result.data; }); else event.target.value = resources.directory; }} /></Field></div>
           {resourceError && <div className="settings-inline-actions settings-resource-error"><p id="project-resource-directory-error" role="alert">{resourceError}</p><button type="button" className="small-button" onClick={() => { const input = resourceDirectory.current; if (input) { input.value = resources.directory; input.focus(); input.select(); } setResourceError(''); }}>恢复原文件夹</button></div>}
           <Field label="保存时同步素材文件夹"><input type="checkbox" checked={resources.syncFolders !== false} onChange={event => commit('同步素材文件夹', draft => { draft.resourceSettings = { ...resources, syncFolders: event.target.checked }; })} /></Field>
-          <p className="muted">保存工程时，素材按编辑器内的分类、文件夹和显示名称同步到磁盘。重命名素材或文件夹后再次保存即可同步；同名文件自动区分，不允许的文件名字符替换为下划线。骨骼动画按名称归档，保留配套文件的内部名称。引用素材保留原文件位置，导出时一并打包。</p>
+          <p className="muted">界面、参数集、蓝图等与素材共用此目录，按资源管理器文件夹保存。保存后同步移动和改名；内部版本放在 .studio 中。扩展原件与外部引用保留原位置。</p>
+          {resources.syncFolders === false && <p className="muted">当前仅素材未启用目录同步，素材显示位置可能与实际文件不同。勾选后，下次保存按项目目录整理。</p>}
           {bridge.openResourceDirectory && <button type="button" className="small-button" disabled={resourceOpening} onClick={() => void openResources()}><FolderOpen size={15} />{resourceOpening ? '正在打开文件夹…' : resourceOpenError ? '重试打开项目资源文件夹' : '打开项目资源文件夹'}</button>}
           {resourceOpenError && <p role="alert" className="settings-resource-error">{resourceOpenError} 请确认工程已保存、资源位置可用，再重试。</p>}
         </> : section === 'export' ? <ExportSettingsPanel {...exportEdits} project={project} bridge={bridge} assetUrl={assetUrl} onReady={setExportReady} onStatus={setExportStatus} /> : section === 'ai' ? <AiSettings bridge={bridge} /> : section === 'editor' ? <EditorAppearance /> : <><h3>试玩设置</h3><p className="muted">工具栏的「试玩」和 F5 使用这里的设置。只影响这台电脑的试玩，不改变发布的游戏。</p>
@@ -116,6 +121,6 @@ export function ProjectSettings({ project, commit, themeProject = project, commi
         </>}
       </section>
     </div>
-    <footer><span>{section === 'interface' ? '全局界面配置随工程保存；界面编辑中的修改请保存界面。' : section === 'editor' ? '编辑器配色自动保存在本机。' : section === 'ai' ? 'AI 配置仅保存在本机，填写后请在此页保存。' : section === 'play' ? '试玩设置不改变发布的游戏。' : section === 'export' ? exportStatus || '正在准备导出设置…' : '设置随工程保存。完成只关闭此窗口。'}</span><div className="spacer" />{section === 'play' && <button type="button" className="small-button" disabled={busy} onClick={onPreview}><Play size={14} />开始试玩</button>}{section === 'export' && <button type="button" className="primary" disabled={busy || !exportReady} onClick={onExport}><ArrowDownToLine size={14} />导出</button>}<button type="button" className={section === 'export' ? 'small-button' : 'primary'} onClick={onClose}>完成</button></footer>
+    <footer><span>{section === 'editor' ? '编辑器配色自动保存在本机。' : section === 'ai' ? 'AI 配置仅保存在本机，填写后请在此页保存。' : section === 'play' ? '试玩设置不改变发布的游戏。' : section === 'export' ? exportStatus || '正在准备导出设置…' : '设置随工程保存。完成只关闭此窗口。'}</span><div className="spacer" />{section === 'play' && <button type="button" className="small-button" disabled={busy} onClick={onPreview}><Play size={14} />开始试玩</button>}{section === 'export' && <button type="button" className="primary" disabled={busy || !exportReady} onClick={onExport}><ArrowDownToLine size={14} />导出</button>}<button type="button" className={section === 'export' ? 'small-button' : 'primary'} onClick={onClose}>完成</button></footer>
   </dialog>, document.body);
 }

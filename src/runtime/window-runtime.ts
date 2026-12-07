@@ -29,6 +29,7 @@ export function createWindowRuntime(project: Project) {
             self.original = None
             self.adjusting = False
             self.sizing = False
+${project.gameRuntime ? '            self.resize_pending = False\n' : ''}
 
         def rectangles(self, hwnd):
             window, client = wintypes.RECT(), wintypes.RECT()
@@ -58,7 +59,10 @@ export function createWindowRuntime(project: Project) {
                     self.sizing = True
                 elif message == 0x0232:
                     self.sizing = False
-                elif message == 0x0214 and self.windowed(hwnd):
+${project.gameRuntime ? `                if message in (0x0005, 0x0232) and not self.sizing and not self.resize_pending and not self.user.IsIconic(hwnd) and getattr(renpy.store, 'vn_game_host_running', False):
+                    self.resize_pending = True
+                    renpy.invoke_in_main_thread(self.resized)
+                if message == 0x0214 and self.windowed(hwnd):` : '                elif message == 0x0214 and self.windowed(hwnd):'}
                     window, client = self.rectangles(hwnd)
                     proposed = ctypes.cast(lparam, ctypes.POINTER(wintypes.RECT)).contents
                     self.constrain(proposed, int(wparam), window.right - window.left - client.right, window.bottom - window.top - client.bottom)
@@ -68,6 +72,11 @@ export function createWindowRuntime(project: Project) {
             except Exception as error:
                 renpy.log("Window geometry: " + str(error))
             return self.user.CallWindowProcW(self.original, hwnd, message, wparam, lparam)
+
+${project.gameRuntime ? `        def resized(self):
+            self.resize_pending = False
+            if not self.sizing: renpy.store.vn_game_window_changed()
+` : ''}
 
         def find_window(self):
             info = renpy.display.core.pygame.display.get_wm_info()

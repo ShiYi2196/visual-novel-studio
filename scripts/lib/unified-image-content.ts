@@ -27,8 +27,8 @@ export function refreshUnifiedImageContent(project: unknown) {
   const changed: string[] = [];
   visit(project, record => {
     if (typeof record.page !== 'string' || typeof record.id !== 'string') return;
-    if (record.kind === 'panel' && !views.has(record.id) && !record.objectRoot && !record.stageDisplay && !record.pageAudio
-      && !record.pageSound && !record.dialogueIndicator && !record.controller && !record.repeat) {
+    if (record.kind === 'panel' && !views.has(record.id) && !record.objectRoot && !record.stageDisplay && !record.audioSource
+      && !record.dialogueIndicator && !record.controller && !record.repeat) {
       record.kind = 'image';
       if (record.name === '底板' || record.name === '面板') record.name = '图像';
       changed.push(record.id);

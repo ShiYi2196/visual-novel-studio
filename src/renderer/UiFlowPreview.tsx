@@ -5,6 +5,7 @@ import type { Project, UiButtonState, UiComponent } from '../core/model';
 import { flowEdgeSegments, flowEdgeUnlocked, moveStoryFlowLayout, snapFlowPosition, storyFlowBrowseLayout, storyFlowLayout, storyFlowDefaults, type FlowBox, type FlowEdge } from '../core/story-flow';
 import { flowNodeAppearance } from '../core/flow-style';
 import { uiSkinAsset } from '../core/ui';
+import { uiScrollbarGeometry } from '../core/ui-scrollbar';
 import { uiIdentity, type UiLayoutGeometry } from '../core/ui-layout';
 import { uiScreenToLocalDelta, uiScreenToLocalPoint } from '../core/ui-transform';
 import { UiSkinImage } from './UiAppearance';
@@ -260,7 +261,7 @@ export function UiFlowPreview({ project, component, geometry, assetUrl, scale, s
       <button type="button" aria-label={hasCalls ? '返回上一级剧情图' : '返回剧情图'} onClick={() => edit?.backView ? edit.backView() : edit?.enterGroup?.(undefined)}>返回</button>
       <span>剧情图</span><span aria-hidden="true">/</span><strong title={edit?.browseNames?.join(' / ')}>{edit?.browseNames?.join(' / ') || group.name}</strong>
     </div>}
-    <div ref={scrollRef} className="ui-story-flow-preview" tabIndex={group ? 0 : undefined} title={alongY ? "滚轮纵向滚动，按住鼠标中键拖动查看" : "滚轮横向滚动，按住鼠标中键拖动查看"} onScroll={event => syncScroll(event.currentTarget)} style={{ ...scaled(canvas), overflow: 'auto', scrollbarWidth: 'none' }}
+    <div ref={scrollRef} data-ui-scroll-viewport={component.id} className="ui-story-flow-preview" tabIndex={group ? 0 : undefined} title={alongY ? "滚轮纵向滚动，按住鼠标中键拖动查看" : "滚轮横向滚动，按住鼠标中键拖动查看"} onScroll={event => syncScroll(event.currentTarget)} style={{ ...scaled(canvas), overflow: 'auto', scrollbarWidth: 'none' }}
       onPointerDown={event => { if (event.button === 0 && event.isPrimary && editable && !pan.current && !dragging.current) edit.select(undefined); beginPan(event); }}
       onPointerMove={event => updatePan(event)} onPointerUp={endPan}
       onPointerCancel={event => { if (pan.current?.pointerId === event.pointerId) cancelPan(); }} onLostPointerCapture={event => { if (pan.current?.pointerId === event.pointerId) cancelPan(); }}>
@@ -343,8 +344,8 @@ export function FlowScrollbar({ rect, coordinateRect = rect, geometry, ownerId, 
   const suppressContextMenu = useRef(false), [hover, setHover] = useState(false), [held, setHeld] = useState(false);
   const dimension = vertical ? rect.height : rect.width;
   const minThumb = skin?.fit === 'nineSlice' ? Math.ceil((vertical ? (skin.borders?.top ?? 12) + (skin.borders?.bottom ?? 12) : (skin.borders?.left ?? 12) + (skin.borders?.right ?? 12)) + 1) : 16;
-  const thumbSize = Math.min(dimension, Math.max(minThumb, dimension * page / Math.max(1, page + range))), travel = dimension - thumbSize;
-  const position = range ? clamp(value / range) * travel : 0;
+  const { thumbSize, travel, position } = uiScrollbarGeometry(dimension, page, range, value, minThumb);
+  const enabled = range > 0 && state !== 'disabled';
   const frame = JSON.stringify([ownerId, geometry?.renderMatrix ?? uiIdentity, geometry?.width, geometry?.height, geometry?.clipPolygons ?? [], geometry?.visiblePolygon ?? [], geometry?.clippedOut, coordinateRect, scale, page, range, vertical, dimension, thumbSize, travel, trackHeight, thumbHeight, trackWidth, skin?.fit, skin?.borders]);
   const actualState = previewState ?? (range <= 0 || state === 'disabled' ? 'disabled' : state !== 'idle' ? state : held ? 'pressed' : hover ? 'hover' : 'idle');
   const cancel = useCallback(() => {
@@ -408,12 +409,12 @@ export function FlowScrollbar({ rect, coordinateRect = rect, geometry, ownerId, 
       document.removeEventListener('visibilitychange', visibility); cancel();
     };
   }, [cancel]);
-  return <div data-flow-scrollbar={vertical ? 'vertical' : 'horizontal'} data-scroll-state={actualState} role="scrollbar" aria-label={label ?? (vertical ? '流程图竖向滚动条' : '流程图横向滚动条')} aria-orientation={vertical ? 'vertical' : 'horizontal'} aria-valuemin={0} aria-valuemax={Math.round(range)} aria-valuenow={Math.round(clamp(value, range))} aria-disabled={range <= 0} tabIndex={range > 0 ? 0 : -1} style={{ ...rectStyle({ x: rect.x * scale, y: rect.y * scale, width: rect.width * scale, height: rect.height * scale }), cursor: range > 0 ? 'pointer' : 'default', touchAction: 'none', textShadow: 'none' }}
+  return <div data-flow-scrollbar={vertical ? 'vertical' : 'horizontal'} data-scroll-state={actualState} role="scrollbar" aria-label={label ?? (vertical ? '流程图竖向滚动条' : '流程图横向滚动条')} aria-orientation={vertical ? 'vertical' : 'horizontal'} aria-valuemin={0} aria-valuemax={Math.round(range)} aria-valuenow={Math.round(clamp(value, range))} aria-disabled={!enabled} tabIndex={enabled ? 0 : -1} style={{ ...rectStyle({ x: rect.x * scale, y: rect.y * scale, width: rect.width * scale, height: rect.height * scale }), cursor: enabled ? 'pointer' : 'default', touchAction: 'none', textShadow: 'none' }}
     onPointerEnter={() => setHover(true)} onPointerLeave={() => setHover(false)}
     onPointerDown={event => {
       event.stopPropagation();
       if (drag.current) { event.preventDefault(); return; }
-      if (event.button !== 0 || !event.isPrimary || range <= 0) return;
+      if (event.button !== 0 || !event.isPrimary || !enabled) return;
       const point = pointerPosition(event);
       if (point === undefined) return;
       event.preventDefault(); event.currentTarget.focus({ preventScroll: true });
@@ -422,7 +423,7 @@ export function FlowScrollbar({ rect, coordinateRect = rect, geometry, ownerId, 
       active.target.setPointerCapture(active.pointerId); setHeld(true); update(event, active, point);
     }}
     onPointerMove={move} onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release}
-    onKeyDown={event => { const next = event.key === 'Home' ? 0 : event.key === 'End' ? range : event.key === 'PageDown' ? value + page : event.key === 'PageUp' ? value - page : event.key === (vertical ? 'ArrowDown' : 'ArrowRight') ? value + 40 : event.key === (vertical ? 'ArrowUp' : 'ArrowLeft') ? value - 40 : undefined; if (next !== undefined) { event.preventDefault(); event.stopPropagation(); onChange(clamp(next, range)); } }}>
+    onKeyDown={event => { if (!enabled) return; const next = event.key === 'Home' ? 0 : event.key === 'End' ? range : event.key === 'PageDown' ? value + page : event.key === 'PageUp' ? value - page : event.key === (vertical ? 'ArrowDown' : 'ArrowRight') ? value + 40 : event.key === (vertical ? 'ArrowUp' : 'ArrowLeft') ? value - 40 : undefined; if (next !== undefined) { event.preventDefault(); event.stopPropagation(); onChange(clamp(next, range)); } }}>
     <span style={{ position: 'absolute', top: 0, ...(vertical ? { width: trackWidth ? trackWidth * scale : '100%', height: '100%', left: '50%', transform: 'translateX(-50%)' } : { left: 0, width: '100%', height: Math.min(rect.height, trackHeight) * scale, top: '50%', transform: 'translateY(-50%)' }), background: trackId ? undefined : colors?.track ?? '#282e2c', pointerEvents: 'none' }}>{trackId && <img alt="" draggable={false} src={assetUrl(trackId)} style={{ display: 'block', width: '100%', height: '100%' }} />}</span>
     <span data-flow-scrollbar-thumb style={{ position: 'absolute', ...(vertical ? { left: 0, top: position * scale, height: thumbSize * scale, width: '100%' } : { left: position * scale, width: thumbSize * scale, height: Math.min(rect.height, thumbHeight) * scale, top: '50%', transform: 'translateY(-50%)' }), pointerEvents: 'none', background: uiSkinAsset(skin, actualState) ? undefined : actualState === 'disabled' ? colors?.disabled ?? '#626b68' : actualState === 'hover' ? colors?.hover ?? '#fff5de' : actualState === 'pressed' ? colors?.pressed ?? '#c9c0aa' : colors?.idle ?? '#d4cbb5' }}><UiSkinImage skin={skin} state={actualState} assetUrl={assetUrl} scale={scale} /></span>
   </div>;

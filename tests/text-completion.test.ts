@@ -130,8 +130,8 @@ test('heading completion offers exactly three directory declarations', () => {
   assert.equal(assist('#xzj').items[0].insertText, '# 小章节：');
   assert.equal(assist('##dl').items[0].insertText, '# 段落：');
   assert.equal(assist('# 章节：自己的名称'), undefined);
-  assert.equal(assist('@fh').items[0].insertText, '@返回');
-  assert.ok(['跳转', '调用', '返回', '开始', '选择', '返回标题界面'].every(name => commandSignatures.some(spec => spec.name === name)));
+  assert.equal(assist('@fh').items[0].insertText, '@剧本调用返回');
+  assert.ok(['剧本跳转', '剧本调用', '剧本调用返回', '开始', '选择', '返回标题界面'].every(name => commandSignatures.some(spec => spec.name === name)));
   assert.equal(commandSignatures.some(spec => spec.name === '结局'), false);
   assert.ok(!commandSignatures.some(spec => ['接下来', '目标', '切换场景', '提示'].includes(spec.name)));
 });

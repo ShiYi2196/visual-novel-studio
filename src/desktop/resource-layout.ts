@@ -8,6 +8,8 @@ import { isExtensionMediaPath } from '../core/extension-package';
 import { atomicWrite, containedPath } from './project-store';
 import { checkResourceLinksAsync } from './asset-local-path';
 import { readResourcePaths, relativeResourcePath, resolveResourcePath, resourcePathLedger } from './resource-paths';
+import { checkPlainResourcePath } from './plain-resource-path';
+import { resourceFolderPaths } from '../core/resource-directory';
 
 const key = (file: string) => file.replaceAll('\\', '/').toLowerCase();
 export function resourceFileName(name: string, original: string): string {
@@ -23,8 +25,9 @@ async function digest(file: string) { const hash = createHash('sha256'); for awa
 const stat = (file: string) => fs.stat(file).catch(error => { if (error.code === 'ENOENT') return undefined; throw error; });
 
 /** Copies and verifies first; old paths are removed only after a durable project save. */
-export async function planResourceLayout(root: string, project: Project, sourceRoot = root, sourceFiles?: ReadonlyMap<string, string>) {
+export async function planResourceLayout(root: string, project: Project, sourceRoot = root, sourceFiles?: ReadonlyMap<string, string>, managedSources?: ReadonlyMap<string, string>) {
   const categories = assetCategories(project), relocations: AssetRelocation[] = [], skipped: string[] = [];
+  const directories = resourceFolderPaths(project.contentBrowser?.folders ?? []);
   const plans: { assetId: string; source: string; destination: string; from: string; to: string; hash: string }[] = [];
   const caseRenames: { source: string; destination: string }[] = [];
   const destinations = new Map<string, string>(), hashes = new Map<string, Promise<string>>();
@@ -47,14 +50,15 @@ export async function planResourceLayout(root: string, project: Project, sourceR
     if (isExtensionMediaPath(asset.path)) continue;
     const folder = project.contentBrowser?.assignments['asset:' + asset.id];
     if (asset.externalPath || Object.keys(asset.externalFiles ?? {}).length) continue;
-    const base = [asset.kind === 'script' ? 'scripts' : project.resourceSettings?.directory ?? 'assets', ...resourceDirectoryParts(project, categories.get(asset.id) ?? 'other', folder), ...(asset.spine ? [safeResourceName(asset.name) + '_' + safeResourceName(asset.id)] : [])].join('/');
+    const base = [project.resourceSettings?.directory ?? 'assets', ...resourceDirectoryParts(project, categories.get(asset.id) ?? 'other', folder, directories), ...(asset.spine ? [safeResourceName(asset.name) + '_' + safeResourceName(asset.id)] : [])].join('/');
     const originals = assetFiles(asset), files: Record<string, string> = {};
     // A grouped asset is all-or-nothing; moving only its atlas would break it.
-    const sources = originals.map(from => movingBetweenProjects ? sourceFiles?.get(from) ?? containedPath(sourceRoot, from) : resolveResourcePath(root, from, asset.id));
+    const sources = originals.map(from => managedSources?.get(from) ?? sourceFiles?.get(from) ?? (movingBetweenProjects ? containedPath(sourceRoot, from) : resolveResourcePath(root, from, asset.id)));
     if ((await Promise.all(sources.map(stat))).some(item => !item?.isFile())) { skipped.push(asset.name); continue; }
     for (const [index, from] of originals.entries()) {
-      const fromDisk = sources[index]; await checkReal(fromDisk, sourceRoot, realSourceRoot);
-      const source = movingBetweenProjects ? containedPath(root, from) : fromDisk;
+      const fromDisk = sources[index];
+      if (managedSources?.has(from)) await checkPlainResourcePath(fromDisk, 'file'); else await checkReal(fromDisk, sourceRoot, realSourceRoot);
+      const source = movingBetweenProjects || managedSources?.has(from) ? containedPath(root, from) : fromDisk;
       const tail = asset.spine ? path.posix.relative(path.posix.dirname(asset.path.replaceAll('\\', '/')), from.replaceAll('\\', '/')) : resourceFileName(asset.name, from);
       let to = `${base}/${tail}`, destination = containedPath(root, to);
       if (key(source) === key(destination) && path.basename(await nearestRealPath(source)) !== path.basename(destination)) caseRenames.push({ source, destination });

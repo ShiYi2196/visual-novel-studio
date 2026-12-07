@@ -1,13 +1,13 @@
 import { useId, useMemo, useState } from 'react';
 import { Plus } from 'lucide-react';
 import type { Project, UiComponent } from '../core/model';
+import { uiImageAuthoringMode } from '../core/ui-image';
 import { uiInteractionIconLabels, uiInteractionIconSearch } from '../core/ui-inspector-appearance';
-import { convertUiControlToObject, insertUiObject } from '../core/ui-objects';
+import { insertUiObject } from '../core/ui-objects';
 import { uiObjectComponentHasInput } from '../core/ui-object-projection';
 import { uiAncestors } from '../core/ui-hierarchy';
 import { uiInstalledComponentType, type UiObjectInventory } from '../core/ui-object-inventory';
 import { setUiButtonBehavior, uiButtonBehaviorInstalled, uiButtonBehaviorNames, uiButtonBehaviorProblem, type UiButtonBehavior } from '../core/ui-button-behaviors';
-import { splitLegacyUiButton, uiButtonSplitProblem } from '../core/ui-button-split';
 import { uiInspectorButtonBehaviorSearchLabels } from '../core/ui-inspector-search';
 import { componentName } from '../core/ui-names';
 import { UiPropertyGroup } from './UiPropertyGroup';
@@ -59,38 +59,6 @@ export function UiObjectChildren({ project, component, peers, pageId, inventory,
   </div>;
 }
 
-function UiLegacyButtonSplitAction({ project, component, pageId, disabled, onSplit }: Pick<ObjectProps, 'project' | 'component' | 'pageId' | 'disabled'> & { onSplit: () => void }) {
-  const active = useUiInspectorGroupActive(), reasonId = useId();
-  const reason = useMemo(() => active ? uiButtonSplitProblem(project, pageId, component.id) : undefined, [active, project, pageId, component.id]);
-  return <div>
-    <p className="ui-object-help">拆分：把简单文字按钮改为同一对象上的图像、文字和点击交互。原按钮的标识留给点击交互，已有点击事件仍指向它。无法确认等价时不会拆分。</p>
-    <button type="button" className="small-button" disabled={disabled || !!reason} aria-describedby={reason ? reasonId : undefined} onClick={onSplit}>拆分为独立组件</button>
-    {reason && <p id={reasonId} className="ui-object-help" role="note">不能拆分：{reason}</p>}
-  </div>;
-}
-
-export function UiObjectConversion({ project, component, pageId, commit, disabled, onSelect }: ObjectProps) {
-  const [problem, setProblem] = useState('');
-  const protectedStructure = !!(component.template || component.templatePart || component.templateFontSize !== undefined);
-  const apply = (label: string, transform: (draft: Project, pageId: string, sourceId: string) => UiComponent) => {
-    if (disabled || protectedStructure) return;
-    try {
-      let rootId: string | undefined;
-      if (commit(label, draft => { if (draft.id === project.id) rootId = transform(draft, pageId, component.id).id; }, { separate: true }) === false || !rootId) return;
-      setProblem(''); onSelect?.(rootId);
-    } catch (error) { setProblem(error instanceof Error ? error.message : String(error)); }
-  };
-  const split = component.kind === 'button' && !protectedStructure;
-  return <UiPropertyGroup id="convert-ui-object" title="旧结构与转换" searchKeywords="转换 拆分 包装 空对象 组件 旧版控件 模板 组合" summary={protectedStructure ? '保持原模板' : split ? '包装或拆分' : '仅包装'}>
-    {protectedStructure ? <p className="ui-object-help">此项使用旧模板或其部件，不能直接拆开。可保留原件，或新建对象预设，核对样式、动作及引用后自行替换。</p> : <>
-      <p className="ui-object-help">仅包装：把位置、大小交给新对象，原控件作为一个整体保留，内部外观、操作和蓝图不会拆开。如果原结构不允许包装，会提示原因并保留原件。</p>
-      <button type="button" className="small-button" disabled={disabled} onClick={() => apply('仅包装原控件', convertUiControlToObject)}>仅包装为对象（保留原控件）</button>
-      {split && <UiLegacyButtonSplitAction project={project} component={component} pageId={pageId} disabled={disabled} onSplit={() => apply('拆分旧按钮为独立组件', splitLegacyUiButton)} />}
-    </>}
-    {problem && <p className="ui-inspector-notice" role="alert">{problem}</p>}
-  </UiPropertyGroup>;
-}
-
 export function UiObjectButtonBehaviors({ project, component, pageId, edit }: { project: Project; component: UiComponent; pageId: string; edit: EditUiComponent }) {
   const behaviors: readonly Exclude<UiButtonBehavior, 'sound'>[] = ['tooltip', 'shortcut'];
   return <>{behaviors.map(behavior => {
@@ -107,6 +75,7 @@ export function UiObjectButtonBehaviors({ project, component, pageId, edit }: { 
 }
 
 export function UiObjectInteractionImages({ project, component, peers, assetUrl, edit }: { project: Project; component: UiComponent; peers: UiComponent[]; assetUrl: AssetUrl; edit: EditUiComponent }) {
+  if (uiImageAuthoringMode(component) !== 'image') return null;
   const inputs = new Map(peers.filter(item => item.objectId && uiObjectComponentHasInput(item)).map(item => [item.objectId, item]));
   const owner = peers.find(item => item.id === component.objectId);
   const input = inputs.get(component.objectId);

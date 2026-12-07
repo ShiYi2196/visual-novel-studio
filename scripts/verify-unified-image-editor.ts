@@ -115,6 +115,10 @@ async function imageChecks() {
   await expect(painted).toHaveCSS('background-color', 'rgb(94, 58, 120)');
   await page.keyboard.press('Control+z'); await expect(color).toHaveValue('#28644f');
   await page.keyboard.press('Control+y'); await expect(color).toHaveValue('#5e3a78');
+  const modes = card.getByRole('group', { name: '图像类型', exact: true });
+  const imageMode = modes.getByRole('button', { name: '图片', exact: true });
+  const colorMode = modes.getByRole('button', { name: '自定义色块', exact: true });
+  await imageMode.click();
   const picture = card.getByRole('combobox', { name: '图片素材', exact: true });
   await picture.fill('测试图片');
   await page.getByRole('listbox', { name: '图片素材搜索结果', exact: true }).getByRole('option').filter({ hasText: '测试图片' }).click();
@@ -124,6 +128,8 @@ async function imageChecks() {
   await picture.click();
   await page.getByRole('listbox', { name: '图片素材搜索结果', exact: true }).getByRole('option').first().click();
   await expect(picture).toHaveValue('');
+  await expect(painted).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await colorMode.click();
   await expect(painted).toHaveCSS('background-color', 'rgb(94, 58, 120)');
   const appearanceState = card.getByRole('combobox', { name: '外观预览状态', exact: true });
   await expect(appearanceState).toBeVisible();
@@ -133,10 +139,12 @@ async function imageChecks() {
   await expect(card.locator('[data-ui-design-field="pressedBackground"] .ui-design-hex')).toHaveValue('#a04c40');
   await appearanceState.selectOption('idle');
   for (let attempt = 0; attempt < 2; attempt++) {
+    await imageMode.click();
     await picture.fill('测试图片');
     await page.getByRole('listbox', { name: '图片素材搜索结果', exact: true }).getByRole('option').filter({ hasText: '测试图片' }).click();
     await picture.click();
     await page.getByRole('listbox', { name: '图片素材搜索结果', exact: true }).getByRole('option').first().click();
+    await colorMode.click();
     await expect(appearanceState).toBeVisible();
     await expect(color).toHaveValue('#5e3a78');
   }

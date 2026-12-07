@@ -1,6 +1,6 @@
 import { immutableAuthoringIndex } from './authoring-index';
 import './blueprint-value-input.css';
-import { uiPages } from '../core/ui-pages';
+import { uiAuthoringPages as uiPages } from '../core/ui-page-authoring-visibility';
 import { uiComponentTargetLabels, uiScriptTextTargetIds } from '../core/ui-component-targets';
 import type { UiAuthoringIndex } from '../core/authoring-index';
 import { NumberInput } from './NumberInput';
@@ -11,6 +11,7 @@ import { blueprintScreens, defaultBlueprintValue, type BlueprintDataType } from 
 import { uiPageNames } from './UiNames';
 
 import { AssetReferenceInput } from './AssetReferenceInput';
+import { StoryPassagePicker, StoryPassageReference } from './StoryPlaybackFields';
 
 const componentLabels = new WeakMap<UiAuthoringIndex, ReturnType<typeof uiComponentTargetLabels>>();
 const textTargets = new WeakMap<Project, ReadonlySet<string>>();
@@ -64,6 +65,6 @@ export function BlueprintValueInput({ project, type, value, onChange, label, ass
     {type === 'any' && <select className="blueprint-value-kind" aria-label={`${label}的值类型`} disabled={disabled} value={actualType} onChange={event => onChange(defaultBlueprintValue(event.target.value as BlueprintDataType))}>
       <option value="string">文字</option><option value="number">数值</option><option value="boolean">开关</option><option value="uiTransform">界面变换</option>
     </select>}
-    {control}{actualType === 'number' && unit && <small className="blueprint-value-unit" title={unit}>{unit}</small>}{invalidType && <small className="blueprint-value-error" role="status">原值类型不符（{typeof value === 'number' ? '数值' : typeof value === 'boolean' ? '开关' : '文字'}）；请重新输入，不会自动转换。</small>}
+    {actualType === 'story' ? compact ? <StoryPassageReference project={project} value={typeof value === 'string' ? value : undefined} onChange={onChange} label={label} disabled={disabled} /> : <fieldset disabled={disabled} aria-label={label} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}><StoryPassagePicker project={project} value={typeof value === 'string' ? value : undefined} onChange={onChange} /></fieldset> : control}{actualType === 'number' && unit && <small className="blueprint-value-unit" title={unit}>{unit}</small>}{invalidType && <small className="blueprint-value-error" role="status">原值类型不符（{typeof value === 'number' ? '数值' : typeof value === 'boolean' ? '开关' : '文字'}）；请重新输入，不会自动转换。</small>}
   </div>;
 }

@@ -1,4 +1,5 @@
 import type { Project, StageAction } from '../core/model';
+import { SharedColorInput } from './SharedColorPicker';
 import { chapterEffectNames, chapterSource } from '../core/chapter';
 import { Field } from './components';
 import { NumberInput } from './NumberInput';
@@ -22,7 +23,11 @@ export function ChapterCompositionFields({ project, commit, assetUrl }: { projec
     <div className="field-row">{(['backgroundOffsetX', 'backgroundOffsetY'] as const).map((key, index) => <Field key={key} label={`背景${index ? '纵向' : '横向'}偏移 %`}><NumberInput aria-label={`背景${index ? '纵向' : '横向'}偏移 %`} min={-100} max={100} step={0.1} value={Number(((project.ui.chapterTransition?.[key] ?? 0) * 100).toFixed(3))} onChange={event => commit('调整章节背景取景', draft => { draft.ui.chapterTransition = { ...draft.ui.chapterTransition, [key]: Number(event.target.value) / 100 }; })} /></Field>)}</div>
     {([['overlayId', '章节底纹'], ['maskId', '章节蒙板'], ['dissolveId', '渐变纹理']] as const).map(([key, label]) => <Field key={key} label={label}><UiAssetSelect project={project} kind="image" value={project.ui.chapterTransition?.[key]} label={label} assetUrl={assetUrl} empty="默认" onChange={value => commit('修改章节合成素材', draft => { draft.ui.chapterTransition = { ...draft.ui.chapterTransition, [key]: value }; })} /></Field>)}
     <label className="check-field"><input type="checkbox" checked={project.ui.chapterTransition?.particles !== false} onChange={event => commit('章节粒子', draft => { draft.ui.chapterTransition = { ...draft.ui.chapterTransition, particles: event.target.checked }; })} />显示消散粒子</label>
-    <Field label="章节粒子颜色"><input type="color" aria-label="章节粒子颜色" value={project.ui.chapterTransition?.particleColor ?? '#ffffff'} onChange={event => commit('章节粒子颜色', draft => { draft.ui.chapterTransition = { ...draft.ui.chapterTransition, particleColor: event.target.value }; })} /></Field>
+    <Field label="章节粒子颜色"><SharedColorInput label="章节粒子颜色" hexLabel="章节粒子颜色" value={project.ui.chapterTransition?.particleColor ?? '#ffffff'} allowAlpha={false} revision={project.id} onChange={color => {
+      if (commit('章节粒子颜色', draft => {
+        if (draft.id === project.id && draft.ui.chapterTransition?.particleColor === project.ui.chapterTransition?.particleColor) draft.ui.chapterTransition = { ...draft.ui.chapterTransition, particleColor: color };
+      }, { separate: true }) === false) return false;
+    }} /></Field>
     <label className="check-field"><input type="checkbox" checked={project.ui.chapterTransition?.ripple !== false} onChange={event => commit('章节背景波动', draft => { draft.ui.chapterTransition = { ...draft.ui.chapterTransition, ripple: event.target.checked }; })} />笔触消散时背景轻微波动</label>
     {project.ui.chapterTransition?.ripple !== false && <div className="field-row">
       <Field label="波动幅度"><NumberInput aria-label="波动幅度" min={0} step={0.005} value={project.ui.chapterTransition?.rippleStrength ?? chapterSource.shaders.ripple.strength} onChange={event => commit('章节波动幅度', draft => { draft.ui.chapterTransition = { ...draft.ui.chapterTransition, rippleStrength: Number(event.target.value) }; })} /></Field>

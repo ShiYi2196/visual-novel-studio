@@ -1,4 +1,5 @@
 import { actorKey } from './actor-instance';
+import { interpolateAnimationValue, stepProgress } from './animation-easing';
 import type { BlueprintGraph, BlueprintNode, MinigameDefinition, Project } from './model';
 import type { UiScriptBehavior } from './behavior-script-schema';
 import { componentDefinitionV2 } from './component-v2-contract';
@@ -91,9 +92,10 @@ export function createStageObjectPreview(project: Project, game: MinigameDefinit
     const departed = sync(stage);
     for (const state of states.values()) for (const [key, animation] of state.animations) {
       if (!state.live || animation.alive?.() === false) { state.animations.delete(key); continue; }
-      const progress = Math.min(1, Math.max(0, (now() - animation.at) / Math.max(.001, animation.duration)));
-      const eased = animation.easing === 'ease' ? progress * progress * (3 - 2 * progress) : animation.easing === 'easeIn' ? progress * progress : animation.easing === 'easeOut' ? 1 - (1 - progress) ** 2 : progress;
-      state.overrides[key] = animation.from + (animation.to - animation.from) * eased;
+      const duration = animation.easing === 'step' ? animation.duration : Math.max(.001, animation.duration);
+      const progress = Math.min(1, Math.max(0, (now() - animation.at) / duration));
+      const eased = animation.easing === 'step' ? stepProgress(progress) : animation.easing === 'ease' ? progress * progress * (3 - 2 * progress) : animation.easing === 'easeIn' ? progress * progress : animation.easing === 'easeOut' ? 1 - (1 - progress) ** 2 : progress;
+      state.overrides[key] = interpolateAnimationValue(animation.from, animation.to, eased);
       if (progress >= 1) state.animations.delete(key);
     }
     return departed;

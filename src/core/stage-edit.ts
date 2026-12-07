@@ -21,6 +21,7 @@ import { linePreviewSnapshot, type PreviewActor, type PreviewSelection } from '.
 import { applyTextScript, linePerformanceText, playbackText, standaloneText, projectToText, textPresentationText, textReference, type TextSourceLocation, type TextNodeLocation } from './text-script';
 import { dialogueMarkupRows, dialogueMarkupDeclarationRows } from './text-spans';
 import { firstMusicTrack } from './music-tracks';
+import { rewriteCommentedRows, scanTextComments } from './text-comments';
 
 export type StageCommit = (label: string, edit: (project: Project) => void) => { source: string; sourceMap: TextSourceLocation[] } | undefined;
 const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
@@ -37,7 +38,7 @@ const actorKeyOf = (action: StageAction) => {
   return actorKey({ characterId: action.characterId, ...(instanceId ? { instanceId } : {}) });
 };
 const affectsActor = (action: StageAction, id: string) => action.kind === 'background' || opaque(action) || actorKeyOf(action) === id;
-const showActor = ({ characterId, instanceId, lifetime, expressionId, x, y, scale, layer, transition, presetId }: PreviewActor): Extract<StageAction, { kind: 'show' }> => ({ kind: 'show', characterId, instanceId, lifetime, expressionId, x, y, scale, layer, transition, ...(presetId ? { presetId } : {}) });
+const showActor = ({ characterId, instanceId, lifetime, expressionId, x, y, scale, rotation, layer, transition, presetId, framingId }: PreviewActor): Extract<StageAction, { kind: 'show' }> => ({ kind: 'show', characterId, instanceId, lifetime, expressionId, x, y, scale, ...(rotation ? { rotation } : {}), layer, transition, ...(presetId ? { presetId } : {}), ...(framingId ? { framingId } : {}) });
 
 function editDynamicEntrance(project: Project, origin: PreviewActionOrigin | undefined, action: Extract<StageAction, { kind: 'show' }>, phase: number, current: PreviewActor, patch: Partial<PreviewActor>) {
   if (!['move', 'dissolve', 'fade'].includes(action.transition) || phase < 0 || phase > 1) return false;
@@ -129,7 +130,7 @@ function cameraSource(project: Project, origin: PreviewActionOrigin | undefined,
 
 export function moveStageCamera(project: Project, selection: PreviewSelection, patch: Partial<CameraPose>, milliseconds?: number) {
   const line = lineFor(project, selection); if (!line) return;
-  const snapshot = linePreviewSnapshot(project, selection), plan = linePlaybackPlan(snapshot.before, snapshot.actions);
+  const snapshot = linePreviewSnapshot(project, selection), plan = linePlaybackPlan(snapshot.before, snapshot.actions, project);
   const time = milliseconds ?? plan.dialogueAt;
   if (!Number.isFinite(time) || time < 0) throw new Error('镜头编辑时间必须是有限的非负数。');
   const step = plan.steps.filter(step => step.at <= time && step.action.kind === 'camera').at(-1);
@@ -143,7 +144,7 @@ export function moveStageCamera(project: Project, selection: PreviewSelection, p
     source.save();
     return `已修改${source.name}，动画内 ${localTime.toFixed(2)} 秒；使用此来源的预览也会更新。`;
   }
-  const entry = linePreviewSnapshot(project, selection, 0), entryPlan = linePlaybackPlan(entry.before, entry.actions);
+  const entry = linePreviewSnapshot(project, selection, 0), entryPlan = linePlaybackPlan(entry.before, entry.actions, project);
   if (time < entryPlan.dialogueAt) throw new Error('场景入口尚未结束，请在入口结束后插入镜头帧。');
   const initial = sampleLinePlayback(entry.before, entryPlan, entryPlan.dialogueAt).state.camera;
   const duration = (time - entryPlan.dialogueAt) / 1000;
@@ -166,7 +167,7 @@ export function stageVisualObjects(state: PreviewStage) {
 }
 
 export function moveStageVisual(project: Project, selection: PreviewSelection, rootId: string, instanceId: string, patch: Partial<Record<VisualCurveProperty, number>>, milliseconds?: number) {
-  const snapshot = linePreviewSnapshot(project, selection), plan = linePlaybackPlan(snapshot.before, snapshot.actions);
+  const snapshot = linePreviewSnapshot(project, selection), plan = linePlaybackPlan(snapshot.before, snapshot.actions, project);
   const time = milliseconds ?? Math.max(plan.dialogueAt, plan.until);
   if (!Number.isFinite(time) || time < 0) throw new Error('对象编辑时间必须是有限的非负数。');
   const state = sampleLinePlayback(snapshot.before, plan, time).state;
@@ -197,8 +198,8 @@ export function moveStageVisual(project: Project, selection: PreviewSelection, r
   const scale = origin.visualTimeScales?.[instanceId] ?? 1;
   const localTime = visible[0].elapsed / scale, originalPatch = { ...patch };
   if (originalPatch.rippleSpeed !== undefined) originalPatch.rippleSpeed *= scale;
-  if (milliseconds === undefined && object.keyframes.length === 1 && !object.curves && Object.keys(originalPatch).every(key => ['x', 'y', 'scale', 'scaleX', 'scaleY', 'rotation', 'opacity'].includes(key))) Object.assign(object.keyframes[0], originalPatch);
-  else setVisualPropertiesAt(object, localTime, originalPatch);
+  if (milliseconds === undefined && object.keyframes.length === 1 && !object.curves && Object.keys(originalPatch).every(key => ['x', 'y', 'scale', 'scaleX', 'scaleY', 'rotation', 'opacity'].includes(key) && !object.variableFields?.includes('pose_' + key))) Object.assign(object.keyframes[0], originalPatch);
+  else setVisualPropertiesAt(object, localTime, originalPatch, playing);
   if (node) node.properties.action = JSON.stringify(actionSchema.parse(action));
   return `已修改${graph ? '共享演出 ' + graph.name : origin.sceneId ? '场景入口对象' : '台词对象'}，对象内 ${localTime.toFixed(2)} 秒。`;
 }
@@ -220,10 +221,10 @@ export function moveStageActor(project: Project, selection: PreviewSelection, id
   const posePatch = { x: patch.x, y: patch.y, scale: patch.scale, rotation: patch.rotation, opacity: patch.opacity };
   if (milliseconds === undefined && (patch.rotation !== undefined || patch.opacity !== undefined)) {
     const snapshot = linePreviewSnapshot(project, selection);
-    milliseconds = linePlaybackPlan(snapshot.before, snapshot.actions).dialogueAt;
+    milliseconds = linePlaybackPlan(snapshot.before, snapshot.actions, project).dialogueAt;
   }
   if (milliseconds !== undefined && actorCurveProperties.some(key => patch[key] !== undefined)) {
-    const snapshot = linePreviewSnapshot(project, selection), plan = linePlaybackPlan(snapshot.before, snapshot.actions);
+    const snapshot = linePreviewSnapshot(project, selection), plan = linePlaybackPlan(snapshot.before, snapshot.actions, project);
     const currentPose = sampleLinePlayback(snapshot.before, plan, milliseconds).state.actors.get(id);
     if (!currentPose) throw new Error('当前时刻角色不可见，无法写入位置帧。');
     let stepIndex = -1;
@@ -249,7 +250,7 @@ export function moveStageActor(project: Project, selection: PreviewSelection, id
         return '已写入入场期间的属性帧，保留原过渡时长和后续动作时刻。';
       }
     }
-    const entry = linePreviewSnapshot(project, selection, 0), entryPlan = linePlaybackPlan(entry.before, entry.actions);
+    const entry = linePreviewSnapshot(project, selection, 0), entryPlan = linePlaybackPlan(entry.before, entry.actions, project);
     if (line && stepIndex < entry.actions.length) {
       if (step?.action.kind === 'animate') {
         const source = animationSource(project, snapshot.context.actionOrigins?.get(step.action));
@@ -327,7 +328,7 @@ export function moveStageActor(project: Project, selection: PreviewSelection, id
   const index = lastIndex(line.actions, action => affectsActor(action.kind === 'show' && !action.characterId ? { ...action, characterId: line.speakerId ?? '' } : action, id));
   const action = line.actions[index];
   const changesGeometry = Object.keys(patch).some(key => ['x', 'y', 'scale'].includes(key));
-  const adjust = (show: Extract<StageAction, { kind: 'show' }>) => ({ ...(changesGeometry ? !show.characterId ? { ...show, presetId: undefined, x: actor.x, y: actor.y, scale: actor.scale } : detachDisplayPreset(project, show) : show), ...patch });
+  const adjust = (show: Extract<StageAction, { kind: 'show' }>) => ({ ...(changesGeometry ? !show.characterId ? { ...show, presetId: undefined, framingId: undefined, x: actor.x, y: actor.y, scale: actor.scale } : detachDisplayPreset(project, show) : show), ...patch });
   if (action?.kind === 'animate' && action.keyframes.length && Object.keys(patch).every(key => ['x', 'y', 'scale'].includes(key))) {
     for (const property of ['x', 'y', 'scale'] as const) {
       const value = patch[property];
@@ -342,7 +343,7 @@ export function moveStageActor(project: Project, selection: PreviewSelection, id
   } else if (action?.kind === 'show') line.actions[index] = adjust(action);
   else if (action?.kind === 'animate') {
     const before = line.actions.slice(0, index).reverse().find(item => affectsActor(item, id));
-    if (before?.kind === 'show') { const next = adjust(before); delete before.presetId; Object.assign(before, next); }
+    if (before?.kind === 'show') { const next = adjust(before); delete before.presetId; delete before.framingId; Object.assign(before, next); }
     else {
       const initial = linePreviewSnapshot(project, selection, index).after.actors.get(id) ?? actor;
       line.actions.splice(index, 0, { ...adjust(showActor(initial)), transition: 'none' });
@@ -355,7 +356,7 @@ export function moveStageActor(project: Project, selection: PreviewSelection, id
 
 /** Replace only this dialogue's performance directives, retaining prose, spacing and references. */
 export function patchStageSource(before: Project, after: Project, source: string, sourceMap: TextSourceLocation[], nodeLocations?: TextNodeLocation[]): string {
-  const rows = source.replace(/\r\n?/g, '\n').split('\n');
+  const rows = scanTextComments(source.replace(/\r\n?/g, '\n')).masked.split('\n');
   const remove = new Set<number>(), insert = new Map<number, string[]>();
   const original = new Map(before.nodes.flatMap(node => node.kind === 'passage' ? node.lines.map(line => [`${node.id}/${line.id}`, line] as const) : []));
   for (const node of after.nodes) {
@@ -410,7 +411,7 @@ export function patchStageSource(before: Project, after: Project, source: string
       }
     }
   }
-  return [...rows.flatMap((row, index) => [...(insert.get(index) ?? []), ...(remove.has(index) ? [] : [row])]), ...(insert.get(rows.length) ?? [])].join('\n');
+  return rewriteCommentedRows(source, (row, index) => [...(insert.get(index) ?? []), ...(remove.has(index) ? [] : [row])]) + (insert.has(rows.length) ? '\n' + insert.get(rows.length)!.join('\n') : '');
 }
 
 /** Apply text and a visual edit in one history entry, so undo restores both together. */

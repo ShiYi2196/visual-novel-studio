@@ -1,0 +1,12 @@
+.ui-component-region-guide { position: absolute; inset: 0; z-index: 1840; pointer-events: none; overflow: hidden; text-shadow: none; }
+.ui-component-region-guide > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ui-component-region-guide [data-region-kind=display] { --region-guide-color: #67d9ff; }
+.ui-component-region-guide [data-region-kind=input] { --region-guide-color: #ffce7a; }
+.ui-component-region-guide polygon { fill: none; stroke: var(--region-guide-color); stroke-width: 1; }
+.ui-component-region-guide .ui-region-guide-shadow { stroke: #10202fe6; stroke-width: 4; }
+.ui-component-region-guide .ui-region-guide-outline { stroke-dasharray: 5 4; }
+.ui-component-region-guide .ui-region-guide-visible { stroke-dasharray: 5 4; fill: none; }
+.ui-component-region-guide [data-region-active=true] .ui-region-guide-visible { stroke-width: 2; stroke-dasharray: none; fill: color-mix(in srgb, var(--region-guide-color) 9%, transparent); }
+.ui-component-region-guide .ui-region-guide-label { position: absolute; max-width: min(250px, calc(100% - 6px)); padding: 2px 5px; border: 1px solid var(--region-guide-color); border-radius: 3px; background: #12212ff2; color: var(--region-guide-color); font: 11px/16px system-ui, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ui-component-region-guide .ui-region-guide-label small { font: inherit; color: #f2f7fb; }
+.ui-component-region-guide .ui-region-guide-label[data-region-active=true] { border-width: 2px; font-weight: 600; }

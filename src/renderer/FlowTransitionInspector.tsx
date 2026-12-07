@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { SharedColorInput } from './SharedColorPicker';
 import { ArrowRightLeft, ExternalLink, Pause, Play, RotateCcw, X } from 'lucide-react';
 import { targets, type PerformancePlayback, type Project, type StoryNode } from '../core/model';
 import { defaultFlowTransition, flowTransitionDuration, flowTransitionSecondsText, flowTransitionSummary, flowTransitionWithDuration, setStoryTransition, storyTransition, storyTransitionPorts, type FlowTransition } from '../core/flow-transitions';
@@ -13,13 +14,11 @@ import { NumberInput } from './NumberInput';
 import { StoryConnectionFields } from './StoryConnectionFields';
 import './flow-transition.css';
 
-type TransitionPreset = 'inherit' | 'none' | 'dissolve' | 'black' | 'white' | 'color';
+type TransitionPreset = 'inherit' | 'none' | 'dissolve' | 'color';
 
 function transitionPreset(transition?: FlowTransition): TransitionPreset {
   if (!transition) return 'inherit';
-  if (transition.mode !== 'color') return transition.mode;
-  const color = transition.color.toLowerCase();
-  return color === '#000000' ? 'black' : color === '#ffffff' ? 'white' : 'color';
+  return transition.mode;
 }
 
 function fromPerformance(transition: NonNullable<PerformancePlayback['transition']>): FlowTransition {
@@ -145,9 +144,7 @@ export function FlowTransitionInspector({ project, edge, gameFlowSource, multipl
     if (preset === 'dissolve') { update(flowTransitionWithDuration(defaultFlowTransition('dissolve'), duration), '设置连线过渡方式', true); return; }
     const colorTransition = previous?.mode === 'color' ? previous : flowTransitionWithDuration(defaultFlowTransition('color'), duration);
     if (colorTransition.mode !== 'color') return;
-    const color = preset === 'black' ? '#000000' : preset === 'white' ? '#ffffff'
-      : !['#000000', '#ffffff'].includes(colorTransition.color.toLowerCase()) ? colorTransition.color : '#283d4a';
-    update({ ...colorTransition, color }, '设置连线过渡方式', true);
+    update(colorTransition, '设置连线过渡方式', true);
   };
   const sample = transition ?? original?.transition;
   return <aside className="inspector flow-transition-inspector" aria-label="连线过渡属性" data-flow-transition-inspector data-flow-transition-kind={flowSource ? 'game' : 'story'} data-flow-transition-source={sourceId} data-flow-transition-port={port} data-flow-transition-target={targetId}>
@@ -166,17 +163,16 @@ export function FlowTransitionInspector({ project, edge, gameFlowSource, multipl
           {flowSupport?.supported && flowSupport.inactiveReason && <p className="flow-transition-note">{flowSupport.inactiveReason}</p>}
           {disabledTimeout && <p className="flow-transition-note">此互动没有启用超时计时，当前不会经过这条线。启用计时后会使用这里保留的设置。</p>}
           {supported ? <><Field label="过渡方式"><select aria-label="过渡方式" value={transitionPreset(transition)} onChange={event => choosePreset(event.target.value as TransitionPreset)}>
-            <option value="inherit">不单独设置</option><option value="none">直接切换</option><option value="dissolve">叠化</option><option value="black">淡黑</option><option value="white">淡白</option><option value="color">经过颜色</option>
+            <option value="inherit">不单独设置</option><option value="none">直接切换</option><option value="dissolve">叠化</option><option value="color">经过纯色</option>
           </select></Field>
           {!transition && <p className="flow-transition-note" data-flow-transition-inheritance>此线不额外指定过渡。到达下一画面前，流程中已有且尚未播放的过渡仍会生效；没有时按原页面或演出的规则衔接。要明确取消这次画面过渡，请选“直接切换”。</p>}
-          {transition && transition.mode !== 'none' && <Field label="总时长（秒）"><NumberInput aria-label="总时长（秒）" min={0} step={.1} value={flowTransitionSecondsText(flowTransitionDuration(transition))} onChange={event => update(flowTransitionWithDuration(transition, event.target.valueAsNumber), '调整连线过渡总时长')} /></Field>}
-          {transition?.mode === 'color' && <details className="flow-transition-details"><summary>分段时间与颜色</summary>
+          {transition?.mode === 'dissolve' && <Field label="总时长（秒）"><NumberInput aria-label="总时长（秒）" min={0} step={.1} value={flowTransitionSecondsText(flowTransitionDuration(transition))} onChange={event => update(flowTransitionWithDuration(transition, event.target.valueAsNumber), '调整连线过渡总时长')} /></Field>}
+          {transition?.mode === 'color' && <div className="flow-transition-details">
             <Field label="淡出（秒）"><NumberInput aria-label="淡出（秒）" min={0} step={.1} value={flowTransitionSecondsText(transition.outDuration)} onChange={event => update({ ...transition, outDuration: event.target.valueAsNumber }, '调整连线过渡淡出')} /></Field>
             <Field label="停留（秒）"><NumberInput aria-label="停留（秒）" min={0} step={.1} value={flowTransitionSecondsText(transition.hold)} onChange={event => update({ ...transition, hold: event.target.valueAsNumber }, '调整连线过渡停留')} /></Field>
             <Field label="淡入（秒）"><NumberInput aria-label="淡入（秒）" min={0} step={.1} value={flowTransitionSecondsText(transition.inDuration)} onChange={event => update({ ...transition, inDuration: event.target.valueAsNumber }, '调整连线过渡淡入')} /></Field>
-            <Field label="过渡颜色"><input aria-label="过渡颜色" type="color" value={transition.color} onChange={event => update({ ...transition, color: event.target.value }, '调整连线过渡颜色')} /></Field>
-            <p className="flow-transition-note">总时长 = 淡出 + 停留 + 淡入。调整总时长会等比例缩放这三段。</p>
-          </details>}
+            <Field label="过渡颜色"><SharedColorInput label="过渡颜色" hexLabel="过渡颜色" value={transition.color} allowAlpha={false} onChange={color => update({ ...transition, color }, '调整连线过渡颜色', true)} /></Field>
+          </div>}
           {(original || transition) && <div className="flow-transition-original" data-flow-transition-original>{original && <><span>此出口原有过渡 · {original.source}</span><strong>{flowTransitionSummary(original.transition)}</strong></>}
             {transition && <small>{transition.mode === 'none' ? '此出口已指定直接切换。' : '此出口已指定上方的过渡。'}选择“不单独设置”可移除此处的覆盖。</small>}
             {original && !transition && <small>这里只显示此出口原有的过渡；实际路径上最后一个明确设置生效。</small>}

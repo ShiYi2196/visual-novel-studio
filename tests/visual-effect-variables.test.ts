@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { blueprintFromPerformance } from '../src/core/blueprint-authoring';
-import { compositionObject, editCompositionEffects, patchCompositionObject, setCompositionCurve, setCompositionField } from '../src/core/composition-timeline';
+import { compositionFieldBinding, compositionObject, editCompositionEffects, patchCompositionObject, setCompositionCurve, setCompositionField } from '../src/core/composition-timeline';
 import { createProject, type VisualObject } from '../src/core/model';
 import { addProjectGraphs } from '../src/core/project-resources';
 import { visualEffectVariableBlockReason, visualScalarChoices, visualScalarNumberSettings } from '../src/core/visual-effect-variables';
 import { createVisualObject, visualClipInputFields, visualInputFields } from '../src/core/visual-object';
-import { exposeVisualClipVariable } from '../src/renderer/timeline-variable-authoring';
+import { clipVariableBlockReason, exposeVisualClipVariable } from '../src/renderer/timeline-variable-authoring';
 
 function fixture(object: VisualObject) {
   const project = createProject('静态片段变量'), graph = blueprintFromPerformance(project, [object]);
@@ -62,6 +62,29 @@ test('a bound dissolve field rejects competing curves and changing a sibling doe
   const frames = [{ at: 0, easing: 'linear' as const, value: 1 }], before = structuredClone(item.graph);
   assert.throws(() => setCompositionCurve(...item.target, 'dissolveStrength', frames), /独立曲线/); assert.deepEqual(item.graph, before);
   assert.match(visualEffectVariableBlockReason({ ...view.object, curves: { dissolveStrength: frames } }, 'dissolve_from')!, /独立曲线/);
+});
+
+test('an additive ripple variable and its relative curve are sampled exactly once', () => {
+  const image = createVisualObject('image');
+  image.ripple = { strength: .01, speed: 1 };
+  image.curves = { rippleStrength: [{ at: 0, value: .01, easing: 'linear' }] };
+  const item = fixture(image);
+  const view = item.read(), strength = visualClipInputFields(view.object).find(field => field.key === 'ripple_strength')!;
+  assert.ok(strength);
+  assert.equal(clipVariableBlockReason(view, strength, compositionFieldBinding(item.graph, view, strength.path)), undefined);
+  item.expose('ripple_strength');
+  assert.equal(item.graph.exposedInputs.length, 1);
+  assert.equal(item.read().object.variableModes?.['ripple/strength'], 'add');
+  item.graph.exposedInputs[0].defaultValue = .1;
+  const resolved = item.read().action;
+  assert.equal(Number(resolved.ripple?.strength.toFixed(8)), .11);
+  assert.equal(resolved.curves?.rippleStrength?.[0].value, 0);
+  assert.equal((resolved.curves?.rippleStrength?.[0].mode), 'add');
+  setCompositionCurve(...item.target, 'rippleStrength', [{ at: 0, value: .2, easing: 'linear', mode: 'add' }]);
+  assert.deepEqual(item.read().action.curves?.rippleStrength, [{ at: 0, value: .2, easing: 'linear', mode: 'add' }]);
+  const before = structuredClone(item.graph);
+  assert.throws(() => editCompositionEffects(...item.target, { ...item.read().action, ripple: undefined }), /先解除/);
+  assert.deepEqual(item.graph, before);
 });
 
 test('a preset-derived glyph motion value can be bound; clearing its source cannot orphan that binding', () => {

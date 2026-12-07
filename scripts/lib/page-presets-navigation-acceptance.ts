@@ -17,7 +17,7 @@ export const pagePresetsNavigationAcceptance: PagePresetsDesktopModule = {
   fixture({ name }) {
     const project = createProject(name);
     project.ui.customPages.push(structuredClone(firstPage), structuredClone(secondPage), structuredClone(standalonePage));
-    addUiPageFeature(project, firstPage.id, 'pageAudio');
+    addUiPageFeature(project, firstPage.id, 'stageDisplay');
     project.ui.pages = { say: { layout: 'native', showQuickMenu: true, stageViewport: { x: .05, y: .1, width: .9, height: .8, fit: 'contain' } } };
     const passage = project.nodes.find(node => node.kind === 'passage');
     assert.ok(passage?.kind === 'passage');
@@ -30,20 +30,19 @@ export const pagePresetsNavigationAcceptance: PagePresetsDesktopModule = {
     const directory = () => workspace().getByRole('complementary', { name: '我的界面', exact: true });
     const detail = (key: string) => workspace().locator(`[data-detail-id="${key}"]:visible`);
     const eventPage = () => context.page.getByLabel('事件图页面', { exact: true });
-    const ports = () => directory().getByRole('region', { name: '页面输入与结果', exact: true });
-    const states = () => directory().getByRole('region', { name: '蓝图变量', exact: true });
+    const ports = () => directory().getByRole('region', { name: '页面输入与输出', exact: true });
+    const states = () => directory().getByRole('region', { name: '页面变量', exact: true });
 
     await context.check('页面设置摘要打开未配置的接口目录并实际新增一个输入', async () => {
       await context.design(firstPage.id);
-      const settings = await openUiPageSettings(context.page);
-      const jump = button(settings, '在事件图编辑输入与结果');
-      await expect(jump).toContainText('0 输入 · 0 结果');
-      await expect(settings.getByRole('region', { name: '页面输入与结果', exact: true })).toHaveCount(0);
+      const settings = await openUiPageSettings(context.page, '数据');
+      const jump = button(settings, '在事件图中使用页面数据');
+      await expect(settings.locator('[data-page-data-group]')).toHaveCount(3);
       await jump.click();
       await expect(eventPage()).toHaveValue(firstPage.id);
       const empty = detail(`page-interface:${firstPage.id}:empty`);
       await expect(empty).toBeVisible();
-      await expect(ports().locator('.ui-library-toggle')).toBeFocused();
+      await expect(ports().locator('[data-page-data-group="inputs"] .ui-library-toggle')).toBeFocused();
       await button(empty, '新增页面输入').click();
       const draft = detail(`page-input:${firstPage.id}:new`);
       await draft.getByLabel('页面参数名称', { exact: true }).fill(portName);
@@ -68,20 +67,15 @@ export const pagePresetsNavigationAcceptance: PagePresetsDesktopModule = {
       await context.capture('02-事件图内换页并新增该页关闭请求');
     });
 
-    await context.check('空白页面状态摘要直接新增，并与上一页定义隔离', async () => {
+    await context.check('空白页面变量直接新增，并与上一页定义隔离', async () => {
       await context.design(secondPage.id);
-      const settings = await openUiPageSettings(context.page);
-      const jump = button(settings, '在事件图编辑页面状态');
-      await expect(jump).toContainText('0 项页面状态');
-      await jump.click();
+      const settings = await openUiPageSettings(context.page, '数据');
+      await button(settings, '新建页面变量').click();
+      await settings.getByLabel('变量名称', { exact: true }).fill(stateName);
+      await button(settings, '创建变量').click();
+      await button(settings, '在事件图中使用页面数据').click();
       await expect(eventPage()).toHaveValue(secondPage.id);
-      const empty = detail(`variable:page:${secondPage.id}:`);
-      await expect(empty).toBeVisible();
       await expect(states().locator('.ui-library-toggle')).toBeFocused();
-      await button(empty, '新增页面状态').click();
-      const draft = detail(`variable:page:${secondPage.id}:new`);
-      await draft.getByLabel('变量名称', { exact: true }).fill(stateName);
-      await button(draft, '创建变量').click();
       await expect(button(states(), `编辑变量 ${stateName}`)).toBeVisible();
       await context.capture('03-空状态新增后的当前页目录');
       const saved = await context.save();
@@ -98,13 +92,15 @@ export const pagePresetsNavigationAcceptance: PagePresetsDesktopModule = {
     await context.check('保存重开后重复摘要跳转进入定义，而非旧页草稿', async () => {
       await context.reopen();
       await context.design(firstPage.id);
-      let settings = await openUiPageSettings(context.page);
-      await button(settings, '在事件图编辑输入与结果').click();
+      let settings = await openUiPageSettings(context.page, '数据');
+      await button(settings, `编辑页面输入 ${portName}`).click();
+      await button(settings, '在事件图中使用页面数据').click();
       await expect(eventPage()).toHaveValue(firstPage.id);
       await expect(workspace().locator('.ui-event-detail:visible').getByLabel(`${portName} · 名称`, { exact: true })).toHaveValue(portName);
       await context.design(secondPage.id);
-      settings = await openUiPageSettings(context.page);
-      await button(settings, '在事件图编辑页面状态').click();
+      settings = await openUiPageSettings(context.page, '数据');
+      await button(settings, `编辑变量 ${stateName}`).click();
+      await button(settings, '在事件图中使用页面数据').click();
       await expect(eventPage()).toHaveValue(secondPage.id);
       await expect(workspace().locator('.ui-event-detail:visible').getByLabel(`状态名称 ${stateName}`, { exact: true })).toHaveValue(stateName);
     });
@@ -112,7 +108,7 @@ export const pagePresetsNavigationAcceptance: PagePresetsDesktopModule = {
     await context.check('本页功能索引可重复定位同一非视觉组件，并从事件图返回组件卡', async () => {
       const page = context.page;
       const project = await context.read();
-      const component = project.ui.customPages.find(item => item.id === firstPage.id)?.components.find(item => item.pageAudio);
+      const component = project.ui.customPages.find(item => item.id === firstPage.id)?.components.find(item => item.stageDisplay);
       assert.ok(component?.objectId);
       const mode = page.getByLabel('界面编辑模式', { exact: true });
       const inspector = page.locator('.ui-inspector:visible');
@@ -120,7 +116,7 @@ export const pagePresetsNavigationAcceptance: PagePresetsDesktopModule = {
       const locate = async () => {
         const settings = await openUiPageSettings(page, '本页功能组件');
         await expect(settings).toHaveAttribute('data-page-id', firstPage.id);
-        await button(settings, '定位页面音乐').click();
+        await button(settings, '定位演出显示').click();
         await expect(button(mode, '设计')).toHaveAttribute('aria-pressed', 'true');
         await expect(inspector.getByRole('tab', { name: '对象设置', exact: true })).toHaveAttribute('aria-selected', 'true');
         await expect(inspector).toHaveAttribute('data-ui-focused-member', component.id);
@@ -148,7 +144,7 @@ export const pagePresetsNavigationAcceptance: PagePresetsDesktopModule = {
       for (const mode of ['设计', '事件图'] as const) {
         await button(header, mode).click();
         await context.assertNoHorizontalOverflow(`1056px 窄窗顶栏 · ${mode}`, header);
-        const controls = [button(header, '预制体库…'), button(header, '动画预设…'), header.getByLabel(mode === '设计' ? '设计页面' : '事件图页面', { exact: true })];
+        const controls = [button(header, '设计'), button(header, '事件图'), button(header, '测试当前界面'), header.getByLabel(mode === '设计' ? '设计页面' : '事件图页面', { exact: true })];
         const bounds = await Promise.all(controls.map(control => control.evaluate(element => {
           const { left, top, right, bottom, width, height } = element.getBoundingClientRect();
           const hits = [.15, .5, .85].every(fraction => element.contains(document.elementFromPoint(left + width * fraction, top + height / 2)));
@@ -157,10 +153,20 @@ export const pagePresetsNavigationAcceptance: PagePresetsDesktopModule = {
         assert.ok(bounds.every((bound, index) => bound.hits && bounds.slice(index + 1).every(other => bound.right <= other.left || other.right <= bound.left || bound.bottom <= other.top || other.bottom <= bound.top)), JSON.stringify(bounds));
         context.evidence[`toolbar${mode}`] = bounds;
         await context.capture(`05-窄窗顶栏-${mode}`);
-        await button(header, '动画预设…').click();
-        const library = page.getByRole('dialog', { name: '界面动画预设库', exact: true });
-        await expect(library).toBeVisible();
-        await library.getByRole('button', { name: '关闭动画预设库', exact: true }).click();
+        const shelf = page.getByRole('region', { name: '动画时间轴', exact: true });
+        if (mode === '设计') {
+          await button(shelf, '动画').click(); await button(shelf, '应用预设').click();
+        } else {
+          const group = directory().locator('.ui-animation-list'), toggle = group.locator('.ui-library-toggle');
+          if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
+          await button(group, '在设计器浏览预设').click();
+        }
+        await expect(button(header, '设计')).toHaveAttribute('aria-pressed', 'true');
+        await expect(header.getByLabel('设计页面', { exact: true })).toHaveValue('main');
+        await expect(shelf.getByLabel('选择动画预设', { exact: true })).toBeVisible();
+        await expect(shelf).toHaveAttribute('data-motion-workspace', 'preset');
+        await context.assertNoHorizontalOverflow(`1056px 窄窗动画架 · 来自${mode}`, shelf);
+        await button(shelf, '动画').click(); await expect(shelf).toHaveAttribute('data-expanded', 'false');
       }
       await context.restoreWidth();
     });

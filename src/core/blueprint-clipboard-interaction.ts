@@ -13,12 +13,13 @@ import { uiPageInterfaceKnown, uiPageInterface } from './ui-page-interface';
 import { uiPageComponents } from './ui-logic';
 import { uiClickPlanProblems } from './ui-click-steps-validation';
 import type { UiAnimationPreset } from './ui-animation-preset-schema';
+import { uiClickPlanRows } from './ui-click-plan-structure';
 
 const scopedKinds = ['graphInput', 'graphOutput', 'pageInput', 'pageOutput', 'pageVariable', 'uiDialogAction'] as const;
 const projectKinds = ['asset', 'variable', 'scene', 'character', 'component', 'graph', 'customPage', 'builtinPage', 'uiScheme'] as const;
-const externalKinds = new Set<ReferenceKind>([...projectKinds, ...scopedKinds]);
+const externalKinds = new Set<ReferenceKind>([...projectKinds, 'node', ...scopedKinds]);
 const referenceSchema = z.strictObject({
-  kind: z.enum([...projectKinds, ...scopedKinds]), id: z.string().min(1).max(80),
+  kind: z.enum([...projectKinds, 'node', ...scopedKinds]), id: z.string().min(1).max(80),
   owner: z.strictObject({ kind: z.enum(['page', 'graph', 'uiClickPlan']), id: z.string().min(1).max(80) }).optional(),
   name: z.string().min(1).max(120), contract: z.string().max(65536),
 });
@@ -35,7 +36,7 @@ type Section = Pick<BlueprintGraph, 'id' | 'uiPageId'> & { nodes: readonly Bluep
 const interactionNodes = new Set<string>(uiInteractionNodeTypes);
 export const usesBlueprintInteractionFragment = (nodes: readonly BlueprintNode[]) => nodes.some(node => interactionNodes.has(node.type));
 const referenceKey = (reference: { kind: string; id: string; owner?: CollectedReference['owner'] }) => JSON.stringify([reference.kind, reference.id, reference.owner?.kind, reference.owner?.id]);
-const rowsOf = (plan: UiClickPlan) => plan.steps.flatMap(row => [row, ...('branches' in row ? row.branches?.flatMap(branch => branch.steps) ?? [] : [])]);
+const rowsOf = (plan: UiClickPlan) => [...uiClickPlanRows(plan)];
 const graphSource = (fragment: BlueprintFragment): Section => ({ id: fragment.source.graphId, uiPageId: fragment.source.pageId, nodes: fragment.nodes, links: fragment.links });
 const contractValue = (value: unknown) => JSON.stringify(value, (_key, part) => part && typeof part === 'object' && !Array.isArray(part)
   ? Object.fromEntries(Object.keys(part).sort().map(key => [key, part[key]])) : part);
@@ -119,6 +120,10 @@ function describe(project: Project, found: { kind: string; id: string; owner?: C
     const variable = project.variables.find(variable => variable.id === id);
     return variable && { name: variable.name, contract: contractValue([variable.type, variableAssetKind(variable), !!variable.persistent, variable.source]) };
   }
+  if (found.kind === 'node') {
+    const node = project.nodes.find(item => item.id === id);
+    return node && { name: node.name, contract: contractValue([node.kind, node.sceneId, node.kind === 'passage' ? node.lines.length : undefined]) };
+  }
   if (found.kind === 'component') {
     const component = declaredUiComponents(project).find(component => component.id === id);
     return component && { name: component.name || id, contract: JSON.stringify([component.kind, !!component.objectRoot, component.page]) };
@@ -192,7 +197,7 @@ export function reviewBlueprintInteraction(project: Project, graph: BlueprintGra
     const actual = dataDialogTransferContract(project, expected.pageId);
     const label = `弹窗「${expected.name}」(${expected.pageId})`;
     if (dataDialogTransferProblem(project, expected.pageId) || !actual) conflicts.push(`${label}在目标作品不存在或不是兼容的叠加弹窗。请将蓝图和依赖页面一起制作成扩展；蓝图分享文本不创建页面。`);
-    else if (!compatibleDataDialogContracts(expected, actual)) conflicts.push(`${label}的输入、结果类型、默认值或动作角色已改变；不会按名称绑定。`);
+    else if (!compatibleDataDialogContracts(expected, actual)) conflicts.push(`${label}的输入、结果类型、默认值、确认调用映射或动作角色已改变；不会按名称绑定。`);
     else if (foreign && !expected.pageId.startsWith('ui:')) warnings.push(`${label}将使用目标作品同编号且契约兼容的页面，请核对页面用途。`);
   }
   const targetComponentIds = new Map<string, Set<string>>();

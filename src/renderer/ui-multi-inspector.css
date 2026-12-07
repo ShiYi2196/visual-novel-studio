@@ -20,10 +20,6 @@
 .ui-multi-source-row span { max-width: 55%; overflow-wrap: anywhere; text-align: right; font-variant-numeric: tabular-nums; }
 .ui-multi-source-row small, .ui-multi-source-row p { display: block; font-size: 10px; line-height: 1.6; margin: 3px 0 0; color: var(--editor-muted); overflow-wrap: anywhere; }
 .ui-multi-source-row button { margin-top: 3px; font-size: 11px; }
-.ui-multi-color { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.ui-multi-color > input { flex: 1; width: 0; min-width: 0; font-variant-numeric: tabular-nums; }
-.ui-multi-swatch { flex: none; width: 28px; height: 28px; position: relative; display: block; border: 1px solid var(--editor-border); border-radius: 4px; overflow: hidden; }
-.ui-multi-swatch > input { width: 100%; height: 100%; padding: 0; cursor: pointer; }
-.ui-multi-swatch.is-mixed::after { content: '—'; position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; background: var(--editor-raised); color: var(--editor-text); }
+.ui-multi-field .shared-color-input { display: flex; }
 .ui-multi-menu { max-width: min(310px, calc(100vw - 16px)); }
 .ui-multi-menu > small { padding: 6px 10px; font-size: 10px; line-height: 1.6; color: var(--editor-muted); white-space: normal; }

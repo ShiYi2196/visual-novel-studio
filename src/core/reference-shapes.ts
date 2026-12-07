@@ -8,7 +8,7 @@ import { isBuiltinUiAnimationPresetId } from './ui-animation-preset-schema';
 
 export type ReferencePath = readonly (string | number)[];
 export interface ReferenceOwner { kind: 'page' | 'graph' | 'uiClickPlan'; id: string }
-export interface InteractionNodeContract { type: 'runClickPlan' | 'openDataDialog' | 'finishDataDialog'; owner: ReferenceOwner }
+export interface InteractionNodeContract { type: 'runClickPlan' | 'openDataDialog' | 'finishDataDialog' | 'startGame'; owner: ReferenceOwner }
 export interface InteractionReferenceScope {
   planId?: string; graphId?: string; pages?: readonly string[]; planPages?: readonly string[];
   variableWrite?: boolean;
@@ -25,6 +25,7 @@ export interface FoundReference {
   key?: true;
   /** The use changes what it names. */
   writes?: true;
+  storyTarget?: true;
   owner?: ReferenceOwner;
   possibleOwners?: readonly ReferenceOwner[];
   /** Rewrites the stored identity in place. Record keys and values inside encoded text are handled by the walk. */
@@ -39,6 +40,7 @@ export interface ReferenceContext {
   defines?(kind: ReferenceKind, id: string): boolean;
   isAssetParameter?(id: string): boolean;
   gamePresetPage?(id: string): string | undefined;
+  graphInputType?(graphId: string, id: string): string | undefined;
   pageInputType?(pageId: string, id: string): string | undefined;
   pageOutputType?(pageId: string, id: string): string | undefined;
   clickPlanPort?(planId: string, direction: 'inputs' | 'outputs', id: string): { type: string; itemType?: string } | undefined;
@@ -104,6 +106,9 @@ export function ownedIdentity(kind: ReferenceKind, owners: (context: ReferenceCo
 export const pageAddress: ReferenceShape = { t: 'page' };
 /** A page chosen in a blueprint. Older nodes may hold a menu screen's name instead, so only a declared custom page counts. */
 export const pageValue: ReferenceShape = { t: 'page', known: true };
+export const storyTargetAddress: ReferenceShape = { t: 'custom', shape: use('node'), manual: true, visit(value, path, walk, replace) {
+  visitShape(use('node'), value, path, { ...walk, visit: found => walk.visit({ ...found, storyTarget: true }) }, replace);
+} };
 export const uiAnimationPresetAddress: ReferenceShape = { t: 'custom', shape: use('uiAnimationPreset'), manual: true, visit(value, path, walk, replace) {
   if (typeof value !== 'string' || !value) return;
   if (isBuiltinUiAnimationPresetId(value)) walk.visit({ kind: 'builtinUiAnimationPreset', id: value, role: 'use', path, replace() {} });

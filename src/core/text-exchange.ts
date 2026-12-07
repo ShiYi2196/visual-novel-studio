@@ -3,7 +3,9 @@ import { z } from 'zod';
 import { currentScriptText } from './script-text';
 import { effectiveCharacter, type Project, type StoryLine } from './model';
 import { applyTextScript, projectToText } from './text-script';
+import { preserveTextComments, rewriteCommentedRows, scanTextComments } from './text-comments';
 import { dialogueMarkupRows, dialogueMarkupDeclarationRows, isTextMarkupDeclaration, readMarkedRow, setLineText } from './text-spans';
+import { expandTextControlFlow } from './text-control-flow';
 
 export type TextExportMode = 'commands' | 'revision' | 'dialogue';
 const lineMapEntry = z.object({ id: z.string(), speaker: z.string(), text: z.string() });
@@ -29,7 +31,7 @@ export function currentTextProject(project: Project): Project {
 
 export function exportText(project: Project, mode: TextExportMode, includeSpeaker = true): TextExport {
   const current = currentTextProject(project);
-  if (mode === 'commands') return { text: projectToText(current) };
+  if (mode === 'commands') return { text: preserveTextComments(current.scriptText?.content ?? '', projectToText(current)) };
   const entries = dialogueRows(current).map(({ line }) => ({ id: line.id, speaker: effectiveCharacter(current, line.speakerId ?? '')?.name ?? '旁白', text: line.text }));
   const text = entries.map(entry => {
     const parts = entry.text.split('\n');
@@ -43,6 +45,9 @@ export function exportText(project: Project, mode: TextExportMode, includeSpeake
 /** A project resolves name-only font parameters in quoted full scripts. Without
  * one, callers must use stable font references; syntax and style validation stay active. */
 export function readDialogueRevision(text: string, silentIds = new Set<string>(), project?: Project): { entries: DialogueRevision[]; ignoredCommands: number } {
+  const comments = scanTextComments(text);
+  if (comments.unterminated !== undefined) throw new Error('块注释尚未结束，请添加 */。');
+  text = comments.masked;
   const entries: DialogueRevision[] = [];
   let pending: string | undefined, ignoredCommands = 0, definitionOpen = false;
   let quotedDeclaration = false, quotedEntry: DialogueRevision | undefined;
@@ -51,7 +56,11 @@ export function readDialogueRevision(text: string, silentIds = new Set<string>()
     try { return readMarkedRow(markupProject, row, 0, 'quoted').text; }
     catch (error) { throw new Error(`第 ${sourceLine} 行：${error instanceof Error ? error.message : '局部文字标记无效。'}`); }
   };
-  for (const [index, raw] of text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split('\n').entries()) {
+  const expanded = expandTextControlFlow(text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n'));
+  if (expanded.problems.length) throw new Error(`第 ${expanded.problems[0].sourceLine} 行：${expanded.problems[0].message}`);
+  for (const row of expanded.rows) {
+    if (row.control) { ignoredCommands++; continue; }
+    const index = row.sourceLine - 1, raw = row.text;
     const value = raw.trim();
     if (!definitionOpen && isTextMarkupDeclaration(value)) {
       if (quotedDeclaration) throw new Error(`第 ${index + 1} 行重复声明局部文字语法。`);
@@ -75,7 +84,7 @@ export function readDialogueRevision(text: string, silentIds = new Set<string>()
     }
     if (!value || /^\/\//.test(value)) continue;
     if (/^#|^[-—…\.·]{3,}$/.test(value)) { if (pending && silentIds.has(pending)) pending = undefined; continue; }
-    if (/^[@／/](?:节点标记|开始|返回|选择|返回标题界面|章节标题|跳转|调用|设置|变量|实例|复用节点|节点实例|互动实例|小游戏实例|玩法预设)(?:\s*[:：]|\s*$)/.test(value) && pending && silentIds.has(pending)) pending = undefined;
+    if (/^[@／/](?:节点标记|开始|返回|选择|返回标题界面|章节标题|跳转|调用|剧本跳转|剧本调用|剧本调用返回|设置|变量|实例|复用节点|节点实例|互动实例|小游戏实例|玩法预设|场景交互)(?:\s*[:：]|\s*$)/.test(value) && pending && silentIds.has(pending)) pending = undefined;
     if (/^[@／/]/.test(value)) { ignoredCommands++; continue; }
     const dialogue = raw.match(/^([^:：]{1,80})\s*[:：]\s?(.*)$/);
     const words = dialogue ? dialogue[2] : raw;
@@ -94,7 +103,7 @@ export function readDialogueRevision(text: string, silentIds = new Set<string>()
 /** Keep comments and every intervening command in their original source positions. */
 function reviseSource(project: Project, changes: Map<string, StoryLine>) {
   const source = project.scriptText?.content ?? projectToText(project);
-  const sourceRows = source.replace(/\r\n?/g, '\n').split('\n');
+  const sourceRows = scanTextComments(source.replace(/\r\n?/g, '\n')).masked.split('\n');
   const marked = new Set(sourceRows.flatMap(row => { const match = row.trim().match(/^@对白标记\s*[:：]\s*([a-z][a-z0-9_]{0,63})\s*$/); return match ? [match[1]] : []; }));
   const parsed = applyTextScript(project, source);
   const positions = new Map<string, number[]>();
@@ -111,7 +120,7 @@ function reviseSource(project: Project, changes: Map<string, StoryLine>) {
     replacements.set(rows[0], [...(marked.has(id) ? [] : ['@对白标记：' + id]), ...dialogueMarkupRows(project, line, speaker + '：')].join('\n'));
     for (const row of rows.slice(1)) replacements.set(row, '');
   }
-  return sourceRows.map((line, row) => replacements.get(row) ?? line).join('\n');
+  return rewriteCommentedRows(source, (line, row) => replacements.has(row) ? [replacements.get(row)!] : [line]);
 }
 
 export function previewDialogueRevision(project: Project, imported: ImportedText, allowOrder = false): TextRevisionPreview {
@@ -152,6 +161,6 @@ export function previewDialogueRevision(project: Project, imported: ImportedText
   }
   const revisedSource = reviseSource(current, replacements);
   for (const { line } of rows) { const replacement = replacements.get(line.id); if (replacement) setLineText(line, replacement.text); }
-  current.scriptText = currentScriptText(revisedSource ?? projectToText(current), imported.name);
+  current.scriptText = currentScriptText(revisedSource ?? preserveTextComments(current.scriptText?.content ?? '', projectToText(current)), imported.name);
   return { project: current, changes, method, ignoredCommands };
 }

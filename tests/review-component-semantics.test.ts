@@ -4,7 +4,7 @@ import { compileBehaviorScript, evaluateBehaviorScriptTransaction } from '../src
 import { componentFieldTypeDefault, componentInputDefault, uiComponentArguments } from '../src/core/component-v2-contract';
 import { componentInputReferencesProblem, componentInputsProblem, componentObjectCapability, componentScriptCapabilities } from '../src/core/component-v2-execution';
 import { effectiveUiComponents } from '../src/core/model';
-import { inspectUiBehaviorBindings, uiScriptArguments } from '../src/core/ui-script-behaviors';
+import { inspectUiBehaviorBindings } from '../src/core/ui-script-behaviors';
 import { validateProject } from '../src/core/validate';
 import { reviewAutoClose, reviewAutoOnly, reviewComponentsFixture, reviewDefaults, reviewInterval, reviewPage, reviewWaitDuration, reviewWaitInterval, reviewWaitPage, reviewWaitingHosts } from './fixtures/review-component-semantics';
 
@@ -52,8 +52,6 @@ test('missing required values and invalid nonempty references are rejected by fi
   assert.deepEqual(capabilities.components, {}); assert.deepEqual(capabilities.variables, {});
   assert.equal(componentObjectCapability(defaults, args, '', 'write'), false);
   assert.throws(() => evaluateBehaviorScriptTransaction(compileBehaviorScript('function change(target: component): void { setText(target, "x"); }', { version: 2 }), { target: '' }, { capabilities }), /未声明目标/);
-  const legacy = { ...defaults, componentDefinition: undefined, script: { ...defaults.script!, version: 1 as const } };
-  assert.deepEqual(uiScriptArguments(legacy, mount, host.id, {}, () => undefined), {});
 });
 
 test('two same-template hosts receive and return only the outputs of their own page instance', () => {

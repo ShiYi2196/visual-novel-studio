@@ -12,6 +12,8 @@ import './ui-action-module.css';
 export function UiActionModuleFields({ project, graph, commit }: { project: Project; graph: BlueprintGraph; commit: Commit }) {
   const [notice, setNotice] = useState('');
   const [description, setDescription] = useState(graph.description ?? '');
+  const [category, setCategory] = useState(graph.actionModule?.category ?? '');
+  useEffect(() => { setCategory(graph.actionModule?.category ?? ''); }, [graph.id, graph.actionModule?.category]);
   useEffect(() => { setDescription(graph.description ?? ''); }, [graph.id, graph.description]);
   if (!isUiActionModule(graph)) return null;
   const definition = graph.componentDefinition?.version === 2 ? graph.componentDefinition : undefined;
@@ -33,6 +35,14 @@ export function UiActionModuleFields({ project, graph, commit }: { project: Proj
   };
   return <section className="ui-action-module-fields" aria-label="按钮动作模块" data-ui-action-module={graph.id}>
     <header><strong>按钮动作模块</strong><small>{graph.script ? '脚本实现' : '蓝图实现'}</small></header>
+    <Field label="菜单分类"><input aria-label="动作模块分类" maxLength={80} placeholder="自定义逻辑" value={category} onChange={event => setCategory(event.currentTarget.value)} onBlur={() => {
+      if (category.trim() === (graph.actionModule.category ?? '')) return;
+      if (!mutate('修改动作模块分类', draft => {
+        const current = draft.blueprints.find(item => item.id === graph.id);
+        if (current?.actionModule?.category !== graph.actionModule.category) throw new Error('分类已变化，请重新编辑。');
+        updateUiActionModule(draft, graph.id, { category });
+      })) setCategory(graph.actionModule.category ?? '');
+    }} /></Field>
     <Field label="放行条件" hint="所选开关会清除原默认值，必须由本次执行明确返回。返回关闭会中止后续步骤；未返回或类型不符会报错。"><select aria-label="动作模块放行条件" value={graph.actionModule.passOutputId ?? ''} onChange={event => {
       const value = event.currentTarget.value;
       mutate('修改动作模块放行条件', draft => updateUiActionModule(draft, graph.id, { passOutputId: value || undefined }));

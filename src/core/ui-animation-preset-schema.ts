@@ -1,11 +1,12 @@
 import { z } from 'zod';
+import { animationEasingIds } from './animation-easing';
 
 export const uiAnimationPresetProperties = ['opacity', 'scaleX', 'scaleY', 'x', 'y', 'layoutRotation'] as const;
 export const builtinUiAnimationPresetIds = ['builtin_fade_in', 'builtin_fade_out', 'builtin_scale_in', 'builtin_scale_out', 'builtin_slide_up', 'builtin_slide_down', 'builtin_shake'] as const;
 export const isBuiltinUiAnimationPresetId = (id: string): boolean => (builtinUiAnimationPresetIds as readonly string[]).includes(id);
 
 export const uiAnimationPresetKeySchema = z.strictObject({
-  time: z.number().finite().nonnegative(), value: z.number().finite(), easing: z.enum(['linear', 'easein', 'easeout', 'ease']),
+  time: z.number().finite().nonnegative(), value: z.number().finite(), easing: z.enum(animationEasingIds),
 });
 export const uiAnimationPresetTrackSchema = z.strictObject({
   property: z.enum(uiAnimationPresetProperties), keys: z.array(uiAnimationPresetKeySchema).min(1).max(1024),

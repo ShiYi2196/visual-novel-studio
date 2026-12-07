@@ -2,7 +2,7 @@ import { addProjectGraphs, projectGraphs } from '../src/core/project-resources';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createProject, projectSchema, type VisualObject } from '../src/core/model';
-import { chapterComposition, normalizeChapterCompositions } from '../src/core/chapter-composition';
+import { chapterComposition } from '../src/core/chapter-composition';
 import { chapterFrame, chapterPresentation } from '../src/core/chapter';
 import { visualDissolve, visualPose } from '../src/core/visual-object';
 import { chapterCompositionBlueprint } from '../src/core/chapter-composition-blueprint';
@@ -41,62 +41,4 @@ test('chapter composition preserves surface, title motion and dissolve at arbitr
     assert.ok(passage.kind === 'passage'); passage.lines[0].actions = result.actions;
     assert.ok(projectSchema.safeParse(project).success);
   }
-});
-
-test('old generated chapter fades migrate without changing identities, bindings or authored content', () => {
-  const project = createProject();
-  const { graph } = chapterCompositionBlueprint(project, { title: '保留标题', subtitle: '保留副标题', duration: 7, effect: 'ink' });
-  addProjectGraphs(project, graph);
-  const node = graph.nodes.find(node => node.type === 'savedAction')!;
-  const root = JSON.parse(String(node.properties.action)) as VisualObject;
-  root.children![1].curves = root.curves; delete root.curves; delete root.chapterPresentation;
-  root.children![1].children![0].color = '#123456';
-  node.properties.action = JSON.stringify(root);
-  const snapshot = JSON.stringify(project), properties = { ...node.properties };
-  const loaded = parseProject(project);
-  assert.equal(loaded.migrated, true);
-  assert.equal(JSON.stringify(project), snapshot);
-  const migratedGraph = projectGraphs(loaded.project)[0], migratedNode = migratedGraph.nodes.find(candidate => candidate.id === node.id)!;
-  const migrated = JSON.parse(String(migratedNode.properties.action)) as VisualObject;
-  assert.deepEqual({ ...migratedGraph, nodes: [] }, { ...graph, nodes: [] });
-  assert.deepEqual({ ...migratedNode, properties: {} }, { ...node, properties: {} });
-  assert.deepEqual({ ...migratedNode.properties, action: undefined }, { ...properties, action: undefined });
-  assert.deepEqual(migrated.curves, root.children![1].curves);
-  assert.equal(migrated.chapterPresentation, true); delete migrated.chapterPresentation;
-  migrated.children![1].curves = migrated.curves; delete migrated.curves;
-  assert.deepEqual(migrated, root);
-  assert.equal(normalizeChapterCompositions(loaded.project), false);
-  assert.equal(parseProject(loaded.project).migrated, false);
-  assert.deepEqual(compileProject(project).files, compileProject(loaded.project).files);
-  assert.equal(JSON.stringify(project), snapshot);
-});
-
-test('chapter fade compatibility preserves manually edited opacity curves', () => {
-  for (const edit of ['curve', 'rootOpacity', 'blackCurve', 'presenceOpacity'] as const) {
-    const project = createProject();
-    const root = chapterComposition(project, { title: '手工动画', subtitle: '', duration: 7, effect: 'fade' }).actions.at(-1) as VisualObject;
-    const presence = root.children![1];
-    presence.curves = root.curves; delete root.curves;
-    if (edit === 'curve') presence.curves!.opacity![1].value = 0.6;
-    if (edit === 'rootOpacity') root.keyframes[0].opacity = 0.5;
-    if (edit === 'blackCurve') root.children![0].curves = { opacity: [{ at: 0, value: .4, easing: 'linear' }] };
-    if (edit === 'presenceOpacity') presence.keyframes[0].opacity = 0.4;
-    const node = project.nodes.find(node => node.kind === 'passage')!;
-    node.lines[0].actions = [root];
-    const snapshot = JSON.stringify(project);
-    assert.equal(normalizeChapterCompositions(project), false, edit);
-    assert.equal(JSON.stringify(project), snapshot, edit);
-  }
-});
-
-test('chapter compositions generated before duration retiming also repair their black base', () => {
-  const project = createProject();
-  const root = chapterComposition(project, { title: '早期章节', subtitle: '', duration: 7, effect: 'ink' }).actions.at(-1) as VisualObject;
-  root.children![1].curves = root.curves; delete root.curves; delete root.retimeOnDuration; delete root.chapterPresentation;
-  project.scenes[0].entryActions = [root];
-  assert.equal(normalizeChapterCompositions(project), true);
-  assert.equal(visualPose(root, 0).opacity, 0);
-  assert.equal(visualPose(root, 7).opacity, 0);
-  assert.equal(root.retimeOnDuration, undefined);
-  assert.equal(root.chapterPresentation, true);
 });

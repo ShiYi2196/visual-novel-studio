@@ -3,7 +3,8 @@ import { blueprintNodeDefaults, connectBlueprintPins, createBlueprintGraph, sync
 import { compileBehaviorScript, behaviorScriptPins } from '../../src/core/behavior-script';
 import type { BlueprintGraph, BlueprintNode, CustomUiPage, Project, UiComponent } from '../../src/core/model';
 import { insertUiObjectRecipe } from '../../src/core/ui-object-recipes';
-import { addUiObjectComponent, addUiObjectPageMedia, insertUiObject } from '../../src/core/ui-objects';
+import { addUiObjectComponent, insertUiObject } from '../../src/core/ui-objects';
+import { addUiAudioSource } from '../../src/core/ui-audio-source';
 import { uiPageOpeningPresets } from '../../src/core/ui-page-opening';
 
 export const activityAudio = 'qa_activity_audio';
@@ -56,8 +57,8 @@ export function addActivityFixture(project: Project) {
   const child = insertUiObjectRecipe(project, page.id, 'button', { parentId: root.id, name: '验票器', text: '验票器', x: .54, y: .64, width: .4, height: .27, layer: 2,
     action: 'blueprint', blueprintId: counter('子设备计次', 'qa_child_hits').id });
   const childClick = page.components.find(component => component.objectId === child.id && component.kind === 'button')!;
-  const music = addUiObjectPageMedia(project, page.id, root.id, 'audio');
-  Object.assign(music.pageAudio!, { assetId: activityAudio, onClose: 'stop', fadeIn: 0, fadeOut: 0, loop: true, volume: .3 });
+  const music = addUiAudioSource(project, page.id, root.id);
+  Object.assign(music.audioSource!, { assetId: activityAudio, mixer: 'music', autoplay: true, fadeIn: 0, fadeOut: 0, loop: true, volume: .3 });
   const source = makeButton('外部控制', .52, .08), disabledSource = makeButton('备用控制', .76, .08);
   const idleOwner = insertUiObject(project, page.id, undefined, { name: '备用逻辑', x: .44, y: .92, width: .02, height: .02 });
   root.controller = { version: 1, routes: [{ kind: 'action', action: 'blueprint', blueprintId: counter('控制器记录', 'qa_controller_calls').id, targetId: source.id }] };
@@ -69,12 +70,12 @@ export function addActivityFixture(project: Project) {
   };
   const liveProbe = probe('qa_live_probe', '设备日志', .6), inactiveProbe = probe('qa_inactive_probe', '停用日志', .7), spareProbe = probe('qa_spare_probe', '备用日志', .8);
   const script = makeGraph('记录一次触发'), body = 'function record(target: component): void { setText(target, getText(target) + "!"); }';
-  Object.assign(script, behaviorScriptPins(compileBehaviorScript(body)), { nodes: [], links: [], componentDefinition: { version: 1 }, script: { language: 'vns-ts', version: 1, source: body } });
-  const instance = (id: string, name: string, sourceId: string, probeId: string) => ({ id, name, definition: true as const, event: 'click' as const, graphId: script.id, sourceId, inputs: { target: { source: 'component' as const, componentId: probeId } } });
+  Object.assign(script, behaviorScriptPins(compileBehaviorScript(body)), { nodes: [], links: [], componentDefinition: { version: 2 }, script: { language: 'vns-ts', version: 1, source: body } });
+  const instance = (id: string, name: string, sourceId: string, probeId: string) => ({ version: 2 as const, id, name, definition: true as const, event: 'click' as const, graphId: script.id, sourceId, inputs: { target: { source: 'component' as const, componentId: probeId } } });
   const liveScript = instance('qa_live_script', '设备日志脚本', source.id, liveProbe.id), disabledScript = { ...instance('qa_disabled_script', '停用日志脚本', source.id, inactiveProbe.id), enabled: false };
-  const delayGraph = makeGraph('延时验票'); delayGraph.componentDefinition = { version: 1 };
+  const delayGraph = makeGraph('延时验票'); delayGraph.componentDefinition = { version: 2 };
   const begin = increment(delayGraph, 'qa_delayed_started'), delay = append(delayGraph, 'delay', { seconds: 2 }); connect(delayGraph, begin, 'exec_out', delay); increment(delayGraph, 'qa_delayed_done', delay);
-  root.scriptBehaviors = [liveScript, disabledScript, { id: 'qa_delayed_script', name: '延时验票', definition: true, event: 'click', graphId: delayGraph.id, sourceId: delayedSource.id, inputs: {} }];
+  root.scriptBehaviors = [liveScript, disabledScript, { version: 2 as const, id: 'qa_delayed_script', name: '延时验票', definition: true, event: 'click', graphId: delayGraph.id, sourceId: delayedSource.id, inputs: {} }];
   idleOwner.scriptBehaviors = [instance('qa_spare_script', '备用日志脚本', disabledSource.id, spareProbe.id)];
   const makeControl = (name: string, x: number, y: number, id: string, property: string, value: boolean, writeMode = 'override') => makeButton(name, x, y, command(name, 'setUiProperty', { componentId: id, property, value, writeMode }));
   const imageOff = makeControl('停用图像', .52, .35, image.id, 'active', false), imageOn = makeControl('启用图像', .76, .35, image.id, 'active', true);

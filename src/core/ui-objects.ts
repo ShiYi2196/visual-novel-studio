@@ -1,8 +1,9 @@
 import { blueprintUiPropertyDefinition } from './blueprint-ui-property-batch';
 import { effectiveUiComponents, effectiveUiTheme, inheritanceReaches, makeId, uiComponentLimit, type BlueprintGraph, type BlueprintNode, type Project, type UiComponent } from './model';
 import { extraPreferenceSlot, playerPreferenceOptions } from './preferences';
-import { requireProjectFormat, uiCaptionProjectFormat, uiControllerProjectFormat, uiPageMediaProjectFormat, uiPolishProjectFormat, uiStageDisplayProjectFormat } from './project-format';
-import { uiDialogueIndicatorSchema, uiPageAudioSchema, uiPageSoundSchema } from './ui-page-media-schema';
+import { managedUiListFormat, pageAndBindingFormat, requireProjectFormat, uiCaptionProjectFormat, uiControllerProjectFormat, uiPageMediaProjectFormat, uiStageDisplayProjectFormat } from './project-format';
+import { uiDialogueIndicatorSchema } from './ui-page-media-schema';
+import { audioSourceSchema } from './audio-source-schema';
 import { isUiPageMedia, uiPageMediaFields, uiPageMediaNames, type UiPageMediaKind } from './ui-page-media';
 import { uiPageMediaPlacementProblems } from './ui-page-media-transfer';
 import { cloneData } from './project-mutation';
@@ -13,7 +14,7 @@ import { uiComponentPageProblems } from './ui-component-page';
 import { assertUnlocked, editTarget, templatePage, type TemplatePage } from './ui-component-templates';
 import { uiHierarchyDepthLimit, uiAncestors, uiPaintOrder, uiSubtreeIds } from './ui-hierarchy';
 import { uiLayoutObservationProperties, uiLayoutProblem, uiLayoutPropertyFields } from './ui-layout';
-import { componentName, uiPageNames, uiStageDisplayName } from './ui-names';
+import { componentName, uiStageDisplayName } from './ui-names';
 import { uiObjectComponentHasInput } from './ui-object-projection';
 import { uiRepeatPartKinds, uiRepeatRow } from './ui-repeat';
 import { uiStageDisplaySchema, type UiStageDisplay } from './ui-stage-display';
@@ -82,10 +83,9 @@ function primaryDialogueProblem(components: readonly UiComponent[], binding?: Ui
   }
 }
 
-function componentProblem(project: Project, page: TemplatePage, kind: ComponentKind, root?: UiComponent, patch: Partial<UiComponent> = {}, forOptions = false, unboundReceiver = false): string | undefined {
-  if (kind === 'panel' && !patch.stageDisplay && !isUiPageMedia(patch)) return '底板组件已移除；请添加图像组件，或创建空对象管理子对象。';
+function componentProblem(project: Project, page: TemplatePage, kind: ComponentKind, root?: UiComponent, patch: Partial<UiComponent> = {}, _forOptions = false, unboundReceiver = false): string | undefined {
+  if (kind === 'panel' && !patch.audioSource && !patch.stageDisplay && !isUiPageMedia(patch)) return '底板组件已移除；请添加图像组件，或创建空对象管理子对象。';
   const definition = uiComponentCatalog[kind];
-  if (definition.requiredPage && definition.requiredPage !== page.page) return `“${definition.name}”只能添加到“${uiPageNames[definition.requiredPage]}”页。`;
   if (definition.singleton && page.components.some(component => component.kind === kind)) return `此页面已存在“${definition.name}”。`;
   const dialogueProblem = primaryDialogueProblem(page.components, patch.binding);
   if (dialogueProblem) return dialogueProblem;
@@ -95,10 +95,10 @@ function componentProblem(project: Project, page: TemplatePage, kind: ComponentK
   if (hierarchyProblem) return hierarchyProblem;
   if (patch.stageDisplay && (!root || root.kind !== 'panel' || kind !== 'panel')) return '请在空对象上添加演出显示组件。';
   if (patch.stageDisplay && root && uiRepeatRow(page.components, root)) return '演出显示不能添加到按数据重复的记录行中。';
+  if (patch.audioSource && (!root || kind !== 'panel' || uiRepeatRow(page.components, root))) return '音频播放需要挂在普通对象上，不能放在重复行内。';
   if (isUiPageMedia(patch)) {
     if (!root || kind !== 'panel') return '请先创建空对象，再添加页面媒体组件。';
     if (uiRepeatRow(page.components, root)) return '页面媒体组件不能添加到按数据重复的记录行中。';
-    if (patch.dialogueIndicator && page.page !== 'say') return '对白继续提示只能添加到对话页面。';
     if (Object.values(uiPageMediaFields).some(field => patch[field] && page.components.some(component => component[field]))) return '此页已有同类的页面媒体组件，请直接编辑已有组件。';
   }
   if (root && uiRepeatRow(page.components, root) && !uiRepeatPartKinds.has(kind)) return '按数据重复的每一行仅支持面板、文字、图片、进度条和记录操作按钮。';
@@ -106,10 +106,6 @@ function componentProblem(project: Project, page: TemplatePage, kind: ComponentK
   if (root && Object.keys(patch.propertyControls ?? {}).some(property => objectProperties.has(property))) return '同一对象上的组件共用对象的布局；请把位置或层级关联设在所属对象上。';
   if (!unboundReceiver && (kind === 'preference' || kind === 'preferenceChoice')) {
     if (patch.parameterId && !writableParameter(project, patch.parameterId)) return '请选择有效且可写的数值、开关或文字参数。';
-    if (!patch.parameterId && page.page !== 'preferences' && page.page !== 'voiceSettings') {
-      if (!writableParameter(project)) return '请先创建可写的数值、开关或文字参数。';
-      if (!forOptions) return '请为输入组件选择一个可写的作品参数。';
-    }
   }
   return roomProblem(page, root ? 1 : 2);
 }
@@ -223,7 +219,8 @@ export function insertUiObject(project: Project, pageId: string, kind?: Componen
     delete member.visibleWhen;
     page.local.push(root, member);
   } else page.local.push(root);
-  requireProjectFormat(project, member?.style?.textBox ? uiCaptionProjectFormat : 13);
+  requireProjectFormat(project, member?.imageMode ? managedUiListFormat : member?.style?.textBox ? uiCaptionProjectFormat : 13);
+  requireProjectFormat(project, pageAndBindingFormat(project));
   return root;
 }
 
@@ -242,16 +239,16 @@ export function addUiObjectComponent(project: Project, pageId: string, rootId: s
       if (owner && uiRepeatRow(components, owner)) throw new Error(`方案“${scheme.name}”中的此对象位于按数据重复的记录行中。`);
     }
   }
-  if (patch.pageAudio) patch = { ...patch, pageAudio: uiPageAudioSchema.parse(patch.pageAudio) };
+  if (patch.audioSource) patch = { ...patch, audioSource: audioSourceSchema.parse(patch.audioSource) };
   if (patch.dialogueIndicator) patch = { ...patch, dialogueIndicator: uiDialogueIndicatorSchema.parse(patch.dialogueIndicator) };
-  if (patch.pageSound) patch = { ...patch, pageSound: uiPageSoundSchema.parse(patch.pageSound) };
   const member = makeMember(memberDefaults(project, page, kind, patch, true), root.id);
   if (isUiPageMedia(member)) {
     const mediaProblems = uiPageMediaPlacementProblems(project, pageId, [member], undefined, true);
     if (mediaProblems.length) throw new Error(`不能添加页面媒体组件：${mediaProblems.join('；')}`);
   }
   page.local.push(member);
-  requireProjectFormat(project, member.pageSound ? uiPolishProjectFormat : isUiPageMedia(member) ? uiPageMediaProjectFormat : member.style?.textBox ? uiCaptionProjectFormat : member.stageDisplay ? uiStageDisplayProjectFormat : 13);
+  requireProjectFormat(project, member.imageMode ? managedUiListFormat : isUiPageMedia(member) ? uiPageMediaProjectFormat : member.style?.textBox ? uiCaptionProjectFormat : member.stageDisplay ? uiStageDisplayProjectFormat : 13);
+  requireProjectFormat(project, pageAndBindingFormat(project));
   return member;
 }
 
@@ -261,7 +258,7 @@ export function addUiObjectPageMedia(project: Project, pageId: string, rootId: s
   const field = uiPageMediaFields[type];
   return addUiObjectComponent(project, pageId, rootId, 'panel', {
     name: uiPageMediaNames[field], text: '', style: { background: transparent, borderWidth: 0 },
-    [field]: type === 'audio' ? uiPageAudioSchema.parse({ version: 1 }) : { version: 1 as const },
+    [field]: { version: 1 as const },
   });
 }
 
@@ -274,7 +271,9 @@ export function uiObjectStageDisplayProblem(project: Project, pageId: string, ro
 }
 
 export function addUiObjectStageDisplay(project: Project, pageId: string, rootId: string): UiComponent {
-  return addUiObjectComponent(project, pageId, rootId, 'panel', { name: uiStageDisplayName, text: '', stageDisplay: stageDisplayDefaults, style: { background: transparent, borderWidth: 0 } });
+  const component = addUiObjectComponent(project, pageId, rootId, 'panel', { name: uiStageDisplayName, text: '', stageDisplay: { ...stageDisplayDefaults, source: 'story' }, style: { background: transparent, borderWidth: 0 } });
+  requireProjectFormat(project, pageAndBindingFormat(project));
+  return component;
 }
 
 export function setUiObjectStageDisplayFit(project: Project, pageId: string, componentId: string, fit: UiStageDisplay['fit']): void {
@@ -380,99 +379,6 @@ function referenceName(project: Project, path: ReferencePath): string {
 
 function prefabOwns(project: Project, id: string): boolean {
   return project.ui.prefabInstances?.some(instance => instance.baseline.components.some(component => instance.ids[component.id] === id)) ?? false;
-}
-
-function changesObjectProperty(node: BlueprintNode, restricted: ReadonlySet<string>): boolean {
-  if (node.type === 'setUiProperty') return blueprintUiPropertyDefinition(node).rows?.some(row => restricted.has(row.property)) !== false;
-  if (node.type === 'resetUiComponent') return true;
-  if (node.type === 'stopUiAnimation' && node.properties.property === 'all') return true;
-  return ['getUiProperty', 'getUiDefault', 'resetUiProperty', 'animateUiProperty', 'stopUiAnimation'].includes(node.type) && restricted.has(String(node.properties.property));
-}
-
-function conversionProblem(project: Project, pageId: string, source: UiComponent, hasChildren: boolean): string | undefined {
-  const restricted = new Set(objectProperties);
-  if (source.visibleWhen || source.parentId || hasChildren) restricted.add('visible');
-  if (hasChildren) ['opacity', 'enabled', 'selected'].forEach(property => restricted.add(property));
-  const controlled = Object.keys(source.propertyControls ?? {}).find(property => restricted.has(property));
-  if (controlled) return '旧控件的对象属性已绑定参数。请先解除位置、显示或层级等关联，再转换。';
-  const liveGraphs = new Set(projectGraphs(project));
-  for (const { kind, role, id, path } of projectReferences(project)) {
-    if (kind === 'graph' && role === 'define') {
-      const saved = referenceRecord(project, path.slice(0, -1));
-      if (saved && Array.isArray(saved.nodes) && Array.isArray(saved.links)) liveGraphs.add(saved as unknown as BlueprintGraph);
-    }
-    if (kind !== 'component' || role !== 'use' || id !== source.id) continue;
-    if (path.at(-3) === 'tracks' && path.at(-1) === 'componentId' && restricted.has(String(referenceRecord(project, path.slice(0, -1))?.property))) {
-      return `${referenceName(project, path)}仍包含旧控件的对象属性轨道。请先调整对应轨道，再转换。`;
-    }
-    const saved = graphAt(project, path);
-    if (saved) liveGraphs.add(saved.graph);
-  }
-  for (const graph of liveGraphs) {
-    for (const node of graph.nodes) {
-      if (!changesObjectProperty(node, restricted)) continue;
-      const link = graph.links.find(item => item.toNodeId === node.id && item.toPinId === 'componentId');
-      const supplier = link && graph.nodes.find(item => item.id === link.fromNodeId);
-      const direct = node.properties.componentId === source.id || node.pins.some(pin => pin.id === 'componentId' && pin.defaultValue === source.id);
-      const literal = supplier?.type === 'literal' ? supplier.properties.value : undefined;
-      if (direct || literal === source.id) return `蓝图“${graph.name}”中的“${node.name}”仍使用旧控件的位置、层级或整体状态。请先调整该处引用，再转换。`;
-      if (link && typeof literal !== 'string' && (!graph.uiPageId || graph.uiPageId === pageId)) {
-        return `蓝图“${graph.name}”中的“${node.name}”通过连线读写对象属性，无法确认是否会使用此旧控件。请先确认并调整目标，再转换。`;
-      }
-    }
-  }
-}
-
-export function convertUiControlToObject(project: Project, pageId: string, id: string): UiComponent {
-  const page = requirePage(project, pageId);
-  const existing = uiObjectRoot(page.components, id);
-  if (existing) return existing;
-  const source = page.components.find(component => component.id === id);
-  if (!source || source.objectId) throw new Error('请选择当前页面的旧界面控件。');
-  assertUnlocked(page, source);
-  const index = page.local.findIndex(component => component.id === id);
-  if (index < 0) throw new Error('请在此控件的来源方案中转换，派生方案不能单独改变继承控件的结构。');
-  const lists = page.page === 'custom' ? [page.local] : [project.ui.components, ...(project.ui.instances ?? []).map(instance => instance.components)];
-  if (lists.some(list => list !== page.local && list.some(component => component.id === id))) throw new Error('其他界面方案仍有此控件的覆盖版本。请先恢复相关覆盖，再转换。');
-  if (prefabOwns(project, id)) throw new Error('此控件属于关联的预制体实例。请先解除关联，再转换。');
-  const children = lists.flatMap(list => list.filter(component => component.parentId === id));
-  if (source.template || source.templatePart || source.templateFontSize !== undefined || children.some(component => component.templatePart)) throw new Error('此控件使用旧模板或模板部件。请保留旧模板，或先将相关部件转换为普通控件。');
-  if (source.repeat || source.recordAction || uiRepeatRow(page.components, source)) throw new Error('此控件位于按数据重复的结构中，不能直接转换。');
-  if (uiLayoutProblem(source)) throw new Error(uiLayoutProblem(source));
-  const hasChildren = children.length > 0;
-  if (source.binding === 'tooltip' && (source.parentId || hasChildren)) throw new Error('旧控件的提示文字参与了父子布局。请先解除提示文字的绑定，或保留旧控件。');
-  const input = uiObjectComponentHasInput(source);
-  if ((hasChildren || !input) && (source.disabled || source.enabledWhen || source.selectedWhen)
-    || input && source.parentId && source.inheritState
-    || hasChildren && source.kind === 'button' && (!source.skin?.hideText || children.some(component => component.inheritState))) {
-    throw new Error('旧控件的父子项仍依赖它的交互状态或按钮文字布局。请先调整这些关联，或保留旧控件。');
-  }
-  const problem = roomProblem(page, 1) ?? depthProblem(page.components, source.id, 1) ?? conversionProblem(project, pageId, source, hasChildren);
-  if (problem) throw new Error(problem);
-  if (page.page !== 'custom') for (const scheme of affectedSchemes(project)) {
-    const components = effectiveUiComponents({ ...uiIncludingHidden(project), activeInstanceId: scheme.id });
-    if (!components.some(component => component.id === id)) continue;
-    const problem = depthProblem(components, source.id, 1);
-    if (problem) throw new Error(`方案“${scheme.name}”：${problem}`);
-    if (uiRepeatRow(components, source)) throw new Error(`方案“${scheme.name}”中此控件位于重复结构，不能直接转换。`);
-  }
-  const root = makeRoot(page.page, source, componentName(source)), member = makeMember(source, root.id);
-  if (hasChildren && member.style && (member.style.opacity !== undefined || member.style.playerOpacity !== undefined)) {
-    root.style = { opacity: member.style.opacity, playerOpacity: member.style.playerOpacity };
-    delete member.style.opacity;
-    delete member.style.playerOpacity;
-  }
-  delete member.layer;
-  delete member.childLayer;
-  delete member.editor;
-  page.local.splice(index, 1, root);
-  page.local.push(member);
-  for (const child of children) child.parentId = root.id;
-  if (page.page !== 'custom') for (const instance of project.ui.instances ?? []) {
-    if (instance.hiddenComponentIds?.includes(id)) instance.hiddenComponentIds = instance.hiddenComponentIds.map(hidden => hidden === id ? root.id : hidden);
-  }
-  requireProjectFormat(project, 13);
-  return root;
 }
 
 export function uiObjectsRemovalProblem(project: Project, ids: readonly string[]): string | undefined {

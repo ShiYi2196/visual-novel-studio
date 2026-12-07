@@ -56,7 +56,7 @@ export const stageObjectProperties = {
 } as const;
 export type StageObjectProperty = keyof typeof stageObjectProperties;
 export type StageObjectNumericProperty = Exclude<StageObjectProperty, 'visible'>;
-export const stageObjectEasings = ['linear', 'ease', 'easeIn', 'easeOut'] as const;
+export const stageObjectEasings = ['linear', 'ease', 'easeIn', 'easeOut', 'step'] as const;
 export type StageObjectEasing = typeof stageObjectEasings[number];
 
 export const defaultStageObjectHotspot: StageObjectHotspot = { x: -.12, y: -.3, width: .24, height: .3 };

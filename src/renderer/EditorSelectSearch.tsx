@@ -1,7 +1,9 @@
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { createPortal, flushSync } from 'react-dom';
-import { Check, Search } from 'lucide-react';
-import { editorSelectPlacement, editorSelectRowHeight, editorSelectSearchThreshold, filterEditorSelectOptions, hasSearchableSelectChoices, indexEditorSelectOptions, moveEditorSelectOption } from './editor-select-options';
+import { Check, ChevronRight, Search } from 'lucide-react';
+import { editorSelectActiveRow, editorSelectPlacement, editorSelectRowHeight, editorSelectRows, editorSelectSearchThreshold, filterEditorSelectOptions, hasSearchableSelectChoices, indexEditorSelectOptions, moveEditorSelectOption } from './editor-select-options';
+import { changeChoiceGroups, choiceGroupExpanded, type ChoiceGroupState } from './choice-group-state';
+import { ChoiceGroupTools } from './ChoiceGroups';
 import './editor-select-search.css';
 
 // Game screens must keep their real input behavior. Existing bespoke pickers can opt out on their select or a surrounding container.
@@ -12,17 +14,20 @@ const hidden = (node: HTMLElement) => node.hidden || node.style.display === 'non
 const visible = (option: HTMLOptionElement, group = optgroup(option)) => !hidden(option) && (!group || !hidden(group));
 const enabled = (option: HTMLOptionElement, group = optgroup(option)) => !option.disabled && !group?.disabled;
 const usable = (source: HTMLSelectElement) => source.isConnected && !source.multiple && source.size <= 1 && !source.matches(':disabled') && !source.closest(excluded) && source.checkVisibility({ visibilityProperty: true });
+const choiceThreshold = (source: HTMLSelectElement) => source.hasAttribute('data-parameter-reference-search') ? 1 : editorSelectSearchThreshold;
 
 function readRows(source: HTMLSelectElement) {
+  const groups = new Map(Array.from(source.querySelectorAll('optgroup')).map((group, index) => [group, JSON.stringify([index, group.label])]));
   return indexEditorSelectOptions(Array.from(source.options).flatMap((option, index) => {
     const group = optgroup(option);
-    return visible(option, group) ? [{ option, index, label: option.label, originalLabel: option.label, value: option.value, group: group?.label ?? '', disabled: !enabled(option, group), description: option.dataset.optionDescription }] : [];
+    return visible(option, group) ? [{ option, index, label: option.label, originalLabel: option.label, value: option.value, group: group?.label ?? '', groupKey: group ? groups.get(group) : undefined, disabled: !enabled(option, group), description: option.dataset.optionDescription }] : [];
   }));
 }
 type Row = ReturnType<typeof readRows>[number];
 interface Request { sequence: number; source: HTMLSelectElement; host: HTMLElement; query: string; end?: 'first' | 'last' }
 interface Controller { panel: HTMLElement; key(event: KeyboardEvent): void }
 type Close = (restore?: boolean) => void;
+const groupMemory = new WeakMap<HTMLSelectElement, ChoiceGroupState>();
 
 function fieldName(source: HTMLSelectElement) {
   const labelledBy = source.getAttribute('aria-labelledby')?.split(/\s+/).map(id => document.getElementById(id)?.textContent).filter(Boolean).join(' ');
@@ -71,10 +76,10 @@ export function EditorSelectSearch() {
   }, []);
   useLayoutEffect(() => {
     const open = (event: Event, source: HTMLSelectElement, query = '', end?: Request['end'], composing = false) => {
-      if (event.defaultPrevented || source.options.length < editorSelectSearchThreshold || !usable(source)) return;
+      if (event.defaultPrevented || source.options.length < choiceThreshold(source) || !usable(source)) return;
       if (current.current?.source !== source && !hasSearchableSelectChoices(source.options, option => {
         const group = optgroup(option); return enabled(option, group) && visible(option, group);
-      })) return;
+      }, choiceThreshold(source))) return;
       if (!composing) event.preventDefault();
       event.stopImmediatePropagation();
       if (current.current?.source === source) return;
@@ -126,17 +131,24 @@ function SelectPanel({ request, close, controller }: { request: Request; close: 
   const { source } = request, id = useId(), listId = `${id}-options`;
   const panel = useRef<HTMLDivElement>(null), input = useRef<HTMLInputElement>(null), list = useRef<HTMLDivElement>(null), composing = useRef(false);
   const [options, setOptions] = useState(() => readRows(source)), [query, setQuery] = useState(request.query);
-  const [active, setActive] = useState<HTMLOptionElement | undefined>(() => source.options[source.selectedIndex]);
+  const [active, setActive] = useState<HTMLOptionElement | string | undefined>(() => source.options[source.selectedIndex]);
+  const [groupState, setGroupState] = useState<ChoiceGroupState>(() => groupMemory.get(source) ?? { browsing: {} });
   const [scroll, setScroll] = useState(0), [viewHeight, setViewHeight] = useState(editorSelectRowHeight * 10);
   const name = useMemo(() => fieldName(source), [source]);
-  const rows = useMemo(() => filterEditorSelectOptions(options, query), [options, query]);
+  const matches = useMemo(() => filterEditorSelectOptions(options, query), [options, query]);
+  const rows = useMemo(() => editorSelectRows(matches, key => choiceGroupExpanded(groupState, key, query)), [matches, groupState, query]);
+  const grouped = options.some(option => !!option.group);
+  const setExpanded = (groups: readonly string[], expanded: boolean) => setGroupState(previous => {
+    const next = changeChoiceGroups(previous, groups, expanded, query);
+    groupMemory.set(source, { browsing: next.browsing }); return next;
+  });
+  const activate = (index: number) => { const row = rows[index]; setActive(row?.kind === 'option' ? row.row.option : row?.key); };
   const described = options.some(option => !!option.description);
-  const position = useMemo(() => {
-    const index = active ? rows.findIndex(row => row.option === active && !row.disabled) : -1;
-    return index >= 0 ? index : moveEditorSelectOption(rows, -1, 1);
-  }, [active, rows]);
+  const position = useMemo(() => editorSelectActiveRow(rows, typeof active === 'string' ? active : options.find(option => option.option === active)), [active, options, rows]);
   const first = Math.min(Math.max(0, rows.length - 1), Math.max(0, Math.floor(scroll / editorSelectRowHeight) - 3));
   const last = Math.min(rows.length, first + Math.ceil(viewHeight / editorSelectRowHeight) + 7);
+  const currentRow = rows[position];
+  const currentOption = currentRow?.kind === 'option' ? currentRow.row : undefined;
 
   const choose = (row?: Row) => {
     if (!row || row.disabled || !panel.current?.matches(':popover-open')) return;
@@ -159,8 +171,24 @@ function SelectPanel({ request, close, controller }: { request: Request; close: 
       }
       if (event.key === 'Escape') { event.preventDefault(); close(true); return; }
       if (event.key === 'Tab') { close(true); return; } // Default tabbing continues from the original field.
+      if (event.target !== input.current) return;
       if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-      if (event.key === 'Enter') { event.preventDefault(); if (!event.repeat) choose(rows[position]); return; }
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        if (!event.repeat) {
+          if (currentRow?.kind === 'group') setExpanded([currentRow.key], !currentRow.expanded);
+          else choose(currentOption);
+        }
+        return;
+      }
+      if (!query && (event.key === 'ArrowLeft' || event.key === 'ArrowRight') && currentRow) {
+        if (currentRow.kind === 'group') {
+          event.preventDefault();
+          if (event.key === 'ArrowRight' && currentRow.expanded) activate(moveEditorSelectOption(rows, position, 1));
+          else setExpanded([currentRow.key], event.key === 'ArrowRight');
+        } else if (event.key === 'ArrowLeft' && currentRow.groupKey) { event.preventDefault(); setActive(currentRow.groupKey); }
+        return;
+      }
       if ((event.key === 'Home' || event.key === 'End') && query) return; // Preserve ordinary text cursor movement.
       const page = Math.max(1, Math.floor(viewHeight / editorSelectRowHeight) - 1);
       let next: number;
@@ -173,7 +201,7 @@ function SelectPanel({ request, close, controller }: { request: Request; close: 
         case 'End': next = moveEditorSelectOption(rows, rows.length, -1); break;
         default: return;
       }
-      event.preventDefault(); setActive(rows[next]?.option);
+      event.preventDefault(); activate(next);
     } };
     return () => { controller.current = undefined; };
   });
@@ -187,11 +215,15 @@ function SelectPanel({ request, close, controller }: { request: Request; close: 
       if (!usable(source)) { close(); return; }
       const anchor = source.getBoundingClientRect();
       if (anchor.bottom <= 0 || anchor.top >= innerHeight || anchor.right <= 0 || anchor.left >= innerWidth) { close(); return; }
-      const placement = editorSelectPlacement(anchor, innerWidth, innerHeight, source.options.length, described ? 66 : 0);
+      const placement = editorSelectPlacement(anchor, innerWidth, innerHeight, source.options.length + source.querySelectorAll('optgroup').length, described ? 66 : 0);
       Object.assign(element.style, { width: `${placement.width}px`, left: `${placement.left}px`, top: placement.top === undefined ? 'auto' : `${placement.top}px`, bottom: placement.bottom === undefined ? 'auto' : `${placement.bottom}px`, maxHeight: `${placement.maxHeight}px` });
     };
     element.showPopover(); updatePosition(); field.focus({ preventScroll: true }); field.setSelectionRange(field.value.length, field.value.length);
-    if (request.end) setActive(options[request.end === 'first' ? moveEditorSelectOption(options, -1, 1) : moveEditorSelectOption(options, options.length, -1)]?.option);
+    if (request.end) {
+      const target = options[request.end === 'first' ? moveEditorSelectOption(options, -1, 1) : moveEditorSelectOption(options, options.length, -1)];
+      setActive(target?.option);
+      if (target?.groupKey) setExpanded([target.groupKey], true);
+    }
     let frame = 0;
     const schedule = (event?: Event) => {
       if (event?.target instanceof Node && element.contains(event.target)) return;
@@ -200,7 +232,7 @@ function SelectPanel({ request, close, controller }: { request: Request; close: 
     const resized = new ResizeObserver(() => { setViewHeight(viewport.clientHeight); schedule(); });
     resized.observe(source); resized.observe(viewport);
     const refresh = () => {
-      if (!usable(source) || !hasSearchableSelectChoices(source.options, option => enabled(option) && visible(option))) { close(true); return; }
+      if (!usable(source) || !hasSearchableSelectChoices(source.options, option => enabled(option) && visible(option), choiceThreshold(source))) { close(true); return; }
       setOptions(readRows(source));
     };
     const identityFields = ['name', 'id', 'aria-label', 'aria-labelledby'];
@@ -239,12 +271,19 @@ function SelectPanel({ request, close, controller }: { request: Request; close: 
   }, [position, rows, viewHeight]);
 
   return <div ref={panel} popover="manual" role="dialog" aria-label={`${name}选项搜索`} data-editor-select-search className="editor-select-search" onPointerDown={event => event.stopPropagation()} onMouseDown={event => event.stopPropagation()} onClick={event => event.stopPropagation()}>
-    <div className="editor-select-filter"><Search size={15} aria-hidden="true" /><input ref={input} form={`${id}-unowned`} role="combobox" aria-label="搜索选项" aria-expanded="true" aria-autocomplete="list" aria-controls={listId} aria-activedescendant={position >= first && position < last ? `${id}-o${rows[position].index}` : undefined} placeholder="搜索选项…" autoComplete="off" spellCheck={false} value={query} onChange={event => { setQuery(event.target.value); setActive(undefined); }} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }} /><span aria-hidden="true">{rows.length}</span></div>
-    <div ref={list} id={listId} role="listbox" aria-label={`${name}候选项`} className="editor-select-results" onScroll={event => setScroll(event.currentTarget.scrollTop)}>
-      {rows.length ? <div style={{ height: rows.length * editorSelectRowHeight, position: 'relative' }}>{rows.slice(first, last).map((row, n) => <div key={row.index} id={`${id}-o${row.index}`} role="option" aria-label={row.label} aria-description={[row.details, row.description].filter(Boolean).join(' · ') || undefined} aria-selected={row.option.selected} aria-disabled={row.disabled || undefined} aria-posinset={first + n + 1} aria-setsize={rows.length} data-editor-select-option={row.value} data-option-index={row.index} data-active={position === first + n || undefined} title={[row.label, row.details, row.description].filter(Boolean).join(' · ')} className="editor-select-option" style={{ top: (first + n) * editorSelectRowHeight, height: editorSelectRowHeight }} onPointerMove={() => { if (described && !row.disabled) setActive(row.option); }} onMouseDown={event => event.preventDefault()} onClick={() => choose(row)}>
-        <span>{row.option.selected && <Check size={14} aria-hidden="true" />}</span><span className="editor-select-name">{row.label}</span>{row.details && <small>{row.details}</small>}
-      </div>)}</div> : <p className="editor-select-empty" role="status">没有匹配的选项</p>}
+    <div className="editor-select-filter"><Search size={15} aria-hidden="true" /><input ref={input} form={`${id}-unowned`} role="combobox" aria-label="搜索选项" aria-expanded="true" aria-haspopup={grouped ? 'tree' : 'listbox'} aria-autocomplete="list" aria-controls={listId} aria-activedescendant={position >= first && position < last ? `${id}-r${position}` : undefined} placeholder="搜索选项…" autoComplete="off" spellCheck={false} value={query} onChange={event => { setQuery(event.target.value); setGroupState(previous => ({ browsing: previous.browsing })); setActive(undefined); }} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }} /><span aria-hidden="true">{matches.length}</span>{grouped && <ChoiceGroupTools onChange={expanded => setExpanded(matches.flatMap(option => option.groupKey ? [option.groupKey] : []), expanded)} />}</div>
+    <div ref={list} id={listId} role={grouped ? 'tree' : 'listbox'} aria-label={`${name}候选项`} className="editor-select-results" onScroll={event => setScroll(event.currentTarget.scrollTop)}>
+      {rows.length ? <div role="presentation" style={{ height: rows.length * editorSelectRowHeight, position: 'relative' }}>{rows.slice(first, last).map((entry, offset) => {
+        const positionInList = first + offset;
+        const placement = { top: positionInList * editorSelectRowHeight, height: editorSelectRowHeight };
+        if (entry.kind === 'group') return <div key={entry.key} id={`${id}-r${positionInList}`} role="treeitem" aria-label={entry.label} aria-level={1} aria-expanded={entry.expanded} data-editor-select-group={entry.key} data-active={position === positionInList || undefined} className="editor-select-option editor-select-group" style={placement} onMouseDown={event => event.preventDefault()} onClick={() => { setActive(entry.key); setExpanded([entry.key], !entry.expanded); input.current?.focus({ preventScroll: true }); }}><ChevronRight size={13} aria-hidden="true" /><span className="editor-select-name">{entry.label}</span><small>{entry.count}</small></div>;
+        const row = entry.row;
+        const detail = row.group && row.details.startsWith(row.group + ' · ') ? row.details.slice(row.group.length + 3) : row.details;
+        return <div key={entry.key} id={`${id}-r${positionInList}`} role={grouped ? 'treeitem' : 'option'} aria-level={grouped ? entry.groupKey ? 2 : 1 : undefined} aria-label={row.label} aria-description={[row.details, row.description].filter(Boolean).join(' · ') || undefined} aria-selected={row.option.selected} aria-disabled={row.disabled || undefined} aria-posinset={grouped ? undefined : positionInList + 1} aria-setsize={grouped ? undefined : rows.length} data-editor-select-option={row.value} data-option-index={row.index} data-active={position === positionInList || undefined} title={[row.label, row.details, row.description].filter(Boolean).join(' · ')} className="editor-select-option" style={placement} onPointerMove={() => { if (described && !row.disabled) setActive(row.option); }} onMouseDown={event => event.preventDefault()} onClick={() => choose(row)}>
+          <span>{row.option.selected && <Check size={14} aria-hidden="true" />}</span><span className="editor-select-name">{row.label}</span>{detail && detail !== row.group && <small>{detail}</small>}
+        </div>;
+      })}</div> : <p className="editor-select-empty" role="status">没有匹配的选项</p>}
     </div>
-    {described && <div className="editor-select-description" aria-live="polite"><strong>{rows[position]?.label ?? (rows.length ? '匹配项当前不可用' : '没有匹配的选项')}</strong><span>{rows[position]?.description ?? (rows.length ? '这些选项当前无法使用，可重新选择其他选项。' : '可按名称、用途或说明搜索。')}</span></div>}
+    {described && <div className="editor-select-description" aria-live="polite"><strong>{currentOption?.label ?? (currentRow?.kind === 'group' ? currentRow.label : rows.length ? '匹配项当前不可用' : '没有匹配的选项')}</strong><span>{currentOption?.description ?? (currentRow?.kind === 'group' ? `${currentRow.count}项 · 点击或按左右方向键展开、收起。` : rows.length ? '这些选项当前无法使用，可重新选择其他选项。' : '可按名称、用途或说明搜索。')}</span></div>}
   </div>;
 }

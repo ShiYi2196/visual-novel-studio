@@ -49,5 +49,5 @@ export type UiTextCommitMethod=keyof typeof uiTextCommitMethods;
 export function uiTextInput(project:Project,component?:UiComponent){
  const variable=project.variables.find(v=>v.id===component?.parameterId);
  const output = uiControllerPageOutput(component); if (output) return output.type === 'string' && !component?.selector?.options.length;
- return !!component&&['preference','preferenceChoice'].includes(component.kind)&&variable?.type==='string'&&!variable.setting?.options?.length;
+ return !!component&&['preference','preferenceChoice'].includes(component.kind)&&variable?.type==='string'&&!variable.setting?.options?.length&&!(component.kind==='preferenceChoice'&&component.selector?.optionsSource==='component'&&component.selector.options.length);
 }

@@ -18,11 +18,12 @@ test('show signature and named completions contain phase settings and no generic
   const names = hint.signature!.parameters.map(p => p.name);
   assert.deepEqual(names, [
     '角色', '表情', '横向位置', '缩放', '纵向位置', '图层', '等待完成', '站位预设', '显示范围', '第几个',
-    '入场过渡', '入场秒数', '离场过渡', '离场秒数', '表情切换过渡', '表情切换秒数',
+    '入场过渡', '入场秒数', '离场过渡', '离场秒数', '更新过渡', '更新秒数',
     '入场动画', '入场动画秒数', '入场动画幅度', '离场动画', '离场动画秒数', '离场动画幅度',
+    '立绘构图', '变换', '入场动画关系', '离场动画关系',
   ]);
   assert.ok(!names.includes('转场') && !names.includes('时长'));
-  for (const phase of ['入场', '离场', '表情切换']) {
+  for (const phase of ['入场', '更新', '离场']) {
     for (const suffix of ['过渡', '秒数']) {
       const name = phase + suffix, edit = hint.parameterEdits!.find(p => p.label === name)!;
       assert.ok(names.includes(name));
@@ -35,7 +36,7 @@ test('show signature and named completions contain phase settings and no generic
   }
 });
 
-test('named motion completions use the specified character and phase', () => {
+test('named motion completions retain actor ownership while allowing both slots to reuse the same motion', () => {
   const project = fixture();
   project.characters[0].actorMotions = [
     { id: 'hero_enter', name: '跨步入场', phase: 'enter', duration: 1, amount: 1, curves: {} },
@@ -46,15 +47,15 @@ test('named motion completions use the specified character and phase', () => {
   ] });
   const source = '@显示角色：角色=主角';
   const hint = textAssistance(project, source, source.length, true)!;
-  assert.deepEqual(hint.parameterEdits!.slice(-6).map(edit => edit.insertText), [
+  assert.deepEqual(hint.parameterEdits!.filter(edit => /^(入场|离场)动画(秒数|幅度)?$/.test(edit.label)).map(edit => edit.insertText), [
     '，入场动画=', '，入场动画秒数=', '，入场动画幅度=', '，离场动画=', '，离场动画秒数=', '，离场动画幅度=',
   ]);
-  for (const [field, motionId, motionName] of [['入场动画', 'hero_enter', '跨步入场'], ['离场动画', 'hero_exit', '转身离场']]) {
+  for (const field of ['入场动画', '离场动画']) {
     const command = `${source}，${field}=`;
     const completed = textAssistance(project, command, command.length, true)!;
     assert.equal(completed.signature!.parameters[completed.parameterIndex!].name, field);
     assert.deepEqual(completed.items.map(({ id, label, insertText }) => ({ id, label, insertText })), [
-      { id: 'none', label: '无', insertText: '无' }, { id: motionId, label: motionName, insertText: `${motionName}【${motionId}】` },
+      { id: 'none', label: '无', insertText: '无' }, { id: 'hero_enter', label: '跨步入场', insertText: '跨步入场【hero_enter】' }, { id: 'hero_exit', label: '转身离场', insertText: '转身离场【hero_exit】' },
     ]);
   }
 });
@@ -73,6 +74,8 @@ test('phase rules survive text and project save with zero duration, expression, 
   assert.deepEqual(action.actorTransitions, { enter: { mode: 'move', duration: 1.2 }, exit: { mode: 'none', duration: 0 }, expression: { mode: 'fade', duration: .3 } });
   assert.equal(action.wait, false); assert.equal(action.expressionId, 'happy'); assert.equal(action.instanceId, 'closeup');
   assert.deepEqual(textCommandAction(project, actionText(project, action), true), action);
+  assert.match(actionText(project, action), /更新过渡=先淡出再淡入，更新秒数=0.3/);
+  assert.doesNotMatch(actionText(project, action), /表情切换/);
   const node = project.nodes.find(n => n.kind === 'passage')!;
   node.lines = [{ id: 'phase_line', text: '测试', speakerId: 'hero', actions: [action] }];
   const source = projectToText(project);
@@ -103,7 +106,7 @@ test('stage timing writes phase parameters instead of removed generic fields', (
   const project = fixture(), show = defaultShowCharacter({ actorTransitions: { enter: { mode: 'move', duration: 1.2 }, expression: { mode: 'move', duration: 1.2 } }, wait: false });
   const text = actionText(project, show);
   assert.match(text, /入场过渡=移动，入场秒数=1.2/);
-  assert.match(text, /表情切换过渡=移动，表情切换秒数=1.2/);
+  assert.match(text, /更新过渡=移动，更新秒数=1.2/);
   assert.doesNotMatch(text, /，(?:转场|时长)=/);
   const parsed = textCommandAction(project, text, true)!;
   assert.ok(parsed.kind === 'show');

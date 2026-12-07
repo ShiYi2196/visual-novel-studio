@@ -153,6 +153,7 @@ export const uiControlOptionsRuntime = `    def vn_ui_control_option_info(compon
             key = vn_ui_control_option_scope_key(self.task)
             if entry is None or not vn_ui_control_valid_value(self.component_id, entry["value"], owner=vn_ui_control_key_owner(key)): return False
             info = vn_ui_controls[self.component_id]
+            if 'vn_game_settings' in globals() and vn_game_control_slot(self.component_id, info, vn_ui_control_key_get(key)) == ('windowSize', None): return vn_game_valid_size(entry['value']) and vn_window_option_available(entry['value'])
             return VnSetPreference(info["preference"], entry["value"], info.get("characterId"), self.component_id).get_sensitive(True, vn_ui_control_key_get(key)) if info.get("preference") else True
 
         def get_sensitive(self):

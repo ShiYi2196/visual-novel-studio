@@ -62,3 +62,7 @@
 .ui-popup-options :is(input, select), .ui-popup-options > *, .ui-popup-option-editor > * { box-sizing: border-box; max-width: 100%; min-width: 0; }
 .ui-popup-options :is(input, select) { width: 100%; }
 .ui-popup-options :is(small, p), .ui-popup-stale { overflow-wrap: anywhere; }
+.ui-dialog-contract-fields { margin: 0; padding: 0; border: 0; }
+.ui-dialog-contract-fields > label { display: grid; gap: 3px; min-width: 0; color: var(--editor-muted); font-size: 11px; }
+.ui-dialog-contract-fields select { width: 100%; min-width: 0; }
+.ui-dialog-contract-fields small { overflow-wrap: anywhere; }

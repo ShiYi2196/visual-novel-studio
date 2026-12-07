@@ -9,7 +9,7 @@ type DialogChoice = { kind: 'message'; button: string; title: string; hold?: boo
 type DialogRecord = { kind: DialogChoice['kind']; title: string; at: number; owner: number | null; message?: string; detail?: string; buttons?: string[]; selected?: string | null; unexpected?: string };
 type DialogGlobals = typeof globalThis & { reviewDialogQueue: DialogChoice[]; releaseReviewDialog?: () => void };
 
-export async function reviewDialogs(context: ReviewDesktopContext) {
+export async function reviewDialogs(context: Pick<ReviewDesktopContext, 'app' | 'page' | 'output' | 'fixtureDirectory'>) {
   const { app, page, output, fixtureDirectory } = context;
   const handle = await app.browserWindow(page);
   const mainId = await handle.evaluate(window => window.id).finally(() => handle.dispose());

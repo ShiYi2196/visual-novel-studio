@@ -87,8 +87,13 @@ export function ProjectBrowser({ bridge, initial, initialSection, onOpen, onRetu
   const recent = info?.recent.filter(item => `${item.name} ${item.path}`.toLocaleLowerCase().includes(filter)) ?? [];
   const templates: { id: ProjectTemplate; name: string; description: string; detail: string; available: boolean }[] = [
     { id: 'blank', name: '空白项目', description: '从第一句对白开始', detail: '基础章节、空白段落和默认游戏菜单。没有示例故事或素材。', available: true },
-    ...(info?.templates ?? []).map(item => ({ ...item, detail: item.legacyUiCount ? `此模板含 ${item.legacyUiCount} 个旧版控件，可先到模板库升级界面结构。` : item.customized ? '使用本机保存的版本。内容与素材将复制到新工程。' : '内容与素材将复制到新工程。' })),
+    ...(info?.templates ?? []).map(item => ({ ...item, detail: item.customized ? '使用本机保存的版本。内容与素材将复制到新工程。' : '内容与素材将复制到新工程。' })),
   ];
+  const canCreate = !!info && !!name.trim() && templates.some(item => item.id === template && item.available);
+  const createDraft = () => void run('创建工程草稿', async () => {
+    const session = await bridge.create(name.trim(), template);
+    if (session) onOpen(session);
+  });
   return createPortal(<main className="project-browser" aria-label="项目窗口" inert={closing} onKeyDown={event => {
     if (event.key !== 'Escape' || (event.target as HTMLElement).closest('dialog')) return;
     if (section === 'recent' && query && event.target === recentSearch.current) { event.preventDefault(); clearQuery(); }
@@ -111,11 +116,11 @@ export function ProjectBrowser({ bridge, initial, initialSection, onOpen, onRetu
           <button className="icon-button recent-project-forget" aria-label={`从最近项目移除 ${item.name}`} title="仅移除列表记录，不删除工程文件" disabled={!!busy} onClick={() => void run('移除记录', async () => { await bridge.forgetRecentProject!(item.path, item.projectId); setInfo(current => current && { ...current, recent: current.recent.filter(entry => entry.path !== item.path || entry.projectId !== item.projectId) }); })}><X size={16} /></button>
         </article>)}</div>
         {!recent.length && !loading && info && <div className="project-browser-empty"><FolderOpen size={32} /><h2>{filter ? '没有匹配的项目' : '这里还没有最近项目'}</h2><p>{filter ? '试试作品名称中的一部分，或直接打开工程。' : '创建一个新项目，或打开已有的 project.vns.json 文件。'}</p><button type="button" className="small-button" disabled={!!busy} onClick={filter ? clearQuery : () => switchSection('create')}>{filter ? '清除搜索' : '新建项目'}</button></div>}
-      </> : <form onSubmit={event => { event.preventDefault(); if (info && name.trim() && directory.trim() && templates.some(item => item.id === template && item.available)) void run('创建工程', async () => onOpen(await bridge.createProjectFromHub!(name.trim(), template, directory.trim()))); }}>
+      </> : <form onSubmit={event => { event.preventDefault(); if (canCreate && directory.trim()) void run('创建工程', async () => onOpen(await bridge.createProjectFromHub!(name.trim(), template, directory.trim()))); }}>
         <div className="project-create-fields"><label><span>作品名称</span><input aria-label="新项目名称" value={name} maxLength={200} disabled={!!busy} onChange={event => setName(event.target.value)} /></label><div className="project-create-location"><label htmlFor="project-new-directory">保存位置（父文件夹）</label><div className="project-directory-field"><input id="project-new-directory" aria-label="新项目保存位置" value={directory} disabled={!!busy} onChange={event => setDirectory(event.target.value)} /><button type="button" className="small-button" disabled={!!busy} onClick={() => void run('选择位置', async () => { const chosen = await bridge.chooseProjectDirectory!(); if (chosen) setDirectory(chosen); }, true)}>浏览…</button></div></div><p>将在此位置创建文件夹：<strong>{projectFolderName(name)}</strong>。同名文件夹不会被覆盖。</p></div>
         <h2 className="project-create-template-label">选择创作起点</h2>
         <div className="project-template-grid" role="group" aria-label="选择项目模板">{templates.map(item => <button key={item.id} type="button" aria-pressed={template === item.id} disabled={!!busy || !item.available} onClick={() => setTemplate(item.id)}><span className="project-template-icon">{item.id === 'blank' ? <FilePlus2 size={22} /> : <BookOpen size={22} />}</span><strong>{item.name}</strong><span>{item.description}</span><p>{item.detail}</p></button>)}</div>
-        <div className="project-create-submit"><button type="submit" className="primary" disabled={!!busy || !info || !name.trim() || !directory.trim() || !templates.some(item => item.id === template && item.available)}><FilePlus2 size={17} />{busy === '创建工程' ? '正在创建工程…' : '创建并打开项目'}</button></div>
+        <div className="project-create-submit"><button type="button" className="small-button" disabled={!!busy || !canCreate} onClick={createDraft}>创建草稿</button><button type="submit" className="primary" disabled={!!busy || !canCreate || !directory.trim()}><FilePlus2 size={17} />{busy === '创建工程' ? '正在创建工程…' : '创建并打开项目'}</button></div>
       </form>}
     </section>
     {recoveryChoice && <WorkbenchDialog label="选择要打开的内容" busy={!!busy || closing} onCancel={() => { setRecoveryChoice(undefined); setFailure(undefined); }}><section className="dialog template-upgrade-dialog">

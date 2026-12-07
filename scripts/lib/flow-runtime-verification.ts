@@ -60,7 +60,7 @@ export function recordFlowNativeResult(report: Record<string, unknown>, tests: s
 }
 
 /** Preserve screenshots and native crash/test traces before removing only this run's fixtures. */
-export async function finishFlowNativeVerification(output: string, game: string, report: Record<string, unknown>, previousSaves: string | undefined, options: { cleanup?: boolean } = {}) {
+export async function finishFlowNativeVerification(output: string, game: string, report: Record<string, unknown>, previousSaves: string | undefined, options: { cleanup?: boolean; cleanupTargets?: readonly string[] } = {}) {
   let failure: unknown;
   let preserved = false;
   try {
@@ -111,7 +111,7 @@ export async function finishFlowNativeVerification(output: string, game: string,
               return { path: target, exists };
             })) };
         } else {
-          report.cleanup = await cleanVerificationDirectories(output, ['source', 'game', 'saves', 'renpy-saves']);
+          report.cleanup = await cleanVerificationDirectories(output, options.cleanupTargets ?? ['source', 'game', 'saves', 'renpy-saves']);
           assert.deepEqual((report.cleanup as { errors: unknown[] }).errors, []);
         }
       } catch (error) { report.status = 'failed'; report.cleanupError = String(error); failure ??= error; }

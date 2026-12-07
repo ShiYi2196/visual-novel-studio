@@ -101,7 +101,7 @@ try {
   await expect(editor.getByLabel('当前页面事件图').locator('option[value="' + f.templateGraph.id + '"]')).toHaveCount(0);
   await editor.getByLabel('当前页面事件图').selectOption(inherited.id); await expect(editor.locator('.ui-event-notice').first()).toContainText('方案「基础配色方案」');
   await button('撤销').click(); await expect(editor.getByLabel('选择界面实例')).toHaveValue(''); await expect(button('保存界面')).toBeDisabled();
-  await editor.getByLabel('事件图页面').selectOption('ui:history'); await expect(editor.locator('.ui-event-empty')).toBeVisible(); await expect(button('创建页面事件图')).toBeVisible(); await expect(button('预览窗口')).toBeEnabled();
+  await editor.getByLabel('事件图页面').selectOption('ui:history'); await expect(editor.locator('.ui-event-empty')).toBeVisible(); await expect(button('创建页面事件图')).toBeVisible(); await expect(button('测试当前界面')).toBeEnabled();
   record('方案可直接切换，优先显示本方案的事件图；父方案的事件图可继承查看并提示原归属，默认界面的图不混入；空页面仍可创建事件与预览。');
 
   phase = 'draft decisions and save'; await events(f.root.id, f.rootGraph.id); await button('页面使用位置').click(); await expect(editor.locator('dialog[open]')).toContainText(f.root.name); await editor.locator('dialog[open]').getByRole('button', { name: /关闭/ }).click();

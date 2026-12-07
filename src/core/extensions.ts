@@ -24,6 +24,7 @@ import { gamePresetCalls } from './game-presets';
 import { checkedExtensionAppearance } from './extension-bundle';
 import { builtinUiAnimationPresets } from './ui-animation-presets';
 import { assertRetainedInteractionContracts, retainedInteractionConsumers } from './extension-interaction-contracts';
+import { editorPageLimit } from './editor-page-schema';
 
 export { extensionCommandSchema, extensionManifestSchema };
 export type { ExtensionCommand, ExtensionManifest, ExtensionSource, InstalledExtension, ProjectExtensions };
@@ -99,6 +100,7 @@ export function extensionResourceModified(project: Project, packageId: string, r
     : resource.kind === 'prefab' ? project.ui.prefabs?.find(prefab => prefab.id === resource.projectId)
     : resource.kind === 'gamePage' ? selfContainedGamePage(project, resource.projectId)
     : resource.kind === 'gamePreset' ? project.gamePresets?.find(preset => preset.id === resource.projectId)
+    : resource.kind === 'editorPage' ? project.editorPages?.find(page => page.id === resource.projectId)
     : resource.kind === 'animationPreset' ? project.ui.animationPresets?.find(preset => preset.id === resource.projectId)
     : resource.kind === 'clickPlan' ? project.ui.clickPlans?.find(plan => plan.id === resource.projectId)
     : resource.kind === 'flowStyle' ? project.ui.flowStyles?.find(style => style.id === resource.projectId) : projectGraphs(project).find(graph => graph.id === resource.projectId);
@@ -258,6 +260,10 @@ function removeLive(project: Project, resource: ManagedExtensionResource) {
     project.gamePresets = project.gamePresets?.filter(item => item.id !== resource.projectId);
     if (!project.gamePresets?.length) delete project.gamePresets;
   }
+  if (resource.kind === 'editorPage') {
+    project.editorPages = project.editorPages?.filter(page => page.id !== resource.projectId);
+    if (!project.editorPages?.length) delete project.editorPages;
+  }
   if (resource.kind === 'gamePage') {
     const pageId = resource.projectId;
     project.ui.customPages = project.ui.customPages.filter(page => page.id !== pageId);
@@ -287,8 +293,8 @@ function removeLive(project: Project, resource: ManagedExtensionResource) {
     project.ui.clickPlans = project.ui.clickPlans?.filter(item => item.id !== resource.projectId);
     if (!project.ui.clickPlans?.length) delete project.ui.clickPlans;
   }
-  if ((resource.kind === 'asset' || resource.kind === 'blueprint' || resource.kind === 'prefab') && project.contentBrowser) {
-    for (const key of resource.kind === 'asset' || resource.kind === 'prefab' ? [`${resource.kind}:${resource.projectId}`] : [`blueprint:${resource.projectId}`, `timeline:${resource.projectId}`]) {
+  if ((resource.kind === 'asset' || resource.kind === 'blueprint' || resource.kind === 'prefab' || resource.kind === 'editorPage') && project.contentBrowser) {
+    for (const key of resource.kind === 'blueprint' ? [`blueprint:${resource.projectId}`, `timeline:${resource.projectId}`] : [`${resource.kind}:${resource.projectId}`]) {
       delete project.contentBrowser.assignments[key]; project.contentBrowser.favorites = project.contentBrowser.favorites.filter(item => item !== key);
     }
   }
@@ -357,6 +363,10 @@ function releaseGameData(project: Project, state: ProjectExtensions, ids: readon
  */
 function assertUnused(project: Project, before: Project, removedIds: Set<string>) {
   if (!removedIds.size) return;
+  const usedPage = project.gamePresets?.find(preset => preset.editorPageId && removedIds.has(preset.editorPageId));
+  if (usedPage) throw new Error(`玩法预设“${usedPage.name}”仍归属将要移除的编辑页。请先解除归属，或保留内容并解除扩展关联。`);
+  const usedPreset = project.editorPages?.find(page => page.presetIds.some(id => removedIds.has(id)));
+  if (usedPreset) throw new Error(`编辑页“${usedPreset.name}”仍引用将要移除的玩法预设。请先调整该页的模板，或保留内容并解除扩展关联。`);
   const removedPresets = new Map((before.ui.animationPresets ?? []).filter(preset => removedIds.has(preset.id)).map(preset => [preset.id, preset.name]));
   if (removedPresets.size) {
     const use = projectReferences(project).find(found => found.kind === 'uiAnimationPreset' && found.role === 'use' && removedPresets.has(found.id)
@@ -386,7 +396,7 @@ function assertUnused(project: Project, before: Project, removedIds: Set<string>
 }
 
 function keptBindingConflict(project: Project, previous: InstalledExtension, resource: ManagedExtensionResource, manifest: ExtensionManifest, bindings: Record<string, string>) {
-  if (resource.kind === 'asset' || resource.kind === 'theme' || resource.kind === 'flowStyle' || resource.kind === 'animationPreset' || resource.kind === 'gamePreset') return false;
+  if (resource.kind === 'asset' || resource.kind === 'theme' || resource.kind === 'flowStyle' || resource.kind === 'animationPreset' || resource.kind === 'gamePreset' || resource.kind === 'editorPage') return false;
   const unavailable = new Set<string>(), readOnly = new Set<string>();
   for (const old of previous.manifest.bindings) {
     const target = previous.bindings[old.id], next = manifest.bindings.find(binding => binding.id === old.id);
@@ -548,6 +558,12 @@ function install(project: Project, state: ProjectExtensions, command: Extract<Ex
       if (index !== -1) presets[index] = structuredClone(resource.baseline);
       else presets.push(structuredClone(resource.baseline));
       project.gamePresets = presets;
+    } else if (resource.kind === 'editorPage') {
+      const pages = project.editorPages ?? [], index = pages.findIndex(page => page.id === resource.projectId);
+      if (index < 0 && pages.length >= editorPageLimit) throw new Error('编辑页数量已达上限，请先移除未使用的编辑页。');
+      if (index < 0) pages.push(structuredClone(resource.baseline));
+      else pages[index] = structuredClone(resource.baseline);
+      project.editorPages = pages;
     } else if (resource.kind === 'flowStyle') {
       installFlowStyle(project, resource, old?.kind === 'flowStyle' ? old : undefined, impacts);
     } else if (resource.kind === 'animationPreset') {

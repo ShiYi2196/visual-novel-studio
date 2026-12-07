@@ -160,3 +160,6 @@
   .parameter-set-main, .parameter-detail { overflow: visible; padding: 12px; }
   .parameter-detail { border-top: 1px solid var(--border); border-left: 0; }
 }
+.parameter-runtime-values { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px 10px; font-size: 12px; }
+.parameter-runtime-values dt { color: var(--muted); }
+.parameter-runtime-values dd { margin: 0; overflow-wrap: anywhere; }

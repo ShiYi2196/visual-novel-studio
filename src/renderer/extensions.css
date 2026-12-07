@@ -193,6 +193,9 @@
 .extension-author-form .extension-author-items label { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 3px 0; }
 .extension-author-form .extension-author-items input { flex: none; width: auto; margin: 0; padding: 0; }
 .extension-author-items small { color: var(--muted); white-space: nowrap; }
+.extension-author-items-detailed { grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 6px 12px; }
+.extension-author-items-detailed label > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.extension-author-items-detailed small { display: block; margin-top: 3px; white-space: normal; }
 .extension-theme-choices label > span { min-width: 0; overflow-wrap: anywhere; }
 .extension-theme-choices small { display: block; white-space: normal; margin-top: 2px; }
 .extension-author-count { margin: 7px 0 0; color: var(--muted); font-size: 12px; }

@@ -1,4 +1,5 @@
-import { uiPage } from './ui-pages';
+import { presentedUiPageId, uiPage } from './ui-pages';
+import { systemPageTarget } from './ui-system-presenters';
 import { makeId, type Diagnostic, type Project } from './model';
 import { projectGraphs } from './project-resources';
 import { sameProjectValue } from './project-history';
@@ -162,15 +163,15 @@ export function gameFlowRoute(project: Project, phase: GameFlowPhase) {
 
 export function flowNodeName(project: Project, nodeId: string): string {
   if (nodeId === flowNodeIds.launch) return '游戏启动';
-  if (nodeId === flowNodeIds.title) return '标题菜单';
+  if (nodeId === flowNodeIds.title) return uiPage(project, systemPageTarget(project, 'main'))?.name ?? '标题';
   if (nodeId === flowNodeIds.newGame) return '新游戏';
-  if (nodeId === flowNodeIds.load) return '读取存档';
+  if (nodeId === flowNodeIds.load) return uiPage(project, systemPageTarget(project, 'save'))?.name ?? '存读档';
   if (nodeId === flowNodeIds.story) return '故事入口 · ' + (project.nodes.find(n => n.id === project.entryId)?.name ?? '已不存在');
   const found = findFlowStep(project, nodeId);
   if (!found) return '已不存在的节点';
   const { step } = found;
   if (step.name) return step.name;
-  if (step.kind === 'page') return uiPage(project, step.pageId)?.name ?? '页面已不存在';
+  if (step.kind === 'page') return uiPage(project, presentedUiPageId(project, step.pageId))?.name ?? '页面已不存在';
   if (step.kind === 'video') return project.assets.find(a => a.id === step.assetId)?.name ?? '视频已不存在';
   return projectGraphs(project).find(g => g.id === step.graphId)?.name ?? '蓝图演出';
 }

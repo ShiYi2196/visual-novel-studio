@@ -1,7 +1,7 @@
 import type { Project, UiSkin } from '../../src/core/model';
 import type { UnityObject, UnityUi } from './unity-ui';
 import { addAihongGalleryNavigation } from './aihong-gallery-navigation';
-import { templateFlowSoftShadow } from '../../src/core/template-repairs';
+import { templateFlowSoftShadow } from '../../src/core/template-style-data';
 
 /** Read exact prefab rectangles and referenced Chinese sprites, never select a same-named variant. */
 export function addAihongSpatialMenus({ project, ui, asset, skin }: { project: Project; ui: UnityUi; asset: (record: UnityObject | undefined) => string; skin: (node: UnityObject) => UiSkin }) {

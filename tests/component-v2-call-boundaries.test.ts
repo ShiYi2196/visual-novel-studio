@@ -65,15 +65,14 @@ for (const type of ['startTask', 'debounce', 'waitTask'] as const) test('compone
   if (type !== 'waitTask') assert.equal(issues[0].nodeId, node.id);
 });
 
-test('component mounts on pages and stage objects remain valid while ordinary and first-version functions stay callable', () => {
-  const { project, graph } = fixture(), ordinary = createBlueprintGraph('function', '普通函数'), legacy = createBlueprintGraph('function', '第一版组件');
-  legacy.componentDefinition = { version: 1 };
+test('component mounts on pages and stage objects remain valid while ordinary functions stay callable', () => {
+  const { project, graph } = fixture(), ordinary = createBlueprintGraph('function', '普通函数');
   const caller = createBlueprintGraph('function', '兼容调用者');
-  for (const target of [ordinary, legacy]) {
+  for (const target of [ordinary]) {
     const call = blueprintNodeDefaults('callFunction');
     call.properties.graphId = target.id; call.pins = callablePins(target); caller.nodes.push(call);
   }
-  project.blueprints.push(ordinary, legacy, caller);
+  project.blueprints.push(ordinary, caller);
   project.characters = [{ id: 'performer', name: '演出角色', color: '#ffffff', expressions: [] }];
   project.ui.customPages = [{ id: 'mount_page', name: '挂载页面', modal: true, components: [{
     id: 'mount_host', page: 'custom', kind: 'panel', objectRoot: true, text: '', x: 0, y: 0, width: 1, height: 1,
@@ -88,9 +87,8 @@ test('component mounts on pages and stage objects remain valid while ordinary an
   assert.deepEqual(project, before);
 });
 
-function characterFixture(version: 1 | 2) {
+function characterFixture() {
   const { project, graph } = fixture();
-  if (version === 1) graph.componentDefinition = { version: 1 };
   project.characters = [
     { id: 'base_actor', name: '基础角色', color: '#ffffff', expressions: [], blueprintId: 'allowed_callback' },
     { id: 'inherited_actor', name: '继承角色', color: '#ffffff', expressions: [], baseCharacterId: 'base_actor' },
@@ -103,15 +101,16 @@ function characterFixture(version: 1 | 2) {
 function runCharacterRuntime(project: Project, body: string) {
   const before = structuredClone(project);
   const runtime = createBlueprintRuntime(project).split('init python:\n')[1].split('\ntransform ')[0].replace(/^    /gm, '');
+  const engine = 'from types import SimpleNamespace\nrenpy = SimpleNamespace(Displayable=object)\n';
   assert.deepEqual(project, before);
   const executable = process.env.VNS_TEST_PYTHON ?? (process.platform === 'win32' ? path.resolve('resources/runtime/lib/py3-windows-x86_64/python.exe') : 'python3');
-  const result = spawnSync(executable, ['-I', '-B', '-'], { input: runtime + '\n' + body, encoding: 'utf8', windowsHide: true, timeout: 15000 });
+  const result = spawnSync(executable, ['-I', '-B', '-'], { input: engine + runtime + '\n' + body, encoding: 'utf8', windowsHide: true, timeout: 15000 });
   assert.ifError(result.error);
   assert.equal(result.status, 0, result.stderr || result.stdout);
 }
 
 test('native character callbacks guard the effective inherited or overridden target before returning a label', () => {
-  runCharacterRuntime(characterFixture(2), `
+  runCharacterRuntime(characterFixture(), `
 calls = []
 def vn_component_guard_function(graph_id):
     calls.append(graph_id)
@@ -126,15 +125,5 @@ assert calls == ["allowed_callback", "denied_callback"]
 assert vn_bp_character_label("disabled_actor") is None
 assert vn_bp_character_label("missing_actor") is None
 assert calls == ["allowed_callback", "denied_callback"]
-`);
-});
-
-test('projects with only first-version definitions resolve character callbacks without a second-version guard host', () => {
-  runCharacterRuntime(characterFixture(1), `
-assert "vn_component_guard_function" not in globals()
-assert vn_bp_character_label("inherited_actor") == "vn_blueprint_allowed_callback"
-assert vn_bp_character_label("overridden_actor") == "vn_blueprint_denied_callback"
-assert vn_bp_character_label("disabled_actor") is None
-assert vn_bp_character_label("missing_actor") is None
 `);
 });

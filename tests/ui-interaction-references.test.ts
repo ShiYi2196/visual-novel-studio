@@ -7,7 +7,7 @@ import { planExtension } from '../src/core/extensions';
 import { createProject } from '../src/core/model';
 import { createUiActionModule } from '../src/core/ui-action-module';
 import { control, expectCandidate, install, sha256 } from './helpers/extension-packages';
-import { actionShape, collectReferences, projectIdentities, projectRecoverySnapshotShape, projectReferences, projectShape, referenceContext, rewriteReferences, rewriteScopedProjectIdentity, scopedReferenceUses, uiClickPlanShape, uiDraftReferencesShape, uiValueStackShape, undescribedIdentities, type ReferenceOwner } from '../src/core/project-references';
+import { actionShape, collectReferences, projectIdentities, projectRecoverySnapshotShape, projectReferences, projectShape, referenceContext, rewriteReferences, rewriteScopedProjectIdentity, scopedReferenceUses, uiClickPlanShape, uiValueStackShape, undescribedIdentities, type ReferenceOwner } from '../src/core/project-references';
 import { blueprintNodeShape } from '../src/core/blueprint-node-references';
 
 const stack = <Base>(base: Base, type = 'string') => ({ version: 1, type, base });
@@ -127,21 +127,19 @@ test('scheme overrides, prefab definitions, managed baselines, recovery and in-m
   assert.deepEqual(next.extensions.installed[0].resources[0].baseline, next.ui.clickPlans[0]); assert.equal(next.extensions.installed[0].resources[0].id, 'package_plan');
   assert.deepEqual(next.ui.clickPlans[0].steps.map(step => step.presetId), ['renamed_motion', 'builtin_shake']);
   const draft = structuredClone(distinct); draft.ui.confirmation.routes.quit.when.base.variableId = 'draft_flag';
-  for (const [shape, value, expected] of [[projectRecoverySnapshotShape, { project: distinct, uiDraft: draft }, 'uiDraft'], [uiDraftReferencesShape, { base: distinct, value: draft }, 'value']] as const) {
-    const found = collectReferences(value, shape).find(hit => hit.id === 'draft_flag');
-    assert.equal(found?.path[0], expected); assert.equal(found?.kind, 'variable');
-  }
+  const found = collectReferences({ project: draft }, projectRecoverySnapshotShape).find(hit => hit.id === 'draft_flag');
+  assert.equal(found?.path[0], 'project'); assert.equal(found?.kind, 'variable');
 });
 
 test('a whole recovery rewrite uses original identities; a conflicting argument key never overwrites draft data', () => {
   const page = { id: 'survey', components: [mount('end')] }, plan = { id: 'end', steps: [{ id: 'done', kind: 'finishDialog', actionId: 'submit', outputs: { title: stack({ kind: 'literal', value: 'title' }) } }] };
   const project = { variables: [], ui: { pageInterfaces: { survey: { ...interfaceFor('title'), dialogActions: [action('submit')] } }, clickPlans: [plan], customPages: [page] } };
-  const recovery = { project, uiDraft: { ...project } };
+  const recovery = { project };
   const next = rewriteReferences(recovery, projectRecoverySnapshotShape, found => {
     if (found.kind === 'customPage' || found.kind === 'uiClickPlan') return 'new_' + found.id;
     if (found.owner?.id === 'survey' && (found.kind === 'pageOutput' || found.kind === 'uiDialogAction')) return 'new_' + found.id;
   });
-  for (const snapshot of [next.project, next.uiDraft]) {
+  for (const snapshot of [next.project]) {
     assert.deepEqual(Object.keys(snapshot.ui.pageInterfaces), ['new_survey']);
     assert.equal(snapshot.ui.clickPlans[0].steps[0].actionId, 'new_submit');
     assert.deepEqual(Object.keys(snapshot.ui.clickPlans[0].steps[0].outputs), ['new_title']);

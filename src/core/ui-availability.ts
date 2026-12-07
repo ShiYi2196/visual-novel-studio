@@ -11,9 +11,8 @@ export function uiActionAvailable(theme: UiTheme, action: NonNullable<UiComponen
   return !page || !theme.disabledPages?.includes(page);
 }
 
-export function uiActionHostProblem(action: string | undefined, page: string, customConfirmation?: boolean): string | undefined {
-  if (action === 'advanceDialogue' && page !== 'say') return '“继续当前对白”只能用于对话页的按钮。';
-  if ((action === 'confirmYes' || action === 'confirmNo') && page !== 'messageBox' && !(page === 'custom' && customConfirmation !== false)) return '确认和取消按钮应放在确认对话框或叠加弹窗页。';
+export function uiActionHostProblem(action: string | undefined, page: string, _customConfirmation?: boolean): string | undefined {
+  if (action?.startsWith('minigame') && page !== 'custom') return '小游戏结算操作需要所属玩法的页面。';
 }
 
 /** A removed menu must not remain the Esc/right-click target in older projects. */

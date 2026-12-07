@@ -12,6 +12,7 @@ import { spinePlacement } from '../src/core/spine';
 import { convertHungryLambIdle, hungryLambCoverFile, hungryLambCoverPlacement, hungryLambCoverSources, prepareHungryLambCover } from '../scripts/lib/hungry-lamb-cover';
 import { hungryLambAssetLoader, type HungryLambAssetLoader } from '../scripts/lib/hungry-lamb-source';
 import { applyHungryLambTitle } from '../scripts/lib/hungry-lamb-title';
+import { samplePageAudio } from '../scripts/lib/sample-audio-source';
 
 function sourceFixture() {
   const sources = new Map<string, Asset>();
@@ -35,7 +36,7 @@ test('本机标题把城镇、人物、书法分层且六个真实图像按钮�
   project.ui.components.push(untouched);
   const story = structuredClone(project.nodes);
   const { sources, load } = sourceFixture();
-  await applyHungryLambTitle(project, load);
+  await applyHungryLambTitle(project, async (...args) => { const asset = await load(...args); project.assets.push(asset); return asset; });
   const controls = project.ui.components.filter(component => component.page === 'main');
   const asset = (name: string) => { const source = sources.get(name); assert.ok(source, name); return source.id; };
   const titleSprite = (name: string) => asset(`sprites/Title/${name}.png`);
@@ -48,7 +49,7 @@ test('本机标题把城镇、人物、书法分层且六个真实图像按钮�
   assert.deepEqual([town.x * 1920, town.y * 1080, town.width * 1920, town.height * 1080], [-120, 0, 2160, 1080]);
   assert.equal(town.style?.imageFit, 'stretch');
   assert.equal(sources.has('sprites/Title/title_bg_shadow.png'), false);
-  assert.equal(project.ui.menuMusicId, asset('project/Assets/AudioClip/明末千里行.ogg'));
+  assert.equal(samplePageAudio(project)?.assetId, asset('project/Assets/AudioClip/明末千里行.ogg'));
   for (const [index, [action, name, sprite, suffix, left, top]] of ([
     ['start', '从头开始', 'start', '_1', 193, 576], ['load', '继续旅途', 'continue', '', 193, 670],
     ['flowchart', '思绪整理', 'load', '_1', 193, 764], ['gallery', '驻足回想', 'extra', '_1', 193, 858],

@@ -1,5 +1,5 @@
 import { editableUiComponent, effectiveUiComponents, localUiComponents, makeId, uiComponentLimit, type Project, type UiComponent } from './model';
-import { requireProjectFormat } from './project-format';
+import { pageAndBindingFormat, requireProjectFormat } from './project-format';
 import { extraPreferenceSlot, preferenceInfo, preferenceSliderSlot, replacesPreferenceSlider, replacesStandardPreferences } from './preferences';
 import { changeUiControlBinding } from './ui-control-authoring';
 import { uiPage } from './ui-pages';
@@ -37,7 +37,6 @@ export function templatePage(project: Project, pageId: string): TemplatePage | u
 
 function insertionProblem(page: TemplatePage | undefined, kind: UiTemplateKind) {
   if (!page) return '页面或界面方案已不存在，请重新选择。';
-  if (kind === 'volumeRow' && page.page !== 'preferences' && page.page !== 'voiceSettings') return '音量设置行可添加到设置页或角色音量页。';
   const needed = kind === 'volumeRow' ? 3 : 2;
   if (page.local.length + needed > uiComponentLimit) return `此模板需要 ${needed} 个控件，当前方案仅剩 ${uiComponentLimit - page.local.length} 个位置。`;
 }
@@ -77,6 +76,7 @@ export function insertUiTemplate(project: Project, pageId: string, kind: UiTempl
   }
   requireProjectFormat(project, 2);
   target.local.push(root, ...children);
+  requireProjectFormat(project, pageAndBindingFormat(project));
   return root;
 }
 
@@ -207,7 +207,7 @@ export function setUiTemplateIcon(project: Project, pageId: string, rootId: stri
 export function setUiTemplateChannel(project: Project, pageId: string, rootId: string, channel: UiVolumeChannel) {
   const { page, instance } = instanceForEdit(project, pageId, rootId);
   const slider = requirePart(instance.slider, 'slider');
-  if (!isVolumeChannel(channel) || (page.page !== 'preferences' && page.page !== 'voiceSettings')) throw new Error('请选择设置页或角色音量页支持的音量。');
+  if (!isVolumeChannel(channel)) throw new Error('请选择有效的音量声道。');
   if (slider.parameterId || uiPropertyControlFor(project, slider, 'numberValue')) throw new Error('当前音量由作品参数提供，请先在滑条中调整数值来源。');
   if (slider.preference === channel) return;
   const next = { ...slider };
@@ -233,10 +233,10 @@ export function uiSliderSlotProblem(project: Project, pageId: string, sliderId: 
   const slider = page?.components.find(component => component.id === sliderId);
   if (page?.page !== 'preferences' || slider?.kind !== 'preference') return '仅设置页的音量行可替换系统行。';
   if (!isVolumeChannel(channel)) return '请选择系统音量行。';
-  if (uiPageTheme(project, pageId).pages?.preferences?.layout === 'custom' || replacesStandardPreferences(page.components)) return '当前设置页使用自定义布局，没有系统行。';
+  if (uiPageTheme(project, pageId).pages?.preferences?.layout === 'custom' || replacesStandardPreferences(page.components, project)) return '当前设置页使用自定义布局，没有系统行。';
   if (!preferenceInfo(project, channel).visible) return '该系统行已在玩家设置中隐藏。';
   const changed = { ...slider, nativeSlot: preferenceSliderSlot(channel) };
-  const claimed = (components: readonly UiComponent[]) => components.some(item => item.id !== changed.id && replacesPreferenceSlider(item, channel));
+  const claimed = (components: readonly UiComponent[]) => components.some(item => item.id !== changed.id && replacesPreferenceSlider(item, channel, project));
   if (claimed(page.components)) return '已有其他控件替换了这个系统行。';
   if (!project.ui.instances?.length) return;
   // Changing an inherited slider in the base can claim an already occupied slot in a child scheme.

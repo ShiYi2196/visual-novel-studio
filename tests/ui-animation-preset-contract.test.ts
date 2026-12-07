@@ -3,7 +3,7 @@ import test from 'node:test';
 import { blueprintNodeDefaults, createBlueprintGraph } from '../src/core/blueprint';
 import { createAuthoringProject, createProject, projectSchema, uiPrefabInternalIds, type UiPrefab } from '../src/core/model';
 import { projectDraftSchema } from '../src/core/project-draft-schema';
-import { checkProjectFormatError, pageAndBindingFormat, projectContentVersionProblem, UnsupportedProjectFormatError, withAuthorWorkflowFormat } from '../src/core/project-format';
+import { audioSourceProjectFormat, checkProjectFormatError, pageAndBindingFormat, projectContentVersionProblem, uiInteractionProjectFormat, UnsupportedProjectFormatError, withAuthorWorkflowFormat } from '../src/core/project-format';
 import { collectReferences, projectReferences, projectShape, referenceContext, projectIdentities, rewriteReferences, uiAnimationPresetShape, undescribedIdentities } from '../src/core/project-references';
 import { applyUiAnimationPresetValue, builtinUiAnimationPresets, builtinUiAnimationPresetIds, customUiAnimationPresetSchema, findUiAnimationPreset, sampleUiAnimationPreset, uiAnimationPresetLibrarySchema, uiAnimationPresetPlaybackDuration, uiAnimationPresetSchema, uiAnimationPresets, type UiAnimationPreset } from '../src/core/ui-animation-presets';
 import { resolveUiPageCancellation } from '../src/core/ui-page-cancellation';
@@ -21,11 +21,15 @@ test('空白创建采用可编辑系统布局；文本导入、分支示例和�
   assert.ok(blank.ui.components.some(component => component.page === 'main' && component.objectRoot));
   assert.equal(blank.ui.pages?.say?.layout, 'custom');
   assert.equal(blank.ui.pages?.messageBox?.dialogMotion, undefined);
-  assert.equal(blank.schemaVersion, 22);
+  assert.ok(blank.ui.components.some(component => component.scriptBehaviors?.some(mount => mount.builtin?.list)));
+  assert.equal(blank.schemaVersion, audioSourceProjectFormat);
+  assert.ok(blank.gameRuntime);
   const imported = importedTextProject(projectToText(seed), '导入.txt').project;
   for (const nonblank of [imported, createBranchingProject('分支示例')]) {
     assert.deepEqual([...new Set(nonblank.ui.components.map(component => component.page))], ['messageBox']);
     assert.equal(nonblank.ui.pages?.main, undefined);
+    assert.equal(nonblank.schemaVersion, uiInteractionProjectFormat);
+    assert.ok(nonblank.ui.components.every(component => component.imageMode === undefined));
   }
   assert.equal(seed.schemaVersion, 1); assert.deepEqual(seed.ui.components, []);
 });

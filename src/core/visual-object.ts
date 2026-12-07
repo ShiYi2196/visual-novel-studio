@@ -1,12 +1,14 @@
 import { cloneData } from "./project-mutation";
-import { actionSchema, effectiveCharacter, makeId, type AnimationKeyframe, type VisualObject, type BlueprintNode, type BlueprintPin, type Project, type VariableValue } from './model';
+import { animationProgress, interpolateAnimationValue } from './animation-easing';
+import { actionSchema, effectiveCharacter, makeId, type AnimationKeyframe, type VisualObject, type BlueprintNode, type BlueprintPin, type Project, type VariableValue, type VisualVariableMode, type VisualCurveKeyframe } from './model';
 import { displayPresetPlacement } from './character-presets';
 import { portraitGeometry } from './portrait';
-import { visualInstancePath } from './visual-selection';
+import { visualInputKey, visualInstancePath } from './visual-selection';
 import { textEffectInputs } from './ui-text-effects';
 import { visualParameterEntries } from './visual-parameters';
 import { addVisualScalarInputs } from './visual-effect-variables';
 import { defaultParticleEmissionRect, defaultParticleEmitter, particleNumberFieldValues, particleNumberSettings, particleNumberValid } from './particle-authoring';
+import { isVisualVariableMode, resolveVisualVariablePose, visualVariableFrameValue, visualVariableKey } from './composition-variable';
 
 export interface VisualInputField { key: string; path: (string | number)[]; name: string; type: BlueprintPin['dataType']; value: VariableValue; onDemand?: true }
 export function visualRetimeRatio(object: VisualObject, duration: number) {
@@ -52,13 +54,8 @@ export function retimeVisualObject(object: VisualObject, duration: number): Visu
 
 function collectVisualInputFields(object: VisualObject, clipCandidates: boolean): VisualInputField[] {
   const fields: VisualInputField[] = [];
-  const hash = (text: string) => {
-    let a = 2166136261, b = 5381;
-    for (const char of text) { a = Math.imul(a ^ char.charCodeAt(0), 16777619); b = Math.imul(b, 33) ^ char.charCodeAt(0); }
-    return (a >>> 0).toString(16) + '_' + (b >>> 0).toString(16);
-  };
   const visit = (item: VisualObject, path: (string | number)[], ids: string[], name: string) => {
-    const add = (property: string, label: string, type: BlueprintPin['dataType'], value: VariableValue, tail: (string | number)[] = [property], onDemand?: true) => fields.push({ key: path.length ? 'child_' + hash(ids.join('/') + '/' + property) : property, path: [...path, ...tail], name: name + label, type, value, ...(onDemand && { onDemand }) });
+    const add = (property: string, label: string, type: BlueprintPin['dataType'], value: VariableValue, tail: (string | number)[] = [property], onDemand?: true) => fields.push({ key: visualInputKey(ids, property), path: [...path, ...tail], name: name + label, type, value: !clipCandidates && type === 'number' && item.variableModes?.[visualVariableKey(tail)] === 'add' ? 0 : value, ...(onDemand && { onDemand }) });
     const addOptional = (property: string, label: string, type: BlueprintPin['dataType'], value: VariableValue, tail: (string | number)[] = [property]) => {
       if (clipCandidates || item.variableFields?.includes(property)) add(property, label, type, value, tail, true);
     };
@@ -118,17 +115,26 @@ export function applyVisualInputs(object: VisualObject, values: Record<string, V
   for (const field of visualParameterEntries(object, entries, includeParameterDefaults)) {
     let target = result as unknown as Record<string | number, unknown>;
     const pose = visualInputPoseKey(field.path);
+    const variableMode = visualVariableModeAtPath(result, field.path);
     if (pose) {
       for (const part of field.path.slice(0, -3)) target = target[part] as typeof target;
       const owner = target as unknown as VisualObject;
-      if (typeof field.value === 'number' && Number.isFinite(field.value) && !visualPropertyAnimated(owner, pose)) for (const frame of owner.keyframes) frame[pose] = pose === 'opacity' ? Math.max(0, Math.min(1, field.value)) : field.value;
+      if (typeof field.value === 'number' && Number.isFinite(field.value)) {
+        if (variableMode) {
+          owner.keyframes = resolveVisualVariablePose(owner.keyframes, pose, field.value, variableMode);
+        } else if (!visualPropertyAnimated(owner, pose)) {
+          for (const frame of owner.keyframes) frame[pose] = pose === 'opacity' ? Math.max(0, Math.min(1, field.value)) : field.value;
+        }
+      }
       continue;
     }
     const property = field.path.at(-1)!;
     const value = field.value;
     const particleSpec = particleNumberSettings(field.path);
-    if (particleSpec && !particleNumberValid(particleSpec, value)) throw new Error(particleSpec.name + '超出允许范围。');
     const plainRect = particleSpec && field.path.at(-3) === 'particles' && field.path.at(-2) === 'rect';
+    let owner = result;
+    let ownerOffset = 0;
+    while (field.path[ownerOffset] === 'children') { owner = owner.children![Number(field.path[ownerOffset + 1])]; ownerOffset += 2; }
     for (const part of field.path.slice(0, -1)) {
       if (target[part] === undefined) target[part] = plainRect && part === 'rect' ? { ...defaultParticleEmissionRect } : {};
       target = target[part] as Record<string | number, unknown>;
@@ -139,19 +145,24 @@ export function applyVisualInputs(object: VisualObject, values: Record<string, V
       if (value === '') continue;
       if (value !== target.assetId) delete target.sourceDuration;
     }
-    if (property === 'duration' && target.persistent !== undefined && typeof value === 'number') {
-      target.persistent = value === 0;
+    const authored = target[property];
+    const resolvedValue = variableMode && typeof authored === 'number' && typeof value === 'number' && Number.isFinite(value)
+      ? variableMode === 'add' ? authored + value : value
+      : value;
+    if (particleSpec && !particleNumberValid(particleSpec, resolvedValue)) throw new Error(particleSpec.name + '超出允许范围。');
+    if (property === 'duration' && target.persistent !== undefined && typeof resolvedValue === 'number') {
+      target.persistent = resolvedValue === 0;
       if (target.persistent) target.wait = false;
     }
-    if (property === 'duration' && target.retimeOnDuration && typeof value === 'number' && value >= 0) {
-      const ratio = visualRetimeRatio(target as unknown as VisualObject, value);
+    if (property === 'duration' && target.retimeOnDuration && typeof resolvedValue === 'number' && resolvedValue >= 0) {
+      const ratio = visualRetimeRatio(target as unknown as VisualObject, resolvedValue);
       const record = (item: VisualObject) => { timeScales?.set(item.instanceId, (timeScales.get(item.instanceId) ?? 1) * ratio); item.children?.forEach(record); };
       if (timeScales) record(target as unknown as VisualObject);
-      const resized = retimeVisualObject(target as unknown as VisualObject, value);
+      const resized = retimeVisualObject(target as unknown as VisualObject, resolvedValue);
       delete target.retimeBasisDuration;
       Object.assign(target, resized);
     }
-    else target[property] = value;
+    else target[property] = resolvedValue;
   }
   const limitSources = (item: VisualObject) => {
     if (item.content === 'video' && item.sourceDuration !== undefined) item.duration = Math.max(0, Math.min(item.duration, videoDurationLimit(item)));
@@ -172,8 +183,9 @@ export function syncVisualPins(node: BlueprintNode, object: VisualObject) {
   for (const key of Object.keys(node.properties)) if (key.startsWith('object_') && !ids.has(key)) delete node.properties[key];
   for (const field of fields) {
     const id = 'object_' + field.key, existing = node.pins.find(pin => pin.id === id);
-    if (existing) { existing.defaultValue = field.value; existing.name = field.name; existing.dataType = field.type; }
-    else node.pins.push({ id, name: field.name, direction: 'input', dataType: field.type, defaultValue: field.value, required: false });
+    const defaultValue = visualVariableFieldValue(object, field);
+    if (existing) { existing.defaultValue = defaultValue; existing.name = field.name; existing.dataType = field.type; }
+    else node.pins.push({ id, name: field.name, direction: 'input', dataType: field.type, defaultValue, required: false });
   }
 }
 
@@ -183,7 +195,7 @@ export function updateVisualNodeObject(node: BlueprintNode, object: VisualObject
   if (root.kind !== 'visual') throw new Error('当前片段不是画面对象。');
   const path = visualInstancePath(root, object.instanceId);
   if (!path) throw new Error('对象已移除或实例标识重复。');
-  const fields = new Map(visualInputFields(root).map(field => [field.key, field.value]));
+  const fields = new Map(visualInputFields(root).map(field => [field.key, { value: field.value, mode: visualVariableModeAtPath(root, field.path) }]));
   let result = root;
   if (!path.length) result = object;
   else {
@@ -198,9 +210,10 @@ export function updateVisualNodeObject(node: BlueprintNode, object: VisualObject
     if (pose) {
       let owner = checked;
       for (let index = 0; field.path[index] === 'children'; index += 2) owner = owner.children![Number(field.path[index + 1])];
-      if (visualPropertyAnimated(owner, pose)) throw new Error(`${visualTransformNames[pose]}已登记为变量属性，请先解除关联再设置关键帧。`);
+      if (visualPropertyAnimated(owner, pose) && !visualVariableModeAtPath(owner, ['keyframes', 0, pose])) throw new Error(`${visualTransformNames[pose]}已登记为变量属性，请先选择叠加或固定模式。`);
     }
-    if (fields.has(field.key) && fields.get(field.key) !== field.value) delete node.properties['object_' + field.key];
+    const previous = fields.get(field.key);
+    if (previous && previous.value !== field.value && !previous.mode && !visualVariableModeAtPath(checked, field.path)) delete node.properties['object_' + field.key];
   }
   node.properties.action = JSON.stringify(checked);
   // Pose edits must not rename the node as a side effect: that changes the
@@ -280,11 +293,62 @@ export function visualInputPoseKey(path: readonly (string | number)[]) {
   const key = path.at(-1);
   return path.at(-3) === 'keyframes' && path.at(-2) === 0 && typeof key === 'string' && Object.hasOwn(visualTransformNames, key) ? key as VisualTransformProperty : undefined;
 }
+export function visualVariableFieldValue(object: VisualObject, field: VisualInputField) {
+  return field.type === 'number' && visualVariableModeAtPath(object, field.path) === 'add' ? 0 : field.value;
+}
 export const visualFrameValue = (frame: AnimationKeyframe, key: VisualTransformProperty) => frame[key] ?? 1;
 export function retireVisualPoseField(object: VisualObject, key: VisualTransformProperty, value: number) {
-  for (const frame of object.keyframes) frame[key] = key === 'opacity' ? Math.max(0, Math.min(1, value)) : value;
+  const mode = visualVariableModeAtPath(object, ['keyframes', 0, key]);
+  object.keyframes = mode ? resolveVisualVariablePose(object.keyframes, key, value, mode) : object.keyframes.map(frame => ({ ...frame, [key]: value }));
+  if (key === 'opacity') object.keyframes = object.keyframes.map(frame => ({ ...frame, opacity: Math.max(0, Math.min(1, frame.opacity)) }));
   object.variableFields = object.variableFields?.filter(field => field !== 'pose_' + key);
   if (!object.variableFields?.length) delete object.variableFields;
+  if (object.variableModes) {
+    const next = { ...object.variableModes }; delete next['pose_' + key];
+    if (Object.keys(next).length) object.variableModes = next; else delete object.variableModes;
+  }
+}
+
+function pathOwner(root: VisualObject, path: readonly (string | number)[]) {
+  let owner = root, offset = 0;
+  while (path[offset] === 'children') {
+    owner = owner.children![Number(path[offset + 1])]; offset += 2;
+  }
+  return { owner, localPath: path.slice(offset) };
+}
+
+/** Read the explicit mode for a field. Missing modes preserve old absolute sampling. */
+export function visualVariableModeAtPath(root: VisualObject, path: readonly (string | number)[]): VisualVariableMode | undefined {
+  const { owner, localPath } = pathOwner(root, path), key = visualVariableKey(localPath);
+  const mode = owner.variableModes?.[key];
+  return isVisualVariableMode(mode) ? mode : undefined;
+}
+
+export function setVisualVariableMode(object: VisualObject, path: readonly (string | number)[], mode: VisualVariableMode | undefined) {
+  const { owner, localPath } = pathOwner(object, path), key = visualVariableKey(localPath);
+  if (mode === undefined) {
+    if (!owner.variableModes) return;
+    const next = { ...owner.variableModes }; delete next[key];
+    if (Object.keys(next).length) owner.variableModes = next; else delete owner.variableModes;
+  } else {
+    const field = visualClipInputFields(owner).find(item => visualVariableKey(item.path) === key);
+    if (!field || field.type !== 'number' || localPath[0] === 'parameterValues') throw new Error('此属性不能设置数值变量模式。');
+    if (!visualInputPoseKey(localPath) && !particleNumberSettings(localPath)) {
+      let target = owner as unknown as Record<string | number, unknown>;
+      for (const part of localPath.slice(0, -1)) target = (target[part] ??= {}) as typeof target;
+      target[localPath.at(-1)!] ??= field.value;
+    }
+    owner.variableModes = { ...owner.variableModes, [key]: mode };
+  }
+}
+export function convertLegacyVisualCurve(object: VisualObject, key: VisualCurveProperty) {
+  const frames = object.curves?.[key];
+  if (!frames?.length) return;
+  const base = Object.hasOwn(visualTransformNames, key) ? visualFrameValue(object.keyframes[0], key as VisualTransformProperty)
+    : key === 'dissolveStrength' ? object.dissolve?.from ?? 1
+    : key === 'rippleStrength' ? object.ripple?.strength ?? .01
+    : object.ripple?.speed ?? 1;
+  object.curves = { ...object.curves, [key]: frames.map(frame => frame.mode ? frame : { ...frame, mode: 'add', value: frame.value - base }) };
 }
 const sampledProperties = (object: VisualObject) => visualTransformProperties.filter(key => key !== 'scaleX' && key !== 'scaleY' || object.keyframes.some(frame => frame[key] !== undefined) || !!object.curves?.[key]);
 export function visualPropertyAnimated(object: VisualObject, key: VisualTransformProperty) {
@@ -299,9 +363,10 @@ export function visualKeyframeTimes(object: VisualObject): number[] {
   }
   return [...new Set(times)].filter(at => at >= 0 && at <= object.duration).sort((a, b) => a - b);
 }
-export function toggleVisualKeyframe(object: VisualObject, time: number, key: VisualTransformProperty) {
+export function toggleVisualKeyframe(object: VisualObject, time: number, key: VisualTransformProperty, resolved = object, resolvedTime = time) {
   if (!Number.isFinite(time) || time < 0 || time > object.duration) throw new Error('请把播放头移到片段内。');
-  const value = visualFrameValue(visualPose(object, time), key);
+  const mode = visualVariableModeAtPath(object, ['keyframes', 0, key]);
+  const value = visualFrameValue(visualPose(resolved, resolvedTime), key);
   const frames = object.curves?.[key];
   const at = Math.round(time * 1000) / 1000;
   if (frames?.some(frame => Math.abs(frame.at - at) < .001)) {
@@ -309,17 +374,20 @@ export function toggleVisualKeyframe(object: VisualObject, time: number, key: Vi
     object.curves = { ...object.curves };
     if (remaining.length) object.curves[key] = remaining;
     else delete object.curves[key];
-    if (!remaining.length) object.keyframes.forEach(frame => { frame[key] = value; });
-  } else if (visualPropertyAnimated(object, key)) setVisualPropertiesAt(object, at, { [key]: value });
-  else object.curves = { ...object.curves, [key]: [{ at, value, easing: 'linear' }] };
+    if (!remaining.length && !mode) object.keyframes.forEach(frame => { frame[key] = value; });
+  } else if (visualPropertyAnimated(object, key)) setVisualPropertiesAt(object, at, { [key]: value }, resolved);
+  else object.curves = { ...object.curves, [key]: [mode ? { at, value: value - visualFrameValue(resolved.keyframes[0], key), easing: 'linear', mode: 'add' } : { at, value, easing: 'linear' }] };
 }
 /** Add a local-time property frame while retaining the authored trajectory's endpoints. */
-export function setVisualPropertiesAt(object: VisualObject, time: number, patch: Partial<Record<VisualCurveProperty, number>>) {
+export function setVisualPropertiesAt(object: VisualObject, time: number, patch: Partial<Record<VisualCurveProperty, number>>, resolved = object) {
   if (!Number.isFinite(time) || time < 0) throw new Error('属性帧时间必须是有限的非负数。');
-  if (Object.keys(patch).some(key => object.variableFields?.includes('pose_' + key))) throw new Error('请先解除变换属性的变量关联再设置关键帧。');
+  if (Object.keys(patch).some(key => object.variableFields?.includes('pose_' + key) && !visualVariableModeAtPath(object, ['keyframes', 0, key]))) throw new Error('请先选择叠加或固定模式，再设置变量驱动的关键帧。');
   const curves = cloneData(object.curves ?? {});
   for (const key of Object.keys(patch) as VisualCurveProperty[]) {
     const value = patch[key]; if (value === undefined || !Number.isFinite(value)) throw new Error('属性帧数值必须有限。');
+    const pose = Object.hasOwn(visualTransformNames, key) ? key as VisualTransformProperty : undefined;
+    const relative = pose && visualVariableModeAtPath(object, ['keyframes', 0, pose]);
+    const seedPose = (at: number, value: number, easing: AnimationKeyframe['easing']): VisualCurveKeyframe => relative && pose ? { at, value: value - visualFrameValue(object.keyframes[0], pose), easing, mode: 'add' } : { at, value, easing };
     let frames = curves[key];
     if (!frames?.length) {
       if (key === 'dissolveStrength') {
@@ -328,9 +396,9 @@ export function setVisualPropertiesAt(object: VisualObject, time: number, patch:
       } else if (key === 'rippleStrength' || key === 'rippleSpeed') {
         frames = [{ at: 0, value: key === 'rippleStrength' ? object.ripple?.strength ?? .01 : object.ripple?.speed ?? 1, easing: 'linear' }];
       } else {
-        frames = [{ at: 0, value: visualFrameValue(object.keyframes[0], key), easing: 'linear' }];
+        frames = [seedPose(0, visualFrameValue(object.keyframes[0], key), 'linear')];
         let at = 0;
-        for (const frame of object.keyframes) { at += frame.duration; frames.push({ at, value: visualFrameValue(frame, key), easing: frame.easing }); }
+        for (const frame of object.keyframes) { at += frame.duration; frames.push(seedPose(at, visualFrameValue(frame, key), frame.easing)); }
       }
       // Retain discontinuities; only remove redundant equal frames at one instant.
       frames = frames.filter((frame, index, all) => index === 0 || frame.at !== all[index - 1].at || frame.value !== all[index - 1].value);
@@ -339,31 +407,32 @@ export function setVisualPropertiesAt(object: VisualObject, time: number, patch:
     }
     frames.sort((a, b) => a.at - b.at);
     const existing = frames.filter(frame => Math.abs(frame.at - time) < 1e-8).at(-1);
-    if (existing) existing.value = value;
+    const mode = existing ? existing.mode : relative ? 'add' : undefined;
+    const stored = mode === 'add' && pose ? value - visualFrameValue(resolved.keyframes[0], pose) : value;
+    if (existing) existing.value = stored;
     else {
       if (frames.length >= 64) throw new Error('此属性已有 64 个关键帧，请先移除不需要的帧。');
-      frames.push({ at: time, value, easing: frames.find(frame => frame.at > time)?.easing ?? 'linear' });
+      frames.push({ at: time, value: stored, easing: frames.find(frame => frame.at > time)?.easing ?? 'linear', ...(mode && { mode }) });
       frames.sort((a, b) => a.at - b.at);
     }
     curves[key] = frames;
   }
   object.curves = curves;
 }
-export function visualCurve(object: Pick<VisualObject, 'curves'>, key: VisualCurveProperty, time: number, fallback: number): number {
+export function visualCurve(object: Pick<VisualObject, 'curves'>, key: VisualCurveProperty, time: number, fallback: number, base = fallback): number {
   const frames = object.curves?.[key];
   if (!frames?.length) return fallback;
   const sorted = [...frames].sort((a, b) => a.at - b.at);
   let previous = sorted[0];
-  if (time < previous.at) return previous.value;
+  if (time < previous.at) return visualVariableFrameValue(base, previous);
   for (const frame of sorted.slice(1)) {
     if (time < frame.at && frame.at > previous.at) {
-      const t = (time - previous.at) / (frame.at - previous.at);
-      const k = frame.easing === 'outquad' ? 1 - (1 - t) ** 2 : frame.easing === 'linear' ? t : frame.easing === 'easein' ? 1 - Math.cos(t * Math.PI / 2) : frame.easing === 'easeout' ? Math.sin(t * Math.PI / 2) : .5 - Math.cos(t * Math.PI) / 2;
-      return previous.value + (frame.value - previous.value) * k;
+      const amount = animationProgress(frame.easing, (time - previous.at) / (frame.at - previous.at));
+      return interpolateAnimationValue(visualVariableFrameValue(base, previous), visualVariableFrameValue(base, frame), amount);
     }
     previous = frame;
   }
-  return previous.value;
+  return visualVariableFrameValue(base, previous);
 }
 /** A nonlooping video becomes transparent at its end, just like Ren'Py Movie. */
 export function videoPlaybackState(object: Pick<VisualObject, 'duration' | 'persistent' | 'loop' | 'mediaOffset'>, elapsed: number, sourceDuration: number) {
@@ -385,7 +454,7 @@ export function videoFadeGain(object: Pick<VisualObject, 'duration' | 'persisten
 }
 export function visualPose(object: VisualObject, time: number): AnimationKeyframe {
   const pose = baseVisualPose(object, time);
-  const result = { ...pose, ...Object.fromEntries(sampledProperties(object).map(key => [key, visualCurve(object, key, time, visualFrameValue(pose, key))])) };
+  const result = { ...pose, ...Object.fromEntries(sampledProperties(object).map(key => [key, visualCurve(object, key, time, visualFrameValue(pose, key), visualFrameValue(object.keyframes[0], key))])) };
   result.opacity = Math.max(0, Math.min(1, result.opacity));
   return result;
 }
@@ -393,9 +462,8 @@ function baseVisualPose(object: VisualObject, time: number): AnimationKeyframe {
   let previous = object.keyframes[0];
   for (const frame of object.keyframes) {
     if (frame.duration > 0 && time < frame.duration) {
-      const t = Math.max(0, time / frame.duration);
-      const k = frame.easing === 'linear' ? t : frame.easing === 'easein' ? 1 - Math.cos(t * Math.PI / 2) : frame.easing === 'easeout' ? Math.sin(t * Math.PI / 2) : .5 - Math.cos(t * Math.PI) / 2;
-      return { ...frame, ...Object.fromEntries(sampledProperties(object).map(key => [key, visualFrameValue(previous, key) + (visualFrameValue(frame, key) - visualFrameValue(previous, key)) * k])) };
+      const amount = animationProgress(frame.easing, time / frame.duration);
+      return { ...frame, ...Object.fromEntries(sampledProperties(object).map(key => [key, interpolateAnimationValue(visualFrameValue(previous, key), visualFrameValue(frame, key), amount)])) };
     }
     time -= frame.duration; previous = frame;
   }

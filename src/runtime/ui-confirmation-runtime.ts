@@ -1,21 +1,22 @@
 import type { Project, UiComponent, UiDialogMotion } from '../core/model';
 import { defaultConfirmationPageId, isConfirmationPage } from '../core/ui-confirmation';
-import { confirmationMessageReceiver } from '../core/ui-native-confirmation';
-import { uiControllerPageInputs } from '../core/ui-controller-page-ports';
+import { confirmationMessageReceiver, confirmationTextIsBound } from '../core/ui-native-confirmation';
 import { uiBackdropParts, uiBackdropRoots, uiConfirmationWindow } from '../core/ui-page-backdrop';
 import { resolveUiPageCancellation } from '../core/ui-page-cancellation';
 import { pythonBlockLiteral } from './literals';
 import { usesUiAnimationPresets } from './ui-animation-preset-runtime';
+import { pageSupportsSystemRole, systemPageTarget } from '../core/ui-system-presenters';
+import { usesAuthoredDialogInterface } from '../core/ui-dialog-contract';
 
 export const confirmationBackdropRoots = uiBackdropRoots;
 export const confirmationMessageComponent = confirmationMessageReceiver;
 
 function confirmationPageData(project: Project, components: UiComponent[], pageId: string, motion?: UiDialogMotion) {
   const parts = uiBackdropParts(project, components, pageId);
-  const window = uiConfirmationWindow(components, pageId, parts, motion);
+  const window = uiConfirmationWindow(components, pageId, parts, motion, project.ui.pageInterfaces?.[pageId]);
   const cancelLabels = Object.fromEntries(components.filter(component => component.kind === 'button' && component.action === 'confirmNo').flatMap(button => {
-    const label = components.find(component => component.kind === 'text' && (component.parentId === button.id || !!button.objectId && component.objectId === button.objectId) && uiControllerPageInputs(component)?.text);
-    const bound = label ?? (uiControllerPageInputs(button)?.text ? button : undefined);
+    const label = components.find(component => component.kind === 'text' && (component.parentId === button.id || !!button.objectId && component.objectId === button.objectId) && confirmationTextIsBound(component));
+    const bound = label ?? (confirmationTextIsBound(button) ? button : undefined);
     return bound ? [[button.id, bound.id]] : [];
   }));
   return { preset: motion?.preset ?? 'none', duration: motion?.duration ?? 0, window: window?.id, cancellation: resolveUiPageCancellation(project.ui, pageId, { confirmation: true }), backdropActions: parts.actionIds, backdropContent: parts.contentIds, cancelLabels };
@@ -23,10 +24,12 @@ function confirmationPageData(project: Project, components: UiComponent[], pageI
 
 export function createUiConfirmationRuntime(project: Project, components: readonly UiComponent[]): string {
   const presets = usesUiAnimationPresets(project);
+  const contracts = Object.fromEntries(Object.entries(project.ui.pageInterfaces ?? {}).filter(([, definition]) => usesAuthoredDialogInterface(definition)).map(([pageId, definition]) => [pageId, definition.confirmationAdapter]));
+  const authored = Object.keys(contracts).length > 0;
   const fileRows = !!project.ui.confirmation?.routes?.loadSave && (components.some(component => component.repeat?.source === 'saveSlots') || project.ui.customPages.some(page => page.components.some(component => component.repeat?.source === 'saveSlots')));
   const pages = {
     [defaultConfirmationPageId]: confirmationPageData(project, components.filter(component => component.page === 'messageBox'), defaultConfirmationPageId, project.ui.pages?.messageBox?.dialogMotion),
-    ...Object.fromEntries(project.ui.customPages.filter(page => isConfirmationPage(project, page.id)).map(page => [page.id, confirmationPageData(project, page.components, page.id, page.dialogMotion)])),
+    ...Object.fromEntries(project.ui.customPages.filter(page => isConfirmationPage(project, page.id) || pageSupportsSystemRole(project, page.id, 'messageBox')).map(page => [page.id, confirmationPageData(project, page.components, page.id, page.dialogMotion)])),
   };
   const overlays = Object.fromEntries(project.ui.customPages.flatMap(page => {
     const cancellation = page.cancellation;
@@ -39,10 +42,27 @@ export function createUiConfirmationRuntime(project: Project, components: readon
     vn_ui_confirmation_pages = ${pythonBlockLiteral(pages, 1)}
     vn_ui_confirmation_options = ${pythonBlockLiteral(project.ui.confirmation ?? {}, 1)}
     vn_ui_overlay_cancellations = ${pythonBlockLiteral(overlays, 1)}
+${authored ? `    vn_ui_confirmation_contracts = ${pythonBlockLiteral(contracts, 1)}
+
+    def vn_ui_confirmation_message_input(page_id):
+        contract = vn_ui_confirmation_contracts.get(page_id)
+        return contract.get("messageInputId") if contract is not None else "message"
+
+    def vn_ui_confirmation_result_output(page_id, data_dialog=False):
+        contract = vn_ui_confirmation_contracts.get(page_id)
+        if contract is not None: return None if data_dialog else contract.get("confirmedOutputId")
+        return "confirmed" if not data_dialog or page_id == vn_ui_confirmation_default else None
+
+    def vn_ui_confirmation_supplied(page_id, message, inputs=None):
+        identity = vn_ui_confirmation_message_input(page_id)
+        supplied = {identity: str(message)} if identity else {}
+        supplied.update(inputs or {})
+        return supplied
+` : ''}
 
     def vn_ui_confirmation_target(page_id):
-        if page_id is None or page_id == "":
-            return vn_ui_confirmation_default
+        if page_id is None or page_id == ""${systemPageTarget(project, 'messageBox') !== defaultConfirmationPageId ? ' or page_id == vn_ui_confirmation_default' : ''}:
+            return ${systemPageTarget(project, 'messageBox') !== defaultConfirmationPageId ? 'vn_system_page_target("messageBox")' : 'vn_ui_confirmation_default'}
         if not isinstance(page_id, str) or page_id not in vn_ui_confirmation_pages:
             raise Exception("确认框页面已删除或不是叠加弹窗，请在编辑器中重新选择。")
         return page_id
@@ -100,7 +120,7 @@ ${presets ? `        if isinstance(yes_action, VnUiSavedGuard): parent = yes_act
 ` : ''}        ticket = getattr(screen, "tag", None)
         data = globals().get("vn_ui_dialog_requests", {}).get(ticket)
         if data: parent = vn_ui_interaction_task(data["lease"])
-        supplied = {} if data else dict(message=str(message))
+        supplied = {} if data else ${authored ? 'vn_ui_confirmation_supplied(page_id, message)' : 'dict(message=str(message))'}
         supplied.update(inputs or {})
         vn_ui_native_page_serial += 1
         token = vn_ui_native_page_serial
@@ -110,10 +130,10 @@ ${presets ? `        if isinstance(yes_action, VnUiSavedGuard): parent = yes_act
         task = dict(page=page_id, pageToken=token, native=session, minigame=None, flow=vn_flow_active_step)
         if data: session["dialogTicket"] = ticket
         if data:
-            record = vn_ui_interface_prepare(page_id, supplied, task=task, confirmation=True, data_dialog=True)
+            record = vn_ui_interface_prepare(page_id, supplied, task=task, confirmation=True, data_dialog=not data.get("confirmation", False))
         else:
             record = vn_ui_interface_prepare(page_id, supplied, system=inputs is None, task=task, confirmation=True)
-        session["message"] = str(message) if data else record["inputs"].get("message", str(message))
+        session["message"] = ${authored ? 'record["inputs"].get(vn_ui_confirmation_message_input(page_id), str(message))' : 'str(message) if data else record["inputs"].get("message", str(message))'}
         screen.scope["_vn_confirmation_page"] = page_id
         screen.scope["_vn_native_page_tokens"] = dict(tokens, **{page_id: token})
         vn_ui_native_page_sessions[token] = session
@@ -254,12 +274,13 @@ ${presets ? `        if isinstance(yes_action, VnUiSavedGuard): parent = yes_act
             updated = vn_component_end_page(record, completion)
             if "actionId" in completion: updated["actionId"] = completion["actionId"]
             completion = updated
-        if (not (record or {}).get("dataDialog") or session["page"] == vn_ui_confirmation_default) and "confirmed" in completion.get("outputs", {}):
-            completion["outputs"]["confirmed"] = completion["confirmed"]
+${authored ? `        result_output = vn_ui_confirmation_result_output(session["page"], (record or {}).get("dataDialog", False))
+        if result_output and result_output in completion.get("outputs", {}):
+            completion["outputs"][result_output] = completion["confirmed"]` : `        if (not (record or {}).get("dataDialog") or session["page"] == vn_ui_confirmation_default) and "confirmed" in completion.get("outputs", {}):
+            completion["outputs"]["confirmed"] = completion["confirmed"]`}
         action = session["yes"] if completion["confirmed"] else session["no"]
         session["closed"] = True
         renpy.hide_screen(session.get("dialogTicket", "confirm"), layer=session["layer"])
-        vn_ui_page_audio_end(session["page"], ("native", session["token"]))
         if record is not None:
             vn_ui_interface_end(record, completion)
         store.vn_ui_last_page_completion = dict(completion)
@@ -287,9 +308,11 @@ ${presets ? `        if isinstance(yes_action, VnUiSavedGuard): parent = yes_act
             chosen = proposed.get("actionId") or vn_ui_dialog_role(page_id, "accept" if accepted else "cancel")
             accepted = accepted and chosen == vn_ui_dialog_role(page_id, "accept")
         supplied = dict(outputs or {})
-        binary_output = not record.get("dataDialog") or page_id == vn_ui_confirmation_default
+${authored ? `        result_output = vn_ui_confirmation_result_output(page_id, record.get("dataDialog", False))
+        if result_output and vn_ui_interface_definition(page_id, confirmation=True)["outputs"].get(result_output, {}).get("type") == "boolean":
+            supplied[result_output] = accepted` : `        binary_output = not record.get("dataDialog") or page_id == vn_ui_confirmation_default
         if binary_output and vn_ui_interface_definition(page_id, confirmation=True)["outputs"].get("confirmed", {}).get("type") == "boolean":
-            supplied["confirmed"] = accepted
+            supplied["confirmed"] = accepted`}
         previous_task = vn_bp_task
         session["confirmationRequest"] = True
         try:
@@ -300,8 +323,10 @@ ${presets ? `        if isinstance(yes_action, VnUiSavedGuard): parent = yes_act
             if not force:
                 vn_ui_interface_blur_for_close(record)
             completion["confirmed"] = accepted and completion["reason"] == "completed"
-            if binary_output and "confirmed" in supplied and "confirmed" in completion["outputs"]:
-                completion["outputs"]["confirmed"] = completion["confirmed"]
+${authored ? `            if page_id in vn_ui_confirmation_contracts: completion["confirmationOutput"] = result_output
+            if result_output and result_output in supplied and result_output in completion["outputs"]:
+                completion["outputs"][result_output] = completion["confirmed"]` : `            if binary_output and "confirmed" in supplied and "confirmed" in completion["outputs"]:
+                completion["outputs"]["confirmed"] = completion["confirmed"]`}
         finally:
             session.pop("confirmationRequest", None)
             vn_bp_task = previous_task
@@ -469,7 +494,7 @@ ${presets ? `    class VnUiSavedGuard(Action, DictEquality):
             focus = vn_ui_focus_snapshot()
             vn_ui_cancel_pointer()
             page_id = vn_ui_confirmation_target(self.page_id)
-            message = self.inputs.get("message", "确认继续吗？")
+            message = self.inputs.get(${authored ? 'vn_ui_confirmation_message_input(page_id)' : '"message"'}, "确认继续吗？")
 ${presets ? `            if renpy.get_screen("confirm") is None and any((item["graphId"], item["nodeId"]) in globals().get("vn_ui_preset_close_events", ()) for item in vn_ui_lifecycle_handlers.get(page_id, {}).get("closeRequested", ())):
                 if config.enter_yesno_transition: renpy.transition(config.enter_yesno_transition)
                 renpy.show_screen("confirm", message=message, yes_action=VnUiSavedGuard(self, task, True), no_action=VnUiSavedGuard(self, task, False), page_id=page_id, inputs=self.inputs)
@@ -507,7 +532,7 @@ ${presets ? `            if renpy.get_screen("confirm") is None and any((item["g
 
     def vn_ui_system_confirmation_page(page_id):
         page_id = vn_ui_confirmation_target(page_id)
-        vn_ui_interface_inputs(page_id, {"message": ""}, system=True, confirmation=True)
+        vn_ui_interface_inputs(page_id, ${authored ? 'vn_ui_confirmation_supplied(page_id, "")' : '{"message": ""}'}, system=True, confirmation=True)
         return page_id
 
     vn_ui_native_yesno_screen = layout.yesno_screen
@@ -521,7 +546,7 @@ ${presets ? `            if renpy.get_screen("confirm") is None and any((item["g
             current = vn_ui_confirmation_current()
             if current and current["owner"] is renpy.context():
                 return
-            if key in vn_ui_confirmation_options.get("routes", {}) and "vn_ui_system_dialog" in globals() and (route.get("when") or route.get("inputs") or route.get("acceptActionId") or (route.get("pageId") or vn_ui_confirmation_default) in vn_ui_dialog_actions):
+            if ${authored ? '(key in vn_ui_confirmation_options.get("routes", {}) or key is not None and vn_ui_confirmation_target(route.get("pageId")) in vn_ui_confirmation_contracts)' : 'key in vn_ui_confirmation_options.get("routes", {})'} and "vn_ui_system_dialog" in globals() and (route.get("when") or route.get("inputs") or route.get("acceptActionId") or (route.get("pageId") or vn_ui_confirmation_default) in vn_ui_dialog_actions${authored ? ' or vn_ui_confirmation_target(route.get("pageId")) in vn_ui_confirmation_contracts' : ''}):
                 return vn_ui_system_dialog(key, route, message, yes, no)
             if key is None and no is None and ("page_id" in kwargs or "inputs" in kwargs):
                 if config.enter_yesno_transition:

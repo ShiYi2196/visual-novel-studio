@@ -22,8 +22,6 @@ import { uiPageControllerProjection } from '../src/core/ui-logic';
 import { pageAndBindingFormat } from '../src/core/project-format';
 import { updateUiPrefabInstance } from '../src/core/ui-prefab-update';
 import { validateProject } from '../src/core/validate';
-import { extensionManifestFile, readExtensionFolder } from '../src/desktop/extension-library';
-import { PROJECT_FILENAME } from '../src/desktop/project-store';
 import { expectCandidate, sha256 } from './helpers/extension-packages';
 
 const errors = (project: Project) => validateProject(project).filter(issue => issue.severity === 'error').map(issue => issue.message);
@@ -53,7 +51,7 @@ test('the second original kit authors all supported pages and both templates are
   }
 });
 
-test('generating shipped samples retains gameplay without regenerating retired templates or interface packages', async context => {
+test('generating shipped samples does not recreate retired templates, interface packages or attribute-check packages', async context => {
   const parent = path.resolve(process.env.VNS_TEST_TEMP_ROOT ?? os.tmpdir());
   await fs.mkdir(parent, { recursive: true });
   const root = await fs.realpath(parent), output = await fs.mkdtemp(path.join(root, 'vns-generalization-samples-'));
@@ -64,13 +62,10 @@ test('generating shipped samples retains gameplay without regenerating retired t
     await fs.rm(actual, { recursive: true });
   });
   const generated = await createGeneralizationSamples(output);
-  assert.deepEqual(generated.map(item => [item.template, item.packageId]), [[undefined, 'studio.martial-growth']]);
+  assert.deepEqual(generated, []);
   const templates = path.join(output, 'templates'), extensions = path.join(output, 'extensions');
   await assert.rejects(fs.readdir(templates), { code: 'ENOENT' });
-  assert.deepEqual(await fs.readdir(extensions), ['studio.martial-growth']);
-  const gameplay = path.join(extensions, 'studio.martial-growth');
-  assert.deepEqual((await fs.readdir(gameplay)).sort(), [extensionManifestFile, PROJECT_FILENAME, 'README.txt'].sort());
-  assert.equal((await readExtensionFolder(gameplay)).manifest.id, 'studio.martial-growth');
+  await assert.rejects(fs.readdir(extensions), { code: 'ENOENT' });
 });
 
 test('authors mix the complete kit with the existing neutral kit without rewriting their story or variable values', () => {
@@ -116,9 +111,9 @@ test('two settings rows use independent prefab instances, one blueprint call and
   const music = child(rows[0], 'channel'), sound = child(rows[1], 'channel');
   const readout = (slider: typeof music) => {
     const owner = project.ui.components.find(component => component.id === slider.objectId);
-    const script = owner?.scriptBehaviors?.find(behavior => behavior.event === 'show');
+    const script = slider.scriptBehaviors?.find(behavior => behavior.event === 'show');
     assert.ok(owner?.objectRoot && script?.definition && script.graphId === ids.show);
-    assert.deepEqual(script.inputs.slider, { source: 'component', componentId: slider.id });
+    assert.deepEqual(script.inputs.slider, { source: 'self' });
     const input = script.inputs.target;
     assert.ok(input.source === 'component');
     return project.ui.components.find(component => component.id === input.componentId)!;

@@ -4,12 +4,10 @@ export function createAudioClipRuntime(): string {
 
 init python:
     for _vn_bus, _vn_mixer in (("music", "music"), ("sound", "sfx"), ("voice", "voice")):
-        config.auto_channels["vn_clip_" + _vn_bus] = (_vn_mixer, "", "")
+        for _vn_clip_index in range(32): vn_audio_register("vn_clip_" + _vn_bus + " " + str(_vn_clip_index), _vn_mixer)
 
     def vn_audio_clip_channel(channel, bus):
-        if not renpy.music.channel_defined(channel):
-            # Numbered auto-channel names can be allocated on demand by Ren'Py.
-            renpy.music.register_channel(channel, mixer={"music": "music", "sound": "sfx", "voice": "voice"}[bus], loop=False, stop_on_mute=False)
+        if channel not in vn_audio_channels: raise Exception("演出音频通道不存在。")
 
     def vn_audio_clip_inputs(template, values):
         data = dict(template)
@@ -39,9 +37,9 @@ init python:
 
     def vn_audio_clip_resume(channel, state):
         vn_audio_clip_channel(channel, state["bus"])
-        renpy.music.set_volume(vn_audio_clip_gain(state), channel=channel)
         filename = "<from %.9f to %.9f>%s" % (state["offset"] + state["elapsed"], state["offset"] + state["duration"], state["path"])
-        renpy.music.play(filename, channel=channel, loop=False, fadeout=0)
+        state["claim"] = vn_audio_play(channel, filename, owner=("clip", channel), restart=True)
+        vn_audio_set_volume(channel, vn_audio_clip_gain(state))
 
     def vn_audio_clip_tick():
         now = renpy.display.core.get_time()
@@ -49,10 +47,10 @@ init python:
         samples = {}
         for channel in cached:
             if channel not in vn_audio_clips:
-                renpy.music.stop(channel=channel, fadeout=0)
+                vn_audio_stop(channel)
         for channel, current in list(vn_audio_clips.items()):
             if not vn_bp_task_alive(current.get("task")):
-                renpy.music.stop(channel=channel, fadeout=0)
+                vn_audio_stop(channel, claim=current.get("claim"))
                 vn_audio_clips.pop(channel, None)
                 continue
             if current.get("_vn_flow_hold"):
@@ -66,12 +64,12 @@ init python:
             state = dict(current, elapsed=min(current["duration"], elapsed))
             vn_audio_clip_channel(channel, state["bus"])
             if elapsed >= state["duration"]:
-                renpy.music.stop(channel=channel, fadeout=0)
+                vn_audio_stop(channel, claim=state.get("claim"))
                 vn_audio_clips.pop(channel, None)
             else:
-                if restored:
+                if restored and not vn_audio_owns(channel, state.get("claim")):
                     vn_audio_clip_resume(channel, state)
-                renpy.music.set_volume(vn_audio_clip_gain(state), channel=channel)
+                vn_audio_set_volume(channel, vn_audio_clip_gain(state))
                 vn_audio_clips[channel] = state
                 samples[channel] = (state, now)
         vn_audio_clip_tick.samples = samples
@@ -90,16 +88,20 @@ init python:
         index = 0
         while prefix + str(index) in vn_audio_clips:
             index += 1
+        if index >= 32: raise Exception("同一混音分组最多同时播放32段演出音频。")
         channel = prefix + str(index)
         state = dict(data, task=vn_bp_task, path=vn_bp_asset(data["assetId"], "audio"), elapsed=0.0)
         if vn_flow_transition_holding():
             state["_vn_flow_hold"] = True
+        if not state.get("_vn_flow_hold"):
+            vn_audio_clip_resume(channel, state)
+        else:
+            vn_audio_validate(state["path"], False, state["volume"], 0., 0., True, state["offset"])
+            vn_audio_check_decoder(state["path"])
         vn_audio_clips[channel] = state
         if vn_performance_active:
             vn_performance_audio_channels = vn_performance_audio_channels + [channel]
             vn_performance_extend(data["duration"])
-        if not state.get("_vn_flow_hold"):
-            vn_audio_clip_resume(channel, state)
         samples = getattr(vn_audio_clip_tick, "samples", {})
         samples[channel] = (state, renpy.display.core.get_time())
         vn_audio_clip_tick.samples = samples
@@ -122,8 +124,6 @@ init python:
         vn_audio_clip_tick.samples = samples
 
     def vn_audio_clip_restore():
-        for channel in getattr(vn_audio_clip_tick, "samples", {}):
-            renpy.music.stop(channel=channel, fadeout=0)
         vn_audio_clip_tick.samples = {}
 
     config.after_load_callbacks.append(vn_audio_clip_restore)

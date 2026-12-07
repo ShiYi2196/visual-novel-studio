@@ -1,23 +1,52 @@
-import { useCallback, useEffect, useRef, useState, type ComponentType } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType } from 'react';
 import { flushSync } from 'react-dom';
-import { moveWorkspaceTab, visibleWorkspaceOrder } from './workspace-tab-order';
+import { X } from 'lucide-react';
+import { moveWorkspaceTab, readWorkspaceOrder, visibleWorkspaceOrder, workspaceTabOrderKey } from './workspace-tab-order';
 
-type Tab = { id: string; label: string; Icon: ComponentType<{ size?: number }>; active: boolean; select: () => void };
-const key = 'vns-workspace-tab-order';
+type Tab = { id: string; label: string; Icon: ComponentType<{ size?: number }>; active: boolean; select: () => void; close?: () => void };
 
 export function WorkspaceTabs({ items }: { items: Tab[] }) {
   const ids = items.map(item => item.id);
-  const [order, setOrder] = useState<string[]>(() => {
-    try { return visibleWorkspaceOrder(ids, JSON.parse(localStorage.getItem(key) ?? '[]')); } catch { return ids; }
-  });
+  const [order, setOrder] = useState<string[]>(() => readWorkspaceOrder(ids));
   const [draft, setDraft] = useState<string[]>(), [dragging, setDragging] = useState<string>();
   const row = useRef<HTMLDivElement>(null);
   const gesture = useRef<{ source: string; pointer: number; moved?: string[] }>(undefined);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined), suppressClick = useRef(false);
   const sorted = visibleWorkspaceOrder(ids, draft ?? order);
+  const activeId = items.find(item => item.active)?.id;
+  const orderKey = sorted.join('\0');
+  useEffect(() => {
+    const viewport = row.current;
+    if (!viewport) return;
+    const wheel = (event: WheelEvent) => {
+      if (event.ctrlKey || event.metaKey || viewport.scrollWidth <= viewport.clientWidth) return;
+      const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+      if (!delta) return;
+      event.preventDefault(); event.stopPropagation();
+      if (!gesture.current) viewport.scrollLeft += delta * (event.deltaMode === 1 ? 32 : event.deltaMode === 2 ? viewport.clientWidth : 1);
+    };
+    viewport.addEventListener('wheel', wheel, { passive: false });
+    return () => viewport.removeEventListener('wheel', wheel);
+  }, []);
+  useLayoutEffect(() => {
+    const viewport = row.current;
+    const active = viewport?.querySelector<HTMLButtonElement>('[data-workspace-tab][aria-pressed="true"]')?.parentElement;
+    if (!viewport || !active) return;
+    const reveal = () => {
+      if (gesture.current?.moved) return;
+      const bounds = viewport.getBoundingClientRect(), selected = active.getBoundingClientRect();
+      const left = bounds.left + viewport.clientLeft, right = left + viewport.clientWidth;
+      if (selected.left < left) viewport.scrollLeft += selected.left - left;
+      else if (selected.right > right) viewport.scrollLeft += selected.right - right;
+    };
+    reveal();
+    const resize = new ResizeObserver(reveal);
+    resize.observe(viewport); resize.observe(active);
+    return () => resize.disconnect();
+  }, [activeId, orderKey, dragging]);
   const persist = (next: string[]) => {
     setOrder(next);
-    try { localStorage.setItem(key, JSON.stringify(next)); } catch { /* Keep the order for this window. */ }
+    try { localStorage.setItem(workspaceTabOrderKey, JSON.stringify(next)); } catch { /* Keep the order for this window. */ }
   };
   const finish = useCallback((accept: boolean) => {
     const current = gesture.current;
@@ -53,7 +82,7 @@ export function WorkspaceTabs({ items }: { items: Tab[] }) {
     onLostPointerCapture={event => { if (event.target === event.currentTarget && gesture.current?.pointer === event.pointerId) finish(false); }}>
     {sorted.map((id, index) => {
     const tab = items.find(item => item.id === id)!;
-    return <button type="button" key={id} data-workspace-tab={id} aria-pressed={tab.active} tabIndex={tab.active || !items.some(item => item.active) && index === 0 ? 0 : -1}
+    return <div key={id} className={`workspace-tab ${tab.active ? 'active' : ''}`}><button type="button" data-workspace-tab={id} aria-pressed={tab.active} tabIndex={tab.active || !items.some(item => item.active) && index === 0 ? 0 : -1}
       className={`${tab.active ? 'active' : ''} ${dragging === id ? 'tab-dragging' : ''}`} title={`${tab.label} · 左右键选择，回车打开；长按拖动或 Alt + 左右键排序`}
       onPointerDown={event => {
         if (event.button !== 0 || !event.isPrimary || gesture.current) return;
@@ -82,6 +111,8 @@ export function WorkspaceTabs({ items }: { items: Tab[] }) {
         if (next >= 0) { event.preventDefault(); row.current?.querySelectorAll<HTMLButtonElement>('[data-workspace-tab]')[next]?.focus(); }
       }}>
       <tab.Icon size={16} />{tab.label}
-    </button>;
+    </button>{tab.close && <button type="button" className="workspace-tab-close" aria-label={`关闭${tab.label}页面`} title={`关闭${tab.label}页面`} onClick={() => {
+      finish(false); tab.close?.(); requestAnimationFrame(() => (row.current?.querySelector<HTMLButtonElement>('[data-workspace-tab][aria-pressed="true"]') ?? row.current?.parentElement?.querySelector<HTMLButtonElement>('.workspace-page-add'))?.focus());
+    }}><X size={12} aria-hidden="true" /></button>}</div>;
   })}</div>;
 }

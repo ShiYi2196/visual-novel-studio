@@ -6,7 +6,7 @@ import { componentClosingOperations, componentInputReferencesProblem, componentI
 import { evaluateComponentBlueprintTransaction } from './component-transaction-blueprint';
 import type { ComponentValue } from './component-v2-schema';
 import { advanceComponentRuntimeTimers, closeComponentRuntimePage, componentMessageBudget, componentRuntimeKey, componentRuntimeLease, componentRuntimeLeaseAlive, createComponentRuntimeSnapshot, enqueueComponentRuntimeMessage, finishComponentRuntimeTimer, mountComponentRuntime, nextComponentRuntimeTimer, setComponentRuntimeActive, setComponentRuntimeState, shiftComponentRuntimeMessage, type ComponentRuntimeLease, type ComponentRuntimeIdentity } from './component-v2-state';
-import { uiScriptArguments, uiScriptEventNames } from './ui-script-behaviors';
+import { uiScriptEventNames } from './ui-script-behaviors';
 import { uiBehaviorDispatchKey, uiBehaviorPageDispatch } from './ui-behavior-dispatch';
 import type { UiScriptBehavior } from './behavior-script-schema';
 import { uiRepeatPageSize, uiRepeatRow, uiSystemRepeat } from './ui-repeat';
@@ -18,6 +18,7 @@ import { uiAssetBinding, uiBoundAssetId } from './ui-asset-binding';
 import { editUiControlOptions, readUiControlOption, uiControlOptionMatches, uiControlOptionsKey, type UiControlOption } from './ui-control-options';
 import { uiPageInputValues, uiPageInterface, uiPageOutputDefaults, validUiPageParameterValue, uiPageLifecyclePhases, type UiPageLifecyclePhase } from './ui-page-interface';
 import { resolveUiPageOpening, type ResolvedUiPageOpening, type UiPageOpening } from './ui-page-opening';
+import { flowPageOpening } from './ui-page-opening';
 import { resolveUiPageCancellation } from './ui-page-cancellation';
 import { uiPageCompletion } from './ui-page-session';
 import { uiPageLifecycleHandlers, uiPageShowGraphIds } from './ui-logic';
@@ -37,18 +38,24 @@ import { resolveUiHierarchy, uiAncestors, uiSubtreeIds, uiPaintOrder } from './u
 import { projectUiObjectComponents, uiObjectStateSources, uiVisualStateResolver } from './ui-object-projection';
 import { resolveUiControllerPage } from './ui-controller-routes';
 import { uiControllerPageInputValue, uiControllerPageInputs } from './ui-controller-page-ports';
-import { dataDialogActions, dataDialogPageProblem, defaultConfirmationPageId, dialogRoleActionId, isConfirmationPage, type SystemConfirmationKey } from './ui-confirmation';
+import { confirmationMessageInputId, confirmationResultOutputId, dataDialogActions, dataDialogPageProblem, defaultConfirmationPageId, dialogRoleActionId, isConfirmationPage, type SystemConfirmationKey } from './ui-confirmation';
+import { usesAuthoredDialogInterface } from './ui-dialog-contract';
+import type { NewGameOptions } from './new-game-schema';
+import { newGameInitialValues, newGameProblems } from './new-game';
+import { resolveStoryEntry } from './story-entry';
+import { gameFlowRoute } from './game-flow-graph';
 import { confirmationCallProblem, prepareSystemConfirmation, type SystemConfirmationContext } from './ui-confirmation-validation';
 import { previewConfirmationParts, previewConfirmationProgress, previewConfirmationMotion } from './ui-preview-confirmation';
-import { createUiPreviewPageAudio } from './ui-preview-page-audio';
-import { pageSoundDefinition } from './ui-page-media';
+import { createAudioSourcePlayback, type AudioSourceReport } from './audio-source-playback';
+import { pageSoundSetting } from './ui-page-media';
 import { uiTransformPropertyField } from './ui-transform-properties';
-import type { PageValue } from './ui-transform-value';
+import { readUiTransformInput } from './ui-transform-input';
+import type { PageValue, UiTransform } from './ui-transform-value';
 import { createUiComponentStateIndex } from './ui-component-state';
-import { uiComponentCatalog } from './ui-component-catalog';
+import { uiComponentContextAvailable } from './ui-component-context';
 import { projectUiControllersForPlayback } from './ui-controller-project';
 import { isUiStageDisplayActive, withUiStageDisplayActive } from './ui-stage-display';
-import { uiPreviewGameValues, uiPreviewStorySample } from './ui-preview-game-data';
+import { uiPreviewGameData, uiPreviewGameValues, uiPreviewStorySample } from './ui-preview-game-data';
 import { historyPreviewEntries, historyPreviewView, historyPreviewAction, type HistoryPreviewSource, type HistoryPreviewAction } from './history-preview';
 import { nativeHistoryPreview } from './ui-native-history-preview';
 import { musicRoomEntries, musicCollectionView, musicPreviewAction, isMusicControl, type MusicPreviewState } from './music-preview';
@@ -66,34 +73,42 @@ import type { UiAnimationTrack } from './model';
 import { isUiAnimationProperty, validUiAnimation, uiAnimationValue, type UiAnimationEasing } from './ui-animation';
 import { voiceCollectionAction, voiceCollectionView, voiceCollectionEntries, type VoiceCollectionView, type VoicePreviewState, type VoicePreviewAction } from './voice-preview';
 import { storyVoiceEntries, storyVoiceLogEntries } from './story-menu';
-import { playerPreferenceKeys, preferenceInfo, validPlayerPreference, type PlayerPreference } from './preferences';
+import { playerPreferenceKeys, playerPreferences, preferenceInfo, validPlayerPreference, type PlayerPreference } from './preferences';
+import { gameRuntimePreviewSettings, validGameRuntimeValue } from './game-runtime-preview';
+import { gameRuntimeBehaviorDispatch, gameRuntimeOperations } from './game-runtime-dispatch';
+import { disabledGameRuntimeVisualRoots, gameRuntimeVisualPage } from './game-runtime';
 import { parametersResetWithSettings } from './parameter-sets';
 import { nativePreferencePreview, type NativePreferenceLayout } from './ui-native-preview';
 import { nativeMainButtons } from './ui-native-main';
 import { blueprintKeyNames } from './blueprint';
 import { effectiveUiTheme, effectiveUiComponents, declaredUiComponents, variableValueType, type Project, type UiComponent, type UiButtonState, type VariableValue } from './model';
 import { previewActionContext, previewActionRunner, type PreviewInteractionCompletion, type PreviewUiResult } from './preview-actions';
+import { previewUiObjectReferences } from './blueprint-ui-object-preview';
 import { findUiClickPlan, uiButtonClickPlan, uiClickStepsMount } from './ui-click-steps';
 import { previewClickPlan, previewPageValues, type PreviewClickPlanState, type PreviewPlanOperation, type PreviewPlanOutcome } from './ui-click-plan-preview';
-import { evaluateUiValueStack, UiValueSourceUnavailableError, type UiValueSourceContext } from './ui-value-source';
-import { uiValueSourceAtoms } from './ui-value-stack-schema';
+import { evaluateUiValueStack, UiValueSourceUnavailableError, uiValueComponentPageId, type UiValueSourceContext } from './ui-value-source';
+import { uiValueSourceAtoms, uiValueStackUsesContent, type UiValueStack } from './ui-value-stack-schema';
 import { checkedUiValue } from './ui-value-source-data';
 import { isUiActionModule, resolveUiActionModuleInputs, uiActionModuleEntry, uiActionModuleProblem, uiActionModuleResult } from './ui-action-module';
 import { prepareUiActionModuleScript } from './ui-action-module-execution';
 import type { UiPageCompletion, UiPageReason } from './ui-page-session';
 import { matches } from './preview-route';
-import { dialogueLayout, uiProperties, type UiProperty } from './ui';
+import { dialogueLayout, uiProperties, uiTooltip, type UiProperty } from './ui';
 import { uiPageTheme } from './ui-page-settings';
 import { uiControlDefinition, uiControlPrimaryProperty, uiControlRatio, uiControlAssignedValue, uiControlValueProblem, isUiControlValueProperty, uiControlWithRange, uiControlEffectiveValue, isUiControlRangeProperty, uiControlRangeFields, uiControlRangeProblem } from './ui-control-properties';
 import { uiEventInActiveInstance, uiGraphOnPage, uiClickHandlers } from './ui-logic';
 import { galleryEntries } from './gallery';
 import { galleryPreviewAction, galleryPreviewDetail, galleryPreviewDetailAction, type GalleryPreviewAction, type GalleryPreviewDetailAction, type GalleryPreviewState } from './gallery-preview';
-import { uiActionPages, uiScreenPages } from './ui-page-catalog';
+import { uiActionPages, uiScreenPages, type BuiltinUiPage } from './ui-page-catalog';
 import { uiActionAvailable, uiScreenAvailable } from './ui-availability';
 import { readUiPropertyValueStack, uiPropertyControlDisplayValue, uiPropertyControlFor, uiPropertyControlInitial, uiPropertyControlSourceProblem } from './ui-property-control';
 import { maxBlueprintUiPropertyRows, type BlueprintUiPropertyAssignment } from './blueprint-ui-property-batch';
 import { uiScriptComponentWriteGroups, type UiPropertyWriteGroup } from './ui-script-component-writes';
 import { createStageObjectPreview } from './stage-object-preview';
+import { previewStoryPath, type UiStoryBeat, type UiStoryPlayRequest } from './ui-story-preview';
+import { uiStoryDialoguePageAvailable } from './ui-story-playback-target';
+import { systemPageTarget } from './ui-system-presenters';
+import { initialManagedListView, managedListAction, managedListIndex, managedListPresentation, type ManagedListIndex, type ManagedListView } from './ui-managed-list';
 
 export interface UiPreviewFocusCommand { sequence: number; componentId: string; pageId: string; pageInstance: number; focused: boolean; active?: { componentId: string; pageInstance: number } }
 
@@ -101,18 +116,20 @@ export interface UiPreviewClickFeedback { sequence: number; assetId: string; com
 
 export const uiPreviewDurationLimit=60;
 export const uiPreviewTimerLimit=4096;
-type UiPreviewButtonInput = { componentId: string; pageInstance?: number } & ({ kind: 'click' } | { kind: 'button'; trigger: UiButtonEvent | 'cancel'; inside?: boolean })
+type UiPreviewButtonInput = { componentId: string; pageInstance?: number; listItemId?: string } & ({ kind: 'click' } | { kind: 'button'; trigger: UiButtonEvent | 'cancel'; inside?: boolean })
  | { kind: 'choiceData'; nodeId?: string } | { kind: 'record'; componentId: string; pageInstance: number; recordKey: string; generation: number } | { kind: 'pauseAction'; componentId: string; pageInstance: number; action: 'return' | 'save' | 'load' | 'preferences' | 'mainMenu' };
+type UiPreviewAudioInput = { kind: 'audioReport' } & AudioSourceReport;
 type UiPreviewRepeatInput = { pageInstance: number; rowId: string; generation: number } & (
  { kind: 'repeatPage'; page: UiRepeatPage } | { kind: 'repeatRecord'; componentId: string; recordKey: string }
 );
-export type UiPreviewEvent=UiPreviewButtonInput|UiPreviewRepeatInput|({kind:'spine';componentId:string}&UiSpineReport)|({kind:'video';componentId:string}&UiVideoReport)|{kind:'scroll';componentId:string;pageInstance:number;dx:number;dy:number}|({kind:'image';componentId:string}&UiImageReport)|({kind:'history';componentId:string}&HistoryPreviewAction)|({kind:'historyData'}&HistoryPreviewSource)|{kind:'music';componentId:string;action:'page';page:number}|{kind:'music';componentId:string;action:'play';assetId:string}|{kind:'musicData';ids?:string[]}|{kind:'musicEnded';requestId:number;failed?:boolean}|{kind:'musicStop'}|{kind:'textCommit';componentId:string;pageInstance?:number;method:UiTextCommitMethod}|{kind:'voice';componentId:string}&VoicePreviewAction|{kind:'voiceData';data:'favorites'|'unlocks';ids?:string[]}|{kind:'voiceEnded';requestId:number}|{kind:'confirm';requestId:number;value:boolean}|{kind:'cancelPage';pageId:string}|{kind:'focus';componentId:string;pageInstance?:number;focused:boolean}|{kind:'control';componentId:string;pageInstance?:number;value:VariableValue;optionsKey?:string;optionIndex?:number}|{kind:'advance';seconds:number}|{kind:'key';key:string}|{kind:'parameter';id:string;value:VariableValue}|({kind:'gallery';componentId:string}&GalleryPreviewAction)
+export type UiPreviewEvent=UiPreviewButtonInput|UiPreviewRepeatInput|({kind:'spine';componentId:string}&UiSpineReport)|({kind:'video';componentId:string}&UiVideoReport)|{kind:'scroll';componentId:string;pageInstance:number;dx:number;dy:number}|({kind:'image';componentId:string}&UiImageReport)|({kind:'history';componentId:string}&HistoryPreviewAction)|({kind:'historyData'}&HistoryPreviewSource)|{kind:'music';componentId:string;action:'page';page:number}|{kind:'music';componentId:string;action:'play';assetId:string}|{kind:'musicData';ids?:string[]}|{kind:'musicEnded';requestId:number;failed?:boolean}|{kind:'musicStop'}|{kind:'textCommit';componentId:string;pageInstance?:number;method:UiTextCommitMethod}|{kind:'voice';componentId:string}&VoicePreviewAction|{kind:'voiceData';data:'favorites'|'unlocks';ids?:string[]}|{kind:'voiceEnded';requestId:number}|{kind:'confirm';requestId:number;value:boolean}|{kind:'cancelPage';pageId:string}|{kind:'focus';componentId:string;pageInstance?:number;focused:boolean}|{kind:'control';componentId:string;pageInstance?:number;listItemId?:string;value:VariableValue;optionsKey?:string;optionIndex?:number}|{kind:'advance';seconds:number}|{kind:'key';key:string}|{kind:'parameter';id:string;value:VariableValue}|({kind:'gallery';componentId:string}&GalleryPreviewAction)
  | { kind: 'confirmBackdrop'; requestId: number } | { kind: 'saveSample'; pageInstance: number; action: 'overwriteSave' | 'loadSave' | 'deleteSave' }
  | { kind: 'galleryData'; ids?: string[] } | { kind: 'repeatGalleryDetail'; rowId: string; pageInstance: number; generation: number; action: GalleryPreviewDetailAction }
- | { kind: 'stageClick'; objectId: string };
+ | { kind: 'stageClick'; objectId: string } | { kind: 'storyAdvance'; pageInstance: number } | UiPreviewAudioInput;
 
 export const uiPreviewImageReportLimit = 8192;
-export const uiPreviewInputCount = (events: readonly UiPreviewEvent[]) => events.filter(event => event.kind !== 'image' && event.kind !== 'video' && event.kind !== 'spine').length;
+const isMediaReport = (event: UiPreviewEvent) => ['image', 'video', 'spine', 'audioReport'].includes(event.kind);
+export const uiPreviewInputCount = (events: readonly UiPreviewEvent[]) => events.filter(event => !isMediaReport(event)).length;
 /**
  * Timed preview replays its events against the current project. An edit only needs to restart
  * the timer when it changes what that replay shows now; imported files, folder moves and other
@@ -126,6 +143,10 @@ export function sameUiPreviewResult(before: ReturnType<typeof previewUiLogic>, a
 /** Decoder feedback has its own bounded budget, not the 256 user-input slots. */
 export function appendUiPreviewEvent(events: UiPreviewEvent[], event: UiPreviewEvent): UiPreviewEvent[] {
   const previous = events.at(-1);
+  if (event.kind === 'audioReport') {
+    if (events.some(previous => previous.kind === 'audioReport' && previous.sourceId === event.sourceId && previous.owner === event.owner && previous.revision === event.revision && previous.status === event.status)) return events;
+    return events.length - uiPreviewInputCount(events) >= uiPreviewImageReportLimit ? events : [...events, event];
+  }
   if (event.kind === 'scroll' && previous?.kind === 'scroll' && previous.componentId === event.componentId && previous.pageInstance === event.pageInstance && Math.sign(previous.dx) === Math.sign(event.dx) && Math.sign(previous.dy) === Math.sign(event.dy)) return [...events.slice(0, -1), { ...event, dx: previous.dx + event.dx, dy: previous.dy + event.dy }];
   if (event.kind === 'video' || event.kind === 'spine') {
     if (event.status === 'progress' && previous?.kind === event.kind && previous.status === 'progress' && previous.componentId === event.componentId && previous.pageInstance === event.pageInstance && previous.assetId === event.assetId && previous.sourceSequence === event.sourceSequence && previous.sequence === event.sequence && previous.sample < event.sample) return [...events.slice(0, -1), event];
@@ -167,6 +188,8 @@ interface PreviewPreset {
  sampled?: { position: number; values: ReturnType<typeof sampleUiAnimationPreset> };
 }
 interface PreviewPage {
+ managed: ManagedListIndex; listViews: Record<string, ManagedListView>;
+ systemRole?: BuiltinUiPage;
  dataDialog?: boolean;
  dialogueAdvanceNotice?: string;
  inputs: Record<string, PageValue>; outputs: Record<string, PageValue>; interfaceProblem?: string;
@@ -174,7 +197,7 @@ interface PreviewPage {
  controls: Map<string, boolean>;
  cooldowns: Map<string, number>;
  variables: Record<string, VariableValue>;
- id: string; components: UiComponent[]; modal: boolean; mode: 'root' | 'waiting' | 'shown' | 'confirm' | 'menu'; instance: number; message?: string; nativeConfirm?: boolean; saveMode?: 'save' | 'load'; pausedAt?: number;
+ id: string; components: UiComponent[]; modal: boolean; mode: 'root' | 'waiting' | 'shown' | 'confirm' | 'menu' | 'persistent'; instance: number; message?: string; nativeConfirm?: boolean; saveMode?: 'save' | 'load'; pausedAt?: number;
  /** The page this one was navigated from, used by Escape/right-click to step back. */
  enteredFrom?: string;
  musicPages: Record<string,number>; voice: Record<string,VoiceCollectionView>; timers: PreviewTimer[]; gallery: GalleryPreviewState; resume?: (result: PreviewUiResult) => void;
@@ -197,6 +220,7 @@ const pendingPropertyTargets = (target?: PendingProperties): ReadonlyMap<string,
 export interface UiPropertyBatchMediaSnapshot {
  read: (id: string, property: string) => VariableValue | undefined;
  geometry: ReadonlyMap<string, UiLayoutGeometry>;
+ pageGeometry?: ReadonlyMap<number, ReadonlyMap<string, UiLayoutGeometry>>;
  shown: (component: UiComponent, page: UiPropertyBatchMediaPage) => boolean;
  imageState: (component: UiComponent, page: UiPropertyBatchMediaPage) => UiButtonState;
 }
@@ -213,7 +237,7 @@ export function prepareUiPropertyBatchMedia(project: Project, pages: readonly Ui
  const images = new Map<string, UiImageRequest>(), videos = new Map<string, UiVideoRequest>(), spines = new Map<string, UiSpineRequest>(), targets = pendingPropertyTargets(target);
  for (const page of pages) for (const component of page.components) {
   const kind = component.kind; if (kind !== 'image' && kind !== 'video' && kind !== 'spine') continue;
-  const id = component.id, previousGeometry = before.geometry.get(id), geometry = after.geometry.get(id);
+  const id = component.id, previousGeometry = (before.pageGeometry?.get(page.instance) ?? before.geometry).get(id), geometry = (after.pageGeometry?.get(page.instance) ?? after.geometry).get(id);
   const wasShown = before.shown(component, page), shown = after.shown(component, page);
   const suspended = !page.displayed || !shown || !!geometry?.clippedOut;
   const values = targets.get(id);
@@ -258,7 +282,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
  const stageEvents:UiStageEvent[]=[];
  const stageOwners=new Map<UiStageEvent,PreviewPage>();
  const stageLeases=new Map<UiStageEvent,()=>boolean>();
- const pageAudio = createUiPreviewPageAudio();
+ const audioSources = createAudioSourcePlayback();
  const timedWaits = new Map<Runner, { until: number; preset?: PreviewPreset }>();
  const context = previewActionContext(project), overrides = new Map<string, Record<string, VariableValue>>();
  context.executionAlive = () => !activeRunner?.cancelled;
@@ -274,15 +298,29 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
  for (const variable of project.variables) if (typeof values[variable.id] === variableValueType(variable)) context.variables[variable.id] = values[variable.id];
  const preferenceDefaults = Object.fromEntries(playerPreferenceKeys.map(key=>[key,preferenceInfo(project,key).initial]));
  context.preferences = { ...preferenceDefaults }; context.characterVolumes = {};
+ let runtimeActivity: ((objectId: string) => boolean) | undefined;
+ const gameSettings = gameRuntimePreviewSettings(project, object => runtimeActivity?.(object.id));
+ const applySettingEffects = (changes: { key: PlayerPreference; character: string; value: VariableValue }[]) => {
+  for (const { key, character, value } of changes) {
+   if (key === 'characterVolume') context.characterVolumes![character] = Number(value); else context.preferences![key] = value;
+  }
+ };
+ const commitParameters = (pending: Record<string, VariableValue>) => {
+  Object.assign(context.variables, pending);
+  applySettingEffects(gameSettings.changes(pending));
+ };
+ applySettingEffects(gameSettings.initial(context.variables));
  let muted = false, transitions = true;
  const stageGame = options.minigameId ? project.minigames.find(game => game.id === options.minigameId && game.uiPageId === initialPageId && game.mode === 'blueprint' && game.stageObjects !== undefined) : undefined;
  let host = stageGame ? 'story' : options.host ?? (['ui:say', 'ui:choice'].includes(initialPageId) ? 'story' : 'title');
- const storyData = uiPreviewStorySample(project);
+ let storyData = uiPreviewStorySample(project);
  Object.assign(context.variables, uiPreviewGameValues(project, host === 'story' ? storyData : {}));
  let returnPageId = host === 'story' ? ['ui:say', 'ui:choice'].includes(initialPageId) ? initialPageId : 'ui:say' : 'ui:main';
  const theme = effectiveUiTheme(project.ui); let serial = 0;
  let elapsed = 0, fired = 0, exhausted = false, invocations = 0, runDepth = 0, flushing = false;
- const stageReference = stageGame ? (options.getStoryStage ?? uiStageStorySample)(authoredProject) : undefined;
+ let stageReference = stageGame ? (options.getStoryStage ?? uiStageStorySample)(authoredProject) : undefined;
+ let storyPlaying = false;
+ let storyTransition: { before: ReturnType<typeof uiStageStorySample>; at: number; duration: number; type: string } | undefined;
  const stageSample = () => uiStagePlan(stageEvents, elapsed, stageReference).sample.state;
  const stageObjects = stageGame ? createStageObjectPreview(project, stageGame, stageSample, () => elapsed) : undefined;
  let stageFinished: 'success' | 'failure' | 'cancelled' | undefined;
@@ -304,7 +342,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
  const stopRunner = (runner: Runner, reason: string) => { context.incomplete = true; runner.fail(reason); runner.cancel(reason); runner.iterator.return(); const stopped = runner.onStopped; runner.onStopped = undefined; stopped?.(); };
  let voice:VoicePreviewState={favorites:[...(options.voiceFavorites??[])],serial:0}, voiceUnlocks=options.voiceUnlocks;
  const voiceEntries=storyVoiceEntries(project);
- type MediaOwner = {instance:number;pageId:string;lease?:()=>boolean};
+ type MediaOwner = {instance:number;pageId:string;lease?:()=>boolean;listId?:string;loop?:boolean;voiceCharacter?:string;hold?:ReturnType<ReturnType<typeof createAudioSourcePlayback>['holdBackground']>};
  let historySource:HistoryPreviewSource={}, voiceOwner:MediaOwner|undefined;
  const musicEntries=musicRoomEntries(project);
  let music:MusicPreviewState={serial:0,loop:true,shuffle:false}, musicUnlocks:string[]|undefined, musicOwner:MediaOwner|undefined;
@@ -357,9 +395,11 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
  // Image/video components bound to a parameter follow it, as in the game.
  const assetBindings = new Map(all.flatMap(component => { const variable = uiAssetBinding(project, component); return variable ? [[component.id, variable] as const] : []; }));
  const propertyFallbacks = new Map(all.map(component => [component.id, Object.fromEntries((Object.keys(uiProperties) as UiProperty[]).map(property => [property, uiPropertyFallbacks(component, property)]))]));
- const makePage = (id: string, mode: PreviewPage['mode'], supplied?: Record<string, PageValue>, overrides?: UiPageOpening, dataDialog = false): PreviewPage => {
+ const makePage = (address: string, mode: PreviewPage['mode'], supplied?: Record<string, PageValue>, overrides?: UiPageOpening, dataDialog = false, alreadyResolved = false): PreviewPage => {
+  const systemRole = address.startsWith('ui:') ? address.slice(3) as BuiltinUiPage : undefined;
+  const id = systemRole && !alreadyResolved ? systemPageTarget(project, systemRole) : address;
   let inputs: Record<string, PageValue> = {}, interfaceProblem: string | undefined;
-  try { inputs = uiPageInputValues(project, id, supplied, id.startsWith('ui:'), dataDialog ? 'data' : mode === 'confirm'); }
+  try { inputs = uiPageInputValues(project, id, supplied, !!systemRole, dataDialog ? 'data' : mode === 'confirm' || systemRole === 'messageBox'); }
   catch (error) { interfaceProblem = error instanceof Error ? error.message : String(error); incomplete(interfaceProblem, { pageId: id }); }
   const projection = pageProjection(id), components = id.startsWith('ui:') && theme.disabledPages?.includes(id.slice(3) as UiComponent['page']) ? [] : projection.components;
   const builtin = id.slice(3) as UiComponent['page'], pageTheme = uiPageTheme(project, id), nativeComponents: UiComponent[] = id === 'ui:main' ? nativeMainButtons(project, components) : [];
@@ -368,7 +408,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
    let nativeId = `__preview_native_${builtin}_${key}`; while (occupied.has(nativeId)) nativeId += '_';
    occupied.add(nativeId); nativeComponents.push({ ...component, id: nativeId, page: builtin });
   };
-  if (id === 'ui:main' && pageTheme.pages?.main?.layout !== 'custom' && !components.some(component => component.binding === 'title')) {
+  if (id === 'ui:main' && pageTheme.pages?.main?.layout !== 'custom' && !components.some(component => component.binding === 'title' || uiValueStackUsesContent(component.propertyControls?.text?.stack, 'title'))) {
    addNative('title', { kind: 'text', binding: 'title', text: '', x: .04, y: .085, width: .92, height: .14, style: { fontSize: Math.min(48, Math.max(28, pageTheme.fontSize + 8)) } });
   }
   if (id === 'ui:say' && pageTheme.pages?.say?.layout !== 'custom') {
@@ -397,7 +437,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
    }
   }
   if (nativeLayout) for (const component of layoutComponents) if (propertyDefaults[component.id] && Object.hasOwn(layoutDefaults[component.id] ?? {}, 'layer')) propertyDefaults[component.id].layer = layoutDefaults[component.id].layer;
-  const confirmation = mode === 'confirm' || id === defaultConfirmationPageId || mode === 'root' && options.confirmationCanCancel !== undefined && isConfirmationPage(project, id);
+  const confirmation = mode === 'confirm' || systemRole === 'messageBox' || mode === 'root' && options.confirmationCanCancel !== undefined && isConfirmationPage(project, id);
   const canCancel = mode !== 'root' || options.confirmationCanCancel !== false;
   const opening = resolveUiPageOpening(project, id, confirmation ? { presentation: 'overlay', wait: true, input: 'block', lifetime: 'owner', autoClose: 0 } : overrides);
   const cancellation = confirmation || opening.presentation === 'overlay' ? resolveUiPageCancellation(project.ui, id, { confirmation, opening }) : { escape: opening.closeOnEscape, backdrop: false };
@@ -405,35 +445,57 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   const backdrop = canCancel && cancellation.backdrop && opening.presentation === 'overlay' && opening.input === 'block';
   const settings = id === defaultConfirmationPageId ? theme.pages?.messageBox : project.ui.customPages.find(custom => custom.id === id);
   const parts = confirmation || backdrop ? previewConfirmationParts(project, components, id, settings?.dialogMotion) : undefined;
-  return { id, inputs, outputs: uiPageOutputDefaults(project, id), interfaceProblem, created: false, createdReady: false, focused: false, requestSerial: 0, controls: new Map(), cooldowns: new Map(), presets: new Map(), backdrop: backdrop ? parts : undefined, variables: Object.fromEntries((project.ui.pageVariables?.[id] ?? []).map(variable => [variable.id, variable.initial])), instance: ++serial, openedAt: elapsed, components: layoutComponents, nativeLayout, projection, mode, opening, modal: opening.input === 'block', musicPages: {}, voice: {}, timers: [], gallery: { pages: {} }, repeatLists: new Map(), ...(dataDialog ? { dataDialog } : {}), ...(confirmation ? { canCancel, confirmation: parts, message: dataDialog && !Object.hasOwn(inputs, 'message') ? undefined : String(inputs.message ?? ''), nativeConfirm: id === defaultConfirmationPageId && (theme.disabledPages?.includes('messageBox') || theme.pages?.messageBox?.layout !== 'custom') } : {}) };
+  const messageId = confirmationMessageInputId(project, id);
+  return { id, managed: managedListIndex(authoredProject, id === initialPageId ? initialSource : uiPageComponents(authoredProject, id)), listViews: {}, inputs, outputs: uiPageOutputDefaults(project, id), interfaceProblem, created: false, createdReady: false, focused: false, requestSerial: 0, controls: new Map(), cooldowns: new Map(), presets: new Map(), backdrop: backdrop ? parts : undefined, variables: Object.fromEntries((project.ui.pageVariables?.[id] ?? []).map(variable => [variable.id, variable.initial])), instance: ++serial, openedAt: elapsed, components: layoutComponents, nativeLayout, projection, mode, opening, modal: opening.input === 'block', musicPages: {}, voice: {}, timers: [], gallery: { pages: {} }, repeatLists: new Map(), ...(dataDialog ? { dataDialog } : {}), ...(confirmation ? { canCancel, confirmation: parts, message: !messageId || dataDialog && !Object.hasOwn(inputs, messageId) ? undefined : String(inputs[messageId] ?? ''), nativeConfirm: id === defaultConfirmationPageId && (theme.disabledPages?.includes('messageBox') || theme.pages?.messageBox?.layout !== 'custom') } : {}) };
  };
- let root = makePage(initialPageId, 'root', options.pageInputs);
+ const hostPage = (page: PreviewPage, role: BuiltinUiPage) => page.systemRole === role || page.id === 'ui:' + role;
+ const persistentPage = gameRuntimeVisualPage(project);
+ const persistentOpening: UiPageOpening = { presentation: 'overlay', input: 'controls', wait: false, lifetime: 'game', closeOnEscape: false, autoClose: 0 };
+ const disabledPersistentRoots = disabledGameRuntimeVisualRoots(project);
+ let root = makePage(initialPageId, 'root', options.pageInputs, initialPageId === persistentPage?.id ? persistentOpening : undefined);
+ const gameDispatch = gameRuntimeBehaviorDispatch(project);
+ for (const problem of gameDispatch.problems) incomplete(problem.message, { graphId: problem.graphId, componentId: problem.componentId });
+ const gameHost: PreviewPage | undefined = gameDispatch.entries.size ? { ...root, id: '@game_runtime', instance: 0, components: [], inputs: {}, outputs: {}, variables: {} } : undefined;
+ const gameCanvas = persistentPage && persistentPage.id !== initialPageId ? makePage(persistentPage.id, 'persistent', undefined, persistentOpening) : undefined;
+ const gameCanvasIds = new Set(persistentPage?.components.map(component => component.id));
+ let gameRunning = !!gameHost || !!gameCanvas;
+ if (initialPageId.startsWith('ui:')) root.systemRole = initialPageId.slice(3) as BuiltinUiPage;
  const stagePage = stageGame ? root : undefined;
+ const componentContextFor = (page: PreviewPage) => ({ role: page.systemRole ?? (page.id.startsWith('ui:') ? page.id.slice(3) : undefined), saveMode: page.saveMode, minigame: page === stagePage });
  root.saveMode = initialPageId === 'ui:save' ? 'load' : undefined;
  let rootOpen = true;
+ let storyHidden = new Set<PreviewPage>();
+ let storyBeat: { runner: Runner; page: PreviewPage; beat: UiStoryBeat } | undefined;
  const openPages: PreviewPage[] = [];
+ const pageInstances = () => [root, ...openPages, ...(gameCanvas ? [gameCanvas] : [])];
  const presetPages = new Set<PreviewPage>();
  let presetClosePlan: ReturnType<typeof uiAnimationPresetClosePlan> | undefined;
  const presetClosePages = new Map<string, { locks: boolean; problem?: string }>();
  const layers = () => {
-  const menu = [...openPages].reverse().find(p => p.mode === 'menu');
-  const pages = menu ? openPages.slice(openPages.indexOf(menu) + 1) : openPages;
-  return [ ...(menu ? [menu] : rootOpen ? [root] : []), ...pages.filter(p => p.mode !== 'confirm'), ...pages.filter(p=>p.mode==='confirm') ];
+  const visible = storyHidden.size ? openPages.filter(page => !storyHidden.has(page)) : openPages;
+  const menu = [...visible].reverse().find(p => p.mode === 'menu');
+  const pages = menu ? visible.slice(visible.indexOf(menu) + 1) : visible;
+  return [ ...(menu ? [menu] : rootOpen && !storyHidden.has(root) ? [root] : []), ...pages.filter(p => p.mode !== 'confirm'), ...(gameRunning && gameCanvas ? [gameCanvas] : []), ...pages.filter(p=>p.mode==='confirm') ];
  };
  const syncTimers = () => {
   const displayed = layers();
   const owner=musicOwner;
-  if(owner&&!displayed.some(page=>page.instance===owner.instance&&page.id===owner.pageId)){music={...music,playback:undefined};musicOwner=undefined;}
+  if(owner&&!displayed.some(page=>page.instance===owner.instance&&page.id===owner.pageId)){owner.hold?.release(elapsed);music={...music,playback:undefined};musicOwner=undefined;}
   const voicePage=voiceOwner;
   if(voicePage&&!displayed.some(page=>page.instance===voicePage.instance&&page.id===voicePage.pageId)){voice={...voice,playback:undefined};voiceOwner=undefined;}
-  for (const page of [root, ...openPages]) {
+  for (const page of pageInstances()) {
    if (!displayed.includes(page)) { page.pausedAt ??= elapsed; }
    else if (page.pausedAt !== undefined) { const delta = elapsed - page.pausedAt; for (const timer of page.timers) { timer.start += delta; timer.next += delta; } if (page.autoCloseAt !== undefined) page.autoCloseAt += delta; delete page.pausedAt; }
   }
   pruneClickPlans(); syncPageFocus();
  };
- const pageIsOpen = (page: PreviewPage) => rootOpen && page === root || openPages.includes(page);
- context.componentOperationAllowed = nodeType => !(directComponent?.context ?? activeRunner?.componentContext) || !(directComponent?.owner ?? activeRunner?.owner)?.componentClosing || !(componentClosingOperations as readonly string[]).includes(nodeType);
+ const pageIsOpen = (page: PreviewPage) => gameRunning && (page === gameHost || page === gameCanvas) || rootOpen && page === root || openPages.includes(page);
+ const componentOwner = (pageId: string, token: string | number) => gameRunning && gameHost && pageId === gameHost.id && token === gameHost.instance ? gameHost : pageInstances().find(page => page.id === pageId && page.instance === token && pageIsOpen(page));
+ context.componentOperationAllowed = nodeType => {
+  const owner = directComponent?.owner ?? activeRunner?.owner;
+  if (owner && owner === gameHost && !gameRuntimeOperations.includes(nodeType)) return false;
+  return !(directComponent?.context ?? activeRunner?.componentContext) || !owner?.componentClosing || !(componentClosingOperations as readonly string[]).includes(nodeType);
+ };
  context.componentTargetAllowed = (id, access = 'write') => {
   if (!directComponent && !activeRunner?.componentInstance) return true;
   const page = directComponent?.owner ?? activeRunner?.owner, target = page?.components.find(component => component.id === id);
@@ -512,18 +574,47 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   taskOutputs: handle => tasks.get(handle)?.componentOutputs,
  };
  let readingPage: PreviewPage | undefined;
+ const managedData = (page: PreviewPage | undefined, id: string) => {
+  const part = page?.managed.parts.get(id), spec = part && page!.managed.specs.get(part.owner);
+  if (!page || !part || !spec) return;
+  const stored = page.listViews[part.owner] ?? initialManagedListView(), owner = spec.list.kind === 'voice' ? voiceOwner : musicOwner;
+  const view = stored.playing && (owner?.instance !== page.instance || owner.listId !== part.owner || !(spec.list.kind === 'voice' ? voice.playback : music.playback)) ? { ...stored, playing: undefined } : stored;
+  const keys = spec.list.kind === 'music' ? musicUnlocks : galleryUnlocks;
+  const unlocks = keys && new Set(keys);
+  return { part, spec, view, unlocks, value: managedListPresentation(spec, part, view, unlocks) };
+ };
  const withPageReader = <Value>(page: PreviewPage | undefined, read: () => Value) => {
   const previous = readingPage; readingPage = page;
   try { return read(); } finally { readingPage = previous; }
  };
- const valueContext = (page?: PreviewPage, supplied?: UiValueSourceContext): UiValueSourceContext => ({
-  page:page && pageIsOpen(page) ? { id:page.id, instance:page.instance, variables:page.variables, inputs:page.inputs, confirmation:!!page.confirmation && !page.dataDialog } : undefined,
+ let readingContentTooltip = false;
+ const currentTooltip = () => {
+  if (readingContentTooltip) return '';
+  readingContentTooltip = true;
+  try {
+   for (const [id, state] of [...buttonStates].reverse()) {
+    const component = state.page.components.find(item => item.id === id);
+    if (!component || !state.hover || !pageIsOpen(state.page) || !interactivePages().includes(state.page) || detailPage()) continue;
+    const tooltip = withPageReader(state.page, () => {
+     if (!visible(component, state.page) || geometryFor(id)?.clippedOut || !enabled(component, state.page)) return '';
+     return uiTooltip({ ...component, tooltip: String(get(id, 'tooltip') ?? ''), text: String(get(id, 'text') ?? component.text) });
+    });
+    if (tooltip) return tooltip;
+   }
+   return '';
+  } finally { readingContentTooltip = false; }
+ };
+ const valueContext = (page?: PreviewPage, supplied?: UiValueSourceContext, stack?: UiValueStack): UiValueSourceContext => ({
+  gameData: uiPreviewGameData(project, host === 'story' ? storyData : {}),
+  page:page && pageIsOpen(page) ? { id:page.id, instance:page.instance, variables:page.variables, inputs:page.inputs, confirmation:!!page.confirmation && !page.dataDialog, dialog:!!page.dataDialog } : undefined,
+  content: { tooltip: uiValueStackUsesContent(stack, 'tooltip') ? currentTooltip() : '', confirmation: page?.message },
   variables:context.variables, preferences:context.preferences, characterVolumes:context.characterVolumes, ...supplied,
  });
+ context.gameData = key => uiPreviewGameData(project, host === 'story' ? storyData : {})[key];
  const statePage = (pageId: string) => {
   if (activeRunner?.lifecycle?.phase === 'closed' && activeRunner.lifecycle.page.id === pageId) return undefined;
   const owner = activeRunner?.owner;
-  const page = readingPage?.id === pageId ? readingPage : owner?.id === pageId ? owner : [root, ...openPages].reverse().find(page => page.id === pageId && pageIsOpen(page));
+  const page = readingPage?.id === pageId ? readingPage : owner?.id === pageId ? owner : pageInstances().reverse().find(page => page.id === pageId && pageIsOpen(page));
   return page && pageIsOpen(page) ? page : undefined;
  };
  context.pageInterface = {
@@ -536,6 +627,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   setOutput: (pageId, parameterId, value) => {
    const page = statePage(pageId), parameter = uiPageInterface(project, pageId)?.outputs.find(parameter => parameter.id === parameterId);
    if (!page || !parameter || !validUiPageParameterValue(parameter.dataType, value)) return false;
+   if (parameter.dataType === 'story' && value && !project.nodes.some(node => node.kind === 'passage' && node.id === value)) return false;
    page.outputs = { ...page.outputs, [parameterId]: value }; return true;
   },
   preventClose: pageId => {
@@ -553,11 +645,40 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   const fallback = key === 'image' || key === 'video' ? '' : binding.initial;
   return uiControllerPageInputValue(project, key, typeof value !== 'object' && validUiPageParameterValue(binding.type, value) ? value : binding.initial, fallback);
  };
- const readTransformInput = (component: UiComponent, property: string) => {
+ const sourcePageFor = (id: string) => {
+  const owner = [readingPage, activeRunner?.owner].find(page => page?.components.some(component => component.id === id));
+  return owner ? pageIsOpen(owner) ? owner : undefined : pageInstances().reverse().find(page => pageIsOpen(page) && page.components.some(component => component.id === id));
+ };
+ const sourceValues = (page: PreviewPage | undefined, pending?: Record<string, VariableValue>, preferences?: PendingPreferences, stack?: UiValueStack) => {
+  const values = valueContext(page, undefined, stack);
+  if (pending) values.variables = { ...context.variables, ...pending };
+  if (preferences?.size) {
+   const settings = { ...context.preferences }, volumes = { ...context.characterVolumes };
+   for (const item of preferences.values()) if (item.key === 'characterVolume') volumes[item.character] = Number(item.value); else settings[item.key] = item.value;
+   values.preferences = settings; values.characterVolumes = volumes;
+  }
+  return values;
+ };
+ let transformFrame: { page: PreviewPage; values: Map<string, UiTransform> } | undefined;
+ const readTransformInput = (component: UiComponent, property: string, pending?: Record<string, VariableValue>, preferences?: PendingPreferences) => {
   const binding = component.transformInput, field = binding && uiTransformPropertyField(property);
   if (!binding || !field || !component.objectRoot) return;
-  const value = statePage(binding.pageId)?.inputs[binding.parameterId];
-  return typeof value === 'object' ? value[field] : undefined;
+  if (!binding.stack) {
+   const value = statePage(binding.pageId)?.inputs[binding.parameterId];
+   return typeof value === 'object' ? value[field] : undefined;
+  }
+  const page = sourcePageFor(component.id);
+  const cache = !pending && !preferences && transformFrame && transformFrame.page === page ? transformFrame.values : undefined;
+  let transform = cache?.get(component.id);
+  if (!transform) {
+   try { transform = readUiTransformInput(project, page?.id ?? uiValueComponentPageId(project, component), component, sourceValues(page, pending, preferences)); }
+   catch (error) {
+    if (!(error instanceof UiValueSourceUnavailableError && (!page || uiRepeatRow(page.components, component)))) sourceProblem(component.id, '位置与大小', error instanceof Error ? error.message : String(error));
+    transform = {};
+   }
+   cache?.set(component.id, transform);
+  }
+  return transform[field];
  };
  const controlOutput = (binding: { pageId: string; parameterId: string }): VariableValue | undefined => {
   const value = statePage(binding.pageId)?.outputs[binding.parameterId];
@@ -576,7 +697,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
    for (const pin of definition.exposedInputs) {
     const value = pendingComponentTaskInputs?.[pin.id] ?? submission.inputs[pin.id] ?? pin.defaultValue, type = pin.dataType;
     if (value === undefined && pin.defaultValue === undefined && !pin.required) continue;
-    if (!validBlueprintTaskValue(type, value)) return;
+    if (!(context.uiObjectReferences?.port(type, value) ?? validBlueprintTaskValue(type, value))) return;
     if (pin.required && ['asset','character','scene','ui','component'].includes(type) && !value) return;
    }
    const previous = [...tasks.values()].filter(task => task.submission && !blueprintTaskFinished(task.status) && task.componentInstance === componentInstance && task.submission.sourceGraphId === submission.sourceGraphId && task.submission.nodeId === submission.nodeId && task.submission.scope === submission.scope && (submission.scope === 'page' ? task.owner === owner : task.submission.call === submission.call));
@@ -624,12 +745,13 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   },
  };
  const detailPage = () => layers().some(page=>page.mode==='confirm') ? undefined : layers().reverse().find(page => !!page.gallery.detail && (page.repeatGalleryGeneration === undefined || interactivePages().includes(page)));
- const active = () => detailPage() ?? [...layers()].reverse().find(page => page.opening.input !== 'none');
+ const active = () => detailPage() ?? [...layers()].reverse().find(page => page.mode !== 'persistent' && page.opening.input !== 'none');
  const interactivePages = () => {
   const pages = layers();
   const reverseBoundary = [...pages].reverse().findIndex(page => page.modal);
   const boundary = reverseBoundary < 0 ? 0 : pages.length - reverseBoundary - 1;
-  return pages.slice(Math.max(0, boundary)).filter(page => page.opening.input !== 'none' && !page.exit && !page.closeRequest?.preset && !(page.confirmation && (page.closing || page.closeRequest)));
+  const popupModal = pages.some(page => page !== root && page.modal && page.opening.presentation === 'overlay');
+  return pages.slice(Math.max(0, boundary)).filter(page => page.opening.input !== 'none' && !(page === gameCanvas && popupModal) && !page.exit && !page.closeRequest?.preset && !(page.confirmation && (page.closing || page.closeRequest)));
  };
  const mainButtonAction = (component: UiComponent) => uiClickStepsMount(component) ? undefined : component.action;
  const musicActionDisabled = (action: UiComponent['action']) => isMusicControl(action) && (action === 'musicPlayPause' && !music.playback || ['musicPrevious','musicNext'].includes(action) && !unlockedMusic().length);
@@ -643,6 +765,12 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   cached.set(property, source); return source;
  };
  const sourceProblems = new Set<string>();
+ const windowSizeChoice = (component: UiComponent) => {
+  const control = controlDefinitions.get(component.id);
+  if (!control?.choice) return false;
+  const source = propertySource(component.id, uiControlPrimaryProperty(control))?.control ?? control;
+  return !('stack' in source && source.stack) && (source.preference === 'windowSize' || !!source.parameterId && gameSettings.parameters.get(source.parameterId)?.key === 'windowSize');
+ };
  const sourceProblem = (id: string, property: string, reason: string) => {
   const key = JSON.stringify([id, property, reason]);
   if (sourceProblems.has(key)) return;
@@ -653,16 +781,9 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   const source = propertySource(id, property); if (!source) return;
   if (source.control.stack) {
    const component = componentById.get(id)!, design = propertyDefaults[id]?.[source.property];
-   const page = [readingPage, activeRunner?.owner, ...[root, ...openPages].reverse()].find(candidate => candidate && pageIsOpen(candidate) && candidate.components.some(component => component.id === id));
+   const page = sourcePageFor(id);
    try {
-    const values = valueContext(page, { design });
-    if (pending) values.variables = { ...context.variables, ...pending };
-    if (preferences?.size) {
-     const settings = { ...context.preferences }, volumes = { ...context.characterVolumes };
-     for (const item of preferences.values()) if (item.key === 'characterVolume') volumes[item.character] = Number(item.value); else settings[item.key] = item.value;
-     values.preferences = settings; values.characterVolumes = volumes;
-    }
-    return readUiPropertyValueStack(project, component, source.property, source.control.stack, values);
+    return readUiPropertyValueStack(project, component, source.property, source.control.stack, { ...sourceValues(page, pending, preferences, source.control.stack), design });
    } catch (error) {
     if (!(error instanceof UiValueSourceUnavailableError && page && uiRepeatRow(page.components, component))) sourceProblem(component.id, property, error instanceof Error ? error.message : String(error));
     return design;
@@ -712,7 +833,8 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   return page?.confirmation?.windowId === component.id && motionFor(page) ? previewConfirmationMotion(presented, motionFor(page)!.preset, motionProgress(page!), project) : presented;
  };
  const layoutFor = (page?: PreviewPage, probe?: { id: string; values: UiPresetSample }): Map<string, UiLayoutGeometry> => {
-  const previous = readingPage; readingPage = page;
+  const previous = readingPage, previousTransforms = transformFrame; readingPage = page;
+  if (page && transformFrame?.page !== page) transformFrame = { page, values: new Map() };
   try { const bases = (page?.components ?? all).map(component => {
    const c = { ...component, layout: component.layout ? { ...component.layout } : undefined };
    for (const property of ['active', 'visible', 'x', 'y', 'width', 'height', ...Object.keys(uiLayoutPropertyFields)] as UiProperty[]) {
@@ -736,11 +858,21 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
     catch { accepted.delete(id); removePreset(page, id, playback); incomplete(presetGeometryProblem, { pageId: page.id, pageInstance: page.instance, componentId: id }); }
    }
    return geometry ?? measure();
-  } } finally { readingPage = previous; }
+  } } finally { readingPage = previous; transformFrame = previousTransforms; }
  };
- const geometryFor = (id: string): UiLayoutGeometry | undefined => layoutReadCache?.get(id) ?? layoutFor([readingPage, activeRunner?.owner, ...[root, ...openPages].reverse()].find(page => page && pageIsOpen(page) && page.components.some(c => c.id === id))).get(id);
+ const geometryFor = (id: string): UiLayoutGeometry | undefined => layoutReadCache?.get(id) ?? layoutFor([readingPage, activeRunner?.owner, ...pageInstances().reverse()].find(page => page && pageIsOpen(page) && page.components.some(c => c.id === id))).get(id);
  const get = (id: string, property: string, rawLayout = false): VariableValue | undefined => {
   const c = componentById.get(id); if (!c || !Object.hasOwn(propertyDefaults[id] ?? {}, property)) return;
+  if (property === 'active' && disabledPersistentRoots.has(id)) return false;
+  if (property === 'text' || property === 'image' || property === 'imageFit' || property === 'enabled' || property === 'selected') {
+   const page = readingPage ?? activeRunner?.owner ?? [...openPages, root].find(candidate => candidate.managed.parts.has(id));
+   const data = managedData(page, id)?.value;
+   if (data && property === 'text' && data.text !== undefined) return data.text;
+   if (data && property === 'image' && data.image !== undefined) return data.image ?? '';
+   if (data && property === 'imageFit' && data.zoom) return 'cover';
+   if (data && property === 'selected' && data.selected !== undefined) return data.selected;
+   if (data && property === 'enabled' && data.enabled === false) return false;
+  }
   const pageInput = !propertySource(id, property) ? readControllerPageInput(c, property) : undefined; if (pageInput !== undefined) return pageInput;
   // A property override must not resurrect an action whose target was removed.
   const action = property === 'enabled' || property === 'selected' ? mainButtonAction(c) : undefined;
@@ -761,10 +893,10 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
     const request = imageRequestForId(id);
     return property === 'imageStatus' ? request?.status ?? 'empty' : property === 'imageError' ? request?.error ?? '' : property === 'imageSource' ? request?.assetId ?? '' : property === 'imageSourceWidth' ? request?.width ?? 0 : request?.height ?? 0;
    }
-   if (property === 'focused') return !!inputFocus && inputFocus.componentId === id && pageIsOpen(inputFocus.page) && interactivePages().includes(inputFocus.page) && !detailPage() && visible(c, inputFocus.page) && !geometryFor(id)?.clippedOut && enabled(c) && get(id, 'readOnly') !== true;
+   if (property === 'focused') return !!inputFocus && inputFocus.componentId === id && pageIsOpen(inputFocus.page) && interactivePages().includes(inputFocus.page) && !detailPage() && visible(c, inputFocus.page) && !geometryFor(id)?.clippedOut && enabled(c, inputFocus.page) && get(id, 'readOnly') !== true;
   if (property === 'hovered' || property === 'pressed') {
    const state = buttonStates.get(id);
-   return !!state && pageIsOpen(state.page) && interactivePages().includes(state.page) && !detailPage() && visible(c, state.page) && !geometryFor(id)?.clippedOut && enabled(c) && state.hover && (property === 'hovered' || state.held);
+   return !!state && pageIsOpen(state.page) && interactivePages().includes(state.page) && !detailPage() && visible(c, state.page) && !geometryFor(id)?.clippedOut && enabled(c, state.page) && state.hover && (property === 'hovered' || state.held);
   }
   const definition = controlDefinitions.get(id);
   // Following one current value prevents player edits of that value, not the
@@ -824,7 +956,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   if (property === 'visible') return c.visible !== false && (!c.visibleWhen || matches(c.visibleWhen, context.variables));
   if (property === 'active') return c.active !== false;
   if (property === 'enabled' && musicActionDisabled(action)) return false;
-  if (property === 'enabled') return !c.disabled && (!c.enabledWhen || matches(c.enabledWhen, context.variables)) && !(action==='setPlayerPreference'&&c.preference==='windowSize'&&context.preferences?.fullscreen) && !(nativeIds.has(c.id)&&returnPageId==='ui:main'&&(action==='save'||action==='history'));
+  if (property === 'enabled') return !c.disabled && (!c.enabledWhen || matches(c.enabledWhen, context.variables)) && !((action==='setPlayerPreference'&&c.preference==='windowSize'||windowSizeChoice(c))&&context.preferences?.fullscreen) && !(nativeIds.has(c.id)&&returnPageId==='ui:main'&&(action==='save'||action==='history'));
   if (property === 'selected') {
    if(c.selectedWhen)return matches(c.selectedWhen,context.variables);
    if(!action)return false;
@@ -867,7 +999,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
    const animation = animations.get(animationKey(id, property)); if (animation) return animationValue(animation);
    const values = overrides.get(id);
    if (values && Object.hasOwn(values, property)) return values[property];
-   const transformed = readTransformInput(component, property); if (transformed !== undefined) return transformed;
+   const transformed = readTransformInput(component, property, pending, preferences); if (transformed !== undefined) return transformed;
    for (const fallback of propertyFallbacks.get(id)?.[property] ?? []) {
     if (propertySource(id, fallback) || local && Object.hasOwn(local, fallback) || values && Object.hasOwn(values, fallback)) return raw(id, fallback);
    }
@@ -881,7 +1013,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
    if (property === 'visible') return component.visible !== false && (!component.visibleWhen || matches(component.visibleWhen, variables));
    if (property === 'active') return component.active !== false;
    if (property === 'enabled') return !musicActionDisabled(action) && !component.disabled && (!component.enabledWhen || matches(component.enabledWhen, variables))
-    && !(action === 'setPlayerPreference' && component.preference === 'windowSize' && preferenceCandidate('fullscreen', undefined, preferences))
+    && !((action === 'setPlayerPreference' && component.preference === 'windowSize' || windowSizeChoice(component)) && preferenceCandidate('fullscreen', undefined, preferences))
     && !(nativeIds.has(id) && returnPageId === 'ui:main' && (action === 'save' || action === 'history'));
    if (property === 'selected') {
     if (component.selectedWhen) return matches(component.selectedWhen, variables);
@@ -901,12 +1033,15 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   return raw;
  };
  const parameterWritesValid = (pending: Record<string, VariableValue>, target?: PendingProperties, batchPreferences?: PendingPreferences): boolean => {
+  if (gameSettings.changes(pending, true).some(effect => !validGameRuntimeValue(effect.key, effect.value))) return false;
+  const effects = gameSettings.changes(pending);
+  if (effects.length) batchPreferences = new Map([...batchPreferences ?? [], ...effects.map(effect => [preferenceKey(effect.key, effect.character), effect] as const)]);
   for (const [id, value] of Object.entries(pending)) {
    const parameter = project.variables.find(item => item.id === id);
    // Game data is the game's to supply; a write to it is refused here as it is in the game.
    if (!parameter || parameter.source || typeof value !== variableValueType(parameter) || typeof value === 'number' && !Number.isFinite(value)) return false;
   }
-  const readers = new Set([root, ...openPages].filter(pageIsOpen).flatMap(page => page.components.map(component => component.id)));
+  const readers = new Set(pageInstances().filter(pageIsOpen).flatMap(page => page.components.map(component => component.id)));
   const targets = pendingPropertyTargets(target);
   for (const id of targets.keys()) readers.add(id);
   const candidate = batchPreferences && propertyCandidates(pending, target, batchPreferences);
@@ -960,7 +1095,8 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
      const value = raw(primary), maxLength = control.textInput ? raw('maxLength') : undefined;
      if (value !== undefined) {
       const directValue = batchPreferences && local && Object.hasOwn(local, primary);
-      const problem = uiControlValueProblem(directValue ? control : { ...control, range: undefined }, value, Number(maxLength ?? 200));
+      const windowRead = !directValue && !!project.gameRuntime && windowSizeChoice(component) && validGameRuntimeValue('windowSize', value);
+      const problem = uiControlValueProblem(directValue ? control : { ...control, range: undefined, choice: control.choice && !windowRead }, value, Number(maxLength ?? 200));
       if (problem) { sourceProblem(id, primary, problem); return false; }
      }
     }
@@ -975,8 +1111,8 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   // Even an equal explicit write transfers ownership away from an animation.
   // Internal clock samples carry their driver so they cannot cancel themselves.
   if (!driver) for (const animation of [...animations.values()]) if (animation.parameterId && Object.hasOwn(pending, animation.parameterId)) stopAnimation(animation.id, animation.property, false);
-  Object.assign(context.variables, pending);
-  if (Object.keys(pending).some(id => activityParameters.has(id))) refreshActivity();
+  commitParameters(pending);
+  if (Object.keys(pending).some(id => activityParameters.has(id)) || gameSettings.changes(pending).some(effect => activityPreferences.has(effect.key))) refreshActivity();
   prunePresets(); pruneClickPlans();
   return true;
  };
@@ -1004,7 +1140,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   const drivers = [...animations.values()].filter(animation => !!animation.parameterId);
   if (!drivers.length) return;
   const pending = Object.fromEntries(drivers.map(animation => [animation.parameterId!, animationValue(animation)]));
-  if (parameterWritesValid(pending) && drivers.every(animation => parameterWritesValid(pending, { id: animation.id, values: { [animation.property]: pending[animation.parameterId!] } }))) Object.assign(context.variables, pending);
+  if (parameterWritesValid(pending) && drivers.every(animation => parameterWritesValid(pending, { id: animation.id, values: { [animation.property]: pending[animation.parameterId!] } }))) commitParameters(pending);
   else for (const animation of drivers) stopAnimation(animation.id, animation.property, false);
  };
  const releaseAnimations = (selected: Animation[], finish: boolean): boolean => {
@@ -1013,7 +1149,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   if (finish && (!parameterWritesValid(pending) || selected.some(animation => !parameterWritesValid(pending, { id: animation.id, values: { [animation.property]: animation.to } })))) return false;
   // Stopping/resetting without finishing only releases parameter drivers.
   // Their last clock sample remains unchanged; no render read writes back.
-  if (finish) Object.assign(context.variables, pending);
+  if (finish) commitParameters(pending);
   for (const animation of selected) {
    animations.delete(animationKey(animation.id, animation.property));
    if (!animation.parameterId) writePropertyValue(animation.id, animation.property, finish ? animation.to : animationValue(animation));
@@ -1051,7 +1187,10 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
     if (info.parameterId) { if (!addParameter(id, property, info.parameterId, value)) return false; }
     else {
      const key = info.preference, character = info.characterId ?? '';
-     if (!key || !validPlayerPreference(key, value) || key === 'characterVolume' && character && !project.characters.some(item => item.id === character)) return false;
+     const binding = key && gameSettings.binding(key, character);
+     if (!key || !(binding ? validGameRuntimeValue(key, value) : validPlayerPreference(key, value)) || key === 'characterVolume' && character && !project.characters.some(item => item.id === character) || binding?.source === 'constant') return false;
+     if (binding?.source === 'parameter' && !addParameter(id, property, binding.parameterId, value)) return false;
+     if (!binding && project.gameRuntime && currentComponent()) return false;
      const slot = preferenceKey(key, character);
      if (preferences.has(slot) && preferences.get(slot)!.value !== value) { sourceProblem(id, property, '多项属性正写入同一玩家设置，不能在同一次操作中写入不同值。'); return false; }
      preferences.set(slot, { key, character, value });
@@ -1120,6 +1259,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
    }
    // The empty preference map also opts into strict batch checks for ordinary
    // control bindings and existing local text when only maxLength changes.
+   for (const effect of gameSettings.changes(parameters)) preferences.set(preferenceKey(effect.key, effect.character), effect);
    if (!parameterWritesValid(parameters, pending, preferences)) return false;
    effects = preparePropertyBatchEffects(parameters, pending, preferences);
    displaced = [...animations.values()].filter(animation => animation.parameterId ? Object.hasOwn(parameters, animation.parameterId) : targets.get(animation.id)?.properties.has(animation.property));
@@ -1153,6 +1293,35 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   return true;
  };
  const setProperties = (id: string, assignments: readonly BlueprintUiPropertyAssignment[]) => setPropertyGroups([{ id, assignments }]);
+ context.audioSource = (id, operation, value, assetId) => {
+  const page = [readingPage, activeRunner?.owner, gameCanvas].find(candidate => candidate && pageIsOpen(candidate) && candidate.components.some(component => component.id === id && component.audioSource));
+  const component = page?.components.find(candidate => candidate.id === id);
+  if (!page || !component?.audioSource || !componentActive(page, id)) return false;
+  if (context.componentTargetAllowed?.(id, 'write') === false) return false;
+  const owner = page.id + ':' + page.instance, sourceId = owner + ':' + id;
+  if (operation === 'playAudio') {
+    const selected = assetId || String(get(id, 'audioAsset') ?? '');
+    if (!project.assets.some(asset => asset.kind === 'audio' && asset.id === selected)) throw new Error('音频素材不存在，原播放保持不变。');
+    audioSources.play(sourceId, owner, { ...component.audioSource, assetId: selected, loop: get(id, 'audioLoop') === true, volume: Number(get(id, 'audioVolume')), fadeIn: Number(get(id, 'audioFadeIn')), fadeOut: Number(get(id, 'audioFadeOut')) }, elapsed, { restart: value });
+  } else if (operation === 'pauseAudio') audioSources.pause(sourceId, value !== false, elapsed);
+  else audioSources.stop(sourceId, elapsed, Number(get(id, 'audioFadeOut')));
+  return true;
+ };
+ const audioAutoplay = new Map<string, { alive: () => boolean; asset: string }>();
+ const autoplayAudio = (page: PreviewPage) => {
+  const previous = readingPage; readingPage = page;
+  try {
+   for (const component of page.components) {
+    if (!component.audioSource?.autoplay || !componentActive(page, component.id)) continue;
+    const key = page.id + ':' + page.instance + ':' + component.id;
+    const asset = String(get(component.id, 'audioAsset') ?? ''), previous = audioAutoplay.get(key);
+    if (!asset || previous?.asset === asset && previous.alive()) continue;
+    audioAutoplay.set(key, { alive: componentLease(page, component.id) ?? (() => pageIsOpen(page)), asset });
+    try { context.audioSource!(component.id, 'playAudio', false); }
+    catch (error) { incomplete(error instanceof Error ? error.message : String(error), { pageId: page.id, componentId: component.id }); }
+   }
+  } finally { readingPage = previous; }
+ };
  context.ui = { get, setMany: setProperties, playSpine: (id, animation, loop, restart) => {
    const request = spineRequestForId(id); if (!request) return false;
    const followsLoop = propertySource(id, 'spineLoop')?.control?.mode === 'follow';
@@ -1173,7 +1342,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   return true;
  }, requestFocus: (id, focused) => {
   const control = controlDefinitions.get(id); if (!control?.textInput) return;
-  const page = [root, ...openPages].find(page=>pageIsOpen(page)&&page.components.some(component=>component.id===id));
+  const page = pageInstances().find(page=>pageIsOpen(page)&&page.components.some(component=>component.id===id));
   if (!page || focused && !canInputFocus(page, id)) return false;
   pendingInputFocus = { page, componentId: id, focused }; return true;
  }, getDefault: (id, property) => {
@@ -1259,15 +1428,45 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   const index = createUiComponentStateIndex(page.components), activity = { index, states: withPageReader(page, () => index.resolve({ active: component => get(component.id, 'active') !== false })), epochs: new Map<string, number>() };
   activities.set(page, activity); return activity;
  };
- const componentActive = (page: PreviewPage, id: string) => page === stagePage && id.startsWith('stage:') ? !!stageObjects?.active(id) : activityFor(page).states.get(id)?.active === true;
- const pageSoundDefinitions = new WeakMap<PreviewPage, ReturnType<typeof pageSoundDefinition>>();
+ const runtimeObjects = new Map(project.gameRuntime?.objects.map(object => [object.id, object] as const));
+ const observedRuntimeActivity = new Map<string, boolean>();
+ runtimeActivity = id => {
+  const object = runtimeObjects.get(id);
+  if (!object || object.enabled === false) return false;
+  if (!object.uiObjectId) return true;
+  const canvas = gameCanvas ?? (root.id === persistentPage?.id ? root : undefined);
+  return !!canvas && activityFor(canvas).states.get(object.uiObjectId)?.active === true;
+ };
+ const componentActive = (page: PreviewPage, id: string) => page === gameHost ? gameRunning && runtimeActivity!(id) : page === stagePage && id.startsWith('stage:') ? !!stageObjects?.active(id) : activityFor(page).states.get(id)?.active === true;
+ const refreshGameRuntimeActivity = () => {
+  const resumed = new Set<string>();
+  for (const [id, object] of runtimeObjects) {
+   if (!object.uiObjectId) continue;
+   const active = runtimeActivity!(id);
+   if (active && observedRuntimeActivity.get(id) !== true) resumed.add(id);
+   observedRuntimeActivity.set(id, active);
+  }
+  if (resumed.size) applySettingEffects(gameSettings.initial(context.variables, resumed));
+  if (gameHost) for (const instance of Object.values(componentRuntime.instances)) if (instance.identity.pageId === gameHost.id && instance.identity.pageToken === gameHost.instance) {
+   componentRuntime = setComponentRuntimeActive(componentRuntime, instance.identity, componentActive(gameHost, instance.identity.hostId));
+  }
+ };
+ context.uiObjectReferences = previewUiObjectReferences<PreviewPage>(authoredProject, {
+  owner: () => {
+   const page = activeRunner?.owner;
+   return page && !page.closing && pageIsOpen(page) && !activeRunner?.cancelled && activeRunner?.lease?.() !== false ? page : undefined;
+  },
+  peers: page => page.projection.components,
+  epochs: (page, id) => {
+   if (!page.components.some(component => component.id === id)) return;
+   const { epochs } = activityFor(page);
+   return JSON.stringify([id, ...uiAncestors(page.projection.components, id).map(parent => parent.id)].map(identity => [identity, epochs.get(identity) ?? 0]));
+  },
+  multiple: owner => [root, ...openPages].some(page => page !== owner && page.id === owner.id && !page.closing && pageIsOpen(page)),
+ });
  const customSoundOwners = new Map(project.ui.customPages.flatMap(page => page.components.map(component => [component.id,page.id] as const)));
  const audioAssets = new Set(project.assets.filter(asset => asset.kind === 'audio').map(asset => asset.id));
- const currentPageSounds = (page: PreviewPage) => {
-  let entry = pageSoundDefinitions.get(page);
-  if (!entry) { entry = pageSoundDefinition(authoredProject,page.id,page.projection.components); pageSoundDefinitions.set(page,entry); }
-  return !entry.componentId || componentActive(page,entry.componentId) ? entry.enabled : entry.fallback;
- };
+ const currentPageSounds = (page: PreviewPage) => pageSoundSetting(authoredProject, page.id);
  const inheritedSound = (component: UiComponent, property: 'hoverSound' | 'clickSound') => {
   const field = property === 'hoverSound' ? 'hoverSoundId' : 'clickSoundId';
   if (component[field] !== undefined) return;
@@ -1276,7 +1475,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   const id = currentPageSounds(page)[field]; return id && audioAssets.has(id) ? id : '';
  };
  const indicatorStates = (page: PreviewPage) => {
-  if (page.id !== 'ui:say' || !page.projection.components.some(component => component.dialogueIndicator)) return;
+  if (!hostPage(page, 'say') || !page.projection.components.some(component => component.dialogueIndicator)) return;
   const previous = readingPage; readingPage = page;
   try {
    const activity = activityFor(page);
@@ -1312,21 +1511,23 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
  };
  const refreshActivity = () => {
   let changed = false;
-  for (const page of [root, ...openPages].filter(pageIsOpen)) {
+  for (const page of pageInstances().filter(pageIsOpen)) {
    const activity = activityFor(page), previous = activity.states, oldPage = readingPage; readingPage = page;
    try { activity.states = activity.index.resolve({ active: component => get(component.id, 'active') !== false }); } finally { readingPage = oldPage; }
    if ([...activity.states].some(([id, state]) => state.active !== previous.get(id)?.active)) refreshProjection(page);
-   const audio = page.components.find(component => component.pageAudio); if (audio) pageAudio.change(page.instance, componentActive(page, audio.id), elapsed);
    for (const instance of Object.values(componentRuntime.instances)) if (instance.identity.pageId === page.id && instance.identity.pageToken === page.instance) {
     componentRuntime = setComponentRuntimeActive(componentRuntime, instance.identity, componentActive(page, instance.identity.hostId));
    }
    for (const [id, value] of activity.states) if (previous.get(id)?.active && !value.active) {
+    audioSources.stop(page.id + ':' + page.instance + ':' + id, elapsed);
     activity.epochs.set(id, (activity.epochs.get(id) ?? 0) + 1); changed = true;
     const image = imageRequests.get(id); if (image?.pageInstance === page.instance) imageRequests.set(id, uiImageRequest(image, '', page.instance));
     const video = videoRequests.get(id); if (video?.pageInstance === page.instance) videoRequests.set(id, uiVideoRequest(video, '', video.loop, page.instance));
     const spine = spineRequests.get(id); if (spine?.pageInstance === page.instance) spineRequests.set(id, uiSpineRequest(spine, undefined, {}, page.instance));
    }
+   if (options.timed) autoplayAudio(page);
   }
+  refreshGameRuntimeActivity();
   if (!changed) return;
   for (const task of [...tasks.values()]) if (task.lease?.() === false) finishTask(task.handle, 'cancelled', 'componentInactive');
   for (const runner of [...runners]) if (runner.lease?.() === false) cancelRunner(runner, '所属对象或组件已停用。');
@@ -1335,18 +1536,20 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
    animations.delete(animationKey(animation.id, animation.property));
   }
   for (const [event, alive] of stageLeases) if (!alive()) event.cancelledAt ??= elapsed;
-  if (musicOwner?.lease?.() === false) { music = { ...music, playback: undefined }; musicOwner = undefined; }
+  if (musicOwner?.lease?.() === false || musicOwner?.hold?.active() === false) { musicOwner?.hold?.release(elapsed); music = { ...music, playback: undefined }; musicOwner = undefined; }
   if (voiceOwner?.lease?.() === false) { voice = { ...voice, playback: undefined }; voiceOwner = undefined; }
   for (const page of [...openPages].reverse()) if (page.callerAlive?.() === false) { page.resume = undefined; finishPage(page, completionFor(page, '', 'parentClosed')); }
   syncButtonStates();
  };
  const ownVisible = (component: UiComponent, page?: PreviewPage) => {
+  if (page?.managed.disabledWidgets.has(component.id) || managedData(page, component.id)?.value.visible === false) return false;
+  if (page && !uiComponentContextAvailable(component, componentContextFor(page))) return false;
   const groups = page?.confirmation?.cancelGroups;
   if (groups?.has(component.id)) {
    const label = groups.get(component.id);
    if (page!.canCancel === false || label && !String(get(label, 'text') ?? '').trim()) return false;
   }
-  return (page ? componentActive(page, component.id) : get(component.id, 'active') !== false) && get(component.id, 'visible') !== false && !(component.page === 'save' && component.saveMode && component.saveMode !== (page ?? active())?.saveMode);
+  return (page ? componentActive(page, component.id) : get(component.id, 'active') !== false) && get(component.id, 'visible') !== false;
  };
  const visible = (component: UiComponent, page?: PreviewPage) => {
   for (let item: UiComponent | undefined = component, depth = 0; item; depth++) {
@@ -1355,27 +1558,35 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   }
   return true;
  };
- const ownEnabled = (component: UiComponent) => get(component.id, 'enabled') !== false && (mainButtonAction(component) !== 'advanceDialogue' || component.page === 'say' && host === 'story');
- const enabled = (component: UiComponent) => ownEnabled(component) && uiAncestors(all, component.id).every(ownEnabled);
- const ownImageState = (component: UiComponent): import('./model').UiButtonState => !ownEnabled(component) || get(component.id, 'readOnly') === true ? 'disabled' : buttonStates.get(component.id)?.held && buttonStates.get(component.id)?.hover ? 'pressed' : get(component.id, 'selected') === true ? 'selected' : buttonStates.get(component.id)?.hover ? 'hover' : 'idle';
- const imageStateFor = (page: PreviewPage) => uiVisualStateResolver(componentById, stateSources, ownImageState, component => ownVisible(component, page));
+ const actionContextAvailable = (action: UiComponent['action'], page?: PreviewPage) => {
+  if (action !== 'advanceDialogue' && action !== 'confirmYes' && action !== 'confirmNo') return true;
+  if (!page || !pageIsOpen(page) || !interactivePages().includes(page) || page.closing || page.closeRequest) return false;
+  if (action === 'advanceDialogue') return host === 'story' && hostPage(page, 'say') && (!storyBeat || storyBeat.page === page && !!storyBeat.beat.lineId);
+  return !!page.confirmation || !!page.dataDialog;
+ };
+ const ownEnabled = (component: UiComponent, page = sourcePageFor(component.id)) => get(component.id, 'enabled') !== false && actionContextAvailable(mainButtonAction(component), page);
+ const enabled = (component: UiComponent, page = sourcePageFor(component.id)) => ownEnabled(component, page) && uiAncestors(all, component.id).every(parent => ownEnabled(parent, page));
+ const ownImageState = (component: UiComponent, page: PreviewPage): import('./model').UiButtonState => !ownEnabled(component, page) || get(component.id, 'readOnly') === true ? 'disabled' : buttonStates.get(component.id)?.held && buttonStates.get(component.id)?.hover ? 'pressed' : get(component.id, 'selected') === true ? 'selected' : buttonStates.get(component.id)?.hover ? 'hover' : 'idle';
+ const imageStateFor = (page: PreviewPage) => uiVisualStateResolver(componentById, stateSources, component => ownImageState(component, page), component => ownVisible(component, page));
  const imageRequestForId = (id: string, owner?: PreviewPage): UiImageRequest | undefined => {
   const component = componentById.get(id); if (component?.kind !== 'image') return;
-  const page = owner ?? [root, ...openPages].find(page => pageIsOpen(page) && page.components.some(c => c.id === id)); if (!page) return;
+  const page = owner ?? pageInstances().find(page => pageIsOpen(page) && page.components.some(c => c.id === id)); if (!page) return;
   if (!componentActive(page, id)) return imageRequests.get(id);
-  const assetId = uiImageAsset({ ...component, assetId: String(get(id, 'image') ?? '') }, imageStateFor(page)(component));
-  const request = uiImageRequest(imageRequests.get(id), assetId, page.instance, String(get(id, 'image') ?? '')); imageRequests.set(id, request); return request;
+  const list = managedData(page, id)?.value;
+  const base = list?.visible === false ? '' : list?.image !== undefined ? list.image ?? '' : String(get(id, 'image') ?? '');
+  const assetId = list?.visible === false ? '' : uiImageAsset({ ...component, assetId: base, ...(list?.image !== undefined ? { skin: undefined } : {}) }, imageStateFor(page)(component));
+  const request = uiImageRequest(imageRequests.get(id), assetId, page.instance, base); imageRequests.set(id, request); return request;
  };
  const videoRequestForId = (id: string, owner?: PreviewPage): UiVideoRequest | undefined => {
   const component = componentById.get(id); if (component?.kind !== 'video') return;
-  const page = owner ?? [root, ...openPages].find(page => pageIsOpen(page) && page.components.some(c => c.id === id)); if (!page) return;
+  const page = owner ?? pageInstances().find(page => pageIsOpen(page) && page.components.some(c => c.id === id)); if (!page) return;
   if (!componentActive(page, id)) return videoRequests.get(id);
   const request = suspendUiVideo(uiVideoRequest(videoRequests.get(id), String(get(id, 'video') ?? ''), get(id, 'videoLoop') !== false, page.instance), !layers().includes(page) || !visible(component, page) || !!geometryFor(id)?.clippedOut);
   videoRequests.set(id, request); return request;
  };
  const spineRequestForId = (id: string, owner?: PreviewPage): UiSpineRequest | undefined => {
   const component = componentById.get(id); if (component?.kind !== 'spine') return;
-  const page = owner ?? [root, ...openPages].find(page => pageIsOpen(page) && page.components.some(c => c.id === id)); if (!page) return;
+  const page = owner ?? pageInstances().find(page => pageIsOpen(page) && page.components.some(c => c.id === id)); if (!page) return;
   if (!componentActive(page, id)) return spineRequests.get(id);
   const asset = project.assets.find(a => a.id === get(id, 'spineAsset') && a.kind === 'spine');
   const speed = get(id, 'spineSpeed'), speedProblem = uiSpineSpeedProblem(speed);
@@ -1390,12 +1601,12 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   const request = suspendUiSpine(uiSpineRequest(spineRequests.get(id), asset, settings, page.instance), !layers().includes(page) || !visible(component, page) || !!geometryFor(id)?.clippedOut);
   spineRequests.set(id, request); return request;
  };
- const syncSpineRequests = () => { for (const page of [root, ...openPages]) if (pageIsOpen(page)) for (const component of page.components) if (component.kind === 'spine') spineRequestForId(component.id, page); };
- const syncVideoRequests = () => { for (const page of [root, ...openPages]) if (pageIsOpen(page)) for (const component of page.components) if (component.kind === 'video') videoRequestForId(component.id, page); };
- const syncImageRequests = () => { for (const page of [root, ...openPages]) if (pageIsOpen(page)) for (const component of page.components) if (component.kind === 'image') imageRequestForId(component.id, page); };
+ const syncSpineRequests = () => { for (const page of pageInstances()) if (pageIsOpen(page)) for (const component of page.components) if (component.kind === 'spine') spineRequestForId(component.id, page); };
+ const syncVideoRequests = () => { for (const page of pageInstances()) if (pageIsOpen(page)) for (const component of page.components) if (component.kind === 'video') videoRequestForId(component.id, page); };
+ const syncImageRequests = () => { for (const page of pageInstances()) if (pageIsOpen(page)) for (const component of page.components) if (component.kind === 'image') imageRequestForId(component.id, page); };
  const canInputFocus = (page: PreviewPage, id: string) => {
   const component = componentById.get(id);
-  return !!component && pageIsOpen(page) && interactivePages().includes(page) && !detailPage() && visible(component, page) && !geometryFor(id)?.clippedOut && enabled(component) && get(id, 'readOnly') !== true;
+  return !!component && pageIsOpen(page) && interactivePages().includes(page) && !detailPage() && visible(component, page) && !geometryFor(id)?.clippedOut && enabled(component, page) && get(id, 'readOnly') !== true;
  };
  const inputFocusFeedback = (page: PreviewPage, componentId: string, focused: boolean) => {
   inputFocusCommand = { sequence: ++inputFocusSequence, pageId: page.id, pageInstance: page.instance, componentId, focused, active: inputFocus && { componentId: inputFocus.componentId, pageInstance: inputFocus.page.instance } };
@@ -1412,15 +1623,19 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   else if (inputFocus?.page === request.page && inputFocus.componentId === request.componentId) inputFocus = undefined;
   inputFocusFeedback(request.page, request.componentId, request.focused);
  };
- const syncButtonStates=()=>{for(const [id,state] of buttonStates){const c=state.page.components.find(c=>c.id===id);if(!c||!pageIsOpen(state.page)||!interactivePages().includes(state.page)||detailPage()||!visible(c,state.page)||geometryFor(id)?.clippedOut||!enabled(c))buttonStates.delete(id);}syncInputFocus();};
+ const syncButtonStates=()=>{for(const [id,state] of buttonStates){const c=state.page.components.find(c=>c.id===id);if(!c||!pageIsOpen(state.page)||!interactivePages().includes(state.page)||detailPage()||!visible(c,state.page)||geometryFor(id)?.clippedOut||!enabled(c,state.page))buttonStates.delete(id);}syncInputFocus();};
  /** Build media requests and focus decisions against the final candidate. Pure
   * request constructors may reject metadata; no live request is replaced yet. */
  const preparePropertyBatchEffects = (parameters: Record<string, VariableValue>, target: PendingProperties, preferences: PendingPreferences) => {
   const raw = propertyCandidates(parameters, target, preferences), previous = propertyCandidates({}, undefined, new Map());
-  const pages = [root, ...openPages].filter(pageIsOpen), displayed = layers(), interactive = interactivePages();
+  const pages = pageInstances().filter(pageIsOpen), displayed = layers(), interactive = interactivePages();
   const geometry = new Map<string, UiLayoutGeometry>(), previousGeometry = new Map<string, UiLayoutGeometry>();
-  const ownShown = (component: UiComponent, page?: Pick<PreviewPage, 'saveMode'>, read = raw) => read(component.id, 'active') !== false && read(component.id, 'visible') !== false && !(component.page === 'save' && component.saveMode && component.saveMode !== page?.saveMode);
-  const shown = (component: UiComponent, page: Pick<UiPropertyBatchMediaPage, 'components' | 'saveMode'>, read = raw) => ownShown(component, page, read) && uiAncestors(page.components, component.id).every(parent => ownShown(parent, page, read));
+  const pageGeometry = new Map<number, Map<string, UiLayoutGeometry>>(), previousPageGeometry = new Map<number, Map<string, UiLayoutGeometry>>();
+  const ownShown = (component: UiComponent, page?: Pick<PreviewPage, 'instance'>, read = raw) => {
+   const owner = page && pages.find(candidate => candidate.instance === page.instance);
+   return (!owner || uiComponentContextAvailable(component, componentContextFor(owner))) && read(component.id, 'active') !== false && read(component.id, 'visible') !== false;
+  };
+  const shown = (component: UiComponent, page: Pick<UiPropertyBatchMediaPage, 'components' | 'instance'>, read = raw) => ownShown(component, page, read) && uiAncestors(page.components, component.id).every(parent => ownShown(parent, page, read));
   const usable = (component: UiComponent, read = raw) => read(component.id, 'enabled') !== false && uiAncestors(all, component.id).every(parent => read(parent.id, 'enabled') !== false);
   // Individually finite values may still overflow when scaled by a parent or
   // composed into a transform. Reject the candidate before changing live state.
@@ -1432,12 +1647,17 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
     }
     return applyUiPresetSample(candidate, presetSample(page?.presets.get(component.id)));
    });
-   for (const [id, layout] of resolveUiLayout(components, project, component => ownShown(component, page, read))) {
+   const layouts = resolveUiLayout(components, project, component => ownShown(component, page, read));
+   for (const [id, layout] of layouts) {
     if (validate && !finiteUiGeometry(layout)) throw new Error('本次设置后的布局超出可计算范围；请缩小位置、尺寸、旋转或缩放数值。');
     measured.set(id, layout);
    }
+   return layouts;
   };
-  for (const page of pages) { measure(page.components, page); measure(page.components, page, previous, previousGeometry, false); }
+  for (const page of pages) withPageReader(page, () => {
+   pageGeometry.set(page.instance, measure(page.components, page));
+   previousPageGeometry.set(page.instance, measure(page.components, page, previous, previousGeometry, false));
+  });
   // Addressing an unopened page must not create a page instance, but its new
   // layout still needs to be renderable when that page is later displayed.
   for (const id of pendingPropertyTargets(target).keys()) {
@@ -1450,31 +1670,41 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   const cancelButtons = new Set<string>(), previousCancelledButtons = new Set<string>();
   for (const [id, state] of buttonStates) {
    const component = componentById.get(id);
-   if (!component || !pageIsOpen(state.page) || !interactive.includes(state.page) || detailPage() || !shown(component, state.page) || geometry.get(id)?.clippedOut || !usable(component)) cancelButtons.add(id);
-   if (!component || !pageIsOpen(state.page) || !interactive.includes(state.page) || detailPage() || !shown(component, state.page, previous) || previousGeometry.get(id)?.clippedOut || !usable(component, previous)) previousCancelledButtons.add(id);
+   if (!component || !pageIsOpen(state.page) || !interactive.includes(state.page) || detailPage() || !shown(component, state.page) || pageGeometry.get(state.page.instance)?.get(id)?.clippedOut || !usable(component)) cancelButtons.add(id);
+   if (!component || !pageIsOpen(state.page) || !interactive.includes(state.page) || detailPage() || !shown(component, state.page, previous) || previousPageGeometry.get(state.page.instance)?.get(id)?.clippedOut || !usable(component, previous)) previousCancelledButtons.add(id);
   }
   const imageState = (read: typeof raw, cancelled: Set<string>) => (component: UiComponent, page: UiPropertyBatchMediaPage) => uiVisualStateResolver(componentById, stateSources, target => {
    const state = cancelled.has(target.id) ? undefined : buttonStates.get(target.id);
    return read(target.id, 'enabled') === false || read(target.id, 'readOnly') === true ? 'disabled' : state?.held && state.hover ? 'pressed' : read(target.id, 'selected') === true ? 'selected' : state?.hover ? 'hover' : 'idle';
   }, source => ownShown(source, page, read))(component);
   const { images, videos, spines } = prepareUiPropertyBatchMedia(project, pages.map(page => ({ components: page.components, instance: page.instance, displayed: displayed.includes(page), saveMode: page.saveMode })), target,
-   { read: previous, geometry: previousGeometry, shown: (component, page) => shown(component, page, previous), imageState: imageState(previous, previousCancelledButtons) },
-   { read: raw, geometry, shown, imageState: imageState(raw, cancelButtons) }, { images: imageRequests, videos: videoRequests, spines: spineRequests });
+   { read: previous, geometry: previousGeometry, pageGeometry: previousPageGeometry, shown: (component, page) => shown(component, page, previous), imageState: imageState(previous, previousCancelledButtons) },
+   { read: raw, geometry, pageGeometry, shown, imageState: imageState(raw, cancelButtons) }, { images: imageRequests, videos: videoRequests, spines: spineRequests });
   const focusAvailable = (request: { page: PreviewPage; componentId: string }) => {
    const component = componentById.get(request.componentId);
    return !!component && pageIsOpen(request.page) && interactive.includes(request.page) && !detailPage() && shown(component, request.page)
-    && !geometry.get(request.componentId)?.clippedOut && usable(component) && raw(request.componentId, 'readOnly') !== true;
+    && !pageGeometry.get(request.page.instance)?.get(request.componentId)?.clippedOut && usable(component) && raw(request.componentId, 'readOnly') !== true;
   };
   return { images, videos, spines, cancelButtons, clearPendingFocus: !!pendingInputFocus && (!pageIsOpen(pendingInputFocus.page) || pendingInputFocus.focused && !focusAvailable(pendingInputFocus)), clearFocus: !!inputFocus && !focusAvailable(inputFocus) };
  };
  const setPreference = (key: PlayerPreference, value: VariableValue | undefined, character = '') => {
-  if (value === undefined || !validPlayerPreference(key, value) || key === 'characterVolume' && character && !project.characters.some(c => c.id === character)) return false;
+  const binding = gameSettings.binding(key, character);
+  if (value === undefined || !(binding ? validGameRuntimeValue(key, value) : validPlayerPreference(key, value)) || key === 'characterVolume' && character && !project.characters.some(c => c.id === character)) return false;
+  if (binding) return binding.source === 'parameter' && writeParameter(binding.parameterId, value);
+  if (project.gameRuntime && currentComponent()) return false;
   if (key === 'characterVolume') context.characterVolumes![character] = Number(value); else context.preferences![key] = value;
   if (activityPreferences.has(key)) refreshActivity();
   prunePresets(); pruneClickPlans();
   return true;
  };
  context.setPreference = setPreference;
+ if (project.gameRuntime) context.getPreference = (key, character = '') => {
+  if (currentComponent()) {
+   const binding = gameSettings.binding(key, character);
+   if (binding?.source !== 'parameter' || context.componentRuntime?.variableAllowed?.(binding.parameterId, 'read') === false) return;
+  }
+  return (key === 'characterVolume' ? context.characterVolumes?.[character] : context.preferences?.[key]) ?? project.playerDefaults?.[key] ?? playerPreferences[key]?.initial;
+ };
  const flush = () => {
   if (flushing || runDepth) return;
   flushing = true;
@@ -1543,13 +1773,15 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
  };
  const completionFor = (page: PreviewPage, result: string, reason: UiPageReason, supplied: Record<string, PageValue> = {}, actionId?: string): PreviewInteractionCompletion => {
   const completion: PreviewInteractionCompletion = uiPageCompletion(project, page.id, result, reason, supplied);
-  if (page.dataDialog || actionId !== undefined) {
+  const authored = usesAuthoredDialogInterface(project.ui.pageInterfaces?.[page.id]);
+  if (page.dataDialog || actionId !== undefined || authored && page.confirmation) {
    if (actionId !== undefined) completion.actionId = actionId;
    else if (reason === 'completed') completion.actionId = dialogRoleActionId(project, page.id, 'accept');
    else if (reason === 'cancelled') completion.actionId = dialogRoleActionId(project, page.id, 'cancel');
   }
-  if ((!page.dataDialog || page.id === defaultConfirmationPageId) && isConfirmationPage(project, page.id) && uiPageInterface(project, page.id)?.outputs.some(output => output.id === 'confirmed' && output.dataType === 'boolean')) {
-   completion.outputs = { ...completion.outputs, confirmed: reason === 'completed' };
+  const resultId = confirmationResultOutputId(project, page.id);
+  if ((!page.dataDialog || !authored && page.id === defaultConfirmationPageId) && isConfirmationPage(project, page.id) && resultId && uiPageInterface(project, page.id)?.outputs.some(output => output.id === resultId && output.dataType === 'boolean')) {
+   completion.outputs = { ...completion.outputs, [resultId]: reason === 'completed' && (!completion.actionId || completion.actionId === dialogRoleActionId(project, page.id, 'accept')) };
   }
   return completion;
  };
@@ -1571,8 +1803,9 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
    const changedOutputs = Object.fromEntries(Object.entries(page.outputs).filter(([key, value]) => value !== beforeCloseOutputs[key]));
    notification = completionFor(page, notification.result, notification.reason, { ...notification.outputs, ...changedOutputs }, notification.actionId);
    componentRuntime = closeComponentRuntimePage(componentRuntime, page.id, page.instance);
-   if (page === root) rootOpen = false; else openPages.splice(openPages.indexOf(page), 1);
-   pageAudio.close(page.instance, elapsed);
+   if (page === root) rootOpen = false;
+   else if (page !== gameCanvas) openPages.splice(openPages.indexOf(page), 1);
+   audioSources.close(page.id + ':' + page.instance, elapsed);
    page.focused = false; page.closeRequest = undefined;
    const ids = new Set(page.components.map(component => component.id));
    for (const task of [...tasks.values()]) if (task.owner === page) finishTask(task.handle, 'cancelled', 'ownerClosed');
@@ -1598,7 +1831,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   else finish();
  };
  const close = (pageId: string, result: string, reason: UiPageReason = 'completed', supplied: Record<string, PageValue> = {}, done: (closed: boolean) => void = () => {}, page = statePage(pageId), actionId?: string) => {
-  if (!page || !pageIsOpen(page) || page.closing || page.closeRequest) { done(false); return; }
+  if (!page || page === gameCanvas || !pageIsOpen(page) || page.closing || page.closeRequest) { done(false); return; }
   let proposed: UiPageCompletion;
   try { proposed = completionFor(page, result, reason, { ...page.outputs, ...supplied }, actionId); }
   catch (error) { incomplete(error instanceof Error ? error.message : String(error), { pageId }); done(false); return; }
@@ -1634,14 +1867,14 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
  };
  const cancel = (page: PreviewPage) => {
   if (confirmHost(page)) close(page.id, '取消', 'cancelled', {}, undefined, page);
-  else if (page.id === 'ui:voiceSettings' && uiActionAvailable(theme, 'preferences')) navigate('ui:preferences');
-  else if (page.mode === 'menu' || !page.id.startsWith('ui:')) close(page.id, page.id.startsWith('ui:') ? '' : '取消', 'cancelled', {}, undefined, page);
-  else if (uiPage(project, page.id)?.menuScreen) close(page.id, '', 'cancelled', {}, closed => { if (closed) navigate(returnPageId); }, page);
+  else if (hostPage(page, 'voiceSettings') && uiActionAvailable(theme, 'preferences')) navigate('ui:preferences');
+  else if (page.mode === 'menu' || !page.systemRole && !page.id.startsWith('ui:')) close(page.id, page.systemRole || page.id.startsWith('ui:') ? '' : '取消', 'cancelled', {}, undefined, page);
+  else if (uiPage(project, page.systemRole ? 'ui:' + page.systemRole : page.id)?.menuScreen) close(page.id, '', 'cancelled', {}, closed => { if (closed) navigate(returnPageId); }, page);
  };
  // Escape/right-click: a settings sub-page entered from 设置 steps back there;
  // one opened directly (for example by a blueprint menu call) closes like any menu.
  const back = (page: PreviewPage) => {
-  if (page.id === 'ui:voiceSettings' && page.mode === 'menu' && page.enteredFrom !== 'ui:preferences') close(page.id, '', 'cancelled', {}, undefined, page);
+  if (hostPage(page, 'voiceSettings') && page.mode === 'menu' && page.enteredFrom !== systemPageTarget(project, 'preferences')) close(page.id, '', 'cancelled', {}, undefined, page);
   else cancel(page);
  };
  const waitTrace = (runner: Runner, reason: string, seconds?: number) => { runner.traceWaiting = true; runner.observe({ kind: 'wait', reason, value: seconds, available: seconds !== undefined }); };
@@ -1651,8 +1884,8 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   return () => {
    if (!valid) return false;
    const button = buttonId ? page.components.find(component => component.id === buttonId) : undefined;
-   valid = pageIsOpen(page) && layers().includes(page) && !page.closing && !page.closeRequest && activeLease?.() !== false && source?.() !== false
-    && (!buttonId || !!button && withPageReader(page, () => visible(button, page) && enabled(button)));
+   valid = pageIsOpen(page) && (layers().includes(page) || storyHidden.has(page)) && !page.closing && !page.closeRequest && activeLease?.() !== false && source?.() !== false
+    && (!buttonId || !!button && withPageReader(page, () => visible(button, page) && enabled(button, page)));
    return valid;
   };
  };
@@ -1677,6 +1910,19 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
     if (++invocations > uiPreviewTimerLimit) { exhaust('本次预演的节点／任务次数达到上限。'); return; }
     const request = step.value;
     let completion: PreviewUiResult = '';
+    if (request.kind === 'startGame') { beginNewGame(request.options); return; }
+    if (request.kind === 'playStory') { beginStory(runner, request); return; }
+    if (request.kind === 'storyBeat') {
+     storyData = { nodeId: request.nodeId, speaker: request.speaker, dialogue: request.text };
+     Object.assign(context.variables, uiPreviewGameValues(project, storyData));
+     choiceNodeId = request.lineId ? undefined : request.nodeId; choiceSelection = undefined; choiceGeneration++;
+     let page = storyBeat?.runner === runner && storyBeat.page.id === request.pageId ? storyBeat.page : undefined;
+     if (!page) {
+      if (storyBeat?.runner === runner) finishPage(storyBeat.page, completionFor(storyBeat.page, '', 'navigated'));
+      page = makePage(request.pageId, 'shown', undefined, undefined, false, true); page.systemRole = request.lineId ? 'say' : 'choice'; openPages.push(page); show(page);
+     }
+     storyBeat = { runner, page, beat: request }; syncTimers(); return;
+    }
     if (request.kind === 'taskCheckpoint') { taskReady.add(runner); return; }
     else if (request.kind === 'awaitTask') {
      const status = context.tasks!.result(request.handle, request.graphId).status;
@@ -1691,8 +1937,13 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
     else if(request.kind==='stage'){
      if(!options.timed){stopRunner(runner, '舞台演出需要开启按时间预演；未执行后续节点。');finished=true;break;}
      const event:UiStageEvent={at:elapsed,action:request.action};
-     if ((request.action.kind === 'music' || request.action.kind === 'stopMusic') && !request.action.track) pageAudio.external(request.action.kind === 'music' ? request.action.assetId : undefined, request.action.kind === 'music' && request.action.loop !== false, elapsed);
-     stageEvents.push(event); if(runner.owner)stageOwners.set(event,runner.owner); if(runner.lease)stageLeases.set(event,runner.lease);
+     const background = gameCanvas?.components.find(component => component.audioSource?.background);
+     if ((request.action.kind === 'music' || request.action.kind === 'stopMusic') && (request.action.track ?? 1) === 1) {
+      const owner = gameCanvas && background ? gameCanvas.id + ':' + gameCanvas.instance : 'story', source = owner + ':' + (background?.id ?? 'music');
+      if (request.action.kind === 'music') audioSources.play(source, owner, background?.audioSource ?? { version: 1, mixer: 'music', autoplay: false, loop: true, volume: 1, fadeIn: 0, fadeOut: 0, background: true }, elapsed, { assetId: request.action.assetId, loop: request.action.loop, fadeIn: request.action.fade });
+      else audioSources.stop(source, elapsed, request.action.fade);
+     } else stageEvents.push(event);
+     if(runner.owner)stageOwners.set(event,runner.owner); if(runner.lease)stageLeases.set(event,runner.lease);
      const timing=actionTiming(request.action);
      if(timing.wait&&timing.duration>0){timedWaits.set(runner,{until:elapsed+timing.duration});waitTrace(runner, '等待舞台演出或延迟。', timing.duration);return;}
     }
@@ -1705,7 +1956,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
       if (!componentById.has(identity) || !preset.tracks.every(track => Object.hasOwn(propertyDefaults[identity] ?? {}, track.property))) throw new Error('此目标不支持所选界面动画预设的全部属性。');
       const lifecycle = runner.lifecycle;
       if (lifecycle?.phase === 'closeRequested' && !lifecycle.page.closeRequest?.preset) throw new Error('含动画预设的关闭请求不能保存并续接；请将独立任务、再次确认和导航移到打开方的完成路线。');
-      const page = [runner.owner, ...[root, ...openPages].reverse()].find(candidate => candidate && pageIsOpen(candidate) && candidate.components.some(component => component.id === identity));
+      const page = [runner.owner, ...pageInstances().reverse()].find(candidate => candidate && pageIsOpen(candidate) && candidate.components.some(component => component.id === identity));
       if (page && presetTargetVisible(page, identity)) {
        if (preset.tracks.some(track => track.property !== 'opacity')) for (const position of uiAnimationPresetProbeTimes(preset)) layoutFor(page, { id: identity, values: sampleUiAnimationPreset(preset, position) });
        const previous = page.presets.get(identity); if (previous) removePreset(page, identity, previous);
@@ -1799,10 +2050,10 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
      const reply = (value: PreviewUiResult) => resumes.push(() => drive(runner, value));
      const result = (clickPlan: PreviewPlanOutcome) => reply({ result:'', reason:clickPlan.status === 'completed' ? 'completed' : 'cancelled', clickPlan });
      const button = page.components.find(component => component.id === (runner.originButtonId ?? runner.buttonId));
-     if (request.kind === 'clickPlan') { bindInteractionCaller(runner); startClickPlan(request.planId, request.inputs, page, button, result, runner); }
+     if (request.kind === 'clickPlan') { bindInteractionCaller(runner); startClickPlan(request.planId, request.inputs, page, button, result, runner, request.scenePageId === page.id); }
      else if (request.kind === 'planGraph') runPlanGraph(runner, page, button, request, result);
      else if (!uiActionAvailable(theme, request.action)) reply(false);
-     else performBuiltin(page, { ...(button ?? { id:'', page:'custom', kind:'button', text:'', x:0, y:0, width:0, height:0 }), action:request.action, preference:request.preference, preferenceValue:request.value, preferenceCharacterId:request.characterId }, () => reply(true), runner.lease, () => reply(false));
+     else performBuiltin(page, { ...(button ?? { id:'', page:'custom', kind:'button', text:'', x:0, y:0, width:0, height:0 }), action:request.action, newGame:request.newGame, preference:request.preference, preferenceValue:request.value, preferenceCharacterId:request.characterId }, () => reply(true), runner.lease, () => reply(false), request.confirmed);
      return;
     }
     else if (request.kind === 'finishDialog') {
@@ -1821,7 +2072,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
      else if (request.kind === 'confirm' || request.kind === 'dataDialog') {
       if (request.kind === 'dataDialog') bindInteractionCaller(runner);
       waitTrace(runner, '等待确认结果。');
-      if (!openConfirmation(runner.owner, request.pageId, request.inputs, completion => drive(runner, completion), runner, false, undefined, request.kind === 'dataDialog')) { stopRunner(runner, '确认框页面或输入无效，未执行任何分支。'); finished = true; break; }
+     if (!openConfirmation(runner.owner, request.pageId, request.inputs, completion => drive(runner, completion), runner, false, undefined, request.kind === 'dataDialog', request.kind === 'confirm' ? request.message : undefined)) { stopRunner(runner, '确认框页面或输入无效，未执行任何分支。'); finished = true; break; }
       return;
      }
      else if (request.kind === 'menu') {
@@ -1831,6 +2082,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
       stopRunner(runner, '要打开的菜单已停用或不存在。'); finished = true; break;
      }
      const page = makePage('ui:' + id, request.kind);
+     page.systemRole = id;
      page.parent = active();
      page.waitingCallback = runner;
      page.resume = value => drive(runner,value);
@@ -1839,8 +2091,9 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
       openPages.push(page); syncButtonStates(); syncTimers(); show(page); return;
     }
     else if (request.kind === 'openPage') {
+     if (request.pageId === persistentPage?.id) { stopRunner(runner, '常驻画布随游戏自动启动，不能通过页面切换打开。'); finished = true; break; }
      if (request.pageId === 'ui:save' && request.saveMode === 'save' && host === 'title') { stopRunner(runner, '标题宿主没有可保存的游戏进度；请选择读取存档。'); finished = true; break; }
-     const existing = [root, ...openPages].find(p => pageIsOpen(p) && p.id === request.pageId);
+     const existing = [root, ...openPages].find(p => pageIsOpen(p) && (request.pageId.startsWith('ui:') ? hostPage(p, request.pageId.slice(3) as BuiltinUiPage) : p.id === request.pageId && !p.systemRole));
      completion = uiPageCompletion(project, request.pageId, '', existing ? 'alreadyOpen' : 'shown');
      if (existing && openPages.includes(existing)) {
       const family = new Set([existing]);
@@ -1854,6 +2107,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
       const definition = uiPage(project, request.pageId);
       if (!definition || uiPageOpenProblem(project, request.pageId, request.wait, request.modal === false ? 'modeless' : 'page')) { stopRunner(runner, !definition ? '要打开的页面已不存在。' : uiPageOpenProblem(project, request.pageId, request.wait, request.modal === false ? 'modeless' : 'page')!); finished = true; break; }
       const page = makePage(definition.id, definition.template ? 'menu' : request.wait ? 'waiting' : 'shown', request.inputs, { wait: request.wait, ...(request.modal === undefined ? {} : { input: request.modal ? 'block' : 'controls' }), ...request.opening });
+      if (definition.template) page.systemRole = definition.kind as BuiltinUiPage;
       page.saveMode = request.saveMode;
       page.parent = page.opening.lifetime === 'owner' ? runner.owner : undefined; page.modal = page.opening.input === 'block';
       if (request.wait) { page.waitingCallback = runner; page.resume = value => drive(runner, value); waitTrace(runner, '等待页面关闭或返回结果。'); }
@@ -1878,6 +2132,90 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
 
    runDepth--; flush();
   }
+ };
+ let initializingNewGame = false;
+ const beginNewGame = (settings: NewGameOptions = {}, resolvedNodeId?: string, dialoguePageId?: string) => {
+  if (initializingNewGame) return;
+  const problem = newGameProblems(project, settings)[0];
+  const entryId = resolvedNodeId ?? (settings.target ? resolveStoryEntry(project, settings.target).node?.id : project.entryId);
+  if (problem || !entryId || !project.nodes.some(node => node.id === entryId)) { incomplete(problem ?? '新游戏入口已失效。'); return; }
+  const inputs = newGameInitialValues(project, settings);
+  const carried = settings.resetParameters === false ? Object.fromEntries(project.variables.filter(variable => !variable.persistent && !variable.source).map(variable => [variable.id, context.variables[variable.id] ?? variable.initial])) : undefined;
+  initializingNewGame = true;
+  for (const runner of [...runners]) cancelRunner(runner);
+  for (const oldPage of [root, ...openPages].reverse()) if (pageIsOpen(oldPage)) { oldPage.resume = undefined; finishPage(oldPage, completionFor(oldPage, '', 'navigated')); }
+  runners.clear(); running.clear(); openPages.length = 0; resumes.length = 0; timedWaits.clear(); taskWaits.clear(); taskReady.clear(); tasks.clear(); animations.clear(); presetPages.clear();
+  overrides.clear(); optionOverrides.clear(); buttonStates.clear(); stageEvents.length = 0; stageOwners.clear(); stageLeases.clear();
+  componentRuntime = createComponentRuntimeSnapshot();
+  context.actors.clear(); context.speakerId = undefined; stageReference = undefined; storyPlaying = true; storyTransition = undefined;
+  for (const request of [...audioSources.requests.values()]) audioSources.stop(request.sourceId, elapsed);
+  stageEvents.push({ at: elapsed, action: { kind: 'stopMusic', fade: 0 } });
+  storyHidden = new Set(); storyBeat = undefined; choiceNodeId = undefined; choiceSelection = undefined; choiceGeneration++;
+  for (const variable of project.variables) if (!variable.persistent && !variable.source) context.variables[variable.id] = carried ? carried[variable.id] : variable.initial;
+  host = 'story'; returnPageId = 'ui:say'; storyData = {}; Object.assign(context.variables, uiPreviewGameValues(project, {}));
+  applySettingEffects(gameSettings.initial(context.variables));
+  root = makePage('ui:say', 'root'); rootOpen = false;
+  gameRunning = !!gameHost || !!gameCanvas;
+  if (gameHost) { Object.assign(gameHost, makePage('ui:say', 'root'), { id: '@game_runtime', components: [], inputs: {}, outputs: {}, variables: {}, componentClosing: false }); mountPageComponents(gameHost); sequence(behaviorSteps(gameHost, 'show'), gameHost, undefined, () => drainComponentMessages()); }
+  if (gameCanvas && persistentPage) { Object.assign(gameCanvas, makePage(persistentPage.id, 'persistent', undefined, persistentOpening)); show(gameCanvas); }
+  const api = previewActionRunner(project, [], context);
+  let initialized = false;
+  const iterator = (function* (): typeof api.iterator {
+   if (settings.graphId) {
+    const initializer = previewActionRunner(project, [{ kind: 'blueprint', blueprintId: settings.graphId, inputs }], context);
+    yield* initializer.iterator;
+    if (initializer.failed()) return;
+   } else for (const step of gameFlowRoute(project, 'beforeNewGame').steps) {
+    if (step.kind === 'blueprint') {
+     const initializer = previewActionRunner(project, [{ kind: 'blueprint', blueprintId: step.graphId, inputs: step.inputs }], context);
+     yield* initializer.iterator;
+     if (initializer.failed()) return;
+    } else if (step.kind === 'page') {
+     const result = yield { kind: 'openPage', pageId: step.pageId, wait: step.wait, modal: step.modal, opening: { ...flowPageOpening(project, step), ...(step.completion === 'auto' ? { autoClose: step.duration } : {}) }, inputs: step.inputs, saveMode: step.saveMode };
+     if (step.cancel === 'title' && result && typeof result === 'object' && result.reason !== 'completed') { returnToTitle(); return; }
+    } else { incomplete('初始化流程中的全屏视频需要实际试玩验证。'); return; }
+   }
+   initialized = true;
+  })();
+  const launch: Runner = { ...api, iterator, label: 'new-game:' + ++serial, done: () => {
+   initializingNewGame = false;
+   if (!initialized) { incomplete('初始化未完成，未进入剧情。'); return; }
+   beginStory(launch, { kind: 'playStory', nodeId: entryId, dialoguePageId, mode: 'jump', unified: true, transition: settings.transition });
+  } };
+  launch.onStopped = () => { initializingNewGame = false; };
+  runners.add(launch); drive(launch);
+ };
+ const beginStory = (caller: Runner, request: UiStoryPlayRequest) => {
+  if (request.unified && request.mode === 'jump' && host === 'title') { beginNewGame({ transition: request.transition }, request.nodeId, request.dialoguePageId); return; }
+  if ((caller.owner?.mode === 'menu' || host === 'title') && (request.unified || request.mode === 'call')) {
+   const message = '请在开始游戏后的剧情页面播放剧情；标题或独立系统菜单没有可保存的剧情调用栈。';
+   stopReason = message; incomplete(message); cancelRunner(caller, message); return;
+  }
+  const page = request.dialoguePageId ?? systemPageTarget(project, 'say');
+  if (!project.nodes.some(node => node.id === request.nodeId && (request.unified || node.kind === 'passage')) || !uiStoryDialoguePageAvailable(project, page)) { stopRunner(caller, '剧情段落或所选对白页不可用。'); return; }
+  const prior = { host, data: storyData, hidden: storyHidden, beat: storyBeat, choiceNodeId, choiceSelection };
+  if (request.transition && request.transition.mode !== 'none' && request.transition.duration > 0 && transitions) storyTransition = { before: stageSample(), at: elapsed, duration: request.transition.duration, type: request.transition.mode };
+  else if (request.transition) storyTransition = undefined;
+  storyPlaying = true;
+  const dismiss = () => { for (const open of [root, ...openPages].reverse()) if (pageIsOpen(open)) { open.resume = undefined; finishPage(open, completionFor(open, '', 'navigated')); } };
+  if (request.mode === 'jump') { cancelRunner(caller); dismiss(); }
+  storyHidden = new Set([root, ...openPages].filter(pageIsOpen)); storyBeat = undefined; host = 'story';
+  let returned = false;
+  const api = previewActionRunner(project, [], context);
+  const iterator = (function* (): typeof api.iterator {
+   try {
+    returned = (yield* previewStoryPath(project, request.nodeId, page, systemPageTarget(project, 'choice'), { variables: context.variables, write: (id, value) => writeParameters({ [id]: value }), actions: actions => previewActionRunner(project, actions, context).iterator }, request.unified)) === 'returned';
+   } catch (error) { incomplete(error instanceof Error ? error.message : String(error)); }
+  })();
+  const foreground: Runner = { ...api, iterator, label: 'story:' + ++serial, done: () => {
+   if (storyBeat?.runner === foreground) finishPage(storyBeat.page, completionFor(storyBeat.page, '', 'completed'));
+   if (request.mode === 'call' && returned) {
+    storyHidden = prior.hidden; storyBeat = prior.beat; choiceNodeId = prior.choiceNodeId; choiceSelection = prior.choiceSelection; choiceGeneration++;
+    host = prior.host; storyData = prior.data; Object.assign(context.variables, uiPreviewGameValues(project, host === 'story' ? storyData : {}));
+    syncTimers(); resumes.push(() => drive(caller, true));
+   } else { if (!caller.cancelled) cancelRunner(caller); storyHidden = new Set(); storyBeat = undefined; choiceNodeId = undefined; choiceSelection = undefined; choiceGeneration++; returnToTitle(); }
+  } };
+  runners.add(foreground); drive(foreground);
  };
  const run = (graphId: string, eventId?: string, done: () => void = () => {}, eventData?:Record<string,ComponentValue>, sourcePage?: PreviewPage,
   { eventTrigger, lifecycle, onStopped, buttonId, sourceId, binding, componentContext, planCall }: { eventTrigger?: string; lifecycle?: PreviewLifecycle; onStopped?: () => void; buttonId?: string; sourceId?: string; binding?: { id: string; hostId: string; inputs: Record<string, PageValue> }; componentContext?: PreviewComponentContext; planCall?:{ parent:Runner; inputs:Record<string,ComponentValue>; returned:(outputs:Record<string,ComponentValue>)=>void } } = {}) => {
@@ -1958,6 +2296,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
  };
  const behaviorPages = new WeakMap<PreviewPage, ReturnType<typeof uiBehaviorPageDispatch>>();
  const behaviorDispatch = (page: PreviewPage) => {
+  if (page === gameHost) return gameDispatch;
   let dispatch = behaviorPages.get(page);
   if (!dispatch) {
    dispatch = uiBehaviorPageDispatch(project, page.components);
@@ -1979,8 +2318,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   for (const c of page.components) {
    const simple = ['text', 'button', 'image', 'panel', 'progress', 'spine', 'video', 'galleryGrid', 'voiceCollection', 'musicTrackList', 'historyList', 'choiceList', 'pauseMenu', 'saveSlots', 'chapterList', 'flowchart', 'chapterTitle', 'messageBox', 'staffRoll', 'keyboard', 'gameOver'].includes(c.kind);
    const parameter = ['preference', 'preferenceChoice'].includes(c.kind) && (controlDefinitions.get(c.id)?.pageOutput || project.variables.some(v => v.id === c.parameterId) || (!c.parameterId && c.preference && (c.preference !== 'characterVolume' || !c.preferenceCharacterId || project.characters.some(char => char.id === c.preferenceCharacterId))));
-   const requiredPage = uiComponentCatalog[c.kind]?.requiredPage;
-   if (!simple && !parameter || requiredPage && requiredPage !== c.page) incomplete('此控件类型或参数绑定不适用于当前页面预演，请确认所属页面并在实际游戏中验证。', { pageId: page.id, pageInstance: page.instance, componentId: c.id });
+   if (!simple && !parameter) incomplete('此控件类型或参数绑定不支持当前预演，请检查参数绑定并在实际游戏中验证。', { pageId: page.id, pageInstance: page.instance, componentId: c.id });
    const shortcut = uiButtonShortcut(c);
    if (shortcut && !uiPreviewShortcutKey(shortcut)) incomplete('按钮快捷键尚不支持页面预演，请在实际游戏中验证。', { pageId: page.id, pageInstance: page.instance, componentId: c.id });
    for (const [property, control] of Object.entries(c.propertyControls ?? {})) {
@@ -2012,7 +2350,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
    if (++batch.delivered > componentMessageBudget) { componentRuntime = { ...componentRuntime, messages: [] }; componentMessagesRunning = false; batch.stopped = true; incomplete(`组件消息连锁超过 ${componentMessageBudget} 条，已停止。`); return; }
    const shifted = shiftComponentRuntimeMessage(componentRuntime); componentRuntime = shifted.snapshot;
    const message = shifted.message!;
-   const page = [root, ...openPages].find(page => page.id === message.pageId && page.instance === message.pageToken && pageIsOpen(page));
+   const page = componentOwner(message.pageId, message.pageToken);
    if (!page) { next(); return; }
    const payload = { ...(message.payload === null ? {} : { message: message.payload as ComponentValue, value: message.payload as ComponentValue }), messageName: message.name, sender: message.sender?.hostId ?? '' };
    const steps = behaviorSteps(page, 'message', undefined, payload, binding => binding.message === message.name);
@@ -2045,7 +2383,8 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
       const definition = componentDefinitionV2(graph);
       if (event === 'message' && definition && !definition.capabilities?.receives?.includes(entry.message ?? '')) throw new Error('组件未声明收到消息的能力。');
       const eventPayload = { ...payload, self: host.id, source: entry.source.id };
-      const inputs = definition ? uiComponentArguments(graph, behavior, host.id, eventPayload, { parameter: id => context.variables[id], pageInput: (pageId, parameterId) => pageId === page.id ? page.inputs[parameterId] : undefined }) : uiScriptArguments(graph, behavior, host.id, payload as Record<string, VariableValue>, id => context.variables[id]);
+      if (!definition) throw new Error('组件定义格式不受支持，请重新添加组件。');
+      const inputs = uiComponentArguments(graph, behavior, host.id, eventPayload, { parameter: id => context.variables[id], pageInput: (pageId, parameterId) => pageId === page.id ? page.inputs[parameterId] : undefined });
       const problem = definition && (componentInputsProblem(graph, inputs) ?? componentInputReferencesProblem(project, graph, inputs, page.components, host)); if (problem) throw new Error(problem);
       const lease = definition ? componentRuntimeLease(componentRuntime, componentIdentity(page, host.id, behavior.id)) : undefined;
       if (definition && !lease) continue;
@@ -2071,16 +2410,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
         trace?.record([], { kind: 'return', ...location, reason: '脚本实现完成', value: typeof result.value === 'object' ? JSON.stringify(result.value) : result.value });
         continue;
        }
-       const result = evaluateBehaviorScript(program, inputs as Record<string, VariableValue>, { instance: [page.id, page.instance, host.id, behavior.id].join(':'), step: () => --scriptBudget >= 0 && pageIsOpen(page), get: (id, property) => target(id) ? get(id, property) : undefined });
-       if (behavior.definition) {
-        const publicTargets = new Set(program.inputs.filter(input => input.type === 'component').map(input => String(inputs[input.id])));
-        const groups = uiScriptComponentWriteGroups(result.writes, publicTargets);
-        if (!setPropertyGroups(groups, target)) throw new Error('脚本目标不属于当前页面实例，或属性不可写，所有写入已取消。');
-       } else {
-        const batch = behaviorScriptWriteBatch(result.writes);
-        if (batch && (!target(batch.componentId) || !setProperties(batch.componentId, batch.assignments))) throw new Error('脚本函数目标不属于当前页面实例，或属性不可写，所有写入已取消。');
-       }
-       trace?.record([], { kind: 'return', ...location, reason: '脚本函数完成', value: result.value });
+       throw new Error('挂载的脚本必须使用组件事务执行器。');
       }
      } catch (error) { incomplete(error instanceof Error ? error.message : String(error), location); if (event !== 'hide') { done(); return; } }
      finally { readingPage = previousReadingPage; directComponent = previousDirectComponent; }
@@ -2094,8 +2424,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   if (page.interfaceProblem) return;
   const activity = activityFor(page);
   if (page.components.some(component => activity.states.get(component.id)?.active === false || component.active === false || component.propertyControls?.active)) refreshProjection(page);
-  const audio = page.components.find(component => component.pageAudio);
-  if (audio?.pageAudio && options.timed) pageAudio.show(page.instance, audio.pageAudio, componentActive(page, audio.id), page.id === 'ui:main', elapsed);
+  if (options.timed) autoplayAudio(page);
   if (page.opening.autoClose > 0) page.autoCloseAt = elapsed + page.opening.autoClose;
   trace?.record(activeRunner?.traceStack() ?? [], { kind: 'page', pageId: page.id, pageInstance: page.instance, reason: '页面显示' });
   checkComponents(page);
@@ -2125,7 +2454,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
    const detail = page.gallery.detail;
    if (!detail || page.repeatGalleryGeneration === undefined) continue;
    const row = page.components.find(component => component.id === detail.componentId);
-   const records = row && visible(row, page) && enabled(row) ? repeatRecords(page, row, repeatState(page, row.id)) : [];
+   const records = row && visible(row, page) && enabled(row, page) ? repeatRecords(page, row, repeatState(page, row.id)) : [];
    const unlocked = records.find(record => record.key === detail.groupId)?.assetIds ?? [];
    const assetIds = detail.assetIds.filter(id => unlocked.includes(id));
    if (!assetIds.length) {
@@ -2149,8 +2478,9 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   if (uiPage(project, target)?.disabled) { incomplete('要打开的页面已停用。', { pageId: target }); return; }
   if (target === 'ui:save' && mode === 'save' && host === 'title') { incomplete('标题宿主没有可保存的游戏进度；请选择读取存档。', { pageId: target }); return; }
   const menu = [...openPages].reverse().find(p=>p.mode==='menu'), current = menu ?? root;
-  if(target===current.id&&mode===current.saveMode&&(menu||rootOpen))return;
+  if((target===current.id || current.systemRole && target==='ui:'+current.systemRole)&&mode===current.saveMode&&(menu||rootOpen))return;
   const next = makePage(target,menu?'menu':'root');
+  if (target.startsWith('ui:')) next.systemRole = target.slice(3) as BuiltinUiPage;
   next.saveMode=mode;next.enteredFrom=current.id;
   // Replacing a menu is a real page exit, not a reassignment of its layout.
   // Keep the external menu call suspended, but cancel the old page's work and
@@ -2181,7 +2511,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   nextTaskPump = elapsed + .02;
   flush();
  };
- const componentPresented = (identity: ComponentRuntimeIdentity) => layers().some(page => page.id === identity.pageId && page.instance === identity.pageToken && pageIsOpen(page) && !page.closing);
+ const componentPresented = (identity: ComponentRuntimeIdentity) => gameRunning && !!gameHost && gameHost.id === identity.pageId && identity.pageToken === gameHost.instance || layers().some(page => page.id === identity.pageId && page.instance === identity.pageToken && pageIsOpen(page) && !page.closing);
  const advanceComponents = (seconds: number) => {
   syncStageObjects();
   const result = advanceComponentRuntimeTimers(componentRuntime, seconds, componentPresented);
@@ -2190,7 +2520,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   const pending = result.deliveries.map(delivery => ({ delivery, lease: componentRuntimeLease(componentRuntime, delivery.identity) }));
   drainComponentMessages(batch);
   for (const { delivery, lease } of pending) {
-   const page = [root, ...openPages].find(page => page.id === delivery.identity.pageId && page.instance === delivery.identity.pageToken && pageIsOpen(page));
+   const page = componentOwner(delivery.identity.pageId, delivery.identity.pageToken);
    if (!page || !lease || !componentRuntimeLeaseAlive(componentRuntime, lease)) continue;
    if (batch.stopped) { componentRuntime = finishComponentRuntimeTimer(componentRuntime, lease, delivery.eventId); continue; }
    const finish = () => { componentRuntime = finishComponentRuntimeTimer(componentRuntime, lease, delivery.eventId); drainComponentMessages(batch); };
@@ -2239,6 +2569,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
  const repeatState = (page: PreviewPage, rowId: string): PreviewRepeatState => page.repeatLists.get(rowId) ?? { page: 0, manualPage: 0, generation: 0 };
  const repeatPageCount = (row: UiComponent) => row.repeat?.source === 'galleryEntries' ? Math.max(1, Math.ceil(galleryEntries(project, row).length / uiRepeatPageSize(row)!)) : undefined;
  const repeatRecords = (page: PreviewPage, row: UiComponent, state: PreviewRepeatState) => {
+  if (!uiComponentContextAvailable(row, componentContextFor(page))) return [];
   const records = uiSystemRepeatPreviewRecords(project, row, state.page, { saveMode: page.saveMode, unlocks: galleryUnlocks, values: context.variables });
   return row.repeat?.limit ? records.slice(-row.repeat.limit) : records;
  };
@@ -2246,11 +2577,14 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   const state = repeatState(page, row.id);
   return [row.id, { ...state, pageCount: repeatPageCount(row), records: repeatRecords(page, row, state) }] as const;
  }));
- const openConfirmation = (parent: PreviewPage | undefined, pageId: string, inputs: Record<string, PageValue>, resume: (result: PreviewInteractionCompletion) => void, caller?: Runner, system = false, alive?: () => boolean, dataDialog = false) => {
+ const openConfirmation = (parent: PreviewPage | undefined, pageId: string, inputs: Record<string, PageValue>, resume: (result: PreviewInteractionCompletion) => void, caller?: Runner, system = false, alive?: () => boolean, dataDialog = false, message?: string) => {
+  if (pageId === defaultConfirmationPageId) pageId = systemPageTarget(project, 'messageBox');
   const problem = dataDialog ? dataDialogPageProblem(project, pageId) ?? (pageId !== defaultConfirmationPageId && uiPage(project, pageId)?.disabled ? '目标弹窗页面已停用。' : undefined) : confirmationCallProblem(project, pageId, inputs, system);
   if (problem) { incomplete(problem, { pageId }); return false; }
   if (dataDialog && openPages.filter(page => page.dataDialog).length >= 16) { incomplete('同一预演最多嵌套 16 个数据弹窗。', {pageId}); return false; }
   const confirmation = makePage(pageId, 'confirm', inputs, undefined, dataDialog);
+  confirmation.message ??= message;
+  confirmation.systemRole = 'messageBox';
   if (confirmation.interfaceProblem) return false;
   if (dataDialog) try {
    const definition = uiPageInterface(project, pageId);
@@ -2265,11 +2599,13 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   const route = prepareSystemConfirmation(project, key, defaultMessage, slot, {variables:context.variables, preferences:context.preferences, characterVolumes:context.characterVolumes});
   if (route.kind === 'proceed' || (route.kind === 'native' && key === 'loadSave' && host === 'title')) { accept(); return; }
   if (route.kind === 'blocked') { incomplete(route.problem, { pageId:project.ui.confirmation?.routes?.[key]?.pageId ?? defaultConfirmationPageId }); reject(); return; }
-  const pageId = route.kind === 'prompt' ? route.pageId : defaultConfirmationPageId, inputs = route.kind === 'prompt' ? route.inputs : {message:defaultMessage};
-  const dataRoute = route.kind === 'prompt' && route.data, acceptId = route.kind === 'prompt' ? route.acceptActionId : 'confirm';
+  const pageId = route.kind === 'prompt' ? route.pageId : defaultConfirmationPageId, messageId = confirmationMessageInputId(project, systemPageTarget(project, 'messageBox'));
+  const inputs = route.kind === 'prompt' ? route.inputs : messageId ? { [messageId]: defaultMessage } : {};
+  const dataRoute = route.kind === 'prompt' ? route.data : usesAuthoredDialogInterface(project.ui.pageInterfaces?.[systemPageTarget(project, 'messageBox')]);
+  const acceptId = route.kind === 'prompt' ? route.acceptActionId : dialogRoleActionId(project, systemPageTarget(project, 'messageBox'), 'accept');
   if (!openConfirmation(page, pageId, inputs, result => {
    if (result.reason === 'completed' && (!dataRoute || result.actionId === acceptId)) accept(); else reject();
-  }, undefined, true, alive, dataRoute)) reject();
+  }, undefined, true, alive, dataRoute, route.kind === 'prompt' ? route.message : defaultMessage)) reject();
  };
  const sampleSlotAction = (page: PreviewPage, key: 'overwriteSave' | 'deleteSave' | 'loadSave', label: string, slotPage: UiRepeatPage = 0, slotTime = '2026-11-26 12:00') => {
   const verbs = { overwriteSave: '覆盖', deleteSave: '删除', loadSave: '读取' };
@@ -2278,26 +2614,30 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
    { slot:`${slotGroup}-${slotIndex}`, slotName:String(slotIndex), slotPage:slotGroup, slotIndex, slotOccupied:true, slotTime, slotTitle:'' });
  };
  const returnToTitle = () => {
+  initializingNewGame = false; storyPlaying = false; storyTransition = undefined;
   host='title';returnPageId='ui:main';
   Object.assign(context.variables, uiPreviewGameValues(project, {}));
   for (const oldPage of [root, ...openPages].reverse()) finishPage(oldPage, { result: '', reason: 'navigated' });
   for (const runner of [...runners]) cancelRunner(runner);
-  runners.clear();running.clear();openPages.length=0;timedWaits.clear();presetPages.clear();animations.clear();overrides.clear();optionOverrides.clear();resumes.length=0;
-  root=makePage('ui:main','root');rootOpen=true;syncTimers();show(root);
+  runners.clear();running.clear();openPages.length=0;timedWaits.clear();presetPages.clear();animations.clear();resumes.length=0;
+  for (const id of overrides.keys()) if (!gameCanvasIds.has(id)) overrides.delete(id);
+  for (const id of optionOverrides.keys()) if (!gameCanvasIds.has(id)) optionOverrides.delete(id);
+  root=makePage('ui:main','root');root.systemRole='main';rootOpen=true;syncTimers();show(root);
  };
  const waitForButtonConfirmation = (page: PreviewPage, component: UiComponent, resume: () => void, reservation?: PreviewClickReservation) => {
   if (!component.confirmBeforeClick) return false;
   const { pageId = defaultConfirmationPageId, inputs = {} } = component.confirmBeforeClick;
-  if (!openConfirmation(page, pageId, { message: '确认继续吗？', ...inputs }, result => {
-   if (result.reason === 'completed' && interactivePages().includes(page) && !page.closing && !page.closeRequest && !detailPage() && reservation?.alive() !== false) resume();
+  const targetId = pageId === defaultConfirmationPageId ? systemPageTarget(project, 'messageBox') : pageId, messageId = confirmationMessageInputId(project, targetId);
+  if (!openConfirmation(page, pageId, { ...(messageId ? { [messageId]: '确认继续吗？' } : {}), ...inputs }, result => {
+   if (result.reason === 'completed' && (!result.actionId || result.actionId === dialogRoleActionId(project, targetId, 'accept')) && interactivePages().includes(page) && !page.closing && !page.closeRequest && !detailPage() && reservation?.alive() !== false) resume();
    else reservation?.release();
-  }, undefined, false, reservation?.alive ?? componentLease(page, component.id))) reservation?.release();
+  }, undefined, false, reservation?.alive ?? componentLease(page, component.id), false, '确认继续吗？')) reservation?.release();
   return true;
  };
- const startClickPlan = (planId: string, inputs: Record<string, ComponentValue>, page: PreviewPage, button: UiComponent | undefined, done: (outcome: PreviewPlanOutcome) => void, caller?: Runner) => {
+ const startClickPlan = (planId: string, inputs: Record<string, ComponentValue>, page: PreviewPage, button: UiComponent | undefined, done: (outcome: PreviewPlanOutcome) => void, caller?: Runner, sceneOwned = false) => {
   const plan = findUiClickPlan(project.ui, planId), failed: PreviewPlanOutcome = { status:'aborted', outputs:{} };
   const location = { pageId:page.id, pageInstance:page.instance, componentId:button?.id };
-  if (!plan || caller && (!plan.reusable || caller.componentContext || caller.planCalls?.includes(planId) || (caller.planCalls?.length ?? 0) >= 32)) {
+  if (!plan || caller && (!plan.reusable && !sceneOwned || caller.componentContext || caller.planCalls?.includes(planId) || (caller.planCalls?.length ?? 0) >= 32)) {
    incomplete('步骤预设未公开、没有调用权限或形成递归。', location); done(failed); return;
   }
   if (button && [...planRunners].some(runner => runner.owner === page && runner.buttonId === button.id && !caller?.planCalls)) { done(failed); return; }
@@ -2308,7 +2648,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   const api = previewActionRunner(project, [], context);
   const iterator = (function* (): typeof api.iterator {
    outcome = yield* previewClickPlan(project, plan, inputs, state, { button, alive,
-    evaluate: (stack, scope) => evaluateUiValueStack(project, stack, valueContext(page, scope)), write:writeParameter,
+    evaluate: (stack, scope) => evaluateUiValueStack(project, stack, valueContext(page, scope, stack)), write:writeParameter,
     sound: assetId => clickFeedback.push({ sequence:clickFeedback.length + 1, assetId, ...location, componentId:button?.id ?? '' }), diagnose: reason => incomplete(reason, location) });
   })();
   const settle = (result: PreviewPlanOutcome) => { if (!settled) { settled = true; planRunners.delete(runner); done(result); } };
@@ -2367,7 +2707,24 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
  };
  const click = (page: PreviewPage, component: UiComponent, confirmed = false, pending?: PreviewClickReservation) => {
   component = page.components.find(item => item.id === component.id) ?? component;
-  if (!pageIsOpen(page)||!interactivePages().includes(page)||detailPage()||component.kind !== 'button' || !visible(component, page) || !enabled(component) || page.closing || pending?.alive() === false) { pending?.release(); return; }
+  if (!pageIsOpen(page)||!interactivePages().includes(page)||detailPage()||component.kind !== 'button' || !visible(component, page) || !enabled(component, page) || page.closing || pending?.alive() === false) { pending?.release(); return; }
+  const managed = managedData(page, component.id);
+  if (managed && !pending && !confirmed) {
+   const { spec, part, view, value, unlocks } = managed;
+   if (!value.visible || value.enabled === false) return;
+   page.listViews[spec.owner] = managedListAction(spec, part, view, value.item?.id, unlocks);
+   if (part.role === 'activate' && value.item && spec.list.kind !== 'gallery') {
+    const track = value.item.assetId ?? value.item.sampleAssetId;
+    if (!track) return;
+    const owner = { ...mediaOwner(page, component), listId: spec.owner, loop: spec.list.musicPlayback === 'loop' };
+    if (spec.list.kind === 'voice') {
+     const gain = Number(context.characterVolumes?.[value.item.characterId ?? ''] ?? context.preferences?.characterVolume ?? 1);
+     voice = { ...voice, serial: voice.serial + 1, playback: { assetId: track, entryId: value.item.id, requestId: voice.serial + 1, characterGain: gain } }; voiceOwner = { ...owner, voiceCharacter: value.item.characterId ?? '' };
+    } else { music = { ...music, serial: music.serial + 1, playback: { assetId: track, requestId: music.serial + 1, paused: false } }; musicOwner = { ...owner, hold: musicOwner?.hold?.active() ? musicOwner.hold : audioSources.holdBackground(elapsed) }; }
+   }
+   if (part.role === 'stop' && voiceOwner?.instance === page.instance && voiceOwner.listId === spec.owner) { voice = { ...voice, playback: undefined }; voiceOwner = undefined; }
+   if (part.role === 'stop' && musicOwner?.instance === page.instance && musicOwner.listId === spec.owner) { musicOwner.hold?.release(elapsed); music = { ...music, playback: undefined }; musicOwner = undefined; }
+  }
   const key = JSON.stringify([page.instance,component.id]), stack = uiButtonClickPlan(project.ui, component);
   if (!pending && (clickReservations.has(key) || [...planRunners].some(runner => runner.owner === page && runner.buttonId === component.id))) return;
   const activeLease = componentLease(page, component.id);
@@ -2392,34 +2749,51 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   else if (component.action !== 'blueprint') steps.push(next => performBuiltin(page, component, next, alive));
   sequence(steps, page, alive, reservation?.release);
  };
- const performBuiltin = (page: PreviewPage, component: UiComponent, next: () => void, alive?: () => boolean, rejected?: () => void) => {
+ const performBuiltin = (page: PreviewPage, component: UiComponent, next: () => void, alive?: () => boolean, rejected?: () => void, confirmed = false) => {
+   const confirm = (key: SystemConfirmationKey, message: string, accept: () => void) => {
+    if (confirmed && alive?.() !== false) accept(); else systemConfirm(page, key, message, accept, alive, rejected);
+   };
+   if (!actionContextAvailable(component.action, page)) { if (rejected) rejected(); else next(); return; }
+   if (component.action === 'start') { beginNewGame(component.newGame); return; }
    if (component.action === 'setPlayerPreference' && component.preference && setPreference(component.preference, component.preferenceValue, component.preferenceCharacterId)) {}
    else if(component.action==='window'||component.action==='fullscreen')setPreference('fullscreen',component.action==='fullscreen');
    else if(component.action==='skipSeen'||component.action==='skipAll')setPreference('skipAll',component.action==='skipAll');
-   else if(isMusicControl(component.action)){music=musicPreviewAction(music,unlockedMusic(),component.action);if(music.playback&&musicOwner===undefined)musicOwner=mediaOwner(page,component);}
+   else if(isMusicControl(component.action)){music=musicPreviewAction(music,unlockedMusic(),component.action);if(music.playback&&musicOwner===undefined)musicOwner={...mediaOwner(page,component),hold:audioSources.holdBackground(elapsed)};if(!music.playback){musicOwner?.hold?.release(elapsed);musicOwner=undefined;}}
    else if(component.action==='advanceDialogue'){
-    if(page.id==='ui:say' && host==='story' && interactivePages().includes(page)) page.dialogueAdvanceNotice='已收到“继续当前对白”。页面预演展示样例台词；请在试玩中检查逐字显示、等待和下一句。';
+    if (storyBeat?.page === page && storyBeat.beat.lineId) resumes.push(() => { if (storyBeat?.page === page) drive(storyBeat.runner, true); });
+    else if(hostPage(page,'say') && host==='story' && interactivePages().includes(page)) page.dialogueAdvanceNotice='已收到“继续当前对白”。页面预演展示样例台词；请在试玩中检查逐字显示、等待和下一句。';
    }
    else if(component.action==='mute')muted=!muted;
    else if(component.action==='transitions')transitions=!transitions;
    else if(component.action==='resetPreferences'){
-    systemConfirm(page, 'resetPreferences', '恢复全部初始设置吗？', () => {
+    confirm('resetPreferences', '恢复全部初始设置吗？', () => {
      const initial = Object.fromEntries(parametersResetWithSettings(project).map(variable => [variable.id, variable.initial]));
-     if (writeParameters(initial)) { context.preferences = { ...preferenceDefaults }; context.characterVolumes = {}; muted = false; refreshActivity(); }
+     if (writeParameters(initial)) { context.preferences = { ...preferenceDefaults }; context.characterVolumes = {}; applySettingEffects(gameSettings.initial(context.variables)); muted = false; refreshActivity(); }
      next();
-    }, alive, rejected); return;
+    }); return;
    }
-   else if(component.action==='mainMenu') { systemConfirm(page, 'mainMenu', '确定要返回标题画面吗？', returnToTitle, alive, rejected); return; }
-   else if(component.action==='quit') { systemConfirm(page, 'quit', '确定要退出游戏吗？', () => { for (const open of [root, ...openPages].reverse()) if (pageIsOpen(open)) finishPage(open, completionFor(open, '', 'navigated')); }, alive, rejected); return; }
+   else if(component.action==='mainMenu') { confirm('mainMenu', '确定要返回标题画面吗？', returnToTitle); return; }
+   else if(component.action==='quit') { confirm('quit', '确定要退出游戏吗？', () => {
+    for (const open of [root, ...openPages].reverse()) if (pageIsOpen(open)) finishPage(open, completionFor(open, '', 'navigated'));
+    if (gameRunning) {
+     if (gameCanvas) finishPage(gameCanvas, completionFor(gameCanvas, '', 'navigated'));
+     if (gameHost) {
+      gameHost.componentClosing = true;
+      sequence(behaviorSteps(gameHost, 'hide'), gameHost);
+      componentRuntime = closeComponentRuntimePage(componentRuntime, gameHost.id, gameHost.instance);
+     }
+     gameRunning = false;
+    }
+   }); return; }
    else if (component.action && uiActionPages[component.action]) navigate('ui:' + uiActionPages[component.action], component.action === 'save' || component.action === 'load' ? component.action : undefined);
-   else if (isConfirmationPage(project, page.id) && (component.action==='confirmYes'||component.action==='confirmNo')) close(page.id, component.action==='confirmYes' ? '确定' : '取消', component.action==='confirmYes' ? 'completed' : 'cancelled', {}, undefined, page);
-   else if (component.action === 'return') { if (page.id.startsWith('ui:')) cancel(page); else close(page.id, '', 'completed', {}, undefined, page); }
+   else if (component.action==='confirmYes'||component.action==='confirmNo') close(page.id, component.action==='confirmYes' ? '确定' : '取消', component.action==='confirmYes' ? 'completed' : 'cancelled', {}, undefined, page);
+   else if (component.action === 'return') { if (page.id.startsWith('ui:') || page.systemRole) cancel(page); else close(page.id, '', 'completed', {}, undefined, page); }
    else if (['minigameSuccess', 'minigameFailure', 'minigameCancel'].includes(component.action ?? '') && page === stagePage) finishStageGame(component.action === 'minigameSuccess' ? 'success' : component.action === 'minigameFailure' ? 'failure' : 'cancel');
    else if (component.action) { incomplete('此按钮的系统操作尚不支持页面预演，请在实际游戏中验证：' + component.action, { pageId: page.id, pageInstance: page.instance, componentId: component.id }); if (rejected) { rejected(); return; } }
    next();
  };
  const buttonEvent=(page:PreviewPage,c:UiComponent,trigger:UiButtonEvent,done:()=>void=()=>{})=>{
-  if(detailPage()||c.kind!=='button'||!pageIsOpen(page)||!interactivePages().includes(page)||!visible(c,page)||!enabled(c)){done();return;}
+  if(detailPage()||c.kind!=='button'||!pageIsOpen(page)||!interactivePages().includes(page)||!visible(c,page)||!enabled(c,page)){done();return;}
   const handlers=projectGraphs(project).flatMap(g=>uiGraphOnPage(project,g,page.id)?g.nodes.filter(n=>n.type==='eventButton'&&n.properties.componentId===c.id&&n.properties.trigger===trigger&&uiEventInActiveInstance(project,n)).map(n=>({g,n})):[]);
   sequence([...handlers.map(({g,n})=>(next:()=>void)=>run(g.id,n.id,next,undefined,page)),()=>done()], page);
  };
@@ -2479,18 +2853,26 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   } };
   syncStageObjects();
  }
+ refreshGameRuntimeActivity();
+ if (gameHost) { mountPageComponents(gameHost); sequence(behaviorSteps(gameHost, 'show'), gameHost, undefined, () => drainComponentMessages()); }
+ if (gameCanvas) show(gameCanvas);
  if (stageGame?.blueprintId && stagePage && pageIsOpen(stagePage)) run(stageGame.blueprintId, undefined, undefined, undefined, stagePage, { eventTrigger: '舞台玩法开始' });
  if (pageIsOpen(root)) show(root);
  update();
  let inputCount = 0, imageReportCount = 0;
  for (const event of events) {
-  if (event.kind === 'image' || event.kind === 'video' || event.kind === 'spine' ? ++imageReportCount > uiPreviewImageReportLimit : ++inputCount > 256) {
-   incomplete(event.kind === 'image' || event.kind === 'video' || event.kind === 'spine' ? '本次媒体反馈超过 8192 条；请恢复测试值，并检查是否在媒体事件中循环换图或重播。' : '本次预演操作超过 256 条；请恢复测试值后继续。'); break;
+  if (isMediaReport(event) ? ++imageReportCount > uiPreviewImageReportLimit : ++inputCount > 256) {
+   incomplete(isMediaReport(event) ? '本次媒体反馈超过 8192 条；请恢复测试值，并检查是否在媒体事件中循环换图或重播。' : '本次预演操作超过 256 条；请恢复测试值后继续。'); break;
   }
   trigger = event.kind === 'button' ? event.trigger : event.kind;
   triggerComponent = 'componentId' in event ? event.componentId : undefined;
   if (event.kind !== 'advance') trace?.record([], { kind: 'event', pageId: active()?.id, pageInstance: active()?.instance, componentId: triggerComponent, trigger, reason: '预演输入' });
   if (exhausted) break;
+  if (event.kind === 'audioReport') { audioSources.report(event, elapsed); continue; }
+  if (event.kind === 'storyAdvance') {
+   if (storyBeat?.beat.lineId && storyBeat.page.instance === event.pageInstance && interactivePages().includes(storyBeat.page)) { drive(storyBeat.runner, true); update(); }
+   continue;
+  }
   if (event.kind === 'stageClick') {
    if (stageObjects && stagePage && pageIsOpen(stagePage) && interactivePages().includes(stagePage) && !stagePage.closing && !detailPage() && currentStageHotspots().some(hotspot => hotspot.id === event.objectId)) {
     sequence(behaviorSteps(stagePage, 'click', event.objectId, { stageObject: event.objectId }), stagePage);
@@ -2523,7 +2905,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
    if(detailPage())continue;
    const page=interactivePages().find(page=>page.instance===event.pageInstance&&pageIsOpen(page)&&!page.closing&&!page.closeRequest);
    const row=page?.components.find(component=>component.id===event.rowId), source=row?.repeat?.source;
-   if(!page||!row||!uiSystemRepeat(source)||!visible(row,page)||!enabled(row)||!row.parentId)continue;
+   if(!page||!row||!uiSystemRepeat(source)||!visible(row,page)||!enabled(row,page)||!row.parentId)continue;
    const area=layoutFor(page).get(row.parentId);
    if(!area||area.clippedOut)continue;
    const state=repeatState(page,row.id);
@@ -2541,7 +2923,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
    const action=page.components.find(component=>component.id===event.componentId);
    if(!action||uiRepeatRow(page.components,action)?.id!==row.id||[action,...uiAncestors(page.components,action.id)].some(part=>part.saveMode&&part.saveMode!==page.saveMode))continue;
    const currentRecord = () => {
-    if (!componentActive(page,action.id) || !visible(row,page) || !enabled(row) || repeatState(page,row.id).generation !== event.generation) return;
+    if (!componentActive(page,action.id) || !visible(row,page) || !enabled(row,page) || repeatState(page,row.id).generation !== event.generation) return;
     return repeatRecords(page,row,state).find(record=>record.key===event.recordKey && uiRepeatRecordCanActivate(project,page.components,action.id,record,context.variables,source,valueContext(page)));
    };
    const record = currentRecord(); if (!record) continue;
@@ -2564,23 +2946,23 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   }
   if(event.kind==='record'){
    if(event.generation!==choiceGeneration||choiceSelection||detailPage())continue;
-   const page=interactivePages().find(page=>page.id==='ui:choice'&&page.instance===event.pageInstance);
+   const page=interactivePages().find(page=>hostPage(page,'choice')&&page.instance===event.pageInstance);
    const source=page?.components.find(component=>component.id===event.componentId);
    if (!page || !source) continue;
    const currentRecord = () => {
     if (event.generation!==choiceGeneration || choiceSelection || !componentActive(page,source.id)) return;
-    const dedicated = source.kind==='choiceList' && visible(source,page) && enabled(source) && !geometryFor(source.id)?.clippedOut;
+    const dedicated = source.kind==='choiceList' && visible(source,page) && enabled(source,page) && !geometryFor(source.id)?.clippedOut;
     return uiChoicePreviewRecords(project,context.variables,choiceNodeId).find(record => record.key===event.recordKey && record.enabled && (dedicated || uiRepeatRecordCanActivate(project,page.components,source.id,record,context.variables,'choices',valueContext(page))));
    };
    const record = currentRecord(); if (!record) continue;
-   const perform = (item: typeof record & {}) => { choiceSelection={key:item.key,text:String(item.values.choiceText??''),targetId:item.targetId}; choiceGeneration++; };
+   const perform = (item: typeof record & {}) => { choiceSelection={key:item.key,text:String(item.values.choiceText??''),targetId:item.targetId}; choiceGeneration++; if (storyBeat?.page === page && !storyBeat.beat.lineId) drive(storyBeat.runner, item.key); };
    if (!waitForButtonConfirmation(page,source,() => { const current=currentRecord(); if (current) perform(current); })) perform(record);
    flush();
    continue;
   }
-  if(event.kind==='musicStop'){music={...music,playback:undefined};continue;}
-  if(event.kind==='musicEnded'){if(music.playback?.requestId===event.requestId)music=event.failed?{...music,playback:undefined}:musicPreviewAction(music,unlockedMusic(),'ended');continue;}
-  if(event.kind==='musicData'){musicUnlocks=event.ids?.filter(id=>musicEntries.some(a=>a.id===id));music={...music,playback:undefined,order:undefined};continue;}
+  if(event.kind==='musicStop'){musicOwner?.hold?.release(elapsed);musicOwner=undefined;music={...music,playback:undefined};continue;}
+  if(event.kind==='musicEnded'){if(music.playback?.requestId===event.requestId){if(event.failed || musicOwner?.listId && !musicOwner.loop){musicOwner?.hold?.release(elapsed);musicOwner=undefined;music={...music,playback:undefined};}else music=musicOwner?.listId ? {...music,serial:music.serial+1,playback:{...music.playback,requestId:music.serial+1}} : musicPreviewAction(music,unlockedMusic(),'ended');}continue;}
+  if(event.kind==='musicData'){musicUnlocks=event.ids?.filter(id=>project.assets.some(a=>a.kind==='audio'&&a.id===id));musicOwner?.hold?.release(elapsed);musicOwner=undefined;music={...music,playback:undefined,order:undefined};continue;}
   if(event.kind==='voiceEnded'){if(voice.playback?.requestId===event.requestId)voice={...voice,playback:undefined};continue;}
   if(event.kind==='voiceData'){
    const candidates=[...voiceCollectionEntries(project,voice),...storyVoiceLogEntries(project)];
@@ -2596,7 +2978,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   if (event.kind === 'advance') { advance(event.seconds); syncRepeatGalleryDetail(); syncButtonStates(); syncImageRequests(); syncVideoRequests(); syncSpineRequests(); continue; }
   if (event.kind === 'saveSample') {
    const page = active();
-   if (page?.id === 'ui:save' && page.instance === event.pageInstance && interactivePages().includes(page) && (event.action !== 'overwriteSave' || page.saveMode === 'save')) sampleSlotAction(page, event.action, '01');
+   if (page && hostPage(page,'save') && page.instance === event.pageInstance && interactivePages().includes(page) && (event.action !== 'overwriteSave' || page.saveMode === 'save')) sampleSlotAction(page, event.action, '01');
    flush(); continue;
   }
   if (event.kind === 'confirmBackdrop') {
@@ -2605,7 +2987,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
    continue;
   }
   if (event.kind === 'spine') {
-   const page = [root, ...openPages].find(page => pageIsOpen(page) && page.instance === event.pageInstance && page.components.some(c => c.id === event.componentId && c.kind === 'spine'));
+   const page = pageInstances().find(page => pageIsOpen(page) && page.instance === event.pageInstance && page.components.some(c => c.id === event.componentId && c.kind === 'spine'));
    const request = spineRequestForId(event.componentId);
    if (!page || !request) continue;
    const accepted = acceptUiSpineReport(request, event); if (!accepted) continue;
@@ -2618,7 +3000,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
    update(false); continue;
   }
   if (event.kind === 'video') {
-   const page = [root, ...openPages].find(page => pageIsOpen(page) && page.instance === event.pageInstance && page.components.some(c => c.id === event.componentId && c.kind === 'video'));
+   const page = pageInstances().find(page => pageIsOpen(page) && page.instance === event.pageInstance && page.components.some(c => c.id === event.componentId && c.kind === 'video'));
    const request = videoRequestForId(event.componentId);
    if (!page || !request) continue;
    const accepted = acceptUiVideoReport(request, event); if (!accepted) continue;
@@ -2631,7 +3013,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
    update(false); continue;
   }
   if (event.kind === 'image') {
-   const page = [root, ...openPages].find(page => pageIsOpen(page) && page.instance === event.pageInstance && page.components.some(c => c.id === event.componentId && c.kind === 'image'));
+   const page = pageInstances().find(page => pageIsOpen(page) && page.instance === event.pageInstance && page.components.some(c => c.id === event.componentId && c.kind === 'image'));
    const component = page?.components.find(c => c.id === event.componentId), request = imageRequestForId(event.componentId);
    if (!page || !component || !request || !layers().includes(page) || !visible(component, page)) continue;
    const accepted = acceptUiImageReport(request, event); if (!accepted) continue;
@@ -2668,10 +3050,11 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
     if (event.key === 'K_ESCAPE' && page.opening.closeOnEscape && (confirmHost(page)||page.mode==='menu'||page.nativeLayout && page.nativeLayout.kind !== 'shortcut'||!page.id.startsWith('ui:'))) { back(page); flush(); break; }
    }
   } else {
-   const found = locate(event.componentId); if (!found || !visible(found.component,found.page) || geometryFor(found.component.id)?.clippedOut || !enabled(found.component)) { trace?.record([], { kind: 'stop', componentId: event.componentId, pageId: found?.page.id, pageInstance: found?.page.instance, trigger, reason: !found ? '控件不存在或不在可交互页面。' : '控件隐藏或不可用，事件未触发。' }); continue; }
+   const found = locate(event.componentId); if (!found || !visible(found.component,found.page) || geometryFor(found.component.id)?.clippedOut || !enabled(found.component,found.page)) { trace?.record([], { kind: 'stop', componentId: event.componentId, pageId: found?.page.id, pageInstance: found?.page.instance, trigger, reason: !found ? '控件不存在或不在可交互页面。' : '控件隐藏或不可用，事件未触发。' }); continue; }
    const { page, component } = found;
    if (uiRepeatRow(page.components, component)) continue;
    if ('pageInstance' in event && event.pageInstance !== undefined && event.pageInstance !== page.instance) continue;
+   if ('listItemId' in event && event.listItemId !== undefined && managedData(page, component.id)?.value.item?.id !== event.listItemId) continue;
    if (event.kind === 'button') {if(event.trigger==='cancel'||isUiButtonEvent(event.trigger))pointer(page,component,event.trigger,event.inside);else incomplete('该按钮触发方式尚不支持页面预演。', { pageId: page.id, pageInstance: page.instance, componentId: component.id });}
    else if (event.kind === 'click') activate(page, component);
    else if (event.kind === 'pauseAction' && component.kind === 'pauseMenu') {
@@ -2682,7 +3065,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
    else if(event.kind==='music' && component.kind==='musicTrackList'){
     const view=musicCollectionView(project,component,page.musicPages[component.id],musicUnlocks,musicEntries);
     if(event.action==='page'){if(Number.isInteger(event.page)&&event.page>=0&&event.page<view.pages)page.musicPages[component.id]=event.page;}
-    else if(view.entries.some(a=>a.id===event.assetId&&a.unlocked)){music=musicPreviewAction(music,unlockedMusic(),'play',event.assetId);musicOwner=mediaOwner(page,component);}
+    else if(view.entries.some(a=>a.id===event.assetId&&a.unlocked)){music=musicPreviewAction(music,unlockedMusic(),'play',event.assetId);musicOwner={...mediaOwner(page,component),hold:musicOwner?.hold?.active()?musicOwner.hold:audioSources.holdBackground(elapsed)};}
    }
    else if(event.kind==='history'){
     const previous=voice.playback?.requestId;
@@ -2697,11 +3080,12 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
     const gain=context.characterVolumes?.[entry?.speakerId??'']??context.characterVolumes?.['']??Number(context.preferences?.characterVolume??1);
     const result=voiceCollectionAction(project,component,voice,page.voice[component.id],event,voiceUnlocks,gain);
     if(result.confirmation){
-     openConfirmation(page,defaultConfirmationPageId,{message:result.confirmation.message},value=>{
-      if(value.reason!=='completed'||!pageIsOpen(page)||!layers().includes(page)||!visible(component,page)||!enabled(component))return;
+     const targetId=systemPageTarget(project,'messageBox'),messageId=confirmationMessageInputId(project,targetId);
+     openConfirmation(page,defaultConfirmationPageId,messageId?{[messageId]:result.confirmation.message}:{},value=>{
+      if(value.reason!=='completed'||value.actionId&&value.actionId!==dialogRoleActionId(project,targetId,'accept')||!pageIsOpen(page)||!layers().includes(page)||!visible(component,page)||!enabled(component,page))return;
       const accepted=voiceCollectionAction(project,component,voice,page.voice[component.id],event,voiceUnlocks,gain,{confirmed:true});
       voice=accepted.state;page.voice[component.id]=accepted.view;
-     }, undefined, false, componentLease(page, component.id));
+     }, undefined, false, componentLease(page, component.id),false,result.confirmation.message);
     }else{voice=result.state;page.voice[component.id]=result.view;}
     if(event.action==='play'&&voice.playback&&voice.playback.requestId!==previous)voiceOwner=mediaOwner(page,component);
    }
@@ -2733,6 +3117,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
     sequence([...behaviorSteps(page, 'textCommitted', component.id, { value }), ...handlers.map(({g,n})=>(next:()=>void)=>run(g.id,n.id,next,{value,method:event.method},page))], page);
    }
    else if (event.kind === 'control' && ['preference', 'preferenceChoice'].includes(component.kind)) {
+    if (windowSizeChoice(component) && context.preferences?.fullscreen) continue;
     if (get(component.id, 'readOnly') === true) continue;
     const control = effectiveControl(component.id);
     if (!control) { incomplete('控件绑定已失效。', { pageId: page.id, componentId: component.id }); continue; }
@@ -2756,7 +3141,8 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
  }
  syncButtonStates(); syncImageRequests(); syncVideoRequests(); syncSpineRequests();
  const componentSnapshot = (page: PreviewPage) => {
-   const previousLayoutCache = layoutReadCache, previousPage = readingPage; readingPage = page; layoutReadCache = layoutFor(page);
+   const previousLayoutCache = layoutReadCache, previousPage = readingPage, previousTransforms = transformFrame;
+   readingPage = page; transformFrame = { page, values: new Map() }; layoutReadCache = layoutFor(page);
   const rows = page.components.map(component => {
   const copy = cloneData(component);
   const c = isUiStageDisplayActive(component) ? withUiStageDisplayActive(copy) : copy;
@@ -2767,21 +3153,22 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
     if (property === 'text' && c.binding && !Object.hasOwn(overrides.get(c.id) ?? {}, 'text') && !propertySource(c.id, 'text')) continue;
     const value = get(c.id, property); if (value !== undefined) applyUiPropertySnapshot(c, property, value);
   }
-  return { component: applyMotion(c, page), visible: ownVisible(c,page), state: !ownEnabled(c) || get(c.id, 'readOnly') === true ? 'disabled' as const : buttonStates.get(c.id)?.held&&buttonStates.get(c.id)?.hover?'pressed' as const : get(c.id, 'selected') === true ? 'selected' as const : buttonStates.get(c.id)?.hover?'hover' as const : 'idle' as const };
+  return { component: applyMotion(c, page), visible: ownVisible(c,page), state: !ownEnabled(c,page) || get(c.id, 'readOnly') === true ? 'disabled' as const : buttonStates.get(c.id)?.held&&buttonStates.get(c.id)?.hover?'pressed' as const : get(c.id, 'selected') === true ? 'selected' as const : buttonStates.get(c.id)?.hover?'hover' as const : 'idle' as const };
  });
   const byId = new Map(rows.map(row => [row.component.id, row]));
-  layoutReadCache = previousLayoutCache; readingPage = previousPage;
+  layoutReadCache = previousLayoutCache; readingPage = previousPage; transformFrame = previousTransforms;
    return resolveUiHierarchy(rows.map(row => row.component), { viewport: project, state: c => byId.get(c.id)!.state, visible: c => byId.get(c.id)!.visible, playerOpacity: Number(context.preferences?.dialogueOpacity ?? 1) });
  };
  const snapshot = (page: PreviewPage) => ({ pageId: page.id, instance: page.instance, opening: page.opening, inputs: { ...page.inputs }, outputs: { ...page.outputs }, created: page.createdReady, focused: page.focused, closing: !!page.closing, closeRequested: !!page.closeRequest, variables: { ...page.variables }, hidden: !layers().includes(page), message: page.message, nativeConfirm: page.nativeConfirm, nativeLayout:page.nativeLayout, repeatComponents: page.components.some(component => component.repeat) ? page.projection.components : undefined, systemRepeats: repeatSnapshot(page), repeatGalleryGeneration: page.repeatGalleryGeneration, repeatNotice: page.repeatNotice, music: Object.fromEntries(page.components.filter(c=>c.kind==='musicTrackList').map(c=>[c.id,musicCollectionView(project,c,page.musicPages[c.id],musicUnlocks,musicEntries)])), voice: Object.fromEntries(page.components.filter(c=>c.kind==='voiceCollection').map(c=>[c.id,voiceCollectionView(project,c,voice,page.voice[c.id],voiceUnlocks)])), mode: page.mode, saveMode: page.saveMode, modal: page.modal, gallery: page.gallery, interactive: !detailPage() && interactivePages().includes(page), components: componentSnapshot(page) });
- const presented = (page: PreviewPage) => ({ ...snapshot(page), sounds:currentPageSounds(page), effectiveStates:indicatorStates(page), confirmationWindowId: page.confirmation?.windowId ?? page.backdrop?.windowId,
-  repeatContext: page.components.some(component => component.repeat) ? valueContext(page) : undefined,
+ const presented = (page: PreviewPage) => ({ ...snapshot(page), systemRole: page.systemRole, sounds:currentPageSounds(page), effectiveStates:indicatorStates(page), confirmationWindowId: page.confirmation?.windowId ?? page.backdrop?.windowId,
+   managedItems: Object.fromEntries([...page.managed.parts.keys()].flatMap(id => { const item = managedData(page, id)?.value.item; return item ? [[id, item.id]] : []; })),
+  repeatContext: page.components.some(component => component.repeat) ? { ...valueContext(page), content: { tooltip: currentTooltip(), confirmation: page.message } } : undefined,
   canCancel: page.canCancel, backdropCancel: !!page.backdrop && !page.backdrop.backdropAction,
   motionPreset: motionFor(page)?.preset, motionProgress: motionProgress(page) });
  const current = active(), visibleLayers = layers(), rendered = [...[root,...openPages].filter(p=>pageIsOpen(p)&&!visibleLayers.includes(p)),...visibleLayers].map(presented), top = current ? rendered.find(layer => layer.instance === current.instance) : undefined;
  const cancelTarget = [...interactivePages()].reverse().find(p => p.opening.closeOnEscape && (!p.id.startsWith('ui:') || confirmHost(p) || p.mode === 'menu' || p.nativeLayout && p.nativeLayout.kind !== 'shortcut'));
  const keys = detailPage() ? ['K_ESCAPE', 'K_LEFT', 'K_RIGHT'] : [...new Set([...interactivePages().flatMap(p => uiPreviewKeys(project, p.id, p.components.filter(c=>visible(c,p) && !geometryFor(c.id)?.clippedOut))), ...(cancelTarget ? ['K_ESCAPE'] : [])])];
- const openComponentIds = new Set([root, ...openPages].filter(pageIsOpen).flatMap(page => page.components.map(component => component.id)));
+ const openComponentIds = new Set(pageInstances().filter(pageIsOpen).flatMap(page => page.components.map(component => component.id)));
  // An unopened page's explicit source may not accept the current parameter.
  // Inspect it when that page opens, rather than diagnosing it through this
  // compatibility snapshot of every control declared in the project.
@@ -2797,12 +3184,16 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   const page = stageOwners.get(event);
   return stageOutlet ? stageOutlet.instance === page?.instance : !page?.components.some(isUiStageDisplayActive);
  });
- const stage = uiStagePlan(stageEvents, elapsed, showStorySample ? (options.getStoryStage ?? uiStageStorySample)(authoredProject) : undefined, visualEvents.length === stageEvents.length ? stageEvents : visualEvents);
+ const stage = uiStagePlan(stageEvents, elapsed, showStorySample && !storyPlaying ? (options.getStoryStage ?? uiStageStorySample)(authoredProject) : stageReference, visualEvents.length === stageEvents.length ? stageEvents : visualEvents);
+ if (storyTransition && elapsed < storyTransition.at + storyTransition.duration) stage.sample = { ...stage.sample, transition: { before: storyTransition.before, type: storyTransition.type, progress: Math.max(0, (elapsed - storyTransition.at) / storyTransition.duration) } };
  if (stageObjects) stage.sample = { ...stage.sample, state: stageObjects.projectStage(stage.sample.state) };
- if (pageAudio.events.length) stage.audio = [...pageAudio.events, ...stage.audio].sort((first, second) => first.at - second.at);
+ if (audioSources.events.length) stage.audio = [...audioSources.events, ...stage.audio].sort((first, second) => first.at - second.at);
  const stageOutletReady = !!stageOutlet && (host === 'story' || visualEvents.some(({action}) => ['background','show','visual','chapter'].includes(action.kind)));
  const stageObjectPreview = stageObjects && stageGame && stagePage ? { id: stageGame.id, finished: stageFinished, values: { ...minigameValues }, hotspots: pageIsOpen(stagePage) && interactivePages().includes(stagePage) && !stagePage.closing && !detailPage() ? stageObjects.hotspots(stage.sample.state, { outlet: stageOutlet, layers: rendered, outletReady: stageOutletReady, mapStage: host === 'story', shake: stage.sample.shake }) : [] } : undefined;
-  return { componentRuntime: structuredClone(componentRuntime), clickPlanSessions:[...planRunners].flatMap(runner => runner.plan ? [structuredClone(runner.plan)] : []), stageObjectPreview, dialogueAdvanceNotice: current?.dialogueAdvanceNotice, stageOutlet, stageOutletReady,
-  repeatPreview, controllerProblems, storyData: host === 'story' ? storyData : {}, spineProblems: Object.fromEntries(spineProblems), spineRequests: Object.fromEntries([...spineRequests].map(([id, request]) => [id, { ...request }])), videoRequests: Object.fromEntries([...videoRequests].map(([id, request]) => [id, { ...request }])), imageRequests: Object.fromEntries([...imageRequests].map(([id, request]) => [id, { ...request }])), controlValues, controlOptions, focusedComponentId, inputFocusCommand, clickFeedback, tasks: [...tasks.values()].map(({ handle, graphId, status, reason, outputs }) => ({ handle, graphId, status, reason, outputs: { ...outputs } })), taskWaiting: taskWaits.size, trace: trace?.snapshot(), pageResults, stage, stageWaiting:[...timedWaits.values()].filter(wait=>!wait.preset).length, historySource, history:historyPreviewView(project,voice,historySource,voiceUnlocks), music, musicUnlocks, musicRoomOpen:visibleLayers.some(p=>p.id==='ui:musicRoom'), voice, voiceUnlocks, muted, transitions, pageId: current?.id ?? root.id, host, returnPageId, gallery: current?.gallery ?? { pages: {} } as GalleryPreviewState, saveMode: current?.saveMode, layers: rendered, keys, cancelPageId: cancelTarget?.id, closed: visibleLayers.length === 0, waitingPages: openPages.filter(p => ['waiting','confirm','menu'].includes(p.mode)).map(p => p.id), characterVolumes: context.characterVolumes, preferences: Object.fromEntries(playerPreferenceKeys.map(key => [key, context.preferences?.[key] ?? preferenceDefaults[key]])), elapsed, fired, exhausted, stopReason, incomplete: context.incomplete, variables: context.variables, components: top?.components.filter(row => top.pageId !== 'ui:main' || !nativeIds.has(row.component.id)) ?? [] };
+  if (voiceOwner?.voiceCharacter !== undefined && voice.playback) voice = { ...voice, playback: { ...voice.playback, characterGain: Number(context.characterVolumes?.[voiceOwner.voiceCharacter] ?? context.preferences?.characterVolume ?? 1) } };
+  return { audioRequests: Object.fromEntries([...audioSources.requests].map(([id, request]) => [id, { ...request }])), storyPlayback: storyBeat && { ...storyBeat.beat, pageInstance: storyBeat.page.instance }, componentRuntime: structuredClone(componentRuntime), clickPlanSessions:[...planRunners].flatMap(runner => runner.plan ? [structuredClone(runner.plan)] : []), stageObjectPreview, dialogueAdvanceNotice: current?.dialogueAdvanceNotice, stageOutlet, stageOutletReady,
+  repeatPreview, controllerProblems, storyData: host === 'story' ? storyData : {}, spineProblems: Object.fromEntries(spineProblems), spineRequests: Object.fromEntries([...spineRequests].map(([id, request]) => [id, { ...request }])), videoRequests: Object.fromEntries([...videoRequests].map(([id, request]) => [id, { ...request }])), imageRequests: Object.fromEntries([...imageRequests].map(([id, request]) => [id, { ...request }])), controlValues, controlOptions, focusedComponentId, inputFocusCommand, clickFeedback, tasks: [...tasks.values()].map(({ handle, graphId, status, reason, outputs }) => ({ handle, graphId, status, reason, outputs: { ...outputs } })), taskWaiting: taskWaits.size, trace: trace?.snapshot(), pageResults, stage, stageWaiting:[...timedWaits.values()].filter(wait=>!wait.preset).length, historySource, history:historyPreviewView(project,voice,historySource,voiceUnlocks), music, musicUnlocks,
+  musicRoomOpen:visibleLayers.some(page => hostPage(page,'musicRoom') || [...page.managed.specs.values()].some(spec => spec.enabled && spec.list.kind === 'music')),
+  voice, voiceUnlocks, muted, transitions, pageId: current?.id ?? root.id, host, returnPageId, gallery: current?.gallery ?? { pages: {} } as GalleryPreviewState, saveMode: current?.saveMode, layers: rendered, keys, cancelPageId: cancelTarget?.id, closed: visibleLayers.length === 0, waitingPages: openPages.filter(p => ['waiting','confirm','menu'].includes(p.mode)).map(p => p.id), characterVolumes: context.characterVolumes, preferences: Object.fromEntries(playerPreferenceKeys.map(key => [key, context.preferences?.[key] ?? preferenceDefaults[key]])), elapsed, fired, exhausted, stopReason, incomplete: context.incomplete, variables: context.variables, components: top?.components.filter(row => top.pageId !== 'ui:main' || !nativeIds.has(row.component.id)) ?? [] };
 }
 

@@ -65,12 +65,12 @@ export function BlueprintMemberType({ type, name = blueprintMemberTypes[type].na
   return <span className="blueprint-member-type" data-type={type} title={name}><i aria-hidden="true" /><span>{name}</span></span>;
 }
 
-export function BlueprintMemberButton({ name, type, typeName, selected, label, onSelect, variableId, onDragStart, dragHint }: {
+export function BlueprintMemberButton({ name, type, typeName, selected, label, onSelect, variableId, onDragStart, dragHint, summary }: {
   name: string; type: BlueprintDataType; typeName?: string; selected: boolean; label: string; onSelect(): void;
-  variableId?: string; onDragStart?: DragEventHandler<HTMLButtonElement>; dragHint?: string;
+  variableId?: string; onDragStart?: DragEventHandler<HTMLButtonElement>; dragHint?: string; summary?: string;
 }) {
   return <button type="button" className="blueprint-member-select" aria-label={label} aria-pressed={selected} onClick={onSelect}
-    draggable={!!onDragStart} onDragStart={onDragStart} title={onDragStart ? `${name} · ${dragHint ?? '拖到画布使用，也可点右侧操作按钮。'}` : name}>
+    draggable={!!onDragStart} onDragStart={onDragStart} title={[name, summary, onDragStart && (dragHint ?? '拖到画布使用，也可点右侧操作按钮。')].filter(Boolean).join(' · ')}>
     {onDragStart && <GripVertical className="blueprint-member-grip" size={10} aria-hidden="true" />}
     <span className="blueprint-member-label" data-ui-variable-id={variableId}>{name}</span>
     <BlueprintMemberType type={type} name={typeName} />

@@ -75,6 +75,7 @@ init python:
         if owner is False: return False
         if owner[0] == "native": return screen.scope.get("_vn_native_page_tokens", {}).get(owner[1]) == owner[2]
         if owner[0] == "legacy": return screen.screen_name[0] == "vn_minigame_custom"
+        if owner[1] == globals().get("vn_game_ui_page") and owner[2] == 0: return screen.screen_name[0] == "vn_game_ui"
         return screen.screen_name[0] in ("vn_blueprint_pages", "vn_custom_page_" + owner[1])
 
     def vn_input_available(component_id, rows=None, get=None, owner=None):
@@ -113,7 +114,7 @@ init python:
         page = info["pageId"]
         if (owner is None or owner[0] == "page") and page in vn_ui_open_pages and not vn_ui_page_interactive(page): return False
         screens = vn_input_screens()
-        names = info.get("screens", []) if page.startswith("ui:") else ["vn_blueprint_pages"] if page in vn_ui_open_pages else ["vn_minigame_custom"]
+        names = info.get("screens", []) if page.startswith("ui:") else ["vn_game_ui"] if page == globals().get("vn_game_ui_page") else ["vn_blueprint_pages"] if page in vn_ui_open_pages else ["vn_minigame_custom"]
         source = next((i for i, screen in enumerate(screens) if vn_input_owner_screen(screen, owner) and ("vn_component_" + component_id + "_edit" in screen.widgets or screen.screen_name[0] in names)), None)
         if source is None:
             # A just-opened authored page may not have been reconstructed yet.
@@ -217,6 +218,7 @@ init python:
             if info.get("source"): raise Exception(info["name"] + "是游戏数据，只能读取，不能修改。")
             if not vn_parameter_value_valid(info, value):
                 raise Exception(info["name"] + "的参数类型不匹配。")
+${project.gameRuntime ? '        vn_game_validate_parameters(values)\n' : ''}
 
     def vn_parameter_commit_values(values, animation=False):
         persistent_changed = False
@@ -236,6 +238,7 @@ init python:
                     pending.discard(parameter_id)
                     persistent_changed = True
         vn_parameter_commit_values.pending = pending
+${project.gameRuntime ? '        vn_game_apply_settings(vn_game_parameter_effects(values))\n' : ''}
         if persistent_changed:
             renpy.retain_after_load()
             renpy.save_persistent()
@@ -402,6 +405,7 @@ screen vn_parameter_control(parameter_id, width=700, height=95, font_size=26, co
     $ is_choice = vn_ui_controls[component_id].get("choice", False) if component_id else bool(options)
     $ options_key = vn_ui_control_options_key(component_id) if component_id and is_choice else None
     $ options_task = (page_key if vn_ui_control_key_owner(page_key) is not None else vn_ui_control_key_task(component_id, page_key)) if component_id and is_choice else None
+${project.gameRuntime ? '    $ system_option = vn_game_parameter_slots.get(parameter_id) if not component_id else None\n    $ system_option = system_option if vn_game_active_binding(system_option) else None\n' : ''}
     # The author sizes this as one control. Bound its label and input separately
     # so the native button padding cannot grow through the next layout row.
     $ title_height = max(1, min(int(height * 0.4), int(font_size * 1.25)))
@@ -434,7 +438,7 @@ screen vn_parameter_control(parameter_id, width=700, height=95, font_size=26, co
                 hbox:
                     spacing min(12, int(width * 0.03))
                     for option_index, option in enumerate(options):
-                        textbutton vn_ui_literal(option["label"]) action (VnSelectControlOption(component_id, option_index, options_key, options_task, screen_available) if component_id else Function(vn_parameter_set, parameter_id, option["value"])) selected vn_preference_equal(value, option["value"]) text_font font text_size max(1, min(body_size, int(choice_height * 0.7))) text_color color text_layout "nobreak" substitute False id (identity + "_option_" + str(option_index)) ysize choice_height yminimum 0 padding (min(8, int(width * 0.1)), 0) text_yalign 0.5
+                        textbutton vn_ui_literal(option["label"]) action (VnSelectControlOption(component_id, option_index, options_key, options_task, screen_available) if component_id else ${project.gameRuntime ? 'VnSetPreference(system_option[0], option["value"], system_option[1]) if system_option else ' : ''}Function(vn_parameter_set, parameter_id, option["value"])) selected vn_preference_equal(value, option["value"]) text_font font text_size max(1, min(body_size, int(choice_height * 0.7))) text_color color text_layout "nobreak" substitute False id (identity + "_option_" + str(option_index)) ysize choice_height yminimum 0 padding (min(8, int(width * 0.1)), 0) text_yalign 0.5
         else:
             $ input_value = VnParameterInput(parameter_id, component_id, page_key)
             $ input_limit = int((vn_ui_control_key_get(page_key) or vn_ui_get)(component_id, "maxLength")) if component_id else 200

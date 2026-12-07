@@ -114,7 +114,6 @@ const fixture = (file: string): Project => parseProject(JSON.parse(readFileSync(
 const fixtures = {
   '哀鸿模板': '../resources/templates/aihong/project.vns.json',
   '示例工程': '../resources/example/project.vns.json',
-  'v0.8.0 哀鸿': './fixtures/releases/v0.8.0/aihong.project.vns.json',
   'v0.8.0 示例': './fixtures/releases/v0.8.0/example.project.vns.json',
 };
 
@@ -143,14 +142,14 @@ test('stored and live page interfaces keep public pin IDs; typed defaults in eve
 });
 
 test('theme media identities are remapped in the work and all three copies, never in the package’s public ID or caption', () => {
-  const resource = { kind: 'theme', id: 'song', projectId: 'theme_ref', name: 'song', slot: 'menuMusic', baseline: { assetId: 'song', value: 0 }, local: { assetId: 'local_song' }, previous: { assetId: 'own_song', value: .5 } };
-  const sample = { variables: [], ui: { menuMusicId: 'local_song' }, extensions: { installed: [{ manifest: { provides: [{ kind: 'theme', id: 'song', slot: 'menuMusic' }] }, resources: [resource] }] } };
+  const resource = { kind: 'theme', id: 'song', projectId: 'theme_ref', name: 'song', slot: 'continueIndicator', baseline: { assetId: 'song', value: 32 }, local: { assetId: 'local_song' }, previous: { assetId: 'own_song', value: 24 } };
+  const sample = { variables: [], ui: { continueIndicatorId: 'local_song' }, extensions: { installed: [{ manifest: { provides: [{ kind: 'theme', id: 'song', slot: 'continueIndicator' }] }, resources: [resource] }] } };
   const found = projectReferences(sample).filter(item => item.kind === 'asset' && item.role === 'use');
-  assert.deepEqual(found.map(item => [item.path.slice(-2).join('.'), item.id]).sort(), [['baseline.assetId', 'song'], ['local.assetId', 'local_song'], ['previous.assetId', 'own_song'], ['ui.menuMusicId', 'local_song']]);
+  assert.deepEqual(found.map(item => [item.path.slice(-2).join('.'), item.id]).sort(), [['baseline.assetId', 'song'], ['local.assetId', 'local_song'], ['previous.assetId', 'own_song'], ['ui.continueIndicatorId', 'local_song']]);
   const rewritten = rewriteReferences(sample, projectShape, item => item.kind === 'asset' ? 'new_' + item.id : undefined);
-  assert.deepEqual(rewritten.extensions.installed[0].resources[0], { ...resource, baseline: { assetId: 'new_song', value: 0 }, local: { assetId: 'new_local_song' }, previous: { assetId: 'new_own_song', value: .5 } });
+  assert.deepEqual(rewritten.extensions.installed[0].resources[0], { ...resource, baseline: { assetId: 'new_song', value: 32 }, local: { assetId: 'new_local_song' }, previous: { assetId: 'new_own_song', value: 24 } });
   assert.equal(rewritten.extensions.installed[0].manifest.provides[0].id, 'song');
-  assert.equal(rewritten.ui.menuMusicId, 'new_local_song');
+  assert.equal(rewritten.ui.continueIndicatorId, 'new_local_song');
 });
 
 test('flow preset identities and dependencies remap in live content, managed baselines and credits, while public package IDs stay stable', () => {
@@ -191,7 +190,7 @@ for (const [name, file] of Object.entries(fixtures)) {
     const project = fixture(file);
     // Display text, file paths and fixed vocabularies may happen to repeat an identity.
     const plain = ['name', 'path', 'sourcePath', 'text', 'callName', 'kind', 'type', 'action', 'title', 'subtitle', 'prompt', 'content', 'description'];
-    const gaps = unreportedIdentities(project, path => plain.includes(String(path.at(-1))));
+    const gaps = unreportedIdentities(project, path => plain.includes(String(path.at(-1))) || path.length === 4 && path[0] === 'ui' && path[1] === 'customPages' && path[3] === 'opening');
     assert.deepEqual(gaps, []);
   });
 
@@ -212,6 +211,10 @@ for (const [name, file] of Object.entries(fixtures)) {
     if (!before.some(found => long(found.id))) assert.deepEqual(restored, project);
   });
 }
+
+test('退役标题音频配置明确拒绝，资源遍历不隐式迁移旧工程', () => {
+  assert.throws(() => fixture('./fixtures/releases/v0.8.0/aihong.project.vns.json'), /menuMusicId.*已退役/);
+});
 
 test('identities inside encoded settings, record keys and page addresses are read and rewritten', () => {
   const shape = object({

@@ -60,6 +60,7 @@ class DictEquality: pass
 class FileLoad: pass
 class Displayable: pass
 class NoRollback: pass
+class FullRestartException(Exception): pass
 context = NS()
 owner = NS(info=context)
 screens, hits, writes, warnings = {}, [], [], []
@@ -74,10 +75,12 @@ def no_op(*args, **kwargs): pass
 def run_action(action): return action() if action else None
 store = NS()
 config = NS(after_load_callbacks=[], all_character_callbacks=[], start_interact_callbacks=[], interact_callbacks=[], always_shown_screens=[], confirm_screen=True, linear_saves_page_size=None, file_pages_per_folder=100, file_slotname_callback=None)
-renpy = NS(Displayable=Displayable, store=store, game=NS(contexts=[owner], after_rollback=False), context=lambda:context, current_screen=lambda:drawing[0], has_screen=lambda name:True, show_screen=show, get_screen=get, hide_screen=hide, restart_interaction=no_op, retain_after_load=no_op, run=run_action, is_sensitive=lambda action:action is not None, display=NS(core=NS(get_time=lambda:clock[0])), log=warnings.append, notify=warnings.append, translation=NS(translate_string=lambda text:text))
+renpy = NS(Displayable=Displayable, store=store, game=NS(contexts=[owner], after_rollback=False, FullRestartException=FullRestartException), context=lambda:context, current_screen=lambda:drawing[0], has_screen=lambda name:True, show_screen=show, get_screen=get, hide_screen=hide, restart_interaction=no_op, retain_after_load=no_op, run=run_action, is_sensitive=lambda action:action is not None, display=NS(core=NS(get_time=lambda:clock[0])), log=warnings.append, notify=warnings.append, translation=NS(translate_string=lambda text:text))
 layout, preferences, persistent = NS(yesno_screen=no_op), NS(transitions=False), NS(_file_folder=0)
 vn_ui_native_page_serial, vn_ui_native_page_sessions, vn_ui_native_page_screens, vn_flow_active_step = 0, {}, {}, None
 vn_bp_task = None
+vn_ui_component_visual = lambda identity, accessor=None: True
+vn_ui_get = lambda identity, property, fallback=None: fallback
 vn_custom_pages, vn_ui_open_pages = {'ticket':{}}, {}
 def vn_ui_native_page_alive(session): return not session.get('closed') and session['token'] in vn_ui_native_page_sessions
 def vn_ui_native_page_screen(session): return screens.get(session.get('dialogTicket', 'confirm'))
@@ -147,6 +150,30 @@ vn_ui_click_tick(); vn_ui_confirmation_poll(session)
 assert vn_ui_click_plan_result(execution, True)['reason'] == 'ownerClosed' and ticket not in screens
 assert all(pair != ('paid',4) for pair in writes)
 `));
+
+test('多层顺序等待帧可序列化恢复，取消终止外层', () => {
+  const project = fixture(), nested = structuredClone(shop);
+  nested.outputs = [];
+  nested.steps = [{ id: 'outer', kind: 'sequence', steps: [{ id: 'inner', kind: 'sequence', steps: nested.steps }, { id: 'tail', kind: 'setVariable', variableId: 'tail', value: numeric(1) }] }];
+  project.ui.clickPlans = [nested];
+  run(`
+source = clicked()
+execution = vn_ui_click_plan_begin('shop', task=source, component_id='button')
+assert len(vn_ui_click_runs[execution]['frames'][-1]['blocks']) == 2
+ticket = vn_ui_click_runs[execution]['wait']['handle']
+vn_ui_click_runs = json.loads(json.dumps(vn_ui_click_runs))
+vn_ui_dialog_requests = json.loads(json.dumps(vn_ui_dialog_requests))
+decide(ticket, 'buy', {'price':12})
+vn_ui_click_tick(); vn_ui_click_tick()
+assert vn_ui_click_plan_result(execution, True)['status'] == 'completed', warnings
+assert writes == [('started',1),('paid',12),('tail',1)], writes
+execution = vn_ui_click_plan_begin('shop', task=source, component_id='button')
+ticket = vn_ui_click_runs[execution]['wait']['handle']
+decide(ticket, 'dismiss'); vn_ui_click_tick()
+assert vn_ui_click_plan_result(execution, True)['status'] == 'aborted'
+assert writes.count(('tail',1)) == 1
+`, project);
+});
 
 test('关闭否决清除原提议；另一个结果可再次请求，正常关闭只交付一次', () => run(`
 source = clicked(); ticket = vn_ui_dialog_begin('ticket', {'quantity':3}, source)

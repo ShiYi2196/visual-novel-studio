@@ -46,7 +46,7 @@ export const componentV2DialogueRuntime = `
 
     def vn_component_dialogue_prepare():
         global vn_component_dialogue_checkpoint
-        if not vn_component_page_bindings("ui:say"):
+        if not vn_component_page_bindings(vn_system_page_target("say")):
             vn_component_dialogue_checkpoint = None
             return
         owner = renpy.context()
@@ -84,9 +84,9 @@ export const componentV2DialogueRuntime = `
 
     def vn_component_dialogue_capture(session):
         checkpoint = globals().get("vn_component_dialogue_checkpoint")
-        if not checkpoint or session.get("page") != "ui:say" or session.get("owner") is not checkpoint.owner or checkpoint.owner is not renpy.context() or renpy.game.after_rollback or __import__("sys").exc_info()[0] is not None: return
+        if not checkpoint or session.get("page") != vn_system_page_target("say") or session.get("owner") is not checkpoint.owner or checkpoint.owner is not renpy.context() or renpy.game.after_rollback or __import__("sys").exc_info()[0] is not None: return
         if checkpoint.line != (globals().get("vn_current_node"), globals().get("vn_current_line")): return
-        page_key = ("native", "ui:say", session["token"])
+        page_key = ("native", session["page"], session["token"])
         instances = {key: record for key, record in vn_component_instances.items() if key[:-2] == page_key}
         if not instances: return
         def owned(task):
@@ -119,7 +119,7 @@ export const componentV2DialogueRuntime = `
             vn_ui_animations={key: record for key, record in vn_ui_animations.items() if owned(record.get("task"))},
             vn_bp_async_tasks=tasks,
             vn_bp_live_frames={key: record for key, record in globals().get("vn_bp_live_frames", {}).items() if key in frame_ids})
-        identities = {identity for identity, page in vn_ui_component_pages.items() if page == "ui:say"}
+        identities = {identity for identity, page in vn_ui_component_pages.items() if page == session["page"]}
         for name in ("vn_ui_overrides", "vn_ui_control_option_overrides", "vn_ui_control_option_recovery", "vn_ui_component_epochs", "vn_ui_component_observed"):
             if name in globals(): tables[name] = {identity: value for identity, value in globals()[name].items() if identity in identities}
         delivery = vn_component_message_delivery if vn_component_message_delivery and vn_component_message_delivery["message"]["pageKey"] == page_key else None
@@ -134,10 +134,11 @@ export const componentV2DialogueRuntime = `
     def vn_component_dialogue_restore(page_id, screen=None):
         global vn_ui_native_page_sessions, vn_ui_native_page_serial, vn_component_messages, vn_component_timer_queue, vn_component_message_delivery, vn_component_message_budget
         checkpoint = globals().get("vn_component_dialogue_checkpoint")
-        if page_id != "ui:say" or not renpy.game.after_rollback or renpy.roll_forward_info() is not True or not checkpoint or not checkpoint.snapshot or checkpoint.owner is not renpy.context(): return None
+        if page_id != vn_system_page_target("say") or not renpy.game.after_rollback or renpy.roll_forward_info() is not True or not checkpoint or not checkpoint.snapshot or checkpoint.owner is not renpy.context(): return None
         if checkpoint.line != (globals().get("vn_current_node"), globals().get("vn_current_line")): return None
         saved = checkpoint.snapshot
         page_key = saved["key"]
+        if page_key[1] != page_id: return None
         if screen is not None and (tuple(saved["session"]["screen"]) != tuple(screen.screen_name) or saved["session"]["layer"] != screen.layer): return None
         if any(key[:-2] == page_key for key in vn_component_instances): return None
         if any(record.get("page") == page_id and record.get("owner") is checkpoint.owner and token != page_key[2] and any(key[:-2] == ("native", page_id, token) for key in vn_component_instances) for token, record in vn_ui_native_page_sessions.items()): return None
@@ -186,7 +187,7 @@ export const componentV2DialogueRuntime = `
         if not interact or not checkpoint or checkpoint.owner is not renpy.context(): return
         if event == "begin":
             checkpoint.pending = None
-            vn_component_dialogue_restore("ui:say")
+            vn_component_dialogue_restore(vn_system_page_target("say"))
         elif event == "interact_done":
             if not kwargs.get("exception", False) and __import__("sys").exc_info()[0] is None and kwargs.get("last_segment", True) and checkpoint.pending is not None:
                 checkpoint.snapshot = checkpoint.pending
@@ -212,7 +213,7 @@ export const componentV2StateRuntime = `
         return value
 
     def vn_component_base_task(task):
-        return {name: task.get(name) for name in ("page", "pageToken", "native", "minigame", "flow", "stageObject")}
+        return {name: task.get(name) for name in ("page", "pageToken", "native", "minigame", "flow", "stageObject") + (("gameRuntime",) if task.get("gameRuntime") else ())}
 
     def vn_component_key(task, host_id, mount_id):
         if not task or not task.get("page"): raise Exception("组件实例需要有效的页面宿主。")
@@ -247,7 +248,7 @@ export const componentV2StateRuntime = `
     def vn_component_lease_alive(lease):
         if not lease: return False
         record = vn_component_instances.get(lease[0])
-        return bool(record and record.get("active") and record["epoch"] == lease[1] and vn_bp_task_alive(record["task"]))
+        return bool(record and record.get("active") and record["epoch"] == lease[1] and vn_bp_task_alive(record["task"]) and (not record["task"].get("gameRuntime") or vn_game_host_mount_active(record["host"], record["mount"], record["graph"])))
 
     def vn_component_state_definition(record, name):
         return next((field for field in vn_component_definitions.get(record["graph"], {}).get("state", ()) if field["id"] == name), None)
@@ -419,6 +420,7 @@ export const componentV2StateRuntime = `
         return vn_component_copy((vn_bp_task or {}).get("componentEvent", {}).get(name, fallback))
 
     def vn_component_guard_object(identity, access="read"):
+        if (vn_bp_task or {}).get("gameRuntime"): raise ValueError("常驻游戏组件无法访问页面对象。")
         record = vn_component_current(False)
         if not record: return vn_script_bound_component(identity)
         arguments = (vn_bp_task or {}).get("componentInputs", {})
@@ -467,6 +469,7 @@ export const componentV2StateRuntime = `
 
     def vn_component_require_operation(node_type):
         task = vn_bp_task or {}
+        if task.get("gameRuntime") and node_type not in vn_game_host_operations: raise ValueError("常驻游戏组件不能执行依赖页面或演出的操作：" + str(node_type))
         if task.get("componentLease") and vn_ui_interface_key(task) in getattr(vn_component_end_page, "closing", ()) and node_type in vn_component_closing_operations:
             raise Exception("组件的页面关闭事件只允许同步工作；等待、导航和新异步任务已停止。")
 
@@ -505,10 +508,12 @@ export const componentV2StateRuntime = `
         return bindings
 
     def vn_component_bindings(task):
+        if task.get("gameRuntime"): return vn_game_host_bindings
         return vn_component_page_bindings(task["page"]) + vn_component_stage_bindings(task)
 
     def vn_component_binding_active(binding, task):
         if not binding.get("enabled", True): return False
+        if task.get("gameRuntime"): return vn_game_host_mount_active(binding["host"], binding["id"], binding["graphId"])
         if binding.get("stageObject"):
             item = vn_stage_object_definition(binding["stageObject"], task)
             return bool(item and vn_stage_object_present(item))
@@ -580,7 +585,7 @@ export const componentV2StateRuntime = `
         definition = vn_component_definitions[binding["graphId"]]
         if binding.get("event") == "message" and binding.get("message") not in definition.get("capabilities", {}).get("receives", ()):
             raise Exception("组件未声明收到消息的能力。")
-        owner = task if binding.get("stageObject") else vn_ui_component_bind_task(task, host, binding.get("source"))
+        owner = task if binding.get("stageObject") or task.get("gameRuntime") else vn_ui_component_bind_task(task, host, binding.get("source"))
         current = dict(owner, componentInstance=(host, mount), componentGraph=binding["graphId"], componentLease=lease, componentEvent=vn_component_copy(payload), componentEventId=binding.get("eventId"), componentFunction=binding.get("scriptFunction"))
         previous = vn_bp_task
         vn_bp_task = current
@@ -716,6 +721,7 @@ export const componentV2StateRuntime = `
         instances[record["key"]] = updated
         try:
             for owner, name, value in owners: setattr(owner, name, value)
+            if "vn_game_parameter_slots" in globals(): vn_game_apply_settings(vn_game_parameter_effects(parameters))
             vn_component_instances = instances
             vn_component_messages = list(vn_component_messages) + messages
             if messages: vn_component_message_serial = messages[-1]["sequence"]
@@ -740,6 +746,8 @@ export const componentV2StateRuntime = `
 
     def vn_component_presented(task):
         if not vn_bp_task_alive(task): return False
+        if task.get("gameRuntime"): return True
+        if task.get("page") and task["page"] == globals().get("vn_game_ui_page"): return True
         native = task.get("native")
         if native:
             screen = vn_ui_native_page_screen(native)
@@ -837,7 +845,7 @@ export const componentV2StateRuntime = `
                     record = vn_component_put(key, dict(record, timers={event_id: dict(timer, running=timer["running"] and ((key, event_id) in queued or (key, event_id) in callbacks or (key, event_id) in executing)) for event_id, timer in record["timers"].items()}))
                 presented = active and vn_component_presented(record["task"])
                 prior = previous.get(key)
-                seconds = max(0.0, now - prior[1]) if presented and prior and prior[0] is record["timers"] and prior[2] is context else 0.0
+                seconds = max(0.0, now - prior[1]) if presented and prior and prior[0] is record["timers"] and (prior[2] is context or record["task"].get("gameRuntime") or record["task"].get("page") == globals().get("vn_game_ui_page")) else 0.0
                 deliveries = vn_component_advance_timers(key, seconds, presented)
                 record = vn_component_instances.get(key)
                 if not record: continue

@@ -1,6 +1,8 @@
 import { musicTrackChannel } from './music-tracks';
 
-export interface PreviewAudioEvent { id?: string; channel: 'music'|'sound'|'voice'; at: number; loop?: boolean; fade?: number; stopGain?: number; key?: string; duration?: number; offset?: number; volume?: number; fadeOut?: number; musicTrack?: number; volumeChange?: { to: number; from?: number } }
+interface PreviewAudioEnvelope { fadeElapsed?: number }
+
+export interface PreviewAudioEvent extends PreviewAudioEnvelope { id?: string; channel: 'music'|'sound'|'voice'; at: number; loop?: boolean; fade?: number; stopGain?: number; key?: string; duration?: number; offset?: number; volume?: number; fadeOut?: number; musicTrack?: number; volumeChange?: { to: number; from?: number }; mixer?: 'music'|'sound'|'ambient'|'voice'; audioSource?: { sourceId: string; owner: string; revision: number; playbackRevision: number } }
 /** BGM is auditioned by the author's manual player, independent of stage transport. */
 export function performancePreviewAudio(events: PreviewAudioEvent[]): PreviewAudioEvent[] {
  return events.filter(event => event.channel !== 'music');
@@ -12,14 +14,14 @@ export function previewAudioAt(events: PreviewAudioEvent[], time: number) {
   if(event.at>time || event.volumeChange)continue;
   if(event.id)channels.set(previewAudioKey(event),{source:event});
   else {const active=channels.get(previewAudioKey(event));if(active) {
-   active.stopGain=event.stopGain??previewAudioGain(event.at,active.source.at,active.source.fade??0,active.stop?.at,active.stop?.fade??0,active.stopGain);
+   active.stopGain=event.stopGain??previewAudioGain(event.at,active.source.at,active.source.fade??0,active.stop?.at,active.stop?.fade??0,active.stopGain,active.source.fadeElapsed);
    active.stop=event;
   }}
  }
  return [...channels.values()].filter(({source,stop,stopGain})=>(source.duration===undefined||time<source.at+source.duration)&&(!stop||((stopGain??1)>0&&time<stop.at+(stop.fade??0))));
 }
-export function previewAudioGain(time:number,at:number,fade:number,stopAt?:number,stopFade=0,stopGain?:number) {
- const entered=(t:number)=>fade?Math.min(1,Math.max(0,(t-at)/fade)):1;
+export function previewAudioGain(time:number,at:number,fade:number,stopAt?:number,stopFade=0,stopGain?:number,fadeElapsed=0) {
+ const entered=(t:number)=>fade?Math.min(1,Math.max(0,(t-at+fadeElapsed)/fade)):1;
  if(stopAt===undefined)return entered(time);
  return (stopGain??entered(stopAt))*(stopFade?Math.max(0,1-(time-stopAt)/stopFade):0);
 }
@@ -53,7 +55,7 @@ function previewMusicVolumeChanges(events: PreviewAudioEvent[], time: number) {
 }
 
 export function previewMusicGain(events: PreviewAudioEvent[], time: number, source: PreviewAudioEvent): number {
- if (source.channel !== 'music' || source.key !== undefined) return 1;
+ if (source.channel !== 'music' || source.key !== undefined && source.key !== 'music') return 1;
  const event = previewMusicVolumeChanges(events, time).get(previewAudioKey(source));
  return event ? volumeAt(event, time) : 1;
 }

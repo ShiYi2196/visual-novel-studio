@@ -1,6 +1,6 @@
 import type { Project, UiComponent, VariableValue } from './model';
 import { parameterRange } from './parameter-sets';
-import { playerPreferences, playerPreferenceOptions, preferenceInfo } from './preferences';
+import { parameterPreferenceSource, playerPreferences, playerPreferenceOptions, preferenceInfo } from './preferences';
 import { uiTextInput } from './ui-control-events';
 import { uiControlOptionMatches, type UiControlOption } from './ui-control-options';
 import { uiControllerPageOutput, type UiControllerPageOutputBinding } from './ui-controller-page-ports';
@@ -77,11 +77,15 @@ export function uiControlDefinition(project: Project, component: UiComponent): U
     const parameter = project.variables.find(item => item.id === component.parameterId);
     // Asset parameters have no player-facing control.
     if (!parameter || parameter.type === 'asset') return;
+    const runtimePreference = parameterPreferenceSource(project, parameter.id)?.preference;
+    const options = component.kind === 'preferenceChoice' && component.selector?.optionsSource === 'component'
+      ? component.selector.options : parameter.type === 'string' ? (parameter.setting?.options ?? []).map(value => ({ label: value, value })) : [];
     return { type: parameter.type, initial: parameter.initial, parameterId: parameter.id,
+      ...(runtimePreference === 'textSpeed' ? { instantAtEnd: true } : {}),
       sourceRange: parameter.type === 'number' ? parameterRange(parameter) : undefined,
       range: parameter.type === 'number' ? component.controlRange ?? parameterRange(parameter) : undefined,
-      slider: parameter.type === 'number', textInput: uiTextInput(project, component), choice: parameter.type === 'string' && !!parameter.setting?.options?.length,
-      options: parameter.type === 'string' ? (parameter.setting?.options ?? []).map(value => ({ label: value, value })) : [] };
+      slider: parameter.type === 'number' && !options.length, textInput: uiTextInput(project, component), choice: !!options.length,
+      options };
   }
   const key = component.preference;
   if (!key || !playerPreferences[key]) return;

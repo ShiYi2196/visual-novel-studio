@@ -7,6 +7,8 @@ import { isUiTransform } from '../core/ui-transform-value';
 import { NumberInput } from './NumberInput';
 import { UiTransformInput } from './UiTransformInput';
 import { AssetReferenceInput } from './AssetReferenceInput';
+import { UiReferenceSelect } from './UiReferenceSelect';
+import { SharedColorInput } from './SharedColorPicker';
 
 export const componentFieldNames: Record<ComponentField['type'], string> = {
   string: '文字', number: '数值', boolean: '开关', enum: '选项', color: '颜色', asset: '素材', variable: '作品变量', object: '对象引用', component: '组件引用', list: '列表', uiTransform: '界面变换',
@@ -50,7 +52,8 @@ export function ComponentFieldValueEditor({ project, label, field, value, choice
     if (event.currentTarget.value === '' && allowEmpty) onChange(undefined);
     else if (Number.isFinite(number)) onChange(number);
   }} />;
-  if (['enum', 'variable', 'object', 'component'].includes(field.type)) {
+  if (field.type === 'object' || field.type === 'component') return <UiReferenceSelect label={label} value={typeof value === 'string' ? value : ''} options={choices} empty={allowEmpty ? '请选择…' : undefined} onChange={id => onChange(id || undefined)} />;
+  if (field.type === 'enum' || field.type === 'variable') {
     const options = field.type === 'enum' ? field.options?.map(option => ({ id: option.value, name: option.label })) ?? [] : choices;
     const selected = typeof value === 'string' ? value : '', found = options.some(choice => choice.id === selected);
     return <select aria-label={label} value={selected} onChange={event => onChange(event.target.value === '' && !options.some(choice => choice.id === '') ? undefined : event.target.value)}>
@@ -59,6 +62,6 @@ export function ComponentFieldValueEditor({ project, label, field, value, choice
       {options.map(choice => <option key={choice.id} value={choice.id}>{choice.name}</option>)}
     </select>;
   }
-  if (field.type === 'color') return <input aria-label={label} type="color" value={typeof value === 'string' && /^#[0-9a-f]{6}/i.test(value) ? value.slice(0, 7) : '#ffffff'} onChange={event => onChange(event.target.value + (typeof value === 'string' && value.length === 9 ? value.slice(7) : ''))} />;
+  if (field.type === 'color') return <SharedColorInput label={label} hexLabel={label} value={typeof value === 'string' ? value : '#ffffff'} revision={`${project.id}/${label}/${value === undefined}`} onChange={onChange} />;
   return <input aria-label={label} value={typeof value === 'string' ? value : ''} maxLength={32768} onChange={event => onChange(event.target.value)} />;
 }

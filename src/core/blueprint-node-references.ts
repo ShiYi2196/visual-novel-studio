@@ -10,16 +10,17 @@
  * `sceneAction.command` (names in command text), `event.uiParameterBinding`
  * (a checksum of the graph that owns it) and the `*Recovery` snapshots.
  */
-import { by, define, json, list, maybe, none, object, ownedIdentity, pageAddress, pageValue, record, stageObjectAddress, uiAnimationPresetAddress, use, visitShape, writes, type ReferenceShape } from './reference-shapes';
+import { by, define, json, list, maybe, none, object, ownedIdentity, pageAddress, pageValue, record, stageObjectAddress, storyTargetAddress, uiAnimationPresetAddress, use, visitShape, writes, type ReferenceShape } from './reference-shapes';
 import { defaultConfirmationPageId } from './ui-confirmation-schema';
 import { builtinUiPageId } from './ui-page-catalog';
 import { graphOwners, interactionNodeContract, interactionPinShape, interactionValueShape, pageOwners } from './ui-interaction-references';
+import { storyEntryTransitionShape, storyDirectoryAddress } from './new-game-references';
 
 const component = use('component'), graph = use('graph'), nodeIdentity = define('graphNode');
 /** `''` means every scheme and `'base'` the base interface; neither is a scheme. */
 const scheme = maybe('uiScheme');
 /** What a pin of each data type holds. Other types hold plain values. */
-const typedValue: Readonly<Record<string, ReferenceShape>> = { asset: use('asset'), scene: use('scene'), character: use('character'), component, ui: pageValue, stageObject: stageObjectAddress };
+const typedValue: Readonly<Record<string, ReferenceShape>> = { asset: use('asset'), scene: use('scene'), character: use('character'), story: storyTargetAddress, component, ui: pageValue, stageObject: stageObjectAddress };
 const confirmationPageValue: ReferenceShape = { t: 'custom', shape: pageAddress, manual: true, visit(value, path, walk, replace) {
   if (typeof value !== 'string' || !value || !value.startsWith('ui:') && builtinUiPageId(value) && !walk.context.defines?.('customPage', value)) return;
   visitShape(pageAddress, value, path, walk, replace);
@@ -32,11 +33,16 @@ const controlEvent = { componentId: component };
 const call = { graphId: graph };
 const actorMotion = json(object({ id: use('actorMotion') }));
 const fixed: Readonly<Record<string, Readonly<Record<string, ReferenceShape>>>> = {
+  getGameData: { field: none('引擎只读数据字段，不是工程参数或资源标识') },
   eventClick: controlEvent, eventButton: controlEvent, eventValueChanged: controlEvent, eventTextCommitted: controlEvent, eventImage: controlEvent, eventVideo: controlEvent, eventSpine: controlEvent,
   eventKey: pageSettings, eventTimer: pageSettings, eventPage: pageSettings, preventPageClose: pageSettings, showUiPage: pageSettings, closeUiPage: pageSettings,
   confirmMessage: { pageId: pageAddress },
+  playStory: { nodeId: use('node'), sceneId: storyDirectoryAddress('scene'), chapterId: storyDirectoryAddress('chapter'), targetKind: none('剧情目标类型'), dialoguePageId: pageAddress, entryTransition: json(storyEntryTransitionShape) },
+  startGame: { graphId: graph, nodeId: use('node'), sceneId: storyDirectoryAddress('scene'), chapterId: storyDirectoryAddress('chapter'), targetKind: none('剧情目标类型'), resetParameters: none('新游戏参数重置选项'), entryTransition: json(storyEntryTransitionShape) },
   openDataDialog: { pageId: pageAddress }, finishDataDialog: { pageId: pageAddress, actionId: ownedIdentity('uiDialogAction', pageOwners) }, runClickPlan: { planId: use('uiClickPlan') },
   getStageObject: { stageObjectId: stageObjectAddress },
+  getUiObject: { pageId: pageAddress, objectId: component },
+  getUiObjectComponent: { pageId: pageAddress, memberId: component, memberKind: none('直接挂载组件的种类') },
   getComponentState: { stateId: none('组件定义中的私有状态名称') }, setComponentState: { stateId: none('组件定义中的私有状态名称') },
   getComponentVariable: { fieldId: ownedIdentity('graphInput', graphOwners) }, setComponentVariable: { fieldId: ownedIdentity('graphInput', graphOwners) },
   eventComponentMessage: pageSettings,
@@ -51,7 +57,7 @@ const fixed: Readonly<Record<string, Readonly<Record<string, ReferenceShape>>>> 
   playUiAnimation: { animationId: use('uiAnimation') }, stopUiAnimationPlayback: { animationId: use('uiAnimation') },
   playUiAnimationPreset: { presetId: uiAnimationPresetAddress, componentId: component },
   // A fixed character's expression and position may be stored by identity or by name.
-  showCharacter: { expressionId: maybe('expression'), presetId: maybe('displayPreset'), actorMotion, actorExitMotion: actorMotion },
+  showCharacter: { expressionId: maybe('expression'), presetId: maybe('displayPreset'), framingId: maybe('framingPreset'), actorMotion, actorExitMotion: actorMotion },
   hideCharacter: { actorMotion },
 };
 /** `scope` says whose variable a node reads or sets: the call's own, the page's, or the work's. */
@@ -77,6 +83,10 @@ export function blueprintNodeShape(shapes: { action: ReferenceShape; controllerR
         if (target.owner.kind === 'uiClickPlan') {
           const declared = walk.context.clickPlanPort?.(target.owner.id, direction, key);
           return declared && { ...declared, variableWrite: direction === 'inputs' && !!walk.context.interactionVariableWrite?.('planInput', target.owner.id, key) };
+        }
+        if (target.owner.kind === 'graph') {
+          const type = walk.context.graphInputType?.(target.owner.id, key);
+          return type ? { type, itemType: undefined, variableWrite: false } : undefined;
         }
         const type = (direction === 'inputs' ? walk.context.pageInputType : walk.context.pageOutputType)?.(target.owner.id, key);
         return type ? { type, itemType: undefined, variableWrite: false } : undefined;

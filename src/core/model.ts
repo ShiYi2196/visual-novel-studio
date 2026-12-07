@@ -1,28 +1,36 @@
-import { cloneData } from "./project-mutation";
+import { cloneData } from "./clone-data";
 import { z } from 'zod';
+import { newGameOptionsSchema } from './new-game-schema';
+import { animationEasingIds, visualEasingIds } from './animation-easing';
 import { uiHierarchyProblems, uiSubtreeIds } from './ui-hierarchy';
 import { playerPreferenceKeys, playerPreferences, validPlayerPreference } from './preferences';
 import { exportSettingsSchema } from './export-settings';
 import { gameFlowSchema } from './game-flow-schema';
 import { gamePresetInputSchema, gamePresetOutputSchema, gamePresetSchema } from './game-preset-schema';
+import { editorPageLibrarySchema } from './editor-page-schema';
+import { gameRuntimeSchema } from './game-runtime-schema';
+import { convertPlayerSettingsToGameRuntime } from './game-runtime';
+import { headingParametersSchema } from './story-heading-parameters';
 import { storyGroupSchema, storyGroupProblems } from './story-groups-schema';
 import { uiPageOpeningSchema } from './ui-page-opening-schema';
 import { mergeUiPageCancellation, uiPageCancellationSchema } from './ui-page-cancellation-schema';
 import { uiAnimationPresetLibrarySchema } from './ui-animation-preset-schema';
-import { uiActionModuleSchema, uiClickPlanLibrarySchema, uiClickStepsBuiltinType, uiDialogActionsSchema, uiInteractionConfirmationSchema, uiInteractionNodeTypes } from './ui-interaction-stack-schema';
+import { uiActionModuleSchema, uiClickPlanLibrarySchema, uiClickStepsBuiltinType, uiDialogActionsSchema, uiInteractionConfirmationSchema, uiInteractionNodeTypes, uiPageCallableSchema } from './ui-interaction-stack-schema';
 import { uiValueSourceAtoms, uiValueStackSchema } from './ui-value-stack-schema';
 import { flowTransitionsSchema } from './flow-transition-schema';
 import { actorInstanceError, actorInstanceProblem, parseActorInstance } from './actor-instance-identity';
 import { playerFlowContentSchema } from './player-flow-content-schema';
 import { uiComponentPageProblems } from './ui-component-page';
-import { canStoreUiTemplates, iconScaleFormat, iconScaleVersionMessage, projectContentVersionProblem, projectFormatVersion, requireProjectFormat, uiConfirmationProjectFormat, uiTemplateVersionMessage } from './project-format';
+import { canStoreUiTemplates, iconScaleFormat, iconScaleVersionMessage, pageAndBindingFormat, projectContentVersionProblem, projectFormatVersion, requireProjectFormat, uiConfirmationProjectFormat, uiTemplateVersionMessage } from './project-format';
 import { projectExtensionsSchema } from './extension-state';
 import { behaviorScriptSchema, uiBehaviorDefinitionSchema, uiComponentKinds, uiScriptBehaviorSchema } from './behavior-script-schema';
 import { nativeBlueprintSchema, runtimeExtensionManifestSchema } from './runtime-extension-schema';
 import { uiTextFormatSchema } from './ui-text-format';
 import { uiActions, uiControllerOwnerProblem, uiControllerSchema, uiTextBindings } from './ui-controller-schema';
 import { uiStageDisplayAttachmentProblem, uiStageDisplaySchema } from './ui-stage-display';
-import { uiDialogueIndicatorSchema, uiPageAudioSchema, uiPageMediaAttachmentProblem, uiPageSoundSchema } from './ui-page-media-schema';
+import { uiDialogueIndicatorSchema, uiPageMediaAttachmentProblem } from './ui-page-media-schema';
+import { audioSourceSchema, audioSourceNodeTypes } from './audio-source-schema';
+import { installDefaultBackgroundSource } from './audio-source-defaults';
 import { systemRowData, systemRowLists, systemRowPageSizeLimit } from './ui-system-list-schema';
 import { blueprintValueSchema } from './ui-transform-value';
 import { baseConfirmationInterface, confirmationComponentProblem, confirmBeforeClickSchema, defaultConfirmationPageId, dialogMotionSchema, transformInputSchema } from './ui-confirmation-schema';
@@ -75,7 +83,7 @@ export const sceneTransitionSchema = z.object({
   parameters: z.record(z.string(), value).optional(),
 });
 export type SceneTransition = z.infer<typeof sceneTransitionSchema>;
-const easing = z.enum(['linear', 'ease', 'easein', 'easeout']);
+const easing = z.enum(animationEasingIds);
 export const keyframeSchema = z.object({
   x: z.number().finite(), y: z.number().finite(), scale: z.number().finite(),
   scaleX: z.number().finite().optional(), scaleY: z.number().finite().optional(),
@@ -83,14 +91,17 @@ export const keyframeSchema = z.object({
   duration: z.number().nonnegative(), easing,
 });
 export type AnimationKeyframe = z.infer<typeof keyframeSchema>;
-export const visualCurveKeySchema = z.object({ at: z.number().nonnegative(), value: z.number().finite(), easing: z.enum(['linear', 'ease', 'easein', 'easeout', 'outquad']) });
+export const visualCurveKeySchema = z.object({ at: z.number().nonnegative(), value: z.number().finite(), easing: z.enum(visualEasingIds) });
+export const visualVariableModeSchema = z.enum(['add', 'fixed']);
+export type VisualVariableMode = z.infer<typeof visualVariableModeSchema>;
+export const visualCurveKeyframeSchema = visualCurveKeySchema.extend({ mode: visualVariableModeSchema.optional() });
+export type VisualCurveKeyframe = z.infer<typeof visualCurveKeyframeSchema>;
 export const actorCurvesSchema = z.partialRecord(z.enum(['x', 'y', 'scale', 'rotation', 'opacity']), z.array(visualCurveKeySchema).min(1).max(64));
 export const moveOffsetsSchema = actorCurvesSchema.refine(curves => Object.values(curves).every(frames => frames?.every(frame => frame.at <= 1)), '移动偏移关键帧需位于 0～1 的进度内');
-const actorMotionParameters = { duration: z.number().finite().nonnegative().optional(), amount: z.number().finite().optional() };
+export const actorMotionCurvesSchema = z.partialRecord(z.enum(['x', 'y', 'scale', 'rotation', 'opacity']), z.array(visualCurveKeySchema.extend({ at: z.number().min(0).max(1), mode: z.enum(['add', 'fixed']).optional() })).min(1).max(64));
+const actorMotionParameters = { duration: z.number().finite().nonnegative().optional(), amount: z.number().finite().optional(), blend: z.enum(['skip', 'after', 'parallel']).optional() };
 export const actorMotionCallSchema = z.object({ id, ...actorMotionParameters });
 export type ActorMotionCall = z.infer<typeof actorMotionCallSchema>;
-export const actorMotionDefinitionSchema = z.object({ id, name: z.string().trim().min(1).max(80), phase: z.enum(['enter', 'exit']), duration: z.number().finite().nonnegative(), amount: z.number().finite(), curves: moveOffsetsSchema });
-export type ActorMotionDefinition = z.infer<typeof actorMotionDefinitionSchema>;
 const actorMotionSelection = z.union([actorMotionCallSchema, z.literal(false)]).optional();
 export const cameraCurvesSchema = z.partialRecord(z.enum(['x', 'y', 'zoom', 'rotation']), z.array(visualCurveKeySchema).min(1).max(64));
 export const particleLifeCurvesSchema = z.partialRecord(z.enum(['size', 'opacity', 'forceX', 'forceY', 'speed', 'red', 'green', 'blue']), z.array(visualCurveKeySchema.extend({ at: z.number().min(0).max(1) })).min(1).max(64));
@@ -111,6 +122,8 @@ export const visualObjectSchema = z.object({
     targets: z.array(z.object({ instanceId: id, path: z.array(z.union([z.string(), z.number().int().nonnegative()])).min(1).max(12) })).min(1).max(128),
   })).max(128).optional(),
   parameterValues: z.record(id, value).optional(),
+  /** Numeric timeline inputs may opt into additive or absolute sampling. */
+  variableModes: z.record(z.string().regex(/^[A-Za-z][A-Za-z0-9_/]{0,127}$/), visualVariableModeSchema).optional(),
   variableFields: z.array(z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/)).max(128).optional(),
   get children(): z.ZodOptional<z.ZodArray<typeof visualObjectSchema>> { return z.array(visualObjectSchema).max(128).optional(); },
   width: z.number().positive(), height: z.number().positive(), layer: z.number().int(),
@@ -144,15 +157,15 @@ export const visualObjectSchema = z.object({
   }).optional(),
   ripple: z.object({ strength: z.number().min(0).max(1), speed: z.number().finite() }).optional(),
   dissolve: z.object({ start: z.number().nonnegative(), end: z.number().nonnegative(), from: z.number().min(-1).max(1), to: z.number().min(-1).max(1) }).optional(),
-  curves: z.partialRecord(z.enum(['x', 'y', 'scale', 'scaleX', 'scaleY', 'rotation', 'opacity', 'dissolveStrength', 'rippleStrength', 'rippleSpeed']), z.array(visualCurveKeySchema).min(1).max(64)).optional(),
+  curves: z.partialRecord(z.enum(['x', 'y', 'scale', 'scaleX', 'scaleY', 'rotation', 'opacity', 'dissolveStrength', 'rippleStrength', 'rippleSpeed']), z.array(visualCurveKeyframeSchema).min(1).max(64)).optional(),
   particles: z.object({ count: z.number().int().min(1), seed: z.number().int().min(0).max(1000000), lifetime: z.number().positive(), speed: z.number().nonnegative(), direction: z.number().finite(), spread: z.number().min(0).max(360), size: z.number().positive(), endSize: z.number().nonnegative(), lifeCurves: particleLifeCurvesSchema.optional(), rect: particleEmissionRectSchema.optional() }).optional(),
 });
 export type VisualObject = z.infer<typeof visualObjectSchema>;
-export const actionSchema = z.discriminatedUnion('kind', [
+export const lineCueActionSchema = z.discriminatedUnion('kind', [
   visualObjectSchema,
   z.object({ kind: z.literal('hideVisual'), instanceId: id, exitTransition: actorTransitionRuleSchema.optional(), wait: z.boolean().optional() }),
   z.object({ kind: z.literal('background'), assetId: id, transition, ...appearanceTiming }),
-  z.object({ kind: z.literal('show'), actorTransitions: actorTransitionsSchema.optional(), actorMotion: actorMotionSelection, actorExitMotion: actorMotionSelection, moveOffsets: moveOffsetsSchema.optional(), afterOffsets: actorCurvesSchema.optional(), characterId: z.union([id, z.literal('')]).default(''), expressionId: z.string().max(240).default(''), instanceId: actorInstanceId, lifetime: z.enum(['line', 'persistent']).optional(), presetId: id.optional(), x: z.number().finite(), y: z.number().finite(), scale: z.number().finite(), layer: z.number().int(), transition, ...appearanceTiming }),
+  z.object({ kind: z.literal('show'), actorTransitions: actorTransitionsSchema.optional(), actorMotion: actorMotionSelection, actorExitMotion: actorMotionSelection, moveOffsets: moveOffsetsSchema.optional(), afterOffsets: actorCurvesSchema.optional(), characterId: z.union([id, z.literal('')]).default(''), expressionId: z.string().max(240).default(''), instanceId: actorInstanceId, lifetime: z.enum(['line', 'persistent']).optional(), presetId: id.optional(), framingId: id.optional(), x: z.number().finite(), y: z.number().finite(), scale: z.number().finite(), rotation: z.number().finite().optional(), layer: z.number().int(), transition, ...appearanceTiming }),
   z.object({ kind: z.literal('hide'), characterId: id, instanceId: actorInstanceId, actorMotion: actorMotionSelection, transition, ...appearanceTiming }),
   z.object({ kind: z.literal('music'), assetId: id, loop: z.boolean().default(true), fade: z.number().nonnegative().default(0), track: z.number().int().positive().optional() }),
   z.object({ kind: z.literal('sound'), assetId: id }),
@@ -164,6 +177,13 @@ export const actionSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('hideInterface') }),
   z.object({ kind: z.literal('showInterface') }),
   z.object({ kind: z.literal('startDialogue') }),
+  z.object({ kind: z.literal('lineText') }),
+  z.object({ kind: z.literal('lineVoice') }),
+  z.object({ kind: z.literal('storyCue'), command: z.discriminatedUnion('operation', [
+    z.object({ operation: z.literal('route'), targetId: id }),
+    z.object({ operation: z.literal('set'), variableId: id, mode: z.enum(['set', 'add', 'subtract']), value }),
+  ]) }),
+  z.object({ kind: z.literal('playActorMotion'), characterId: id, instanceId: actorInstanceId, motion: z.discriminatedUnion('source', [z.object({ source: z.literal('preset'), id, duration: z.number().finite().nonnegative().optional(), amount: z.number().finite().optional() }), z.object({ source: z.literal('inline'), duration: z.number().finite().nonnegative(), curves: actorMotionCurvesSchema, amount: z.number().finite().optional() })]), wait: z.boolean().default(false) }),
   z.object({ kind: z.literal('animate'), characterId: id, instanceId: actorInstanceId, keyframes: z.array(keyframeSchema).min(1).max(32), curves: actorCurvesSchema.optional(), wait: z.boolean().default(false), repeat: z.boolean().default(false) }),
   z.object({ kind: z.literal('camera'), x: z.number().finite(), y: z.number().finite(), zoom: z.number().finite(), rotation: z.number().finite(), duration: z.number().nonnegative(), easing, wait: z.boolean().default(false), curves: cameraCurvesSchema.optional() }),
   z.object({ kind: z.literal('shake'), direction: z.enum(['horizontal', 'vertical']), duration: z.number().nonnegative().optional(), amplitude: z.number().finite().optional(), wait: z.boolean().optional() }),
@@ -172,6 +192,46 @@ export const actionSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('chapter'), title: z.string(), subtitle: z.string().default(''), duration: z.number().nonnegative().default(2.5), effect: z.enum(['none', 'fade', 'ink']).optional(), backgroundId: id.optional(), titleImageId: id.optional(), soundId: id.optional(), wait: z.boolean().optional(), layer: z.number().int().optional() }),
   z.object({ kind: z.literal('characterFeature'), characterId: id, featureId: id }),
 ]);
+export type LineCueAction = z.infer<typeof lineCueActionSchema>;
+const linePerformanceTrackSchema = z.object({
+  id, name: z.string().trim().min(1).max(120), kind: z.enum(['actor', 'image', 'sound', 'command', 'dialogue', 'voice']),
+  characterId: id.optional(), instanceId: actorInstanceId,
+});
+export type LinePerformanceTrack = z.infer<typeof linePerformanceTrackSchema>;
+const linePerformanceCueSchema = z.object({ id, trackId: id, at: z.number().finite().nonnegative(), action: lineCueActionSchema });
+export type LinePerformanceCue = z.infer<typeof linePerformanceCueSchema>;
+export const linePerformanceSchema = z.object({
+  kind: z.literal('linePerformance'), id, name: z.string().trim().min(1).max(120), waitForEnd: z.boolean(),
+  tracks: z.array(linePerformanceTrackSchema).max(128), cues: z.array(linePerformanceCueSchema).max(1024),
+}).superRefine((sheet, context) => {
+  const tracks = new Set<string>(), cues = new Set<string>();
+  sheet.tracks.forEach((track, index) => {
+    if (tracks.has(track.id)) context.addIssue({ code: 'custom', path: ['tracks', index, 'id'], message: '本句演出的轨道标识不能重复。' });
+    tracks.add(track.id);
+  });
+  sheet.cues.forEach((cue, index) => {
+    if (!tracks.has(cue.trackId)) context.addIssue({ code: 'custom', path: ['cues', index, 'trackId'], message: '此触发点的轨道不存在。' });
+    if (cues.has(cue.id)) context.addIssue({ code: 'custom', path: ['cues', index, 'id'], message: '本句演出的触发点标识不能重复。' });
+    cues.add(cue.id);
+  });
+});
+export type LinePerformance = z.infer<typeof linePerformanceSchema>;
+export const actorMotionCompositionSchema = z.object({ ownerTrackId: id, sheet: linePerformanceSchema, timingBasis: z.number().finite().positive().optional() }).superRefine(({ ownerTrackId, sheet }, context) => {
+  const tracks = new Map(sheet.tracks.map(track => [track.id, track]));
+  if (tracks.get(ownerTrackId)?.kind !== 'actor') context.addIssue({ code: 'custom', path: ['ownerTrackId'], message: '角色动画必须保留调用者角色轨道。' });
+  for (const [index, track] of sheet.tracks.entries()) if (!['actor', 'image', 'sound'].includes(track.kind) || track.kind === 'actor' && track.id !== ownerTrackId && !track.characterId) context.addIssue({ code: 'custom', path: ['sheet', 'tracks', index], message: '角色动画只支持明确的角色、图像／视频及音效轨道。' });
+  for (const [index, cue] of sheet.cues.entries()) {
+    const track = tracks.get(cue.trackId), action = cue.action;
+    const valid = track?.kind === 'actor' ? action.kind === 'playActorMotion' || action.kind === 'animate' && !action.repeat || track.id !== ownerTrackId && (action.kind === 'show' || action.kind === 'hide')
+      : track?.kind === 'image' ? action.kind === 'visual' && (action.content === 'image' || action.content === 'video') || action.kind === 'hideVisual'
+        : track?.kind === 'sound' && (action.kind === 'sound' || action.kind === 'audioClip' && action.bus === 'sound');
+    if (!valid) context.addIssue({ code: 'custom', path: ['sheet', 'cues', index], message: '此指令不能在角色动画的当前轨道上执行。' });
+    if (track?.kind === 'actor' && track.id !== ownerTrackId && 'characterId' in action && (track.characterId !== action.characterId || track.instanceId !== ('instanceId' in action ? action.instanceId : undefined))) context.addIssue({ code: 'custom', path: ['sheet', 'cues', index], message: '角色动画片段必须指向轨道指定的角色实例。' });
+  }
+});
+export const actorMotionDefinitionSchema = z.object({ id, name: z.string().trim().min(1).max(80), phase: z.enum(['enter', 'exit', 'any']), duration: z.number().finite().nonnegative(), amount: z.number().finite(), curves: actorMotionCurvesSchema, composition: actorMotionCompositionSchema.optional() });
+export type ActorMotionDefinition = z.infer<typeof actorMotionDefinitionSchema>;
+export const actionSchema = z.discriminatedUnion('kind', [...lineCueActionSchema.options, linePerformanceSchema]);
 export type StageAction = z.infer<typeof actionSchema>;
 export const effectDefinitionSchema = z.object({ id, name: z.string().min(1).max(120), commands: z.array(z.string().max(500)).max(64).default([]), actions: z.array(actionSchema).max(64).optional() });
 export type EffectDefinition = z.infer<typeof effectDefinitionSchema>;
@@ -189,7 +249,7 @@ export const performancePlaybackSchema = z.object({
 export type PerformancePlayback = z.infer<typeof performancePlaybackSchema>;
 export const textEntranceEffects = ['none', 'fade', 'zoom', 'slam', 'flip', 'drop', 'rise'] as const;
 export const textLoopEffects = ['none', 'shake', 'wave', 'pulse'] as const;
-export const textEasings = ['linear', 'easeOut', 'easeIn', 'easeInOut', 'back', 'bounce', 'elastic'] as const;
+export const textEasings = ['linear', 'easeOut', 'easeIn', 'easeInOut', 'back', 'bounce', 'elastic', 'step'] as const;
 export const textOrders = ['forward', 'reverse', 'center', 'edges', 'random'] as const;
 /** Adjustments to a named entrance or exit: the state a character moves from or to, how it moves, and in what order. */
 export const textAnimationSchema = z.object({
@@ -241,7 +301,9 @@ export const lineSchema = z.object({ id, speakerId: id.optional(), text: z.strin
 export type StoryLine = z.infer<typeof lineSchema>;
 
 const flowchartSchema = z.object({ visible: z.boolean().optional(), name: z.string().max(120).optional(), styleId: id.optional() });
-const base = { flowchart: flowchartSchema.optional(), transitions: flowTransitionsSchema.optional(), id, name: z.string(), sceneId: id, x: z.number().finite(), y: z.number().finite(), textHeading: z.boolean().optional() };
+export const storyCallScopeSchema = z.object({ kind: z.enum(['passage', 'scene', 'chapter']), id }).strict();
+export const storyTextBlockSchema = z.object({ kind: z.enum(['if', 'switch']), syntax: z.enum(['chinese', 'code']), endId: id, branches: z.array(z.object({ entryId: id, tailId: id, conditionId: id.optional() }).strict()).min(1).max(128) }).strict();
+const base = { headingParameters: headingParametersSchema.optional(), flowchart: flowchartSchema.optional(), transitions: flowTransitionsSchema.optional(), id, name: z.string(), sceneId: id, x: z.number().finite(), y: z.number().finite(), textHeading: z.boolean().optional(), storyOwnerId: id.optional() };
 const next = id.optional();
 export const hotspotSchema = z.object({
   id, name: z.string(), x: z.number().finite(), y: z.number().finite(),
@@ -274,10 +336,10 @@ export const nodeSchema = z.discriminatedUnion('kind', [
   z.object({ ...base, kind: z.literal('start'), next }),
   z.object({ ...base, kind: z.literal('passage'), lines: z.array(lineSchema), next }),
   z.object({ ...base, kind: z.literal('choice'), prompt: z.string(), choices: z.array(z.object({ id, text: z.string(), target: next, condition: conditionSchema.optional() })) }),
-  z.object({ ...base, kind: z.literal('condition'), condition: conditionSchema, yes: next, no: next }),
+  z.object({ ...base, kind: z.literal('condition'), condition: conditionSchema, yes: next, no: next, textBlock: storyTextBlockSchema.optional() }),
   z.object({ ...base, kind: z.literal('set'), variableId: id, operation: z.enum(['set', 'add']), value, when: conditionSchema.optional(), next }),
   z.object({ ...base, kind: z.literal('jump'), target: next, sceneTransition: sceneTransitionSchema.optional() }),
-  z.object({ ...base, kind: z.literal('call'), target: next, next }),
+  z.object({ ...base, kind: z.literal('call'), target: next, next, callScope: storyCallScopeSchema.optional() }),
   z.object({ ...base, kind: z.literal('return') }),
   z.object({ ...base, kind: z.literal('end') }),
   z.object({ ...base, kind: z.literal('chapterTitle'), title: z.string(), subtitle: z.string().default(''), duration: z.number().nonnegative().default(2.5),
@@ -290,7 +352,7 @@ export type NodeKind = StoryNode['kind'];
 export type PassageNode = Extract<StoryNode, { kind: 'passage' }>;
 
 export const sceneSchema = z.object({
-  id, name: z.string(), chapterId: id, flowchart: flowchartSchema.optional(),
+  id, name: z.string(), chapterId: id, flowchart: flowchartSchema.optional(), headingParameters: headingParametersSchema.optional(),
   // A scene can inherit a reusable scene blueprint and override named parameters.
   baseSceneId: id.optional(),
   blueprintId: id.optional(),
@@ -337,6 +399,17 @@ export const characterDisplayPresetSchema = z.object({
   useDefaultFraming: z.boolean().default(true),
 });
 export type CharacterDisplayPreset = z.infer<typeof characterDisplayPresetSchema>;
+export const characterFramingPresetSchema = z.object({ id, name: z.string().trim().min(1).max(80), top: z.number().finite(), bottom: z.number().finite() }).refine(value => value.bottom > value.top, '立绘底部须低于顶部。');
+export type CharacterFramingPreset = z.infer<typeof characterFramingPresetSchema>;
+export const characterNonSpeakerAppearanceSchema = z.object({
+  mode: z.enum(['none', 'expression', 'color']).default('none'),
+  expressionId: id.optional(), tint: uiColor.optional(), opacity: z.number().min(0).max(1).optional(),
+}).superRefine((appearance, context) => {
+  if (appearance.mode === 'expression' && !appearance.expressionId) context.addIssue({ code: 'custom', path: ['expressionId'], message: '非发言表情模式需要选择表情。' });
+  if (appearance.mode !== 'expression' && appearance.expressionId !== undefined) context.addIssue({ code: 'custom', path: ['expressionId'], message: '只有切换表情模式可以指定表情。' });
+  if (appearance.mode !== 'color' && (appearance.tint !== undefined || appearance.opacity !== undefined)) context.addIssue({ code: 'custom', path: ['mode'], message: '只有变色模式可以指定乘色和透明度。' });
+});
+export type CharacterNonSpeakerAppearance = z.infer<typeof characterNonSpeakerAppearanceSchema>;
 export const characterSchema = z.object({
   id, name: z.string(), color, expressions: z.array(z.object({ id, name: z.string(), assetId: id })),
   // Characters may inherit expressions and reusable blueprint features.
@@ -348,6 +421,9 @@ export const characterSchema = z.object({
   portraitFraming: z.object({ x: z.number().finite().default(0.5), top: z.number().min(-1).max(0.9).default(0.16), visibleFraction: z.number().min(0.1).max(1).default(0.64) }).optional(),
   displayPresets: z.array(characterDisplayPresetSchema).max(64).optional(),
   defaultDisplayPresetId: id.optional(),
+  nonSpeakerAppearance: characterNonSpeakerAppearanceSchema.optional(),
+  framingPresets: z.array(characterFramingPresetSchema).max(64).optional(),
+  defaultFramingId: id.optional(),
   blueprintId: id.optional(),
   // Disable an old automatic blueprint call without erasing its local/inherited binding.
   blueprintDisabled: z.literal(true).optional(),
@@ -373,12 +449,8 @@ export const numberDisplayShape = { display: z.enum(['number', 'percent']).optio
  * its `initial` is only the sample shown while designing. See game-data.ts.
  */
 /** Lists the game keeps; a panel can show itself once for each of their records. */
-export const gameListKeys = ['history', 'choices', ...systemRowLists] as const;
-export type GameListKey = typeof gameListKeys[number];
-export const gameDataKeys = ['speaker', 'hasSpeaker', 'dialogue', 'chapter', 'scene', 'skipping', 'autoForward',
-  // One record of 台词记录: only a panel repeated for that list has a value for these.
-  'historySpeaker', 'historyHasSpeaker', 'historyDialogue', 'choiceText', 'choiceEnabled', 'choiceSelected', ...systemRowData] as const;
-export type GameDataKey = typeof gameDataKeys[number];
+export { gameListKeys, gameDataKeys, type GameListKey, type GameDataKey } from './game-data-keys';
+import { gameListKeys, gameDataKeys, type GameListKey, type GameDataKey } from './game-data-keys';
 export const variableSchema = z.object({ id, name: z.string(), type: z.enum(['number', 'boolean', 'string', 'asset']), assetKind: z.enum(parameterAssetKinds).optional(), initial: value, persistent: z.boolean().default(false), parameterSetId: id.optional(),
   source: z.enum(gameDataKeys).optional(),
   // Absence preserves the old group's reset rule without rewriting on load.
@@ -413,7 +485,7 @@ export const blueprintPinSchema = z.object({
   id: z.string().regex(/^[a-z][a-zA-Z0-9_]{0,67}$/),
   name: z.string().min(1).max(120),
   direction: z.enum(['input', 'output']),
-  dataType: z.enum(['exec', 'boolean', 'number', 'string', 'asset', 'scene', 'character', 'ui', 'component', 'uiTransform', 'list', 'stageObject', 'any']),
+  dataType: z.enum(['exec', 'boolean', 'number', 'string', 'asset', 'scene', 'character', 'story', 'ui', 'uiObject', 'component', 'uiTransform', 'list', 'stageObject', 'any']),
   required: z.boolean().default(false),
   defaultValue: blueprintValueSchema.optional(),
 });
@@ -422,7 +494,8 @@ export const maxBlueprintInputs = 128;
 export const maxBlueprintOutputs = 32;
 export const blueprintNodeSchema = z.object({
   id,
-  type: z.enum(['event', 'eventClick', 'eventButton', 'eventValueChanged', 'eventTextCommitted', 'eventImage', 'eventVideo', 'eventSpine', 'eventKey', 'eventTimer', 'eventPage', 'getPageInput', 'getPageOutput', 'setPageOutput', 'preventPageClose', 'showUiPage', 'closeUiPage', 'uiComponentRoute', 'makeUiTransform', 'getComponentState', 'setComponentState', 'getComponentEventValue', 'sendComponentMessage', 'eventComponentMessage', 'getComponentVariable', 'setComponentVariable', 'random', 'formatText', 'sequence', 'branch', 'doOnce', 'gate', 'throttle', 'debounce', 'startTask', 'cancelTask', 'waitTask', 'taskStatus', 'compare', 'select', 'switchValue', 'selectByKey', 'not', 'and', 'or', 'xor', 'clamp', 'abs', 'round', 'inRange', 'nearlyEqual', 'mapRange', 'lerp', 'setVariable', 'getVariable', 'getInput', 'literal', 'math', 'delay', 'forLoop', 'callFunction', 'callMacro', 'sceneAction', 'switchScene', 'showBackground', 'showCharacter', 'startDialogue', 'showChapter', 'camera', 'shake', 'savedAction', 'hideCharacter', 'getStageObject', 'getCurrentStageObject', 'getStageObjectProperty', 'setStageObjectProperty', 'animateStageObject', 'hideStageObject', 'playMusic', 'playSound', 'stopMusic', 'setMusicVolume', 'uiAction', 'editUiControlOptions', 'getUiControlOption', 'focusUiComponent', 'setUiControlRange', 'resetUiControlRange', 'setUiProperty', 'getUiProperty', 'getUiDefault', 'resetUiProperty', 'animateUiProperty', 'stopUiAnimation', 'playUiAnimation', 'playUiAnimationPreset', 'stopUiAnimationPlayback', 'resetUiComponent', 'playUiVideo', 'pauseUiVideo', 'stopUiVideo', 'playSpine', 'pauseSpine', 'setSpineSpeed', 'setPlayerPreference', 'getPlayerPreference', 'setMinigameValue', 'getMinigameValue', 'finishMinigame', 'confirmMessage', ...uiInteractionNodeTypes, 'effect', 'setOutput', 'return', 'comment']),
+  type: z.enum(['getUiObject', 'getUiObjectComponent', 'event', 'eventClick', 'eventButton', 'eventValueChanged', 'eventTextCommitted', 'eventImage', 'eventVideo', 'eventSpine', 'eventKey', 'eventTimer', 'eventPage', 'getPageInput', 'getPageOutput', 'setPageOutput', 'preventPageClose', 'showUiPage', 'closeUiPage', 'uiComponentRoute', 'makeUiTransform', 'getComponentState', 'setComponentState', 'getComponentEventValue', 'sendComponentMessage', 'eventComponentMessage', 'getComponentVariable', 'setComponentVariable', 'random', 'formatText', 'sequence', 'branch', 'doOnce', 'gate', 'throttle', 'debounce', 'startTask', 'cancelTask', 'waitTask', 'taskStatus', 'compare', 'select', 'selectByKey', 'switchValue', 'not', 'and', 'or', 'xor', 'clamp', 'abs', 'round', 'inRange', 'nearlyEqual', 'mapRange', 'lerp', 'setVariable', 'getVariable', 'getInput', 'literal', 'math', 'delay', 'forLoop', 'callFunction', 'callMacro', 'sceneAction', 'switchScene', 'playStory',
+    'getGameData', 'startGame', 'showBackground', 'showCharacter', 'startDialogue', 'showChapter', 'camera', 'shake', 'savedAction', 'hideCharacter', 'getStageObject', 'getCurrentStageObject', 'getStageObjectProperty', 'setStageObjectProperty', 'animateStageObject', 'hideStageObject', 'playMusic', 'playSound', 'stopMusic', 'setMusicVolume', ...audioSourceNodeTypes, 'uiAction', 'editUiControlOptions', 'getUiControlOption', 'focusUiComponent', 'setUiControlRange', 'resetUiControlRange', 'setUiProperty', 'getUiProperty', 'getUiDefault', 'resetUiProperty', 'animateUiProperty', 'stopUiAnimation', 'playUiAnimation', 'playUiAnimationPreset', 'stopUiAnimationPlayback', 'resetUiComponent', 'playUiVideo', 'pauseUiVideo', 'stopUiVideo', 'playSpine', 'pauseSpine', 'setSpineSpeed', 'setPlayerPreference', 'getPlayerPreference', 'setMinigameValue', 'getMinigameValue', 'finishMinigame', 'confirmMessage', ...uiInteractionNodeTypes, 'effect', 'setOutput', 'return', 'comment']),
   name: z.string().min(1).max(120),
   x: z.number().finite(),
   y: z.number().finite(),
@@ -573,10 +646,13 @@ export const uiPropertyControlSchema = z.object({
 export type UiPropertyControl = z.infer<typeof uiPropertyControlSchema>;
 const uiTemplateKind = z.enum(['imageButton', 'volumeRow']);
 const uiTemplateTextStyle = z.object({ fontSize: z.number().int().positive() }).passthrough();
-export const uiComponentSchema = z.object({
+const uiComponentObjectSchema = z.object({
+  pageAudio: z.never({ error: '页面音乐已退役，请手动改用音频播放组件。' }).optional(),
+  pageSound: z.never({ error: '页面音效已退役，请在按钮上设置交互音效。' }).optional(),
   id, page: uiPageSchema,
   objectRoot: z.literal(true).optional(),
   objectId: id.optional(),
+  region: uiRelativeRectSchema.extend({ mode: z.enum(['owner', 'custom']) }).optional(),
   active: z.boolean().optional(), visible: z.boolean().optional(),
   transformInput: transformInputSchema.optional(),
   confirmBeforeClick: confirmBeforeClickSchema.optional(),
@@ -612,6 +688,7 @@ export const uiComponentSchema = z.object({
   text: z.string().default(''), assetId: id.optional(), posterId: id.optional(), loop: z.boolean().optional(), value: z.number().min(0).max(1).optional(),
   tooltip: z.string().max(200).optional(), shortcut: z.string().max(64).optional(),
   skin: uiSkinSchema.optional(),
+  imageMode: z.enum(['image', 'color']).optional(),
   imageEffects: uiImageEffectsSchema.optional(),
   layout: uiLayoutSchema.optional(),
   // String keys deliberately preserve unavailable property IDs for diagnostics and repair.
@@ -674,13 +751,13 @@ export const uiComponentSchema = z.object({
     voiceButtonSize: z.number().positive().optional(), voiceReplaySkin: uiSkinSchema.optional(), voiceFavoriteSkin: uiSkinSchema.optional(),
   }).optional(),
   action: z.enum(uiActions).optional(),
+  newGame: newGameOptionsSchema.optional(),
   blueprintId: id.optional(),
   binding: z.enum(uiTextBindings).optional(),
   controller: uiControllerSchema.optional(),
   stageDisplay: uiStageDisplaySchema.optional(),
-  pageAudio: uiPageAudioSchema.optional(),
+  audioSource: audioSourceSchema.optional(),
   dialogueIndicator: uiDialogueIndicatorSchema.optional(),
-  pageSound: uiPageSoundSchema.optional(),
   clickMode: z.enum(['append', 'replace']).optional(),
   flowEvent: z.object({ visible: z.boolean().optional(), name: z.string().max(120).optional() }).optional(),
   /** Stable origin of an authored replacement; changing its action must not restore the native button. */
@@ -695,7 +772,7 @@ export const uiComponentSchema = z.object({
   hoverSoundId: id.nullable().optional(), clickSoundId: id.nullable().optional(),
   preference: z.enum(playerPreferenceKeys).optional(), preferenceValue: value.optional(), preferenceCharacterId: id.optional(),
   slider: z.object({ trackColor: uiColor.optional(), fillColor: uiColor.optional(), thumbColor: uiColor.optional(), trackId: id.optional(), fillId: id.optional(), thumb: uiSkinSchema.optional(), trackHeight: z.number().positive().optional(), thumbWidth: z.number().positive().optional(), thumbHeight: z.number().positive().optional(), showLabel: z.boolean().optional(), showPercentage: z.boolean().optional(), reverse: z.boolean().optional() }).optional(),
-  selector: z.object({ options: z.array(z.object({ label: z.string().min(1), value })).min(1).max(64), popupBackgroundId: id.optional(), arrowId: id.optional(), itemSkin: uiSkinSchema.optional(), itemHeight: z.number().positive().optional() }).optional(),
+  selector: z.object({ options: z.array(z.object({ label: z.string().min(1), value })).min(1).max(64), optionsSource: z.enum(['parameter', 'component']).optional(), popupBackgroundId: id.optional(), arrowId: id.optional(), itemSkin: uiSkinSchema.optional(), itemHeight: z.number().positive().optional(), itemTextColor: uiColor.optional(), itemFontSize: z.number().positive().optional() }).optional(),
   style: z.object({
     fontSize: z.number().int().positive().optional(), fontAssetId: id.optional(), textColor: uiColor.optional(), letterSpacing: z.number().finite().optional(),
     hoverTextColor: uiColor.optional(), selectedTextColor: uiColor.optional(), disabledTextColor: uiColor.optional(),
@@ -714,7 +791,8 @@ export const uiComponentSchema = z.object({
   }).optional(),
   x: z.number().finite(), y: z.number().finite(),
   width: z.number().nonnegative(), height: z.number().nonnegative(),
-}).superRefine((component, context) => {
+});
+const refineUiComponent = (component: z.infer<typeof uiComponentObjectSchema>, context: z.RefinementCtx) => {
   const clickPlans = component.scriptBehaviors?.filter(behavior => behavior.builtin?.type === uiClickStepsBuiltinType);
   if (clickPlans?.length && (component.kind !== 'button' || clickPlans.length !== 1)) context.addIssue({ code: 'custom', path: ['scriptBehaviors'], message: '一个按钮的点击交互最多挂载一份步骤。' });
   for (const mount of clickPlans ?? []) {
@@ -725,11 +803,14 @@ export const uiComponentSchema = z.object({
   if (confirmationProblem) context.addIssue({ code: 'custom', path: [confirmationProblem.field], message: confirmationProblem.message });
   const controllerProblem = uiControllerOwnerProblem(component);
   if (controllerProblem) context.addIssue({ code: 'custom', path: ['controller'], message: controllerProblem });
+  if (component.scriptBehaviors?.some(mount => mount.builtin?.type === 'systemPresenter') && (component.page !== 'custom' || component.kind !== 'panel' || !component.objectRoot || component.objectId || component.repeat)) context.addIssue({ code: 'custom', path: ['scriptBehaviors'], message: '系统呈现只能挂在自定义页面的独立对象上，不能挂在重复行上。' });
   const stageDisplayProblem = uiStageDisplayAttachmentProblem(component);
   if (stageDisplayProblem) context.addIssue({ code: 'custom', path: ['stageDisplay'], message: stageDisplayProblem });
   const pageMediaProblem = uiPageMediaAttachmentProblem(component);
-  if (pageMediaProblem) context.addIssue({ code: 'custom', path: [component.pageAudio ? 'pageAudio' : component.pageSound ? 'pageSound' : 'dialogueIndicator'], message: pageMediaProblem });
+  if (component.audioSource && (component.kind !== 'panel' || !component.objectId || component.objectRoot || component.repeat || component.stageDisplay || component.dialogueIndicator || component.region)) context.addIssue({ code: 'custom', path: ['audioSource'], message: '音频播放需要独立挂在普通对象上，不占用视觉区域。' });
+  if (pageMediaProblem) context.addIssue({ code: 'custom', path: ['dialogueIndicator'], message: pageMediaProblem });
   if (component.objectRoot && (component.kind !== 'panel' || component.objectId)) context.addIssue({ code: 'custom', path: ['objectRoot'], message: '空对象必须是独立的布局容器，不能同时作为其他对象的组件。' });
+  if (component.region && (!component.objectId || component.objectRoot || component.audioSource || component.dialogueIndicator)) context.addIssue({ code: 'custom', path: ['region'], message: '只有附属于对象且具有区域的组件可设置自定义区域。' });
   if (component.objectId && (component.parentId || component.layout || component.template || component.templatePart || component.x !== 0 || component.y !== 0 || component.width !== 1 || component.height !== 1)) context.addIssue({ code: 'custom', path: ['objectId'], message: '同一对象上的组件共用对象的布局；需要独立位置时请创建子对象。' });
   const groupIds = new Set<string>();
   for (const [index, group] of (component.list?.galleryGroups ?? []).entries()) {
@@ -737,7 +818,9 @@ export const uiComponentSchema = z.object({
     groupIds.add(group.id);
     if (new Set(group.assetIds).size !== group.assetIds.length) context.addIssue({ code: 'custom', path: ['list', 'galleryGroups', index, 'assetIds'], message: '同组分镜不能重复。' });
   }
-  for (const problem of uiComponentPageProblems(component)) context.addIssue({ code: 'custom', path: [problem.path], message: problem.message });
+  for (const problem of uiComponentPageProblems(component)) {
+    context.addIssue({ code: 'custom', path: [problem.path], message: problem.message });
+  }
   if (component.kind === 'preference' || component.kind === 'preferenceChoice') {
     if (!component.preference && !component.parameterId) {
       if (!component.objectId) context.addIssue({ code: 'custom', path: ['preference'], message: '请选择玩家设置或参数。' });
@@ -748,7 +831,9 @@ export const uiComponentSchema = z.object({
   }
   if (component.action === 'setPlayerPreference' && (!component.preference || !validPlayerPreference(component.preference, component.preferenceValue))) context.addIssue({ code: 'custom', path: ['preferenceValue'], message: '请选择玩家设置并填写有效的值。' });
   if (component.action === 'blueprint' && !component.blueprintId) context.addIssue({ code: 'custom', path: ['blueprintId'], message: '界面按钮调用的蓝图不存在。' });
-});
+};
+export const uiComponentSchema = uiComponentObjectSchema.superRefine((component, context) => refineUiComponent(component, context));
+export const uiCustomComponentSchema = uiComponentObjectSchema.superRefine((component, context) => refineUiComponent(component, context));
 export type UiComponent = z.infer<typeof uiComponentSchema>;
 export const flowStyleSchema = z.object({
   id, name: z.string().trim().min(1).max(120),
@@ -766,7 +851,7 @@ export const customUiPageSchema = z.object({
   cancellation: uiPageCancellationSchema.optional(),
   dialogMotion: dialogMotionSchema.optional(),
   appearance: uiPageAppearanceSchema.optional(),
-  components: z.array(uiComponentSchema).max(uiComponentLimit).default([]),
+  components: z.array(uiCustomComponentSchema).max(uiComponentLimit).default([]),
   backgroundId: id.optional(), background: uiColor.optional(), modal: z.boolean().default(true),
   onShowBlueprintId: id.optional(),
 });
@@ -781,7 +866,7 @@ export const uiInstanceSchema = z.object({
 export type UiInstance = z.infer<typeof uiInstanceSchema>;
 export const uiAnimationKeySchema = z.object({
   id, time: z.number().nonnegative(), value: z.number(),
-  easing: z.enum(['linear', 'ease', 'easein', 'easeout']).default('linear'),
+  easing: easing.default('linear'),
 });
 export const uiAnimationTrackSchema = z.object({
   id, componentId: id, property: z.enum(['x', 'y', 'width', 'height', 'opacity', 'value', 'scaleX', 'scaleY', 'layoutRotation']),
@@ -837,7 +922,7 @@ export type UiPrefabInstance = z.infer<typeof uiPrefabInstanceSchema>;
 /** One typed contract for every page address, including engine-backed templates. */
 export const uiPageParameterSchema = blueprintPinSchema.extend({
   id,
-  dataType: z.enum(['boolean', 'number', 'string', 'asset', 'scene', 'character', 'ui', 'component', 'uiTransform']),
+  dataType: z.enum(['boolean', 'number', 'string', 'asset', 'scene', 'character', 'story', 'ui', 'component', 'uiTransform']),
 }).refine(parameter => parameter.defaultValue === undefined || (parameter.dataType === 'uiTransform') === (typeof parameter.defaultValue === 'object'), { path: ['defaultValue'], message: '只有界面变换参数可以使用变换字典作为默认值。' });
 export type UiPageParameter = z.infer<typeof uiPageParameterSchema>;
 export const uiPageInterfaceVersion = 1;
@@ -847,10 +932,14 @@ export const uiPageInterfaceSchema = z.object({
   inputs: z.array(uiPageParameterSchema).max(maxBlueprintInputs).default([]),
   outputs: z.array(uiPageParameterSchema).max(maxBlueprintOutputs).default([]),
   dialogActions: uiDialogActionsSchema.optional(),
+  callable: uiPageCallableSchema.optional(),
+  confirmationAdapter: z.strictObject({ version: z.literal(1), messageInputId: id.optional(), confirmedOutputId: id.optional() }).optional(),
   recovery: z.string().optional(),
 });
 export type UiPageInterface = z.infer<typeof uiPageInterfaceSchema>;
 export const themeSchema = z.object({
+  systemPageNames: z.partialRecord(uiPageSchema.exclude(['custom']), z.string().trim().min(1).max(120)).optional(),
+  systemPageDefaults: z.partialRecord(uiPageSchema.exclude(['custom']), id).optional(),
   confirmation: uiInteractionConfirmationSchema.optional(),
   clickPlans: uiClickPlanLibrarySchema.optional(),
   prefabs: z.array(uiPrefabSchema).max(256).optional(),
@@ -863,7 +952,7 @@ export const themeSchema = z.object({
   disabledPages: z.array(uiPageSchema).optional(),
   accent: color, background: color, textColor: color, fontSize: z.number().int().positive(),
   dialogueHeight: z.number().gt(0).max(1), dialogueOpacity: z.number().min(0).max(1),
-  menuMusicId: id.optional(), menuMusicFade: z.number().nonnegative().optional(),
+  menuMusicId: z.never({ error: '标题音乐旧配置已退役，请在标题事件图中播放常驻音源。' }).optional(), menuMusicFade: z.never().optional(),
   hoverSoundId: id.optional(), clickSoundId: id.optional(),
   menuShortcutPage: z.enum(['save', 'load', 'preferences', 'pause']).optional(),
   chapterTransition: z.object({ effect: z.enum(['none', 'fade', 'ink']).optional(), overlayId: id.optional(), maskId: id.optional(), dissolveId: id.optional(), backgroundOffsetX: z.number().min(-1).max(1).optional(), backgroundOffsetY: z.number().min(-1).max(1).optional(), particles: z.boolean().optional(), particleColor: color.optional(), ripple: z.boolean().optional(), rippleStrength: z.number().nonnegative().optional(), rippleSpeed: z.number().min(0).max(1).optional() }).optional(),
@@ -894,13 +983,15 @@ export const projectSchema = z.object({
   textPresets: z.array(textPresetSchema).max(128).optional(),
   minigames: z.array(minigameDefinitionSchema).max(128).default([]),
   gamePresets: z.array(gamePresetSchema).max(128).optional(),
+  editorPages: editorPageLibrarySchema.optional(),
+  gameRuntime: gameRuntimeSchema.optional(),
   contentBrowser: z.object({
     folders: z.array(z.object({ id, name: z.string().trim().min(1).max(80), parentId: id.optional(), category: assetCategorySchema.optional() })).max(512).default([]),
     assignments: z.record(z.string(), id).default({}),
     favorites: z.array(z.string()).default([]),
   }).optional(),
   scriptText: z.object({ format: z.literal('vns-text-1'), content: z.string(), sourceName: z.string().optional(), standaloneSyntax: z.literal('module-names').optional(), performanceSyntax: z.literal('explicit').optional(), playbackSyntax: z.literal('inline').optional() }).optional(),
-  chapters: z.array(z.object({ id, name: z.string(), flowchart: flowchartSchema.optional() })),
+  chapters: z.array(z.object({ id, name: z.string(), flowchart: flowchartSchema.optional(), headingParameters: headingParametersSchema.optional() })),
   scenes: z.array(sceneSchema),
   nodes: z.array(nodeSchema), entryId: id, ui: themeSchema,
 }).superRefine((project, context) => {
@@ -955,9 +1046,10 @@ export function effectiveCharacter(project: Project, characterId: string, seen =
   const features = [...(base.features ?? []), ...(character.features ?? [])];
   const featureMap = new Map(features.map(item => [item.id, item]));
   const displayPresets = [...new Map([...(base.displayPresets ?? []), ...(character.displayPresets ?? [])].map(item => [item.id, item])).values()];
+  const framingPresets = [...new Map([...(base.framingPresets ?? []), ...(character.framingPresets ?? [])].map(item => [item.id, item])).values()];
   const actorMotions = [...new Map([...(base.actorMotions ?? []), ...(character.actorMotions ?? [])].map(item => [item.id, item])).values()];
   const defaultActorMotions = { ...base.defaultActorMotions, ...character.defaultActorMotions };
-  return { ...base, ...character, ...(base.actorTransitions || character.actorTransitions ? { actorTransitions: { ...base.actorTransitions, ...character.actorTransitions } } : {}), ...(actorMotions.length ? { actorMotions } : {}), ...(Object.keys(defaultActorMotions).length ? { defaultActorMotions } : {}), blueprintId: character.blueprintDisabled ? undefined : character.blueprintId ?? base.blueprintId, blueprintDisabled: character.blueprintDisabled ?? (character.blueprintId ? undefined : base.blueprintDisabled), expressions: [...expressionMap.values()], features: [...featureMap.values()], displayPresets, ...(base.textPresentation || character.textPresentation ? { textPresentation: { ...base.textPresentation, ...character.textPresentation, ...(base.textPresentation?.textEffects || character.textPresentation?.textEffects ? { textEffects: { ...base.textPresentation?.textEffects, ...character.textPresentation?.textEffects } } : {}) } } : {}) };
+  return { ...base, ...character, ...(framingPresets.length ? { framingPresets } : {}), ...(base.actorTransitions || character.actorTransitions ? { actorTransitions: { ...base.actorTransitions, ...character.actorTransitions } } : {}), ...(actorMotions.length ? { actorMotions } : {}), ...(Object.keys(defaultActorMotions).length ? { defaultActorMotions } : {}), blueprintId: character.blueprintDisabled ? undefined : character.blueprintId ?? base.blueprintId, blueprintDisabled: character.blueprintDisabled ?? (character.blueprintId ? undefined : base.blueprintDisabled), expressions: [...expressionMap.values()], features: [...featureMap.values()], displayPresets, ...(base.textPresentation || character.textPresentation ? { textPresentation: { ...base.textPresentation, ...character.textPresentation, ...(base.textPresentation?.textEffects || character.textPresentation?.textEffects ? { textEffects: { ...base.textPresentation?.textEffects, ...character.textPresentation?.textEffects } } : {}) } } : {}) };
 }
 
 export function characterFeatureActions(project: Project, characterId: string, featureId: string): StageAction[] {
@@ -1074,7 +1166,6 @@ export function effectiveUiTheme(theme: UiTheme): UiTheme {
   if (typeof parameters.dialogueHeight === 'number') resolved.dialogueHeight = Math.max(0.01, Math.min(1, parameters.dialogueHeight));
   if (typeof parameters.dialogueOpacity === 'number') resolved.dialogueOpacity = Math.max(0, Math.min(1, parameters.dialogueOpacity));
   if (typeof parameters.menuBackgroundId === 'string') resolved.menuBackgroundId = parameters.menuBackgroundId;
-  if (typeof parameters.menuMusicId === 'string') resolved.menuMusicId = parameters.menuMusicId;
   if (typeof parameters.fontAssetId === 'string') resolved.fontAssetId = parameters.fontAssetId;
   if (typeof parameters.continueIndicatorId === 'string') resolved.continueIndicatorId = parameters.continueIndicatorId;
   return resolved;
@@ -1131,13 +1222,16 @@ export function createProject(name = '未命名作品', options: { confirmationL
     project.ui.components = layout.components;
     project.ui.pages = { messageBox: { layout: 'custom' } };
     project.ui.pageInterfaces = { [defaultConfirmationPageId]: baseConfirmationInterface() };
-    project.schemaVersion = uiConfirmationProjectFormat;
+    project.schemaVersion = pageAndBindingFormat(project);
   }
   return project;
 }
 
 export function createAuthoringProject(name?: string): Project {
-  const project = applyBlankSystemPrefabs(createProject(name), makeId);
+  const project = createProject(name);
+  convertPlayerSettingsToGameRuntime(project, makeId);
+  applyBlankSystemPrefabs(project, makeId);
+  installDefaultBackgroundSource(project, makeId);
   requireProjectFormat(project, uiConfirmationProjectFormat);
   return project;
 }
@@ -1157,7 +1251,7 @@ export function targets(node: StoryNode): { port: string; target?: string }[] {
   }
 }
 
-export function connectNode(node: StoryNode, port: string, target?: string): StoryNode {
+export function connectNode(node: StoryNode, port: string, target?: string, targetOwnerId?: string): StoryNode {
   if (node.kind === 'choice') return { ...node, choices: node.choices.map(c => c.id === port ? { ...c, target } : c) };
   if (node.kind === 'interaction') {
     if (port === 'timeout' || port === 'cancel') return { ...node, [port]: target };
@@ -1166,7 +1260,7 @@ export function connectNode(node: StoryNode, port: string, target?: string): Sto
   if (node.kind === 'minigame' && (port === 'success' || port === 'failure' || port === 'cancel')) return { ...node, [port]: target };
   if (node.kind === 'condition' && (port === 'yes' || port === 'no')) return { ...node, [port]: target };
   if (node.kind === 'jump' && port === 'target') return { ...node, target, sceneTransition: node.sceneTransition ? { ...node.sceneTransition, toSceneId: undefined } : undefined };
-  if (node.kind === 'call' && port === 'target') return { ...node, target };
+  if (node.kind === 'call' && port === 'target') return { ...node, target, ...(node.callScope?.kind === 'passage' ? { callScope: { kind: 'passage' as const, id: targetOwnerId ?? target ?? node.id } } : {}) };
   if ('next' in node || ['start', 'passage', 'set', 'call'].includes(node.kind)) return { ...node, next: target } as StoryNode;
   return node;
 }
@@ -1181,9 +1275,9 @@ export function newNode(kind: NodeKind, sceneId: string, variableId?: string): S
     case 'end': return { ...base, kind, name: '返回标题界面' };
     case 'chapterTitle': return { ...base, kind, name: '章节标题', title: '第一章', subtitle: '', duration: 2.5 };
     case 'start': return { ...base, kind, name: '开始' };
-    case 'jump': return { ...base, kind, name: '跳转' };
-    case 'call': return { ...base, kind, name: '调用段落' };
-    case 'return': return { ...base, kind, name: '返回' };
+    case 'jump': return { ...base, kind, name: '剧本跳转' };
+    case 'call': return { ...base, kind, name: '剧本调用', callScope: { kind: 'passage', id: base.id } };
+    case 'return': return { ...base, kind, name: '剧本调用返回' };
     case 'interaction': return { ...base, kind, name: '点击互动', prompt: '你想查看哪里？', showHints: true, hotspots: [{ id: makeId('hotspot'), name: '互动区域', x: 0.35, y: 0.3, width: 0.3, height: 0.4 }], timeoutSeconds: 0 };
     case 'minigame': return { ...base, kind, name: '自定义小游戏', template: 'custom', title: '自定义小游戏', prompt: '通过控件蓝图或外接脚本实现玩法', password: '', caseSensitive: false, attempts: 3, targetClicks: 5, timeLimit: 10 };
   }

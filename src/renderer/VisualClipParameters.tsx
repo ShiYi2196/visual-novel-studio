@@ -1,10 +1,12 @@
 import { useMemo } from 'react';
+import { SharedColorInput } from './SharedColorPicker';
 import { Link2, RotateCcw } from 'lucide-react';
 import { blueprintOutputLabel } from '../core/blueprint';
-import type { BlueprintGraph, Project, VariableValue } from '../core/model';
-import { compositionBindingResolver, type CompositionObjectView } from '../core/composition-timeline';
+import type { BlueprintGraph, Project, VariableValue, VisualVariableMode } from '../core/model';
+import { compositionBindingResolver, insideCompositionResource, type CompositionObjectView } from '../core/composition-timeline';
 import { visualClipInputFields, type VisualInputField } from '../core/visual-object';
 import { visualAssetKind, visualAtPath, visualValue } from '../core/visual-parameters';
+import { visualVariableModeAtPath } from '../core/visual-object';
 import { timelineInputNameProblem, timelineVariableActions, visualParameterGroup, type TimelineParameterSource } from '../core/timeline-parameter-browser';
 import { AssetReferenceInput } from './AssetReferenceInput';
 import { ParameterNameInput } from './ParameterNameInput';
@@ -21,10 +23,11 @@ export function visualClipParameterIndex(graph: BlueprintGraph, view: Compositio
   return { fields, bindings, computed };
 }
 
-export function VisualClipParameters({ project, graph, view, index, variableAction, onExpose, onParameterValue, onRemoveParameter, onRenameParameter }: {
+export function VisualClipParameters({ project, graph, view, index, variableAction, onExpose, onParameterValue, onVariableMode, onRemoveParameter, onRenameParameter }: {
   project: Project; graph: BlueprintGraph; view: CompositionObjectView; index: ReturnType<typeof visualClipParameterIndex>;
   variableAction: TimelineVariableActionFor;
   onExpose: (field: VisualInputField, existingId?: string) => void; onParameterValue: (field: VisualInputField, value: VariableValue | undefined) => void;
+  onVariableMode: (field: VisualInputField, mode: VisualVariableMode | undefined) => void;
   onRemoveParameter?: (id: string) => void; onRenameParameter?: (id: string, name: string) => void;
 }) {
   const items = useMemo(() => {
@@ -41,12 +44,13 @@ export function VisualClipParameters({ project, graph, view, index, variableActi
       else if (binding.computed) origin = `只读 · ${binding.reader && binding.link ? blueprintOutputLabel(project, graph, binding.reader, binding.link.fromPinId) : '蓝图连线'}`;
       else if (binding.publicPath) origin = binding.publicName ? `组合变量 · ${binding.publicName}` : '组合变量';
       else if (parameter) origin = override ? '组合变量 · 本片段值' : '组合变量';
-      return { id: field.key, name: field.name, group: visualParameterGroup(field), source, keywords: origin, origin, isVariable: !!parameter, isDefault: !!binding.input, canEdit: !binding.computed && !!binding.pinId, field, value, assetKind, shared, parameter, override };
+      return { id: field.key, name: field.name, group: visualParameterGroup(field), source, keywords: origin, origin, isVariable: !!parameter, isDefault: !!binding.input, canEdit: !binding.computed && !!binding.pinId, field, value, assetKind, shared, parameter, override, mode: visualVariableModeAtPath(object, field.path) };
     });
   }, [graph, project, view, index]);
   return <div className="visual-parameters">
     <TimelineParameterBrowser items={items} initiallyClosed={['描边与阴影', '过渡']} render={row => {
       const { field, value, parameter, source } = row;
+      const canChooseMode = field.type === 'number' && field.path[0] !== 'parameterValues' && !insideCompositionResource(view) && (source !== 'local' || view.object.variableFields?.includes(field.key));
       const choices = field.type === 'string' ? visualVariableChoices(view.object, field.path) : undefined;
       const action = variableAction(field.key), canExpose = source === 'local' && action && !action.disabled;
       const valueLabel = '属性值 ' + field.name;
@@ -58,9 +62,10 @@ export function VisualClipParameters({ project, graph, view, index, variableActi
           : field.type === 'number' ? <VisualVariableNumberInput aria-label={valueLabel} settings={visualVariableNumberSettings(view.object, field.path)} value={Number(value)} onValue={next => onParameterValue(field, next)} />
           : field.type === 'boolean' ? <input aria-label={valueLabel} type="checkbox" checked={Boolean(value)} onChange={event => onParameterValue(field, event.target.checked)} />
           : choices ? <select aria-label={valueLabel} value={String(value)} onChange={event => onParameterValue(field, event.target.value)}>{!Object.hasOwn(choices, String(value)) && <option value={String(value)} disabled>{String(value)}</option>}{Object.entries(choices).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select>
-          : /(?:color|Color)$/.test(field.key) && /^#[0-9a-f]{6}$/i.test(String(value)) ? <div className="timeline-parameter-value-color"><input type="color" aria-label={'选取' + field.name} value={String(value)} onChange={event => onParameterValue(field, event.target.value)} /><input type="text" aria-label={valueLabel} value={String(value)} onChange={event => onParameterValue(field, event.target.value)} /></div>
+          : /(?:color|Color)$/.test(field.key) && /^#[0-9a-f]{6}$/i.test(String(value)) ? <SharedColorInput label={field.name} triggerLabel={'选取' + field.name} hexLabel={valueLabel} value={String(value)} allowAlpha={false} revision={`${project.id}/${graph.id}/${field.key}`} onChange={color => onParameterValue(field, color)} />
           : <input aria-label={valueLabel} value={String(value)} onChange={event => onParameterValue(field, event.target.value)} />}</fieldset>
         <div className="timeline-parameter-row-actions">
+          {canChooseMode && <label className="timeline-parameter-mode"><span>变量使用</span><select aria-label={`${field.name}变量使用方式`} value={row.mode ?? ''} onChange={event => onVariableMode(field, (event.target.value || undefined) as VisualVariableMode | undefined)}><option value="">默认绝对值</option><option value="add">叠加</option><option value="fixed">固定</option></select></label>}
           {canExpose && <button type="button" className="text-button" title={view.path.length ? '可从上层组合设置这个属性的值' : '每次调用此时间轴时可单独设置这个值'} onClick={action.run}><Link2 size={12} />{timelineVariableActions[action.scope]}</button>}
           {source === 'local' && row.override && <button type="button" className="text-button" onClick={() => onParameterValue(field, undefined)} title="清除此字段的覆盖，使用片段原值"><RotateCcw size={12} />恢复片段原值</button>}
           {parameter && onRemoveParameter && <button type="button" className="text-button danger-text" aria-label={'移除组合变量 ' + parameter.name} onClick={() => onRemoveParameter(parameter.id)}>移除组合变量</button>}

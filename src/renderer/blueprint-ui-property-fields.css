@@ -71,9 +71,7 @@
 .blueprint-property-fields .blueprint-property-status { display: block; margin: 0; padding: 3px 0; font-size: 11px; line-height: 16px; color: var(--muted); }
 .blueprint-property-fields .blueprint-property-status[data-warning] { color: var(--amber, #e4b677); }
 .blueprint-property-fields-inspector .blueprint-value-input { min-width: 0; }
-.blueprint-property-fields-inspector .blueprint-color-value { display: flex; align-items: center; gap: 4px; min-width: 0; }
-.blueprint-property-fields-inspector .blueprint-color-value > input[type=color] { flex: 0 0 24px; width: 24px; padding: 1px; }
-.blueprint-property-fields-inspector .blueprint-color-value > input:not([type=color]) { min-width: 0; width: 100%; }
+.blueprint-property-fields-inspector .shared-color-input { display: flex; }
 .blueprint-property-fields-inspector .blueprint-property-row { grid-template-columns: minmax(0, 1fr) 20px; }
 .blueprint-property-fields-inspector .blueprint-property-row > .blueprint-property-select { grid-column: 1; grid-row: 1; }
 .blueprint-property-fields-inspector .blueprint-property-row > .blueprint-pin-value { grid-column: 1 / -1; grid-row: 2; }

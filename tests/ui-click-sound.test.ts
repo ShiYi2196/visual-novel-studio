@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createProject, projectSchema, type UiComponent } from '../src/core/model';
 import { uiClickSound, uiHasInteractionSounds, uiHoverSound } from '../src/core/ui-sound';
 import { softShadowOutlines, uiTextOutlines, uiTextShadow } from '../src/core/ui-text-effects';
-import { templateFlowSoftShadow } from '../src/core/template-repairs';
+import { templateFlowSoftShadow } from '../src/core/template-style-data';
 import { uiPropertyDefaults } from '../src/core/ui-properties';
 import { compileProject } from '../src/runtime/compiler';
 import { validateProject } from '../src/core/validate';

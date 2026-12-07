@@ -1,0 +1,13 @@
+.ui-motion-viewport { touch-action: none; user-select: none; }
+.ui-motion-viewport > .ui-animation-component { z-index: 1; }
+.ui-motion-viewport.transparent { background: repeating-conic-gradient(#363a40 0 25%, #2d3035 0 50%) 0 0 / 16px 16px; }
+.ui-motion-content { display: contents; pointer-events: none; }
+.ui-motion-gizmo { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
+.ui-motion-monitor[data-playing="true"] .ui-motion-gizmo { display: none; }
+.ui-motion-gizmo > svg { display: block; overflow: visible; }
+.ui-motion-gizmo polygon { fill: none; stroke: #81ddff; stroke-width: 1.5; filter: drop-shadow(0 0 1px #102733); }
+.ui-motion-transparent-frame { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; padding: 2px 5px; border-radius: 3px; font: 11px/1.4 system-ui; color: var(--editor-toolbar-text); background: var(--editor-toolbar); }
+.ui-motion-gizmo [data-motion-handle] { position: absolute; display: grid; place-items: center; box-sizing: border-box; width: 20px; height: 20px; transform: translate(-50%, -50%); color: #eafaff; background: #173747; border: 1px solid #81ddff; border-radius: 3px; pointer-events: auto; cursor: move; }
+.ui-motion-gizmo [data-motion-handle="scale"] { cursor: nwse-resize; }
+.ui-motion-gizmo [data-motion-handle="rotate"] { border-radius: 50%; cursor: grab; }
+.ui-motion-gizmo [data-motion-handle]:hover { background: #236581; }

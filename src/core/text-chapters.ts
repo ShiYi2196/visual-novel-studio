@@ -1,6 +1,7 @@
 import type { Project } from './model';
 import type { TextSourceRange } from './text-document';
 import { textHeading } from './text-headings';
+import { scanTextComments } from './text-comments';
 
 export interface TextChapter extends TextSourceRange {
   key: string;
@@ -20,7 +21,7 @@ export function selectedTextChapter(chapters: TextChapter[], choice: { key: stri
 
 /** Source ranges retain the separators between chapters, even after select-all. */
 export function textChapters(source: string, chapters: Project['chapters'] = []): TextChapter[] {
-  const rows = source.split(/\r\n|\r|\n/);
+  const rows = scanTextComments(source).masked.split(/\r\n|\r|\n/);
   const headings: { start: number; line: number; name: string; id?: string }[] = [];
   let offset = 0, definition = false;
   rows.forEach((row, index) => {

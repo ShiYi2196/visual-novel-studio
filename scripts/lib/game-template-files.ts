@@ -12,16 +12,17 @@ export const serialized = (value: unknown) => JSON.stringify(value, null, 2) + '
 
 export function templateOptions() {
   const args = process.argv.slice(2);
-  assert.ok(args.length === 4 && args[0] === '--package' && args[2] === '--templates', '用法：--package <饿殍 1.1.2 扩展目录绝对路径> --templates <本机 templates 目录绝对路径>');
+  assert.ok(args.length === 4 && args[0] === '--package' && args[2] === '--templates', '用法：--package <饿殍素材包目录绝对路径> --templates <本机 templates 目录绝对路径>');
   for (const value of [args[1], args[3]]) assert.ok(path.isAbsolute(value) && !/^[/\\]{2}/u.test(value), '只接受本机绝对路径。');
   const source = path.resolve(args[1]), templates = path.resolve(args[3]);
-  assert.equal(path.basename(source), 'local.hungry-lamb-interface-1.1.2');
+  const version = /^local\.hungry-lamb-interface-(1\.1\.[23])$/.exec(path.basename(source))?.[1];
+  assert.ok(version, '请选择饿殍素材包 1.1.2 或 1.1.3。');
   assert.equal(path.basename(templates), 'templates');
   for (const [first, second] of [[source, templates], [templates, source]]) {
     const relative = path.relative(first, second);
     assert.ok(path.isAbsolute(relative) || relative === '..' || relative.startsWith('..' + path.sep), '来源和本机模板目录不能重叠。');
   }
-  return { source, templates };
+  return { source, templates, version };
 }
 
 export async function plainDirectory(directory: string) {

@@ -39,6 +39,7 @@ export function stageActionCatalog(project: Project, hostCharacterId?: string): 
   const actor = project.characters.find(character => (!hostCharacterId || character.id === hostCharacterId) && (effectiveCharacter(project, character.id) ?? character).expressions.length > 0);
   if (actor) {
     const characterId = actor.id;
+    catalog.set('playActorMotion', () => { const preset = effectiveCharacter(project, characterId)?.actorMotions?.[0]; return { kind: 'playActorMotion', characterId, motion: preset ? { source: 'preset', id: preset.id } : { source: 'inline', duration: 1, curves: {} }, wait: false }; });
     catalog.set('animate', () => ({
       kind: 'animate', characterId, wait: false, repeat: false, keyframes: [
         { x: .5, y: 1, scale: 1, rotation: 0, opacity: 1, duration: 0, easing: 'linear' },

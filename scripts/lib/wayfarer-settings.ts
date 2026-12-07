@@ -34,6 +34,11 @@ export function wayfarerSettingsScripts(): BundledSettingsScript[] {
 
 export function addWayfarerSettingsPrefab(project: Project, palette: { panel: string; text: string; accent: string; paper: string }) {
   const ids = wayfarerSettingsIds, scripts = wayfarerSettingsScripts();
+  for (const script of scripts) {
+    script.graph.name = script.componentName;
+    script.graph.componentDefinition = { version: 2, fields: Object.fromEntries(Object.entries(script.targets).map(([fieldId, targetKind]) => [fieldId, { type: 'component', targetKind }])), capabilities: { objects: Object.keys(script.targets).map(fieldId => ({ fieldId, access: fieldId === 'target' ? 'write' : 'read' })) } };
+    script.graph.script!.version = 2;
+  }
   project.blueprints.push(textFunction(ids.format, '音量文字 · 供蓝图调用', defaultBehaviorScript),
     ...scripts.filter(script => script.prefabCopy).map(script => script.graph));
   const root: UiComponent = { id: 'wayfarer_row_source', page: 'preferences', kind: 'panel', name: '音量设置行', text: '',
@@ -45,9 +50,9 @@ export function addWayfarerSettingsPrefab(project: Project, palette: { panel: st
       trackColor: '#455A50', fillColor: palette.accent, thumbColor: palette.paper, trackHeight: 6, thumbWidth: 18, thumbHeight: 28 } };
   const readout: UiComponent = { id: 'wayfarer_row_readout', page: 'preferences', kind: 'text', parentId: root.id, name: '音量读数', text: '100%',
     x: .83, y: .26, width: .15, height: .5, style: { fontSize: 21, textColor: palette.accent, align: 'center' } };
-  slider.scriptBehaviors = [{ id: 'volume_initial', event: 'show', graphId: ids.show,
+  slider.scriptBehaviors = [{ id: 'volume_initial', version: 2, definition: true, event: 'show', graphId: ids.show,
     inputs: { slider: { source: 'self' }, target: { source: 'component', componentId: readout.id } } },
-    { id: 'volume_changed', event: 'valueChanged', graphId: ids.changed,
+    { id: 'volume_changed', version: 2, definition: true, event: 'valueChanged', graphId: ids.changed,
       inputs: { value: { source: 'value' }, target: { source: 'component', componentId: readout.id } } }];
   project.ui.components = project.ui.components.filter(component => !['wayfarer_preferences_title_0', 'wayfarer_preferences_slider_0', 'wayfarer_preferences_title_1', 'wayfarer_preferences_slider_1'].includes(component.id));
   project.ui.components.push(root, label, slider, readout);
@@ -95,8 +100,8 @@ export function addWayfarerSettingsPrefab(project: Project, palette: { panel: st
       x: .82, y: .16 + index * .135, width: .115, height: .055, style: { fontSize: 19, textColor: palette.text, align: 'right' } });
     const inputs = { target: { source: 'component' as const, componentId: target }, unit: { source: 'constant' as const, value: unit }, zero_text: { source: 'constant' as const, value: zeroText } };
     slider.scriptBehaviors = [
-      { id: 'wayfarer_setting_show_' + index, event: 'show', graphId: ids.settingShow, inputs: { ...inputs, slider: { source: 'self' } } },
-      { id: 'wayfarer_setting_changed_' + index, event: 'valueChanged', graphId: ids.settingChanged, inputs: { ...inputs, value: { source: 'value' } } },
+      { id: 'wayfarer_setting_show_' + index, version: 2, definition: true, event: 'show', graphId: ids.settingShow, inputs: { ...inputs, slider: { source: 'self' } } },
+      { id: 'wayfarer_setting_changed_' + index, version: 2, definition: true, event: 'valueChanged', graphId: ids.settingChanged, inputs: { ...inputs, value: { source: 'value' } } },
     ];
   }
   const refresh: BlueprintGraph = { id: ids.refresh, name: '设置页重新获得焦点 · 刷新实际读数', kind: 'ui', uiPageId: 'ui:preferences', uiInstanceId: 'base', nodes: [], links: [], exposedInputs: [], exposedOutputs: [] };
@@ -105,8 +110,13 @@ export function addWayfarerSettingsPrefab(project: Project, palette: { panel: st
   let previous = focused;
   for (const slider of project.ui.components.filter(component => component.page === 'preferences' && component.scriptBehaviors?.some(behavior => behavior.event === 'show'))) {
     const behavior = slider.scriptBehaviors!.find(behavior => behavior.event === 'show')!;
+    const callableId = behavior.graphId + '_refresh';
+    if (!project.blueprints.some(graph => graph.id === callableId)) {
+      const definition = project.blueprints.find(graph => graph.id === behavior.graphId)!;
+      project.blueprints.push(textFunction(callableId, definition.name + ' · 刷新', definition.script!.source));
+    }
     const call = blueprintNodeDefaults('callFunction'); call.id = 'wayfarer_settings_refresh_' + refresh.nodes.length;
-    call.properties = { graphId: behavior.graphId, arg_slider: slider.id, ...Object.fromEntries(Object.entries(behavior.inputs).filter(([key]) => key !== 'slider').map(([key, source]) => ['arg_' + key, source.source === 'component' ? source.componentId : source.source === 'constant' ? source.value : undefined])) };
+    call.properties = { graphId: callableId, arg_slider: slider.id, ...Object.fromEntries(Object.entries(behavior.inputs).filter(([key]) => key !== 'slider').map(([key, source]) => ['arg_' + key, source.source === 'component' ? source.componentId : source.source === 'constant' ? source.value : undefined])) };
     refresh.nodes.push(call);
     refresh.links.push({ id: call.id + '_link', fromNodeId: previous.id, fromPinId: previous === focused ? 'exec' : 'exec_out', toNodeId: call.id, toPinId: 'exec_in' });
     previous = call;

@@ -1,4 +1,5 @@
 import { effectiveUiComponents, type Project, type UiComponent, type UiTheme, type VariableValue } from './model';
+import { uiValueStackUsesContent } from './ui-value-stack-schema';
 import { matches } from './preview-route';
 import { dialogueLayout, uiPageBackgroundOpacity } from './ui';
 import { uiActionAvailable } from './ui-availability';
@@ -68,7 +69,7 @@ function nativeReferenceComponents(project: Project, page: ReferencePage, theme:
   const { width, height } = project, layout = dialogueLayout(width, height, theme);
   if (page === 'main' && !custom) {
     components.push(...nativeMainButtons(project, authored));
-    if (!authored.some(component => component.binding === 'title')) add('title', { binding: 'title', y: .085, x: layout.margin / width, width: layout.contentWidth / width, height: .14, style: { fontSize: Math.min(48, Math.max(28, theme.fontSize + 8)) } });
+    if (!authored.some(component => component.binding === 'title' || uiValueStackUsesContent(component.propertyControls?.text?.stack, 'title'))) add('title', { binding: 'title', y: .085, x: layout.margin / width, width: layout.contentWidth / width, height: .14, style: { fontSize: Math.min(48, Math.max(28, theme.fontSize + 8)) } });
     add('version', { text: project.version, x: .65, y: .91, width: .32, height: .05, style: { fontSize: Math.min(18, theme.fontSize), align: 'right' } });
   } else if (page === 'say') {
     const hasDialogue = authored.some(component => component.binding === 'dialogue'), hasSpeaker = authored.some(component => component.binding === 'speaker');

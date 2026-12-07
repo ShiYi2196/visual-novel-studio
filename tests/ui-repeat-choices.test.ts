@@ -41,12 +41,13 @@ test('current choice lists opt into format 12 and expose read-only per-record da
   assert.ok(capabilities.actions.some(action => action.id === 'list:activate'));
 });
 
-test('choice rows reject wrong pages, hidden routes, ordinary callbacks and out-of-row actions', () => {
+test('choice rows allow any page but reject hidden routes, ordinary callbacks and out-of-row actions', () => {
   const { components, row, button } = fixture();
   assert.equal(uiRepeatProblem(components, row), undefined);
   assert.equal(uiRecordActionProblem(components, button), undefined);
-  assert.throws(() => prepareUiComponentsForPaste(components, 'main'), /只能放在“选项”页/);
-  assert.match(uiRepeatProblem(components, { ...row, page: 'custom' })!, /系统选项页/);
+  assert.ok(prepareUiComponentsForPaste(components, 'main').every(component => component.page === 'main'));
+  const custom = components.map(component => ({ ...component, page: 'custom' as const }));
+  assert.equal(uiRepeatProblem(custom, custom.find(component => component.id === row.id)!), undefined);
   assert.match(uiRepeatProblem(components, { ...row, repeat: { source: 'choices', limit: 1 } })!, /不能限制/);
   button.action = 'start';
   assert.match(uiRepeatProblem(components, row)!, /移除普通点击动作/);
@@ -125,7 +126,8 @@ test('whole lists can become ordinary prefabs and retain list data when shared a
   assert.deepEqual(prefab.bindings, []);
   const first = instantiateUiPrefab(project, prefab.id, 'ui:choice', {}), second = instantiateUiPrefab(project, prefab.id, 'ui:choice', {});
   assert.notEqual(first, second);
-  assert.throws(() => instantiateUiPrefab(project, prefab.id, 'ui:main', {}), /只能放在“选项”页/);
+  const generic = instantiateUiPrefab(project, prefab.id, 'ui:main', {});
+  assert.ok(project.ui.components.some(component => component.id === generic && component.page === 'main'));
   const selection = { pages: [], blueprints: [], prefabs: [prefab.id] }, metadata = { id: 'test.choice-list', name: '选项列表', version: '1.0.0', author: '验收', license: 'MIT' };
   assert.deepEqual(draftExtension(project, selection, metadata).problems, []);
   const built = buildExtension(project, selection, metadata, {});

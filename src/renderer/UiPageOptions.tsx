@@ -1,15 +1,20 @@
 import { Ellipsis, GitBranch, Plus, Trash2 } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import { editorLayoutEvent, updateEditorLayout } from '../core/editor-layout';
 import { inheritanceReaches, makeId, type Project, type UiComponent } from '../core/model';
 import { projectGraphs } from '../core/project-resources';
 import { IconButton } from './components';
 import type { Commit } from './editor';
 import { UiToolbarPopover } from './UiToolbarPopover';
+import { unusedBuiltinUiPages } from '../core/ui-page-removal';
+import { UiPageCleanupDialog } from './UiPageCleanupDialog';
 
-export function UiPageOptions({ project, page, customPageId, commit, createCustomPage, createConfirmationPage, deleteCustomPage, clearSelection }: {
+export function UiPageOptions({ project, page, customPageId, commit, createCustomPage, createConfirmationPage, createDataDialogPage, deleteCustomPage, clearSelection }: {
   project: Project; page: UiComponent['page']; customPageId?: string; commit: Commit;
-  createCustomPage: () => void; createConfirmationPage: () => void; deleteCustomPage: () => void; clearSelection: () => void;
+  createCustomPage: () => void; createConfirmationPage: () => void; createDataDialogPage?: () => void; deleteCustomPage: () => void; clearSelection: () => void;
 }) {
+  const [cleanup, setCleanup] = useState(false);
+  const cleanupPages = useMemo(() => unusedBuiltinUiPages(project), [project]);
   const customPages = project.ui.customPages, activeCustomPage = customPages.find(item => item.id === customPageId);
   const instances = project.ui.instances ?? [], activeInstance = instances.find(instance => instance.id === project.ui.activeInstanceId);
   const canCreateInstance = instances.length < 64, derivedInstances = instances.filter(instance => instance.baseUiId === activeInstance?.id && !!activeInstance);
@@ -24,10 +29,12 @@ export function UiPageOptions({ project, page, customPageId, commit, createCusto
       draft.ui.activeInstanceId = id;
     }, { separate: true }) !== false) clearSelection();
   };
-  return <UiToolbarPopover label="页面选项" title="页面选项：新建、删除、界面方案和面板布局" icon={<Ellipsis size={17} />}>
+  return <><UiToolbarPopover label="页面选项" title="页面选项：新建、删除、界面方案和面板布局" icon={<Ellipsis size={17} />}>
     <div className="ui-page-menu-actions"><button type="button" className="small-button" data-close-ui-popover disabled={customPages.length >= 64} onClick={createCustomPage}><Plus size={14} />新建自定义页面</button>
       <button type="button" className="small-button" data-close-ui-popover disabled={customPages.length >= 64} onClick={createConfirmationPage}><Plus size={14} />确认框（叠加弹窗）</button>
+      <button type="button" className="small-button" data-close-ui-popover title="带提示内容、数量输出和三个可编辑选项的叠加弹窗" disabled={customPages.length >= 64 || !createDataDialogPage} onClick={createDataDialogPage}><Plus size={14} />数据弹窗</button>
       {page === 'custom' && <button type="button" className="small-button" data-close-ui-popover aria-label="删除自定义页面" title={pageInUse ? '先移除此页的小游戏引用' : '删除自定义页面'} disabled={!activeCustomPage || pageInUse} onClick={deleteCustomPage}><Trash2 size={14} />删除页面</button>}
+      {cleanupPages.length > 0 && <button type="button" className="small-button" data-close-ui-popover onClick={() => setCleanup(true)}><Trash2 size={14} />清理多余系统页面…</button>}
     </div>
     {page !== 'custom' && <details className="ui-scheme-options"><summary>界面方案 · {activeInstance?.name ?? '基础界面'}</summary>
       <label title="选择要编辑并供游戏使用的界面方案；派生方案可以继承基础方案的控件和主题。"><span>界面方案</span><select aria-label="选择界面实例" value={activeInstance?.id ?? ''} onChange={event => {
@@ -67,5 +74,5 @@ export function UiPageOptions({ project, page, customPageId, commit, createCusto
       const key = updateEditorLayout(localStorage, { workspace: 'ui', reset: true });
       window.dispatchEvent(new CustomEvent(editorLayoutEvent, { detail: key }));
     }}>恢复面板布局</button></div>
-  </UiToolbarPopover>;
+  </UiToolbarPopover>{cleanup && <UiPageCleanupDialog project={project} commit={commit} onClose={() => setCleanup(false)} />}</>;
 }

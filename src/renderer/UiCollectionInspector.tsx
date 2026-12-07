@@ -10,6 +10,7 @@ import { storyVoiceEntries } from '../core/story-menu';
 import { defaultVoiceRemoveMessage } from '../core/voice-preview';
 import { uiFitNames, uiSkinAsset } from '../core/ui';
 import { uiComponentTheme } from '../core/ui-page-settings';
+import { managedCollectionMount } from '../core/ui-managed-collection-data';
 import { Field } from './components';
 import { NumberInput } from './NumberInput';
 import { UiAssetSelect } from './AssetPicker';
@@ -50,14 +51,15 @@ export function UiCollectionInspector({ project, component, edit, assetUrl, sect
   const { change, numeric, toggle } = collectionFields(component, edit);
 
   if (section === 'content') {
+    const managed = managedCollectionMount(project, component);
     const summary = component.kind === 'musicTrackList' ? list?.assetIds ? `手动选择 ${list.assetIds.length} 首曲目` : `自动收集剧情配乐 · ${musicRoomEntries(project).length} 首`
       : component.kind === 'galleryGrid' ? `${galleryEntries(project, component).length} ${list?.galleryGroups ? '组图鉴' : '张图片'}`
       : component.kind === 'voiceCollection' ? list?.assetIds ? `限定 ${list.assetIds.length} 个语音素材` : `全部剧情语音 · ${storyVoiceEntries(project).length} 条`
       : component.kind === 'saveSlots' ? '由玩家保存的进度自动生成。' : component.kind === 'historyList' ? '记录玩家当前周目已经显示的对白和语音。'
       : component.kind === 'choiceList' ? '选项文字来自当前剧情的选择分支。' : '按工程中的章节生成可重玩的章节目录。';
     return <div className="ui-collection-fields" data-collection-section="content">
-      <p className="ui-collection-source">{summary}</p>
-      {['musicTrackList', 'galleryGrid', 'voiceCollection'].includes(component.kind) && <><button type="button" className="ui-collection-manage" onClick={() => setDialog(true)}>{component.kind === 'galleryGrid' ? '管理图鉴内容' : component.kind === 'musicTrackList' ? '管理音乐曲目' : '管理语音范围'}</button><p className="ui-field-help">{component.kind === 'galleryGrid' ? '在内容管理中选择图片、分组、分镜和解锁条件；缩略图与未解锁图片的外观在条目部件中设置。' : component.kind === 'musicTrackList' ? '在内容管理中选择自动收集或手动曲目，并调整播放列表顺序。' : '在内容管理中选择允许出现在收藏列表中的剧情语音。'}</p></>}
+      <p className="ui-collection-source">{managed ? `${managed.builtin!.list!.items.length} 项 · 名单组件${managed.enabled === false ? '（已停用）' : ''}` : summary}</p>
+      {!managed && ['musicTrackList', 'galleryGrid', 'voiceCollection'].includes(component.kind) && <><button type="button" className="ui-collection-manage" onClick={() => setDialog(true)}>{component.kind === 'galleryGrid' ? '管理图鉴内容' : component.kind === 'musicTrackList' ? '管理音乐曲目' : '管理语音范围'}</button><p className="ui-field-help">{component.kind === 'galleryGrid' ? '在内容管理中选择图片、分组、分镜和解锁条件；缩略图与未解锁图片的外观在条目部件中设置。' : component.kind === 'musicTrackList' ? '在内容管理中选择自动收集或手动曲目，并调整播放列表顺序。' : '在内容管理中选择允许出现在收藏列表中的剧情语音。'}</p></>}
       {['saveSlots', 'galleryGrid'].includes(component.kind) && toggle('showLabels', '显示条目文字', true)}
       {component.kind === 'saveSlots' && <>
         <Field label="存档文字内容"><select value={list?.captionMode ?? 'time'} onChange={event => change('captionMode', event.target.value as List['captionMode'], true)}><option value="time">保存时间</option><option value="story">章节和对白摘要</option></select></Field>
@@ -71,7 +73,7 @@ export function UiCollectionInspector({ project, component, edit, assetUrl, sect
         <Field label="收藏排列顺序"><select value={list?.voiceOrder ?? 'source'} onChange={event => change('voiceOrder', event.target.value as List['voiceOrder'], true)}><option value="source">资源顺序</option><option value="favorites">收藏先后顺序</option></select></Field>
       </>}
       {component.kind === 'chapterList' && toggle('showProgress', '显示已读和当前位置')}
-      {dialog && <UiCollectionContentDialog key={component.id} project={project} component={component} edit={edit} assetUrl={assetUrl} onClose={() => setDialog(false)} />}
+      {!managed && dialog && <UiCollectionContentDialog key={component.id} project={project} component={component} edit={edit} assetUrl={assetUrl} onClose={() => setDialog(false)} />}
     </div>;
   }
 

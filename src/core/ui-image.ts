@@ -5,6 +5,36 @@ export type UiImageEvent = keyof typeof uiImageEvents;
 export const uiImageStatuses = { empty: '未设置图片', loading: '等待加载', loaded: '加载成功', failed: '加载失败' } as const;
 export type UiImageStatus = keyof typeof uiImageStatuses;
 export const uiImageCropFields = { imageCropX: 'cropX', imageCropY: 'cropY', imageCropWidth: 'cropWidth', imageCropHeight: 'cropHeight' } as const;
+export const uiImageModeNames = { image: '图片', color: '自定义色块' } as const;
+export type UiImageMode = keyof typeof uiImageModeNames;
+const fillProperties = ['background', 'hoverBackground', 'pressedBackground', 'selectedBackground', 'disabledBackground'] as const;
+
+export function uiImagePaintsPicture(component: UiComponent): boolean {
+  return component.imageMode !== 'color';
+}
+
+export function uiImagePaintsFill(component: UiComponent): boolean {
+  return component.imageMode !== 'image';
+}
+
+export function uiLegacyImageFill(component: Pick<UiComponent, 'imageMode' | 'style' | 'propertyControls'>): boolean {
+  return component.imageMode === undefined && fillProperties.some(property => {
+    const color = component.style?.[property];
+    return !!component.propertyControls?.[property] || !!color && !/^#[a-f0-9]{6}00$/i.test(color);
+  });
+}
+
+export function uiImageAuthoringMode(component: UiComponent): UiImageMode {
+  if (component.imageMode) return component.imageMode;
+  return uiLegacyImageFill(component) && !component.assetId && !component.assetParameterId && !component.recordImage && !component.propertyControls?.image
+    && !component.skin?.hover && !component.skin?.pressed && !component.skin?.selected && !component.skin?.disabled ? 'color' : 'image';
+}
+
+export function setUiImageMode(component: UiComponent, mode: UiImageMode): void {
+  if (component.kind !== 'image' || component.imageMode === mode) return;
+  component.imageMode = mode;
+  if (mode === 'color' && !component.style?.background && !component.propertyControls?.background) (component.style ??= {}).background = '#283133';
+}
 
 /** A source request is independent of size, tint, crop and visibility. Only a
  * changed source binding, displayed state asset or page instance starts a load lifetime. */
@@ -29,6 +59,7 @@ export function acceptUiImageReport(request: UiImageRequest, report: UiImageRepo
     width: report.status === 'loaded' ? report.width! : 0, height: report.status === 'loaded' ? report.height! : 0 };
 }
 export function uiImageAsset(component: UiComponent, state: UiButtonState = 'idle'): string {
+  if (!uiImagePaintsPicture(component)) return '';
   if (!component.parentId) state = 'idle';
   const skin = { ...component.skin, idle: component.assetId };
   return (state === 'pressed' || state === 'selected' ? skin[state] || skin.hover || skin.idle : skin[state] || skin.idle) || '';

@@ -16,6 +16,7 @@ import { extensionManifestFile, readExtensionFolder } from '../src/desktop/exten
 import { containedStoragePath, storageDigest, storageNarrative, storageTreeHashes } from './lib/extension-storage-fixture';
 import { isRetiredTemplateFixture, stageRetiredLocalTemplate, templateFixtureDirectory } from './lib/retired-template-fixtures';
 import { openUiPreviewWindow } from './lib/ui-preview-window';
+import { openUiPrefabLibrary } from './lib/ui-design-controls';
 import {
   cleanPackageGeneralizationScratch, closeGeneralizationEditorNormally, chooseGeneralizationFile,
   createPackageGeneralizationFixture, createPackageGeneralizationRun, generalizationBuildIdentity,
@@ -175,8 +176,7 @@ function componentOf(project: Project, id: string) { const component = project.u
 
 async function insertPrefab(editor: GeneralizationEditor, extensions: Page, prefabId: string, parameterId: string) {
   const before = new Set((await draft(extensions)).ui.prefabInstances?.map(instance => instance.id));
-  await editor.main.getByRole('button', { name: '预制体库…', exact: true }).click();
-  const library = editor.main.getByRole('dialog', { name: '预制体库', exact: true });
+  const library = await openUiPrefabLibrary(editor.main);
   await library.locator('[data-prefab-id="' + prefabId + '"]').click();
   const source = prefabOf(await draft(extensions), prefabId);
   assert.ok(source.bindings.length, '本夹具必须通过显式作品变量绑定实例化。');
@@ -204,8 +204,7 @@ async function updateInstance(editor: GeneralizationEditor, row: Row) {
 
 async function verifyPrefabCreation(harness: Harness, evidence: Record<string, unknown>) {
   await design(harness.author); await selectComponent(harness.author, generalizationIds.row);
-  await harness.author.main.getByRole('button', { name: '预制体库…', exact: true }).click();
-  const library = harness.author.main.getByRole('dialog', { name: '预制体库', exact: true });
+  const library = await openUiPrefabLibrary(harness.author.main);
   await library.getByLabel('新预制体名称', { exact: true }).fill(generalizationNames.prefab);
   await library.getByRole('button', { name: '从选中控件创建', exact: true }).click();
   await expect.poll(async () => (await draft(harness.authorExtensions)).ui.prefabs?.length).toBe(1);

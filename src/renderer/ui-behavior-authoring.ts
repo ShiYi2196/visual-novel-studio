@@ -1,18 +1,17 @@
 import { makeId, type BlueprintGraph, type Project, type UiComponent } from '../core/model';
 import { createBlueprintGraph, synchronizeBlueprintSignatures } from '../core/blueprint';
-import { blueprintUsages } from '../core/blueprint-usages';
-import { blueprintStateScope } from '../core/blueprint-state';
-import { componentDefinitionV2, componentFieldForPin } from '../core/component-v2-contract';
+import { componentDefinitionV2 } from '../core/component-v2-contract';
 import { availableBlueprintName } from '../core/blueprint-names';
 import { behaviorScriptPins, compileBehaviorScript } from '../core/behavior-script';
 import type { UiScriptBehavior, UiScriptInput } from '../core/behavior-script-schema';
 import { behaviorScriptTextWriteInputs } from '../core/behavior-script-authoring';
 import { addProjectGraphs, projectGraphs } from '../core/project-resources';
-import { componentV2ProjectFormat, requireProjectFormat, uiBehaviorProjectFormat, uiContentMatches } from '../core/project-format';
+import { componentV2ProjectFormat, requireProjectFormat } from '../core/project-format';
 import { editTarget, templatePage } from '../core/ui-component-templates';
 import { resolveUiControllerPage, uiControllerChoices, uiControllerTargetMatches } from '../core/ui-controller-routes';
 import { hasUiBehaviorRoutes } from '../core/ui-behavior-routes';
 import { uiPage } from '../core/ui-pages';
+import { isDialogueDisplayDefinition } from '../core/ui-dialogue-display';
 import { uiRepeatRow } from '../core/ui-repeat';
 import { uiComponentTargetLabels, uiScriptTextTargetIds } from '../core/ui-component-targets';
 import { isUiBehaviorDefinition, setUiBehaviorDefinition, uiBehaviorDefinitionProblem, uiBehaviorDefinitions, uiBehaviorIsRouteOnly, uiBehaviorTargetMatches } from '../core/ui-behavior-definition';
@@ -58,32 +57,10 @@ export function createUiBehaviorResource(project: Project, implementation: 'scri
   return next.id;
 }
 
-export function uiBehaviorV2UpgradeProblem(project: Project, graph: BlueprintGraph): string | undefined {
-  if (graph.componentDefinition?.version !== 1) return '此资源不再是第一版组件定义。';
-  if (graph.script) return '第一版脚本使用不同的执行与权限规则，不能直接升级。请新建第二版组件（脚本实现），检查并迁移源码后替换挂载。';
-  if (uiContentMatches(project, component => !!component.scriptBehaviors?.some(instance => instance.graphId === graph.id)) || blueprintUsages(project, graph.id).length || project.minigames.some(game => game.stageObjects?.some(object => object.components.some(instance => instance.graphId === graph.id)))) return '此定义仍有挂载或调用。请先移除引用，或新建第二版组件后逐个替换，以保留原事件含义。';
-  const roots = graph.nodes.filter(node => node.type === 'event');
-  if (roots.length !== 1 && !uiBehaviorIsRouteOnly(graph)) return '旧蓝图组件必须恰有一个通用事件开始节点，才能安全转换。请先整理事件图。';
-  if (graph.nodes.some(node => node.type === 'callFunction' || node.type === 'callMacro' || ['getVariable', 'setVariable'].includes(node.type) && blueprintStateScope(project, node) !== 'call')) return '此组件仍有旧版函数或变量节点。请先移除这些操作，再在第二版组件中声明对应能力。';
-}
-
-export function upgradeUiBehaviorDefinitionToV2(project: Project, graphId: string): void {
-  const graph = projectGraphs(project).find(item => item.id === graphId);
-  if (!graph || graph.componentDefinition?.version !== 1) throw new Error('此资源不再是第一版组件定义。');
-  const problem = uiBehaviorV2UpgradeProblem(project, graph);
-  if (problem) throw new Error(problem);
-  const roots = graph.nodes.filter(node => node.type === 'event');
-  const fields = Object.fromEntries(graph.exposedInputs.flatMap(pin => {
-    const field = componentFieldForPin(graph, pin);
-    return field ? [[pin.id, field]] : [];
-  }));
-  graph.componentDefinition = { ...graph.componentDefinition, version: 2, fields, ...(roots.length ? { events: [{ id: 'show', event: 'show', entryNodeId: roots[0].id }] } : {}) };
-  requireProjectFormat(project, componentV2ProjectFormat);
-  synchronizeBlueprintSignatures(project);
-}
-
 export function uiScriptBehaviorOptions(project: Project, host: UiComponent, peers: UiComponent[]) {
-  return uiBehaviorCanAttach(host, peers) ? uiBehaviorDefinitions(project) : [];
+  if (!uiBehaviorCanAttach(host, peers)) return [];
+  return uiBehaviorDefinitions(project).filter(graph => !isDialogueDisplayDefinition(graph) || host.objectRoot
+    && !host.scriptBehaviors?.some(instance => instance.graphId === graph.id));
 }
 
 export function uiBehaviorCanAttach(host: UiComponent, peers: UiComponent[]) { return !uiRepeatRow(peers, host) && (host.scriptBehaviors?.length ?? 0) < 16; }
@@ -113,8 +90,8 @@ export function addUiScriptBehavior(project: Project, pageId: string, componentI
   if (!graph) throw new Error('该定义已不可用，或当前对象不能再添加组件。');
   const context = uiBehaviorPageContext(project, page.components, pageId);
   const definition = componentDefinitionV2(graph);
-  const instance: UiScriptBehavior = { id: makeId('behavior'), graphId, event: definition?.events?.[0]?.event ?? 'click', inputs: {}, definition: true, ...(definition ? { version: 2 } : {}) };
-  if (definition) {
+  if (!definition) throw new Error('组件定义格式已停用，请重新创建组件。');
+  const instance: UiScriptBehavior = { id: makeId('behavior'), graphId, event: definition.events?.[0]?.event ?? 'show', inputs: {}, definition: true, version: 2 };
     for (const event of definition.events ?? []) {
       if (!['click', 'valueChanged', 'textCommitted'].includes(event.event)) continue;
       const source = context.eventSource(host, { ...instance, event: event.event }, componentId);
@@ -127,12 +104,7 @@ export function addUiScriptBehavior(project: Project, pageId: string, componentI
         if (choice) (instance.eventSources ??= {})[event.id] = choice.component.id;
       }
     }
-    requireProjectFormat(project, componentV2ProjectFormat);
-  } else {
-    const source = context.eventSource(host, instance), events = source ? uiScriptEvents(project, source) : [];
-    instance.event = uiBehaviorIsRouteOnly(graph) ? 'show' : events.includes('valueChanged') ? 'valueChanged' : events.includes('click') ? 'click' : 'show';
-    requireProjectFormat(project, uiBehaviorProjectFormat);
-  }
+  requireProjectFormat(project, componentV2ProjectFormat);
   const target = editTarget(project, page, host);
   (target.scriptBehaviors ??= []).push(instance);
   return instance.id;
@@ -148,10 +120,11 @@ export function reconnectUiBehavior(project: Project, behavior: UiScriptBehavior
   const graph = projectGraphs(project).find(item => item.id === graphId);
   if (!graph || !isUiBehaviorDefinition(graph)) throw new Error('此组件定义已不存在。');
   const issue = uiBehaviorDefinitionProblem(graph); if (issue) throw new Error(issue);
+  if (!componentDefinitionV2(graph)) throw new Error('组件定义格式已停用，请重新创建组件。');
   behavior.graphId = graph.id;
   behavior.definition = true;
-  if (componentDefinitionV2(graph)) { behavior.version = 2; requireProjectFormat(project, componentV2ProjectFormat); }
-  else { delete behavior.version; requireProjectFormat(project, uiBehaviorProjectFormat); }
+  behavior.version = 2;
+  requireProjectFormat(project, componentV2ProjectFormat);
 }
 
 export function uiStoredInputCaption(input: UiScriptInput) {

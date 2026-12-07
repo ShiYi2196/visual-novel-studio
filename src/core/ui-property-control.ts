@@ -3,11 +3,11 @@ import { uiProperties, uiPropertyApplies, uiPropertyDefault, uiPropertyPinType, 
 import { isUiControlRangeProperty, isUiControlValueProperty, uiControlDefinition, uiControlPrimaryProperty, uiControlRangeFields, uiControlRangeProblem, uiControlValueProblem } from './ui-control-properties';
 import { uiControlPropertyAssignmentProblem } from './ui-control-authoring';
 import { detachUiParameterBinding, listUiParameterBindings } from './ui-parameter-links';
-import { gameData, gameDataEntry, gameDataParameter, type GameDataEntry } from './game-data';
+import { gameData, gameDataEntry, type GameDataEntry } from './game-data';
 import { uiRepeatDataProblem, uiRepeatSiblings, uiRepeatSource } from './ui-repeat';
 import { playerPreferences, preferenceInfo } from './preferences';
 import { formatUiText, uiTextFormatProblem } from './ui-text-format';
-import { requireProjectFormat, uiInteractionProjectFormat } from './project-format';
+import { pageAndBindingFormat, requireProjectFormat, uiInteractionProjectFormat } from './project-format';
 import { cloneData } from './project-mutation';
 import { evaluateUiValueStack, UiValueSourceUnavailableError, uiValueComponentPageId, uiValueSourceDesignContext, uiValueStackProblem, type UiValueSourceContext } from './ui-value-source';
 import { uiValueSourceAtoms, type UiValueStack, type UiValueType } from './ui-value-stack-schema';
@@ -25,9 +25,10 @@ export function uiPropertyControlSourceName(project: Project, control: UiPropert
       case 'literal': return '固定值';
       case 'resource': return '资源 · ' + source.id;
       case 'pageInput': return '页面输入 · ' + source.parameterId;
-      case 'pageState': return '页面状态 · ' + source.variableId;
+      case 'pageState': return '页面变量 · ' + source.variableId;
       case 'variable': return project.variables.find(variable => variable.id === source.variableId)?.name ?? '作品参数已删除';
       case 'preference': return playerPreferences[source.key]?.name ?? '玩家设置已删除';
+      case 'content': return { title: '作品名称', tooltip: '当前悬停提示', confirmation: '本次弹窗提示' }[source.binding];
       case 'row': return '列表行 · ' + gameDataEntry(source.field).name;
       case 'select': return '条件二选一';
       case 'template': return '文字模板';
@@ -187,13 +188,13 @@ export function uiPropertyControlCandidates(project: Project, component: UiCompo
   return project.variables.filter(variable => (key === 'text' ? ['number', 'boolean', 'string'].includes(variable.type) : variable.type === uiPropertyPinType(key)) && (variable.type !== 'asset' || variableAssetKind(variable) === info.resource) && !(variable.source && (constrained(info) || !readable(variable.source, list))));
 }
 
-/** Game values this property could follow that the work has no parameter for yet. */
+/** Direct game values this property can follow within its list-row scope. */
 export function uiPropertyGameDataOffers(project: Project, component: UiComponent, property: UiProperty): GameDataEntry[] {
   if (!known(property)) return [];
   const key = uiPropertyControlKey(project, component, property), info = uiProperties[key];
   if (!info.writable || !info.bindable || !uiPropertyApplies(component, property, project) || !uiPropertyApplies(component, key, project) || constrained(info)) return [];
   const list = uiRepeatSource(project, component);
-  return gameData.filter(entry => (key === 'text' || entry.type === uiPropertyPinType(key)) && !gameDataParameter(project, entry.key) && readable(entry.key, list));
+  return gameData.filter(entry => (key === 'text' || entry.type === uiPropertyPinType(key)) && readable(entry.key, list));
 }
 
 /** Include unknown and conflicting entries so the inspector can offer repair instead of hiding them. */
@@ -267,6 +268,6 @@ export function setUiPropertyControl(project: Project, componentId: string, page
   const editable = standard ? editableUiComponent(project.ui, componentId)! : component;
   if (Object.keys(next).length) editable.propertyControls = next;
   else delete editable.propertyControls;
-  if (next[key]?.stack) requireProjectFormat(project, uiInteractionProjectFormat);
+  if (next[key]?.stack) requireProjectFormat(project, Math.max(uiInteractionProjectFormat, pageAndBindingFormat(project)) as Project['schemaVersion']);
   else if (control && uiPropertyControlRequiresFormat12(project, key, control)) requireProjectFormat(project, 12);
 }

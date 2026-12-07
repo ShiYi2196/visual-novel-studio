@@ -1,0 +1,36 @@
+.shared-color-input { display: inline-flex; align-items: stretch; gap: 4px; max-width: 100%; min-width: 0; }
+.shared-color-input > input { min-width: 0; width: 100%; padding-inline: 6px; font: 11px ui-monospace, Consolas, monospace; }
+.shared-color-input > input[aria-invalid=true], .shared-color-hex input[aria-invalid=true] { border-color: var(--warning, #ce816a); }
+.shared-color-trigger { display: inline-flex; gap: 7px; align-items: center; flex: 0 0 auto; min-width: 28px; min-height: 26px; padding: 2px; border-radius: 4px; }
+.shared-color-trigger:has(> code) { padding-inline: 4px 8px; }
+.shared-color-trigger > code { font-size: 11px; }
+.shared-color-chip, .shared-color-alpha { background: repeating-conic-gradient(#a0a0a0 0 25%, #dedede 0 50%) 0 0 / 8px 8px; }
+.shared-color-chip { position: relative; display: block; flex: none; width: 22px; height: 20px; border-radius: 3px; overflow: hidden; }
+.shared-color-chip::before { content: ''; position: absolute; inset: 0; background: var(--swatch-color); }
+[data-color-mixed=true] > .shared-color-trigger .shared-color-chip::before { background: linear-gradient(135deg, var(--swatch-color) 0 49%, transparent 51%); }
+dialog.author-dialog-host:has(> .shared-color-dialog[data-color-live-preview]) { margin-inline: auto clamp(12px, 4vw, 56px); }
+dialog.author-dialog-host:has(> .shared-color-dialog[data-color-live-preview])::backdrop { background: rgb(0 0 0 / .16); }
+dialog.author-dialog-host > .dialog.shared-color-dialog { box-sizing: border-box; width: min(362px, calc(100vw - 30px)); display: flex; gap: 10px; flex-direction: column; padding: 13px; overflow: auto; }
+.shared-color-dialog > h3 { display: flex; gap: 7px; align-items: center; margin: 0; min-width: 0; font-size: 14px; overflow-wrap: anywhere; }
+.shared-color-palette { display: grid; grid-template-columns: minmax(0, 1fr) 58px; gap: 8px; }
+.shared-color-spectrum { position: relative; box-sizing: border-box; height: clamp(100px, 25vh, 154px); border: 1px solid var(--editor-border); border-radius: 4px; background: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent), hsl(var(--picker-hue) 100% 50%); grid-column: 1 / -1; }
+.shared-color-spectrum, .shared-color-hue { cursor: crosshair; touch-action: none; }
+.shared-color-spectrum > span, .shared-color-hue > span { pointer-events: none; position: absolute; box-sizing: border-box; left: var(--picker-x); border: 2px solid white; box-shadow: 0 0 0 1px #171717; }
+.shared-color-spectrum > span { top: var(--picker-y); width: 12px; height: 12px; border-radius: 50%; transform: translate(-50%, -50%); }
+.shared-color-bars { display: flex; flex-direction: column; gap: 7px; justify-content: center; min-width: 0; }
+.shared-color-hue { height: 13px; position: relative; border-radius: 3px; background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
+.shared-color-hue > span { inset-block: -2px; width: 5px; border-radius: 2px; transform: translateX(-50%); }
+.shared-color-alpha { border-radius: 3px; }
+.shared-color-alpha > input { display: block; appearance: none; min-width: 0; width: 100%; height: 13px; margin: 0; padding: 0; background: linear-gradient(to right, transparent, var(--picker-solid)); border: 0; border-radius: inherit; cursor: ew-resize; }
+.shared-color-alpha > input::-webkit-slider-thumb { appearance: none; box-sizing: border-box; width: 5px; height: 15px; background: transparent; border: 2px solid white; border-radius: 2px; box-shadow: 0 0 0 1px #171717; }
+.shared-color-comparison { display: grid; gap: 2px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.shared-color-comparison > span { display: grid; gap: 2px; color: var(--editor-muted); text-align: center; font-size: 10px; white-space: nowrap; }
+.shared-color-comparison .shared-color-chip { width: 100%; height: 21px; border: 1px solid var(--editor-border); }
+.shared-color-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 8px; align-items: end; }
+.shared-color-hex, .shared-color-channel { display: grid; gap: 4px; min-width: 0; color: var(--editor-muted); font-size: 11px; }
+.shared-color-hex > input, .shared-color-channel > input { min-width: 0; width: 100%; box-sizing: border-box; height: 26px; padding: 3px 5px; font-size: 12px; }
+.shared-color-hex > input { font-family: ui-monospace, Consolas, monospace; }
+.shared-color-mode { height: 26px; }
+.shared-color-channels { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(52px, 1fr)); gap: 6px; }
+.shared-color-dialog .dialog-actions { margin-top: 0; }
+.shared-color-conflict { margin: 0; color: var(--editor-text); font-size: 11px; }

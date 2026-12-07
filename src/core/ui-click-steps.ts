@@ -10,19 +10,23 @@ import { findUiClickPlan, uiClickStepBranches } from './ui-click-plan-structure'
 import { dataDialogTransferProblem } from './ui-interaction-transfer';
 import { uiPage } from './ui-pages';
 import { uiValueTypeSchema, type UiValueItemType, type UiValueType } from './ui-value-stack-schema';
+import { resolveStoryEntry } from './story-entry';
 
 export const uiClickStepInfo = {
-  condition: { name: '条件拦截', description: '满足条件才继续；也可分别设置满足与不满足时的步骤。' },
-  dialog: { name: '打开叠加弹窗', description: '传入数据，等待选择并根据放行结果或分支继续。' },
+  condition: { name: '条件分支', description: '判断条件，执行满足或不满足时的操作。' },
+  dialog: { name: '询问弹窗', description: '打开页面并等待结果，再执行对应操作。' },
+  sequence: { name: '按顺序执行', description: '逐项执行；等待中的操作完成后再继续。' },
+  noop: { name: '无操作', description: '跳过当前项，继续后续操作。' },
   setVariable: { name: '修改作品参数', description: '写入选定的作品参数；后续步骤可使用本次写入值。' },
   animation: { name: '播放界面动画预设', description: '对点击对象或同页指定对象播放可复用的界面动画。' },
   sound: { name: '播放音效', description: '播放一次音效，不改变页面音乐。' },
   builtin: { name: '执行系统操作', description: '使用已有游戏菜单、设置或播放操作。' },
   blueprint: { name: '调用蓝图', description: '执行现有蓝图并取得该次调用的输出。' },
   module: { name: '调用动作模块', description: '使用自定义或扩展组件声明的操作、放行规则与结果。' },
-  plan: { name: '插入步骤预设', description: '调用保存的步骤组合；预设单独修改，按钮也可另存副本。' },
+  plan: { name: '旧步骤预设', description: '继续执行已有的步骤预设调用；不再新建此类操作。' },
+  playStory: { name: '进入剧情', description: '选择章节、小章节或段落，跳转不返回或调用结束后返回。' },
   finishDialog: { name: '返回弹窗结果', description: '向调用方返回一个结果选项和本页接口输出。' },
-  stop: { name: '中止剩余步骤', description: '本次点击到此为止，不执行后续步骤。' },
+  stop: { name: '结束本次点击', description: '结束整次点击，所有后续操作均不再执行。' },
 } satisfies Record<UiClickStep['kind'], { name: string; description: string }>;
 
 export { findUiClickPlan, isUiClickStepsMount, uiButtonClickPlan, uiClickMountPlanId, uiClickPlanRows, uiClickStepBranches, uiClickStepsMount } from './ui-click-plan-structure';
@@ -83,17 +87,20 @@ export function uiClickStepOutputsBefore(project: Project, plan: UiClickPlan, st
   const collect = (step: UiClickStep) => {
     if (step.enabled !== false) for (const output of uiClickStepOutputPorts(project, step)) outputs.push({ stepId: step.id, label: uiClickStepLabel(project, step), output });
   };
-  for (const step of plan.steps) {
-    if (step.id === stepId) break;
-    collect(step);
-    const branch = step.enabled !== false && uiClickStepBranches(step).find(path => path.steps.some(child => child.id === stepId));
-    if (!branch) continue;
-    for (const child of branch.steps) {
-      if (child.id === stepId) break;
-      collect(child);
+  const visit = (steps: readonly UiClickStep[]): boolean => {
+    for (const step of steps) {
+      if (step.id === stepId) return true;
+      collect(step);
+      const groups = step.kind === 'sequence' ? [step] : uiClickStepBranches(step);
+      for (const group of groups) {
+        const length = outputs.length;
+        if (visit(group.steps)) return true;
+        outputs.length = length;
+      }
     }
-    break;
-  }
+    return false;
+  };
+  visit(plan.steps);
   return outputs;
 }
 
@@ -101,6 +108,8 @@ export function uiClickStepLabel(project: Project, step: UiClickStep): string {
   const label = uiClickStepInfo[step.kind].name;
   const target = step.kind === 'dialog' ? uiPage(project, step.pageId)?.name
     : step.kind === 'setVariable' ? project.variables.find(variable => variable.id === step.variableId)?.name
+    : step.kind === 'playStory' ? (step.entry ? step.entry.kind === 'chapter' ? project.chapters.find(chapter => chapter.id === step.entry!.id)?.name : step.entry.kind === 'scene' ? project.scenes.find(scene => scene.id === step.entry!.id)?.name : resolveStoryEntry(project, step.entry).node?.name : project.nodes.find(node => node.id === (step.nodeId ?? (step.target?.base.kind === 'resource' ? step.target.base.id : undefined)) && node.kind === 'passage')?.name)
+      ?? (step.target ? '来自动态参数' : undefined)
     : step.kind === 'animation' ? findUiAnimationPreset(project.ui, step.presetId)?.name
     : step.kind === 'builtin' ? uiActionInfo[step.action]?.name
     : step.kind === 'blueprint' || step.kind === 'module' ? projectGraphs(project).find(graph => graph.id === step.graphId)?.name

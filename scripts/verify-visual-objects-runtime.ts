@@ -100,6 +100,12 @@ const built = await buildProject({ project, projectDir: output, outputDir: game,
 assert.ok(built.ok, built.log);
 await fs.mkdir(path.join(game, 'tests'), { recursive: true });
 const samples = [0, .2, .7, 1.9, 2, 3, 3.5, 4].map(time => ({ time, pose: visualPose(title, time), particles: visualParticles(particles, time), dissolve: visualDissolve(picture, time), rippleStrength: visualCurve(picture, 'rippleStrength', time, .01), rippleSpeed: visualCurve(picture, 'rippleSpeed', time, 1) }));
+const variableVisual = { ...createVisualObject('solid'), variableFields: ['pose_x'], curves: { x: [{ at: 0, value: .05, easing: 'linear' as const, mode: 'add' as const }, { at: 1, value: .8, easing: 'linear' as const, mode: 'fixed' as const }] } };
+const variablePoseSamples = (['add', 'fixed'] as const).map(mode => {
+  const authored = { ...variableVisual, variableModes: { pose_x: mode } };
+  const resolved = applyVisualInputs(authored, { pose_x: .1 });
+  return { authored, samples: [0, .25, .5, 1].map(time => ({ time, x: visualPose(resolved, time).x })) };
+});
 const glyphCurves = { size: [{ at: 0, value: 1, easing: 'linear' as const }, { at: 1, value: .2, easing: 'easein' as const }], opacity: [{ at: 0, value: .8, easing: 'linear' as const }], forceX: [{ at: 0, value: .2, easing: 'linear' as const }, { at: 1, value: -.1, easing: 'easeout' as const }], red: [{ at: 0, value: 127.5, easing: 'linear' as const }] };
 const glyphSamples = [false, true].flatMap(custom => [0, 17, 1000000].flatMap(seed => [0, 1, 1.2, 2, 4, 6].map(time => ({ custom, seed, time, particles: visualGlyphParticles({ ...glyph, glyphParticles: { ...glyph.glyphParticles!, seed, lifeCurves: custom ? glyphCurves : undefined } }, time, chapterGlyphPoints(png.data, 32, 32), 32, 32, project.width, project.height) }))));
 const chapterGroup = chapterComposition(project, { title: '拆分章节', subtitle: '', duration: 7, effect: 'ink', backgroundId: 'qa_image', titleImageId: 'qa_image' }).actions.at(-1)!;
@@ -118,6 +124,15 @@ init -999 python:
     import renpy as _visual_engine
     _visual_engine.safe_mode_checked = True
 init python:
+    def qa_visual_variable_poses():
+        for row in ${pythonLiteral(variablePoseSamples)}:
+            before = vn_visual_copy.deepcopy(row["authored"])
+            resolved = vn_visual_with_inputs(row["authored"], {"pose_x": ["keyframes", 0, "x"]}, {"pose_x": .1})
+            for sample in row["samples"]:
+                assert abs(vn_visual_pose(resolved, sample["time"])["x"] - sample["x"]) < .000001
+            assert row["authored"] == before
+            assert vn_visual_with_inputs(row["authored"], {"pose_x": ["keyframes", 0, "x"]}, {"pose_x": .1}) == resolved
+
     def qa_visual_samples():
         def compare(actual, expected):
             if isinstance(expected, dict):
@@ -322,6 +337,7 @@ testsuite global:
         exit
 
 testcase visual_objects:
+    run Function(qa_visual_variable_poses)
     run Function(qa_visual_samples)
     run Function(qa_visual_fit)
     run Function(qa_static_text_updates)

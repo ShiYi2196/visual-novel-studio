@@ -7,7 +7,7 @@ import { z } from 'zod';
 
 const selectionId = z.string().min(1).max(200);
 export const uiPageSelectionSchema = z.object({
- pageId: selectionId, uiInstanceId: selectionId.optional(), mode: z.enum(['design','events']),
+ pageId: selectionId, uiInstanceId: selectionId.optional(), mode: z.enum(['design','events','animation']),
 }).strict().refine(value=>value.pageId.startsWith('ui:')?!!value.uiInstanceId:!value.uiInstanceId,'普通页面需要方案身份，自定义页面不使用方案身份。');
 export type UiPageSelection = z.infer<typeof uiPageSelectionSchema>;
 

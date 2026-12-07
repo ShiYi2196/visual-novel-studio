@@ -49,7 +49,7 @@ export function uiComponentTheme(project: Project, component: Pick<UiComponent, 
 }
 
 export function uiPageInteractionTheme(project: Project, pageId: string, components?: readonly UiComponent[]): UiTheme {
-  return { ...uiPageTheme(project, pageId), ...pageSoundSetting(project, pageId, components) };
+  return { ...uiPageTheme(project, pageId), ...pageSoundSetting(project, pageId) };
 }
 
 export function setUiPageAppearance<K extends keyof UiPageAppearance>(project: Project, pageId: string, key: K, value: UiPageAppearance[K]) {

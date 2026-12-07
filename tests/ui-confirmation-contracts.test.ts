@@ -3,7 +3,7 @@ import test from 'node:test';
 import { blueprintNodeDefaults, createBlueprintGraph } from '../src/core/blueprint';
 import { createAuthoringProject, createProject, projectSchema, uiPageParameterSchema, type BlueprintValue, type Project, type UiComponent, type UiPageParameter } from '../src/core/model';
 import { projectDraftSchema } from '../src/core/project-draft-schema';
-import { pageAndBindingFormat, projectContentVersionProblem, uiConfirmationProjectFormat } from '../src/core/project-format';
+import { audioSourceProjectFormat, pageAndBindingFormat, projectContentVersionProblem, uiConfirmationProjectFormat } from '../src/core/project-format';
 import { baseConfirmationInterface, confirmationPageInterface, confirmationPageOptions, confirmationPageProblem, defaultConfirmationPageId, systemUsesConfirmationPage } from '../src/core/ui-confirmation';
 import { changeUiPageParameter, removeUiPageParameter, sameUiPageParameterContract, uiPageInputValues, uiPageInterface, uiPageInterfaceUsages, uiPageNodePins, uiPageOutputDefaults, validUiPageParameterValue } from '../src/core/ui-page-interface';
 import { uiPageCompletion } from '../src/core/ui-page-session';
@@ -131,25 +131,27 @@ test('a legacy three-argument confirm call does not raise its format until it co
   assert.equal(pageAndBindingFormat(project), 22);
 });
 
-test('authored projects start with a directly attached window controller; old native-only files stay native', () => {
+test('authored projects use direct message and button sources; old native-only files stay native', () => {
   const project = createAuthoringProject(), settings = project.ui.pages?.messageBox;
   const restored = projectSchema.parse(JSON.parse(JSON.stringify(project)));
-  assert.equal(restored.schemaVersion, uiConfirmationProjectFormat);
+  assert.equal(restored.schemaVersion, audioSourceProjectFormat);
   assert.equal(settings?.layout, 'custom');
   const window = restored.ui.components.find(component => component.name === '弹窗窗口' && component.objectRoot);
-  assert.ok(window?.controller); assert.equal(settings?.dialogMotion, undefined);
+  assert.ok(window); assert.equal(window.controller, undefined); assert.equal(settings?.dialogMotion, undefined);
   assert.equal(restored.ui.components.filter(component => component.page === 'messageBox' && component.objectRoot).length, 5);
   const children = restored.ui.components.filter(component => component.parentId === window.id);
   assert.deepEqual(children.map(child => child.name).sort(), ['提示文字', '确定按钮', '取消按钮'].sort());
-  assert.ok(window.controller.routes.some(route => route.kind === 'pageInput' && route.parameterId === 'message'));
+  assert.ok(restored.ui.components.some(component => component.propertyControls?.text?.stack?.base.kind === 'pageInput'
+    && component.propertyControls.text.stack.base.parameterId === 'message'));
+  assert.deepEqual(restored.ui.components.filter(component => component.page === 'messageBox' && component.action).map(component => component.action).sort(), ['confirmNo', 'confirmYes']);
   const old = projectSchema.parse(JSON.parse(JSON.stringify(createProject())));
   assert.equal(old.schemaVersion, 1); assert.equal(old.ui.pages?.messageBox, undefined); assert.deepEqual(old.ui.components, []);
 });
 
-test('explicit activation and visibility survive draft and saved schemas without changing legacy input permissions', () => {
-  const project = createProject(); project.schemaVersion = 22;
+test('explicit activation and visibility survive draft and saved schemas with current component instances', () => {
+  const project = createProject(); project.schemaVersion = 23;
   const root: UiComponent = { ...component('root', 'panel'), objectRoot: true, visible: false, active: true, controller: { version: 1, enabled: false, routes: [] } };
-  const input = { ...component('input'), objectId: root.id, width: 1, height: 1, disabled: false, active: false, scriptBehaviors: [{ id: 'behavior', graphId: 'user_graph', event: 'click' as const, enabled: false, inputs: {} }] };
+  const input = { ...component('input'), objectId: root.id, width: 1, height: 1, disabled: false, active: false, scriptBehaviors: [{ id: 'behavior', graphId: 'user_graph', definition: true as const, version: 2 as const, event: 'click' as const, enabled: false, inputs: {} }] };
   project.ui.components = [root, input];
   for (const schema of [projectSchema, projectDraftSchema]) {
     const reopened = schema.parse(JSON.parse(JSON.stringify(project)));
@@ -165,7 +167,6 @@ test('each new status field and implicit system bindings are independently gated
   for (const edit of [
     (owner: UiComponent) => { owner.active = false; }, (owner: UiComponent) => { owner.visible = false; },
     (owner: UiComponent) => { owner.controller = { version: 1, enabled: false, routes: [] }; },
-    (owner: UiComponent) => { owner.scriptBehaviors = [{ id: 'script', graphId: 'action', event: 'show', enabled: true, inputs: {} }]; },
   ]) {
     const project = createProject(), owner: UiComponent = { ...component('object', 'panel'), objectRoot: true };
     project.ui.components.push(owner); assert.equal(pageAndBindingFormat(project), 13);

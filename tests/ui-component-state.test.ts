@@ -10,7 +10,7 @@ import { projectUiControllersForPlayback } from '../src/core/ui-controller-proje
 import { uiBehaviorPageDispatch } from '../src/core/ui-behavior-dispatch';
 import { uiControlEventType } from '../src/core/ui-control-events';
 import { withUiControllerPageInput } from '../src/core/ui-controller-page-ports';
-import { dialogueIndicatorDefinition, dialogueIndicatorForTarget, dialogueIndicatorSetting, pageSoundDefinition, pageSoundSetting } from '../src/core/ui-page-media';
+import { dialogueIndicatorDefinition, dialogueIndicatorForTarget, dialogueIndicatorSetting, pageSoundSetting } from '../src/core/ui-page-media';
 import { componentShape, collectReferences } from '../src/core/project-references';
 
 function item(id: string, kind: UiComponent['kind'] = 'panel', fields: Partial<UiComponent> = {}): UiComponent {
@@ -23,7 +23,7 @@ test('同对象图文不从绘制用的点击父级继承停用，根开关才�
   const picture = item('picture', 'image', { objectId: root.id });
   const label = item('label', 'text', { objectId: root.id });
   const child = item('child', 'panel', { parentId: root.id, objectRoot: true });
-  const audio = item('audio', 'panel', { objectId: child.id, pageAudio: { version: 1, loop: true, volume: 1, fadeIn: 0, fadeOut: 0, onClose: 'stop' } });
+  const audio = item('audio', 'panel', { objectId: child.id, audioSource: { version: 1, mixer: 'music', autoplay: false, loop: true, volume: 1, fadeIn: 0, fadeOut: 0 } });
   const peers = [label, audio, button, picture, child, root];
   const original = structuredClone(peers), projection = projectUiObjectComponents(peers);
   assert.equal(projection.find(component => component.id === 'picture')?.parentId, 'click');
@@ -103,11 +103,11 @@ test('静态关闭逻辑保留错误诊断和引用，但不抢占其他联动�
   const project = createProject(), caption = item('label', 'text'), press = item('press', 'button');
   const graph = createBlueprintGraph('function', '标题逻辑'); graph.id = 'title_logic';
   graph.exposedInputs = [blueprintPin('caption', '显示文字', 'input', 'component')];
-  graph.componentDefinition = { version: 1, routes: { caption: { kind: 'text', binding: 'title' } } };
+  graph.componentDefinition = { version: 2, routes: { caption: { kind: 'text', binding: 'title' } } };
   graph.nodes = [blueprintNodeDefaults('event')]; project.blueprints.push(graph);
   const owner = item('logic', 'panel', { objectRoot: true, controller: { version: 1, enabled: false, routes: [
     { kind: 'text', binding: 'title', targetId: caption.id }, { kind: 'action', targetId: 'missing', action: 'quit' }] },
-    scriptBehaviors: [{ id: 'mounted', definition: true, graphId: graph.id, event: 'click', sourceId: press.id,
+    scriptBehaviors: [{ version: 2 as const, id: 'mounted', definition: true, graphId: graph.id, event: 'click', sourceId: press.id,
       inputs: { caption: { source: 'component', componentId: caption.id } } }] });
   project.ui.components = [owner, press, caption];
   const resolve = () => resolveUiControllerPage(project, project.ui.components);
@@ -178,12 +178,12 @@ test('同一目标由不同逻辑提供文字和显示，单独停用不撤销�
 
 test('可重启的输入事件保留类型和分派定义，隐藏不影响独立的页面显示逻辑', () => {
   const project = createProject(), graph = createBlueprintGraph('function', '输入行为');
-  graph.componentDefinition = { version: 1 }; project.blueprints = [graph];
+  graph.componentDefinition = { version: 2 }; project.blueprints = [graph];
   project.variables.push({ id: 'nickname', name: '名字', type: 'string', initial: '', persistent: false });
   const owner = item('host', 'panel', { objectRoot: true, active: false, visible: false,
     controller: { version: 1, routes: [{ kind: 'input', parameterId: 'nickname', targetId: 'input' }] },
-    scriptBehaviors: [{ id: 'on_commit', event: 'textCommitted', definition: true, sourceId: 'input', graphId: graph.id, inputs: {} },
-      { id: 'on_show', event: 'show', definition: true, graphId: graph.id, inputs: {} }] });
+    scriptBehaviors: [{ version: 2 as const, id: 'on_commit', event: 'textCommitted', definition: true, sourceId: 'input', graphId: graph.id, inputs: {} },
+      { version: 2 as const, id: 'on_show', event: 'show', definition: true, graphId: graph.id, inputs: {} }] });
   const input = item('input', 'preferenceChoice', { objectId: owner.id }); project.ui.components = [owner, input];
   assert.equal(uiControlEventType(project, input.id, 'ui:main'), 'string');
   const dispatch = uiBehaviorPageDispatch(project, project.ui.components);
@@ -212,15 +212,12 @@ test('对白提示的编译定义可恢复，隐藏提示或目标仅影响当�
   assert.equal(indicator.active, false);
 });
 
-test('隐藏页面音效对象不静音；按启用参数回退旧音效，再启用恢复', () => {
+test('按钮音效不依赖独立页面音效对象，页面默认值保持只读', () => {
   const project = createProject(), root = item('sound_root', 'panel', { objectRoot: true, visible: false, propertyControls: { active: { mode: 'follow', parameterId: 'allowed' } } });
-  const sound = item('sound', 'panel', { objectId: root.id, pageSound: { version: 1, hoverSoundId: null, clickSoundId: 'local_click' } });
+  const sound = item('sound', 'button', { objectId: root.id, hoverSoundId: null, clickSoundId: 'local_click' });
   project.ui.clickSoundId = 'global_click'; project.ui.hoverSoundId = 'global_hover'; project.ui.components = [root, sound];
   project.variables.push({ id: 'allowed', name: '启用页面音效', type: 'boolean', initial: false, persistent: false });
-  const definition = pageSoundDefinition(project, 'ui:main');
-  assert.equal(definition.componentId, sound.id);
-  assert.deepEqual(definition.enabled, { clickSoundId: 'local_click', hoverSoundId: undefined });
   assert.deepEqual(pageSoundSetting(project, 'ui:main'), { clickSoundId: 'global_click', hoverSoundId: 'global_hover' });
-  const states = resolveUiComponentStates(project.ui.components, { active: () => true });
-  assert.deepEqual(pageSoundSetting(project, 'ui:main', project.ui.components, states), definition.enabled);
+  assert.equal(sound.clickSoundId, 'local_click');
+  assert.equal(sound.hoverSoundId, null);
 });

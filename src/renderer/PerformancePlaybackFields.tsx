@@ -2,6 +2,7 @@ import type { PerformancePlayback, Project, StoryLine } from '../core/model';
 import { performancePlayback } from '../core/standalone-performance';
 import { Field } from './components';
 import { NumberInput } from './NumberInput';
+import { SharedColorInput } from './SharedColorPicker';
 
 export function PerformancePlaybackFields({ project, line, onChange }: { project: Project; line: Pick<StoryLine, 'actions' | 'playback'>; onChange: (value: PerformancePlayback) => void }) {
   const settings = performancePlayback(project, line);
@@ -13,7 +14,7 @@ export function PerformancePlaybackFields({ project, line, onChange }: { project
     {transition.mode !== 'none' && <>
       <Field label={transition.mode === 'color' ? '淡出秒数' : '溶解秒数'}><NumberInput aria-label="演出淡出秒数" min={0} step={.1} value={transition.outDuration} onChange={event => editTransition({ outDuration: Math.max(0, Number(event.target.value) || 0) })} /></Field>
       {transition.mode === 'color' && <>
-        <Field label="过渡颜色"><input aria-label="演出过渡颜色" type="color" value={transition.color} onChange={event => editTransition({ color: event.target.value })} /></Field>
+        <Field label="过渡颜色"><SharedColorInput label="演出过渡颜色" hexLabel="演出过渡颜色" value={transition.color} allowAlpha={false} revision={project.id} onChange={color => editTransition({ color })} /></Field>
         <Field label="纯色停留秒数"><NumberInput aria-label="演出纯色停留秒数" min={0} step={.1} value={transition.hold} onChange={event => editTransition({ hold: Math.max(0, Number(event.target.value) || 0) })} /></Field>
         <Field label="淡入秒数"><NumberInput aria-label="演出淡入秒数" min={0} step={.1} value={transition.inDuration} onChange={event => editTransition({ inDuration: Math.max(0, Number(event.target.value) || 0) })} /></Field>
       </>}

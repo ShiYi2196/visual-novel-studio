@@ -2,15 +2,17 @@ import { z } from 'zod';
 import { componentIdentitySchema as id, componentListItemSchema, componentValueSchema } from './component-v2-schema';
 import { playerPreferenceKeys } from './preferences';
 import { systemRowData } from './ui-system-list-schema';
+import { globalGameDataKeys } from './game-data-keys';
 import { uiTextFormatSchema } from './ui-text-format';
 import { uiTransformFieldNames, uiTransformSchema } from './ui-transform-value';
 
-export const uiValueResourceTypes = ['asset', 'scene', 'character', 'ui', 'component', 'object', 'variable'] as const;
+export const uiValueResourceTypes = ['asset', 'scene', 'character', 'story', 'ui', 'component', 'object', 'variable'] as const;
 export const uiValueItemTypes = ['string', 'number', 'boolean', 'color', ...uiValueResourceTypes, 'uiTransform'] as const;
 export const uiValueTypeSchema = z.enum([...uiValueItemTypes, 'list']);
 export const uiValueItemTypeSchema = z.enum(uiValueItemTypes);
 export const uiValueRowFields = ['historySpeaker', 'historyHasSpeaker', 'historyDialogue', 'choiceText', 'choiceEnabled', 'choiceSelected', ...systemRowData] as const;
 export const uiValueSystemFields = ['operation', 'message', 'slot', 'slotName', 'slotPage', 'slotIndex', 'slotOccupied', 'slotTime', 'slotTitle'] as const;
+export const uiValueContentBindings = ['title', 'tooltip', 'confirmation'] as const;
 export const uiValuePageIdSchema = z.union([id, z.string().max(80).regex(/^ui:[a-zA-Z]+$/)]);
 const color = z.string().regex(/^#[\da-f]{6}(?:[\da-f]{2})?$/i);
 const finite = z.number().finite();
@@ -20,8 +22,10 @@ const text = z.string().max(32768);
 export const uiValueAtomSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('design') }),
   z.strictObject({ kind: z.literal('literal'), value: componentValueSchema }),
+  z.strictObject({ kind: z.literal('content'), binding: z.enum(uiValueContentBindings) }),
   z.strictObject({ kind: z.literal('resource'), resource: z.enum(uiValueResourceTypes), id: uiValuePageIdSchema }).refine(atom => atom.resource === 'ui' || !atom.id.startsWith('ui:'), { path: ['id'], message: '内置页面地址只能用于页面引用。' }),
   z.strictObject({ kind: z.literal('variable'), variableId: id }),
+  z.strictObject({ kind: z.literal('gameData'), field: z.enum(globalGameDataKeys) }),
   z.strictObject({ kind: z.literal('pageInput'), pageId: uiValuePageIdSchema, parameterId: id }),
   z.strictObject({ kind: z.literal('pageState'), pageId: uiValuePageIdSchema, variableId: id }),
   z.strictObject({ kind: z.literal('preference'), key: z.enum(playerPreferenceKeys), characterId: id.optional() }).refine(atom => !atom.characterId || atom.key === 'characterVolume', { path: ['characterId'], message: '只有角色单独音量可以指定角色。' }),
@@ -101,6 +105,7 @@ export const uiValueStackSchema = z.strictObject({
     if (atom.kind === 'literal' && (!uiValueTypeMatches(stack.type, atom.value, stack.itemType)
       || (uiValueResourceTypes as readonly string[]).includes(stack.type) && atom.value !== '')) context.addIssue({ code: 'custom', path, message: '固定值与声明类型不符；非空资源请选择资源引用。' });
     if (atom.kind === 'resource' && stack.type !== atom.resource) context.addIssue({ code: 'custom', path, message: '资源引用与参数的资源类型不同。' });
+    if (atom.kind === 'content' && stack.type !== 'string' && stack.type !== 'color') context.addIssue({ code: 'custom', path, message: '动态文字来源输出文字。' });
   };
   if (stack.base.kind === 'select') {
     check(stack.base.whenTrue, ['base', 'whenTrue']); check(stack.base.whenFalse, ['base', 'whenFalse']);
@@ -109,5 +114,11 @@ export const uiValueStackSchema = z.strictObject({
   } else check(stack.base, ['base']);
 });
 export type UiValueStack = z.infer<typeof uiValueStackSchema>;
+export function uiValueStackContentBinding(stack: UiValueStack | undefined): typeof uiValueContentBindings[number] | undefined {
+  return stack?.base.kind === 'content' ? stack.base.binding : undefined;
+}
+export function uiValueStackUsesContent(stack: UiValueStack | undefined, binding?: typeof uiValueContentBindings[number]): boolean {
+  return !!stack && uiValueSourceAtoms(stack.base).some(atom => atom.kind === 'content' && (!binding || atom.binding === binding));
+}
 export const uiStackInputsSchema = z.record(id, uiValueStackSchema).refine(inputs => Object.keys(inputs).length <= 128, '实参最多 128 项。');
 export type UiStackInputs = z.infer<typeof uiStackInputsSchema>;

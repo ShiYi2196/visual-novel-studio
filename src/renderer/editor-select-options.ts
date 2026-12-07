@@ -3,15 +3,50 @@ export const editorSelectRowHeight = 32;
 
 export interface EditorSelectOption {
   index: number; label: string; value: string; group: string; disabled: boolean;
+  groupKey?: string;
   description?: string;
 }
 
+export type EditorSelectRow<Option extends EditorSelectOption> =
+  | { kind: 'group'; key: string; label: string; count: number; expanded: boolean; disabled: false }
+  | { kind: 'option'; key: string; row: Option; groupKey?: string; disabled: boolean };
+
+export function editorSelectRows<Option extends EditorSelectOption>(options: readonly Option[], expanded: (key: string) => boolean): EditorSelectRow<Option>[] {
+  const result: EditorSelectRow<Option>[] = [];
+  let previous: string | undefined;
+  let heading: Extract<EditorSelectRow<Option>, { kind: 'group' }> | undefined;
+  for (const option of options) {
+    const groupKey = option.group ? option.groupKey ?? option.group : undefined;
+    if (groupKey && groupKey !== previous) {
+      heading = { kind: 'group', key: groupKey, label: option.group, count: 0, expanded: expanded(groupKey), disabled: false };
+      result.push(heading);
+    }
+    if (groupKey && heading) heading.count++;
+    if (!groupKey || expanded(groupKey)) result.push({ kind: 'option', key: 'option:' + option.index, row: option, groupKey, disabled: option.disabled });
+    previous = groupKey;
+  }
+  return result;
+}
+
+export function editorSelectActiveRow<Option extends EditorSelectOption>(rows: readonly EditorSelectRow<Option>[], active?: Option | string) {
+  const selected = typeof active === 'string'
+    ? rows.findIndex(row => row.kind === 'group' && row.key === active)
+    : active ? rows.findIndex(row => row.kind === 'option' && row.row.index === active.index && !row.disabled) : -1;
+  if (selected >= 0) return selected;
+  if (active && typeof active !== 'string' && active.group) {
+    const parent = rows.findIndex(row => row.kind === 'group' && !row.expanded && row.key === (active.groupKey ?? active.group));
+    if (parent >= 0) return parent;
+  }
+  const first = rows.findIndex(row => row.kind === 'option' && !row.disabled);
+  return first >= 0 ? first : moveEditorSelectOption(rows, -1, 1);
+}
+
 /** Count only choices the author can make. Short enums don't need a search index. */
-export function hasSearchableSelectChoices<T>(items: ArrayLike<T>, selectable: (item: T) => boolean): boolean {
+export function hasSearchableSelectChoices<T>(items: ArrayLike<T>, selectable: (item: T) => boolean, threshold = editorSelectSearchThreshold): boolean {
   const length = items.length;
-  if (length < editorSelectSearchThreshold) return false;
+  if (length < threshold) return false;
   let count = 0;
-  for (let i = 0; i < length; i++) if (selectable(items[i]) && ++count === editorSelectSearchThreshold) return true;
+  for (let i = 0; i < length; i++) if (selectable(items[i]) && ++count === threshold) return true;
   return false;
 }
 

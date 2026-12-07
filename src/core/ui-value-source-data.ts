@@ -28,6 +28,7 @@ export function uiValueResourceExists(project: Project, type: UiValueResourceTyp
   switch (type) {
     case 'asset': return project.assets.some(item => item.id === id);
     case 'scene': return project.scenes.some(item => item.id === id);
+    case 'story': return project.nodes.some(item => item.kind === 'passage' && item.id === id);
     case 'character': return project.characters.some(item => item.id === id);
     case 'ui': return !!uiPage(project, id);
     case 'object': case 'component': return declaredUiComponents(project).some(item => item.id === id && (type === 'component' || item.objectRoot));

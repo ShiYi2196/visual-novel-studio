@@ -281,7 +281,7 @@ function nativeAuthorCases(fixture: ComponentEngineFixture, view: NativeView): N
   ];
 }
 
-export function componentNativeCases(fixture: ComponentEngineFixture, name: 'author' | 'installed' | 'legacy', installed?: NativeView) {
+export function componentNativeCases(fixture: ComponentEngineFixture, name: 'author' | 'installed', installed?: NativeView) {
   const identity = (id: string) => id;
   const original = componentView(fixture, fixture.project, identity, identity, identity, componentEngineIds.openingLine, componentStory.opening, componentEngineIds.secondLine, componentStory.second);
   const build = (): NativeCase[] => {
@@ -299,12 +299,7 @@ export function componentNativeCases(fixture: ComponentEngineFixture, name: 'aut
         trace('installed-recipient-followup', `line=vn_current_line, text=${py(installed.followupText)}, counts=${timers}`), shot('installed-recipient-followup.png'),
       ] }, nativeInventory(installed, 'installed')];
     }
-    return [{ name: 'legacy_v1_component_unmodified_format_22', commands: [...starts(original),
-      wait(`${text(componentEngineIds.legacyLabel)} == ${py(componentStory.legacy)}`),
-      check(`qa_component_draw_text("say", ${py(componentEngineIds.legacyLabel)}, ${py(componentStory.legacy)}) and not qa_component_records()`),
-      trace('legacy-readback', `caption=${text(componentEngineIds.legacyLabel)}, hasV2Runtime="vn_component_definitions" in globals()`),
-      shot('legacy-format-22.png'),
-    ] }];
+    throw new Error('未知组件验收来源。');
   };
   const cases = build().filter(record => process.env.VNS_COMPONENT_ENGINE_MODE !== 'stage' || record.name === 'author_stage_actor_click_is_scoped_to_actual_minigame');
   const shots = cases.flatMap(item => item.commands.flatMap(line => line.startsWith('screenshot ') ? [JSON.parse(line.slice(11)) as string] : []));

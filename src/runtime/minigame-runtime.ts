@@ -341,7 +341,7 @@ init python:
         limits = vn_minigame_stage_numeric_keys[name]
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < limits[0] or value > limits[1]: raise Exception("舞台对象动画目标无效：" + name)
         if isinstance(duration, bool) or not isinstance(duration, (int, float)) or not math.isfinite(duration) or duration < 0 or duration > 3600: raise Exception("舞台对象动画时长必须为 0～3600 秒。")
-        if easing not in ("linear", "ease", "easeIn", "easeOut"): raise Exception("舞台对象缓动模式无效。")
+        if easing not in ("linear", "ease", "easeIn", "easeOut", "step"): raise Exception("舞台对象缓动模式无效。")
         state = vn_stage_object_state(scope[0], item)
         start = float(vn_stage_object_prop(item, name, state))
         if duration == 0:
@@ -386,11 +386,13 @@ init python:
                     animations.pop(name, None)
                     cancelled = True
                     continue
-                progress = min(1.0, max(0.0, (vn_bp_clock() - animation["started"]) / max(.001, animation["duration"])))
-                if animation["easing"] == "ease": progress = progress * progress * (3 - 2 * progress)
+                duration = animation["duration"] if animation["easing"] == "step" else max(.001, animation["duration"])
+                progress = min(1.0, max(0.0, (vn_bp_clock() - animation["started"]) / duration))
+                if animation["easing"] == "step": progress = 1.0 if progress >= 1.0 else 0.0
+                elif animation["easing"] == "ease": progress = progress * progress * (3 - 2 * progress)
                 elif animation["easing"] == "easeIn": progress *= progress
                 elif animation["easing"] == "easeOut": progress = 1 - (1 - progress) * (1 - progress)
-                values[name] = animation["start"] + (animation["end"] - animation["start"]) * progress
+                values[name] = animation["start"] if progress == 0 else animation["end"] if progress == 1 else animation["start"] + (animation["end"] - animation["start"]) * progress
                 overridden.add(name)
                 if progress >= 1: animations.pop(name, None)
                 animated = True
@@ -680,6 +682,6 @@ screen vn_minigame_stage_objects(minigame_id):
     $ _vn_stage_source = VnStageObjectSource()
     for _vn_stage_item in vn_minigame_stage_object_mounts.get(minigame_id, ()):
         if _vn_stage_item.get("hotspot"):
-            add VnStageObjectButton(minigame_id, _vn_stage_item["id"], _vn_stage_source, action=Function(vn_stage_object_click, _vn_stage_item["id"]), hover_sound=vn_ui_page_sound_path(vn_minigames.get(minigame_id, {}).get("uiPageId"), "hoverSound", vn_ui_hover_sound), activate_sound=vn_ui_page_sound_path(vn_minigames.get(minigame_id, {}).get("uiPageId"), "clickSound", style.button.activate_sound)) id ("vn_stage_object_" + _vn_stage_item["id"])
+            add VnStageObjectButton(minigame_id, _vn_stage_item["id"], _vn_stage_source, action=Function(vn_stage_object_click, _vn_stage_item["id"]), hover_sound=vn_ui_hover_sound, activate_sound=style.button.activate_sound) id ("vn_stage_object_" + _vn_stage_item["id"])
 `;
 }

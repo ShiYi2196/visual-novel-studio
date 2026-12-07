@@ -6,6 +6,7 @@
 .story-directory .scene-row:is(.active, :focus-within) > .icon-button { opacity: 1; }
 .story-directory .scene-row > .icon-button { flex: none; }
 .story-directory .scene-row > button:first-child { padding-inline-start: 9px; }
+.story-directory .scene-row > .scene-toggle { order: -1; display: flex; flex: 0 0 22px; align-items: center; justify-content: center; padding: 3px; }
 .story-directory .sidebar-search > svg { flex: none; }
 
 .story-author-editor > .text-editor-toolbar, .story-flow-editor > .text-editor-toolbar { flex-wrap: wrap; height: auto; }

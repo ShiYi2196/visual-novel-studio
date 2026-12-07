@@ -14,7 +14,6 @@ import { assetSourcePath, saveProject, loadProject } from '../src/desktop/projec
 import { resourcePathLedger, type ResourcePathLedger } from '../src/desktop/resource-paths';
 import { setSharedExtensionMediaResolver } from '../src/desktop/shared-extension-media';
 import { mergeImportedAssets } from '../src/renderer/AssetImportContext';
-import { applyUiDraft } from '../src/core/ui-draft';
 
 const png = (color: number) => { const p = new PNG({ width: 4, height: 6 }); p.data.fill(color); return PNG.sync.write(p); };
 test('background discovery only transports resource data and does not restore a concurrently removed asset', () => {
@@ -85,16 +84,6 @@ test('external picker imports obey copy/reference, filter type, enforce single a
     assert.deepEqual(duplicate.report.assetIds, [asset.id]); assert.equal(duplicate.report.duplicates, 1);
   }
   assert.throws(() => parseAssetImportOptions({ extensions: ['../png.png'] }));
-});
-
-test('resource merges preserve concurrent story and UI draft edits', () => {
-  const base = createProject(), imported = structuredClone(base), current = structuredClone(base), ui = structuredClone(base);
-  imported.assets.push({ id: 'new', name: '新图', kind: 'image', path: 'assets/new.png' });
-  current.name = '并发改名'; ui.ui.accent = '#123456';
-  mergeImportedAssets(current, imported);
-  const working = applyUiDraft(current, { base, value: ui });
-  assert.equal(working.name, '并发改名'); assert.equal(working.ui.accent, '#123456');
-  assert.equal(working.assets[0].id, 'new');
 });
 
 test('PNG imports and discovery retain worker metadata without decoding again on the main thread', async t => {

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { newGameOptionsSchema, storyEntryTargetSchema, storyEntryTransitionSchema } from './new-game-schema';
 import { componentIdentitySchema as id, componentValueSchema } from './component-v2-schema';
 import { playerPreferenceKeys } from './preferences';
 import { uiConfirmationSchema, systemConfirmationKeys } from './ui-confirmation-schema';
@@ -21,9 +22,12 @@ export const uiDialogActionsSchema = z.array(uiDialogActionSchema).max(64).super
   });
   if (actions.length && (actions.find(action => action.role === 'accept')?.id ?? 'confirm') === (actions.find(action => action.role === 'cancel')?.id ?? 'cancel')) context.addIssue({ code: 'custom', message: '确认与取消不能解析为相同结果标识。' });
 });
-export const uiActionModuleSchema = z.strictObject({ version: z.literal(1), passOutputId: id.optional(), eventId: id.optional() });
+export const uiActionCategorySchema = z.string().trim().min(1).max(80);
+export const uiPageCallableSchema = z.strictObject({ category: uiActionCategorySchema.optional(), description: z.string().trim().max(1000).optional() });
+export const uiActionModuleSchema = z.strictObject({ version: z.literal(1), passOutputId: id.optional(), eventId: id.optional(), category: uiActionCategorySchema.optional() });
 const booleanStack = uiValueStackSchema.refine(stack => stack.type === 'boolean', { path: ['type'], message: '条件需要开关类型。' });
 const numberStack = uiValueStackSchema.refine(stack => stack.type === 'number', { path: ['type'], message: '时长或倍速需要数值类型。' });
+const storyStack = uiValueStackSchema.refine(stack => stack.type === 'story', { path: ['type'], message: '播放剧情需要剧情位置。' });
 const systemRouteSchema = uiConfirmationSchema.shape.routes.unwrap().valueType.extend({
   inputs: uiStackInputsSchema.optional(), acceptActionId: id.optional(), when: booleanStack.optional(),
 });
@@ -34,7 +38,7 @@ export const uiInteractionConfirmationSchema = uiConfirmationSchema.extend({ rou
     const check = (stack: UiValueStack, path: string[]) => {
       for (const atom of uiValueSourceAtoms(stack.base)) {
         if (atom.kind === 'system' && atom.field !== 'message' && atom.field !== 'operation' && !['overwriteSave', 'deleteSave', 'loadSave'].includes(key)) context.addIssue({ code: 'custom', path: ['routes', key, ...path, 'base'], message: '只有存读档操作提供存档槽上下文。' });
-        if (['design', 'pageInput', 'pageState', 'row', 'stepOutput', 'planInput'].includes(atom.kind)) context.addIssue({ code: 'custom', path: ['routes', key, ...path, 'base'], message: '全局系统确认不能读取某个页面实例、列表行或点击步骤的数据。' });
+        if (['design', 'pageInput', 'pageState', 'row', 'stepOutput', 'planInput'].includes(atom.kind) || atom.kind === 'content' && atom.binding === 'confirmation') context.addIssue({ code: 'custom', path: ['routes', key, ...path, 'base'], message: '全局系统确认不能读取某个页面实例、列表行或点击步骤的数据。' });
       }
     };
     if (route.when) check(route.when, ['when']);
@@ -47,30 +51,60 @@ export type UiActionModule = z.infer<typeof uiActionModuleSchema>;
 
 const step = { id, enabled: z.boolean().optional() };
 const condition = z.strictObject({ ...step, kind: z.literal('condition'), condition: booleanStack });
-const dialog = z.strictObject({ ...step, kind: z.literal('dialog'), pageId: uiValuePageIdSchema, inputs: uiStackInputsSchema.optional(), passActionId: id.optional() });
+const dialog = z.strictObject({ ...step, kind: z.literal('dialog'), pageId: uiValuePageIdSchema, inputs: uiStackInputsSchema.optional(), passActionId: id.optional(), confirms: z.enum(['quit', 'mainMenu', 'resetPreferences']).optional() });
 const operations = [
   z.strictObject({ ...step, kind: z.literal('setVariable'), variableId: id, value: uiValueStackSchema }),
   z.strictObject({ ...step, kind: z.literal('animation'), targetId: id.optional(), presetId: id, duration: numberStack.optional(), speed: numberStack.optional(), wait: z.boolean().optional() }),
   z.strictObject({ ...step, kind: z.literal('sound'), asset: uiValueStackSchema.refine(stack => stack.type === 'asset', { path: ['type'], message: '音效步骤需要声音素材引用。' }) }),
-  z.strictObject({ ...step, kind: z.literal('builtin'), action: z.enum(uiActions).exclude(['blueprint']), preference: z.enum(playerPreferenceKeys).optional(), characterId: id.optional(), value: uiValueStackSchema.optional() }).superRefine((row, context) => {
+  z.strictObject({ ...step, kind: z.literal('builtin'), action: z.enum(uiActions).exclude(['blueprint']), newGame: newGameOptionsSchema.optional(), preference: z.enum(playerPreferenceKeys).optional(), characterId: id.optional(), value: uiValueStackSchema.optional() }).superRefine((row, context) => {
+    if (row.newGame && row.action !== 'start') context.addIssue({ code: 'custom', path: ['newGame'], message: '只有开始新游戏可以配置初始化与剧情入口。' });
     if (row.action === 'setPlayerPreference' ? !row.preference || !row.value : row.preference !== undefined || row.value !== undefined) context.addIssue({ code: 'custom', path: ['preference'], message: '仅设置玩家设置的步骤可以指定设置和写入值，且两项必须同时填写。' });
     if (row.characterId && row.preference !== 'characterVolume') context.addIssue({ code: 'custom', path: ['characterId'], message: '只有角色单独音量可以选择角色。' });
   }),
   z.strictObject({ ...step, kind: z.literal('blueprint'), graphId: id, inputs: uiStackInputsSchema.optional() }),
   z.strictObject({ ...step, kind: z.literal('module'), graphId: id, inputs: uiStackInputsSchema.optional() }),
   z.strictObject({ ...step, kind: z.literal('plan'), planId: id, inputs: uiStackInputsSchema.optional() }),
+  z.strictObject({ ...step, kind: z.literal('playStory'), nodeId: id.optional(), entry: storyEntryTargetSchema.optional(), transition: storyEntryTransitionSchema.optional(), target: storyStack.optional(), dialoguePageId: uiValuePageIdSchema.optional(), mode: z.enum(['call', 'jump']) })
+    .refine(row => [row.nodeId, row.entry, row.target].filter(Boolean).length === 1, { path: ['target'], message: '请选择一个固定剧情入口或剧情位置来源。' }),
   z.strictObject({ ...step, kind: z.literal('finishDialog'), actionId: id, outputs: uiStackInputsSchema.optional() }),
   z.strictObject({ ...step, kind: z.literal('stop') }),
+  z.strictObject({ ...step, kind: z.literal('noop') }),
 ] as const;
-export const uiClickLeafStepSchema = z.discriminatedUnion('kind', [condition, dialog, ...operations]);
-const branchSteps = z.array(uiClickLeafStepSchema).max(64);
-export const uiClickStepSchema = z.discriminatedUnion('kind', [
-  condition.extend({ branches: z.array(z.strictObject({ value: z.boolean(), steps: branchSteps })).max(2).optional() }),
-  dialog.extend({ branches: z.array(z.strictObject({ value: id, steps: branchSteps })).max(64).optional() }),
+const atomicStepSchema = z.discriminatedUnion('kind', [...operations]);
+export type UiClickStep = z.infer<typeof atomicStepSchema>
+  | (z.infer<typeof condition> & { branches?: { value: boolean; steps: UiClickStep[] }[] })
+  | (z.infer<typeof dialog> & { branches?: { value: string; steps: UiClickStep[] }[] })
+  | { id: string; enabled?: boolean; kind: 'sequence'; steps: UiClickStep[] };
+export type UiClickLeafStep = UiClickStep;
+export const maxUiActionDepth = 16;
+const recursiveActionSchema: z.ZodType<UiClickStep> = z.lazy(() => z.discriminatedUnion('kind', [
+  condition.extend({ branches: z.array(z.strictObject({ value: z.boolean(), steps: z.array(recursiveActionSchema).max(64) })).max(2).optional() }),
+  dialog.extend({ branches: z.array(z.strictObject({ value: id, steps: z.array(recursiveActionSchema).max(64) })).max(64).optional() }),
+  z.strictObject({ ...step, kind: z.literal('sequence'), steps: z.array(recursiveActionSchema).max(256) }),
   ...operations,
-]);
-export type UiClickLeafStep = z.infer<typeof uiClickLeafStepSchema>;
-export type UiClickStep = z.infer<typeof uiClickStepSchema>;
+]));
+export const uiClickStepSchema = z.preprocess((value, context) => {
+  const pending: { value: unknown; depth: number; path: (string | number)[] }[] = [{ value, depth: 0, path: [] }];
+  let count = 0;
+  while (pending.length) {
+    const current = pending.pop()!;
+    if (current.depth > maxUiActionDepth || ++count > 512) {
+      context.addIssue({ code: 'custom', path: current.path, message: current.depth > maxUiActionDepth ? '动作嵌套最多 16 层。' : '每份步骤资源最多 512 步。' });
+      return z.NEVER;
+    }
+    if (!current.value || typeof current.value !== 'object') continue;
+    const row = current.value as Record<string, unknown>;
+    const add = (rows: unknown, path: (string | number)[]) => {
+      if (Array.isArray(rows)) rows.slice(0, 513).forEach((value, index) => pending.push({ value, depth: current.depth + 1, path: [...current.path, ...path, index] }));
+    };
+    if (row.kind === 'sequence') add(row.steps, ['steps']);
+    if ((row.kind === 'condition' || row.kind === 'dialog') && Array.isArray(row.branches)) row.branches.slice(0, 65).forEach((branch, index) => {
+      if (branch && typeof branch === 'object') add(branch.steps, ['branches', index, 'steps']);
+    });
+  }
+  return value;
+}, recursiveActionSchema);
+export const uiClickLeafStepSchema = uiClickStepSchema;
 
 const port = { id, name, type: uiValueTypeSchema, itemType: uiValueItemTypeSchema.optional(), defaultValue: componentValueSchema.optional() };
 const inputPort = z.strictObject(port);
@@ -88,6 +122,7 @@ export function uiClickStepValues(row: UiClickStep | UiClickLeafStep): [string[]
   if (row.kind === 'sound') return [[['asset'], row.asset]];
   if (row.kind === 'setVariable' || row.kind === 'builtin') return row.value ? [[['value'], row.value]] : [];
   if (row.kind === 'animation') return (['duration', 'speed'] as const).flatMap(key => row[key] ? [[[key], row[key]] as [string[], UiValueStack]] : []);
+  if (row.kind === 'playStory') return row.target ? [[['target'], row.target]] : [];
   const field = row.kind === 'finishDialog' ? 'outputs' : 'inputs';
   const inputs = row.kind === 'finishDialog' ? row.outputs : 'inputs' in row ? row.inputs : undefined;
   return Object.entries(inputs ?? {}).map(([key, value]) => [[field, key], value]);
@@ -118,20 +153,22 @@ export const uiClickPlanSchema = rawPlan.superRefine((plan, context) => {
       else if (!['dialog', 'module', 'blueprint', 'plan'].includes(producer.kind) && !(['condition', 'setVariable'].includes(producer.kind) && atom.outputId === 'value')) report([...path, 'base'], `此步骤未提供结果「${atom.outputId}」。`);
     }
   };
-  const walk = (rows: UiClickStep[], scope: Map<string, UiClickLeafStep>, parent: (number | string)[]) => {
+  const walk = (rows: UiClickStep[], scope: Map<string, UiClickLeafStep>, parent: (number | string)[], depth = 0) => {
+    if (depth > maxUiActionDepth) { report(parent, '动作嵌套最多 16 层。'); return; }
     rows.forEach((row, index) => {
       const path = [...parent, index];
       if (visited.has(row.id)) report([...path, 'id'], '同一步骤资源中，主步骤与分支步骤的标识不能重复。');
       visited.add(row.id);
       for (const [key, value] of uiClickStepValues(row)) check(value, scope, [...path, ...key]);
       if (row.enabled !== false) scope.set(row.id, row);
+      if (row.kind === 'sequence') walk(row.steps, new Map(scope), [...path, 'steps'], depth + 1);
       if ((row.kind === 'condition' || row.kind === 'dialog') && row.branches?.length) {
         if (row.kind === 'dialog' && row.passActionId) report([...path, 'passActionId'], '有结果分支时，不再同时设置直线放行结果。');
         const values = new Set<boolean | string>();
         row.branches.forEach((branch, branchIndex) => {
           if (values.has(branch.value)) report([...path, 'branches', branchIndex, 'value'], '分支的匹配值不能重复。');
           values.add(branch.value);
-          walk(branch.steps, new Map(scope), [...path, 'branches', branchIndex, 'steps']);
+          walk(branch.steps, new Map(scope), [...path, 'branches', branchIndex, 'steps'], depth + 1);
         });
       }
     });
@@ -168,9 +205,12 @@ export const uiClickPlanLibrarySchema = z.array(uiClickPlanSchema).max(4096).sup
             const targetHeight = height(target), total = base + targetHeight.branches;
             calls = Math.max(calls, 1 + targetHeight.calls);
             if (1 + targetHeight.calls > 32) context.addIssue({ code: 'custom', path: [...path, 'planId'], message: '步骤预设最多允许 32 层调用。' });
-            if (total > 1) context.addIssue({ code: 'custom', path: [...path, 'planId'], message: '展开步骤预设后不能形成第二层结果分支。' });
+            if (total > maxUiActionDepth) context.addIssue({ code: 'custom', path: [...path, 'planId'], message: '展开后的动作嵌套最多 16 层。' });
             depth = Math.max(depth, total);
           }
+        } else if (row.kind === 'sequence') {
+          depth = Math.max(depth, base + 1);
+          inspect(row.steps, base + 1, [...path, 'steps']);
         } else if ((row.kind === 'condition' || row.kind === 'dialog') && row.branches?.length) {
           depth = Math.max(depth, base + 1);
           row.branches.forEach((branch, branchIndex) => inspect(branch.steps, base + 1, [...path, 'branches', branchIndex, 'steps']));

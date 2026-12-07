@@ -3,9 +3,10 @@ import { projectGraphs } from '../core/project-resources';
 import { uiAnimationPresetProperties, uiAnimationPresets } from '../core/ui-animation-presets';
 import { presetGeometryProblem, uiAnimationPresetProbeTimes } from '../core/ui-animation-preset-geometry';
 import { pythonBlockLiteral, pythonLiteral } from './literals';
+import { uiClickPlanRows } from '../core/ui-click-plan-structure';
 
 export function usesUiAnimationPresets(project: Project) {
-  return !!project.ui.animationPresets?.length || projectGraphs(project).some(graph => graph.nodes.some(node => node.type === 'playUiAnimationPreset')) || (project.ui.clickPlans ?? []).some(plan => plan.steps.some(step => step.kind === 'animation' || (step.kind === 'condition' || step.kind === 'dialog') && step.branches?.some(branch => branch.steps.some(leaf => leaf.kind === 'animation'))));
+  return !!project.ui.animationPresets?.length || projectGraphs(project).some(graph => graph.nodes.some(node => node.type === 'playUiAnimationPreset')) || (project.ui.clickPlans ?? []).some(plan => [...uiClickPlanRows(plan)].some(step => step.kind === 'animation'));
 }
 
 export function uiPresetCall(node: BlueprintNode, value: (pin: string, fallback?: BlueprintValue) => string) {
@@ -81,12 +82,12 @@ init python:
             owner, identity = key
             if identity not in ids: continue
             page = owner[1]
-            if page not in owners: owners[page] = pinned if pinned and pinned[1] == page else vn_ui_controller_page_key(page)
+            if page not in owners: owners[page] = pinned if pinned is not None and (not pinned or pinned[1] == page) else vn_ui_controller_page_key(page)
             if owners[page] == owner: states[identity] = (key, state)
         if not any(state["preset"] in vn_ui_preset_probes for key, state in states.values()): return vn_ui_layout_measure(items, display)
         def base(identity, prop, fallback=None, raw_layout=False):
             page = vn_ui_component_pages.get(identity)
-            owner = pinned if pinned and pinned[1] == page else owners.get(page)
+            owner = pinned if pinned is not None and (not pinned or pinned[1] == page) else owners.get(page)
             return vn_ui_get(identity, prop, fallback, raw_layout, owner)
         try: return vn_ui_preset_measure(items, {identity: state["values"] for identity, (key, state) in states.items()}, base)
         except ValueError:
@@ -108,7 +109,7 @@ init python:
 
     def vn_ui_preset_page_key(page_id, session=None):
         if session and session.get("token") is not None:
-            return ("native" if session.get("confirmation") else "page", page_id, session["token"])
+            return ("native" if session.get("confirmation") or session.get("systemRole") else "page", page_id, session["token"])
         return vn_ui_controller_page_key(page_id)
 
     def vn_ui_preset_display(component_id, property, fallback=None, raw_layout=False, owner=None):

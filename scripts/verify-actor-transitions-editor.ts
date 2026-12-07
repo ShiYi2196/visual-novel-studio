@@ -71,9 +71,9 @@ try {
   await expect(panel.getByLabel('角色过渡 · 入场过渡', { exact: true })).toHaveValue('move');
   await openStoryMode(page, 'script');
   await page.locator('#line-second textarea').click();
-  await panel.getByLabel('本次角色过渡 · 表情切换过渡', { exact: true }).selectOption('fade');
-  await panel.getByLabel('本次角色过渡 · 表情切换过渡时长', { exact: true }).fill('0.3');
-  await panel.getByLabel('本次角色过渡 · 表情切换过渡时长', { exact: true }).press('Tab');
+  await panel.getByLabel('本次角色过渡 · 更新过渡', { exact: true }).selectOption('fade');
+  await panel.getByLabel('本次角色过渡 · 更新过渡时长', { exact: true }).fill('0.3');
+  await panel.getByLabel('本次角色过渡 · 更新过渡时长', { exact: true }).press('Tab');
   await page.getByRole('button', { name: '保存工程', exact: true }).click();
   await expect(page.locator('.dirty-dot')).toHaveCount(0);
   const saved = projectSchema.parse(JSON.parse(await fs.readFile(projectFile, 'utf8'))), passage = saved.nodes.find(n => n.id === node.id)!;

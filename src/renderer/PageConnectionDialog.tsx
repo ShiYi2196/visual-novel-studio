@@ -5,7 +5,7 @@ import type { PageValue, Project } from '../core/model';
 import { uiPage, uiPageOpenProblem } from '../core/ui-pages';
 import { uiPageInputValues } from '../core/ui-page-interface';
 import { UiPageArgumentsEditor } from './UiPageArgumentsEditor';
-import { addGameFlowStep, connectPageToButton, connectPageToStory, pageButtonProject, pageConnectionButtons, uiPageUsages, type UiPageUsage } from '../core/game-flow';
+import { addGameFlowStep, connectPageToButton, connectPageToStory, customUiPageRemovalProblem, pageButtonProject, pageConnectionButtons, uiPageUsages, type UiPageUsage } from '../core/game-flow';
 import { gameFlowPhaseNames, type GameFlowPhase } from '../core/game-flow-schema';
 import { uiClickHandlers } from '../core/ui-logic';
 import { projectGraphs } from '../core/project-resources';
@@ -15,6 +15,7 @@ import type { Commit } from './editor';
 import './game-flow.css';
 import type { UiPageOpening } from '../core/ui-page-opening';
 import { UiPageOpeningFields } from './UiPageOpeningFields';
+import { builtinUiPageRemovalProblem } from '../core/ui-page-removal';
 
 export function PageConnectionDialog({ project, pageId, commit, storyPosition, onClose, onLocate, onOpenGameFlow, onDelete, usages: providedUsages }: {
   project: Project; pageId: string; commit: Commit; storyPosition?: { nodeId?: string; lineId?: string };
@@ -24,6 +25,8 @@ export function PageConnectionDialog({ project, pageId, commit, storyPosition, o
   const dialog = useRef<HTMLDialogElement>(null);
   const returnFocus = useRef(document.activeElement as HTMLElement | null);
   const page = uiPage(project, pageId), openProblem = uiPageOpenProblem(project, pageId);
+  const deleting = !!onDelete;
+  const removalProblem = useMemo(() => deleting ? page?.template ? builtinUiPageRemovalProblem(project, pageId) : customUiPageRemovalProblem(project, pageId) : undefined, [project, pageId, deleting, page?.template]);
   const [inputs, setInputs] = useState<Record<string, PageValue>>({});
   const [saveMode, setSaveMode] = useState<'save' | 'load'>('load');
   const [destination, setDestination] = useState<'story' | 'button' | GameFlowPhase | 'resource'>(openProblem ? 'resource' : storyPosition?.nodeId ? 'story' : 'beforeTitle');
@@ -77,7 +80,7 @@ export function PageConnectionDialog({ project, pageId, commit, storyPosition, o
     <div className="page-connection-body">
       {!onDelete && <p className="muted">这里设置页面从哪里打开，不是启用或发布页面。{page?.template ? '只修改内置页面的外观时，保存即可，无需额外设置；原有打开方式不变。' : '可以先设计并保存页面，需要从剧情、按钮或启动流程打开时，再添加使用位置。'}</p>}
       {!onDelete && openProblem && <p role="status" className="muted">{openProblem}</p>}
-      {onDelete ? <p>删除后，以下位置将无法打开此页面。可先定位修改，或在问题面板中逐项处理。</p> : success ? <div role="status"><strong>{success.label}</strong><p>入口和页面内部事件分别保存，可以继续编辑完整连接。</p>{success.phase ? <button className="small-button" onClick={() => { onClose(); onOpenGameFlow?.(success.phase!, success.stepId); }}>在流程蓝图中查看</button> : <button className="small-button" onClick={() => locate({ ...success, componentId: undefined, storyNodeId: undefined })}>查看入口蓝图与返回值</button>}<button className="text-button" onClick={() => setSuccess(undefined)}>继续添加使用位置</button></div> : <>
+      {onDelete ? (removalProblem ? <p role="alert">{removalProblem}</p> : <p>{page?.template ? '删除该页在全部界面方案中的对象与私有数据，可撤销。菜单快捷键会改用可用的存读档或设置页面，共享素材保留。' : '删除后，以下位置将无法打开此页面。可先定位修改，或在问题面板中逐项处理。'}</p>) : success ? <div role="status"><strong>{success.label}</strong><p>入口和页面内部事件分别保存，可以继续编辑完整连接。</p>{success.phase ? <button className="small-button" onClick={() => { onClose(); onOpenGameFlow?.(success.phase!, success.stepId); }}>在流程蓝图中查看</button> : <button className="small-button" onClick={() => locate({ ...success, componentId: undefined, storyNodeId: undefined })}>查看入口蓝图与返回值</button>}<button className="text-button" onClick={() => setSuccess(undefined)}>继续添加使用位置</button></div> : <>
         <Field label="使用位置"><select aria-label="页面接入位置" value={destination} onChange={e => { setDestination(e.target.value as typeof destination); setError(''); }}>
           <option value="story">插入剧情位置</option><option value="button">绑定现有按钮</option><option value="beforeTitle">启动到标题之间</option><option value="beforeNewGame">新游戏到剧情之间</option><option value="resource">暂不添加使用位置</option>
         </select></Field>
@@ -103,6 +106,6 @@ export function PageConnectionDialog({ project, pageId, commit, storyPosition, o
       {references.length > 0 && <details className="page-connection-usage" open={!!onDelete}><summary>引用与其他方案 · {references.length}</summary><p className="muted">蓝图中的引用、未连接流程和其他方案不代表当前游戏一定会打开此页。</p>{usageList(references)}</details>}
       {!onDelete && !page?.template && <p className="muted">页面名称可修改，以上位置通过固定标识保持连接。</p>}
     </div>
-    <footer><div className="spacer" /><button className="small-button" onClick={onClose}>{success ? '完成' : '取消'}</button>{onDelete ? <button className="primary" onClick={onDelete}>删除页面</button> : !success && <button className="primary" disabled={!page || destination !== 'resource' && !!openProblem} onClick={connect}>{destination === 'resource' ? '返回编辑' : '添加使用位置'}</button>}</footer>
+    <footer><div className="spacer" /><button className="small-button" onClick={onClose}>{success ? '完成' : '取消'}</button>{onDelete ? <button className="primary" disabled={!!removalProblem} onClick={onDelete}>删除页面</button> : !success && <button className="primary" disabled={!page || destination !== 'resource' && !!openProblem} onClick={connect}>{destination === 'resource' ? '返回编辑' : '添加使用位置'}</button>}</footer>
   </dialog>, document.body);
 }

@@ -80,9 +80,9 @@ test('controller and suspended instance routes protect both page-input and varia
   parent.controller = { version: 1, routes: [{ kind: 'pageInput', property: 'visible', parameterId: 'show_face', pageId: 'ui:main', targetId: face.id }] };
   const graph = createBlueprintGraph('function', '提示显示'); graph.nodes = []; graph.links = [];
   graph.exposedInputs = [blueprintPin('target', '显示对象', 'input', 'component')];
-  graph.componentDefinition = { version: 1, routes: { target: { kind: 'display', parameterId: 'flag', property: 'visible' } } };
+  graph.componentDefinition = { version: 2, routes: { target: { kind: 'display', parameterId: 'flag', property: 'visible' } } };
   project.blueprints.push(graph);
-  parent.scriptBehaviors = [{ id: 'instance', enabled: false, graphId: graph.id, definition: true, event: 'show', inputs: { target: { source: 'component', componentId: click.id } } }];
+  parent.scriptBehaviors = [{ version: 2 as const, id: 'instance', enabled: false, graphId: graph.id, definition: true, event: 'show', inputs: { target: { source: 'component', componentId: click.id } } }];
   const ids = [face.id, click.id], before = structuredClone(project);
   const field = readUiMultiSelection(project, scope, ids).stateFields.find(field => field.property === 'visible')!;
   assert.deepEqual(field.problems.map(problem => problem.id), ids);
@@ -96,7 +96,7 @@ test('audio-only and logic-only subtrees have no visibility control; their activ
   const { project, scope } = fixture();
   const logic = component('logic', { kind: 'panel', objectRoot: true, controller: { version: 1, routes: [] } });
   const audioRoot = component('audio_root', { kind: 'panel', objectRoot: true, parentId: logic.id });
-  const audio = component('sound', { kind: 'panel', objectId: audioRoot.id, pageSound: { version: 1 } });
+  const audio = component('sound', { kind: 'panel', objectId: audioRoot.id, audioSource: { version: 1, mixer: 'sound', autoplay: false, loop: false, volume: 1, fadeIn: 0, fadeOut: 0 } });
   project.ui.components = [logic, audioRoot, audio];
   const offers = uiOffersDisplayState(project, project.ui.components);
   assert.deepEqual(project.ui.components.map(offers), [false, false, false]);

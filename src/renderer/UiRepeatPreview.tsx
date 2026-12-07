@@ -3,6 +3,7 @@ import type { Project, UiButtonState, UiComponent, VariableValue } from '../core
 import { gameListEntry } from '../core/game-data';
 import { indexUiRepeatPreviewRecord, uiRepeatPreviewRows, type UiRepeatPage, type UiRepeatPreviewRecord } from '../core/ui-repeat-preview';
 import { uiComponentFontSize } from '../core/ui';
+import { uiImagePaintsPicture } from '../core/ui-image';
 import type { UiLayoutGeometry } from '../core/ui-layout';
 import type { UiValueSourceContext } from '../core/ui-value-source';
 import type { UiHierarchyRow } from '../core/ui-hierarchy';
@@ -66,7 +67,7 @@ export function UiRepeatPreview({ project, components, row, geometry, areaGeomet
       <button type="button" disabled={pagination.disabled || manual === activePage} onClick={() => pagination.onPage(manual)}>{manual + 1}{pagination.pageCount ? ` / ${pagination.pageCount}` : ''}</button>
       <button type="button" disabled={pagination.disabled || nextPage === activePage} onClick={() => pagination.onPage(nextPage)}>下一页</button>
     </div>}
-    <div ref={scroll} role="list" aria-label={list.name} tabIndex={0} onPointerDown={event => event.stopPropagation()} onClick={event => event.stopPropagation()} onScroll={event => { const target = event.currentTarget; position.current.end = target.scrollTop >= target.scrollHeight - target.clientHeight - 1; setScrollTop(target.scrollTop / scale); }} style={{ position: 'absolute', left: area.x * scale, top: (area.y + header) * scale, width: area.width * scale, height: Math.max(1, area.height - header) * scale, overflowY: 'auto', overflowX: 'hidden', pointerEvents: 'auto', overscrollBehavior: 'contain', scrollbarWidth: row.repeat?.scrollbar ? 'thin' : 'none', scrollbarGutter: row.repeat?.scrollbar ? 'stable' : undefined }}>
+    <div ref={scroll} data-ui-scroll-viewport={row.id} role="list" aria-label={list.name} tabIndex={0} onPointerDown={event => event.stopPropagation()} onClick={event => event.stopPropagation()} onScroll={event => { const target = event.currentTarget; position.current.end = target.scrollTop >= target.scrollHeight - target.clientHeight - 1; setScrollTop(target.scrollTop / scale); }} style={{ position: 'absolute', left: area.x * scale, top: (area.y + header) * scale, width: area.width * scale, height: Math.max(1, area.height - header) * scale, overflowY: 'auto', overflowX: 'hidden', pointerEvents: 'auto', overscrollBehavior: 'contain', scrollbarWidth: row.repeat?.scrollbar ? 'thin' : 'none', scrollbarGutter: row.repeat?.scrollbar ? 'stable' : undefined }}>
       <div style={{ position: 'relative', width: width * scale, height: (plan.height + y) * scale }}>
         {plan.rows.filter(item => item.top + item.height >= scrollTop - area.height && item.top <= scrollTop + area.height * 2).map(item => <div key={`${instance}:${generation}:${item.record.key}`} role="listitem" data-ui-repeat-record={item.record.key} style={{ position: 'absolute', left: x * scale, top: (y + item.top) * scale, width: width * scale, height: item.height * scale }}>
           <UiRepeatRecord project={project} parts={item.components} assetUrl={assetUrl} scale={scale} saveSample={item.record.saveSample} onActivate={componentId => onActivate(componentId, item.record.key)} />
@@ -101,6 +102,6 @@ function UiRepeatPart({ project, component, buttonLabel, geometry, state, assetU
     onClick={event => { event.stopPropagation(); if (button && !disabled && event.detail === 0) onActivate(); }}
     onKeyDown={event => { if (button && !disabled && ['Enter', ' '].includes(event.key)) { event.preventDefault(); event.stopPropagation(); if (!event.repeat) onActivate(); } }}
     style={{ ...uiComponentPreviewStyle(project, component, scale, state, component, geometry), pointerEvents: button && !geometry?.clippedOut ? 'auto' : 'none' }}>
-    {component.recordImage && saveSample ? <div aria-label="存档截图示例" style={{ width: '100%', height: '100%', display: 'grid', placeItems: 'center', background: '#344453', fontSize: 13 * scale }}>存档截图示例</div> : <UiComponentContent project={project} component={component} state={state} assetUrl={assetUrl} scale={scale} />}
+    {component.recordImage && saveSample && uiImagePaintsPicture(component) ? <div aria-label="存档截图示例" style={{ width: '100%', height: '100%', display: 'grid', placeItems: 'center', background: '#344453', fontSize: 13 * scale }}>存档截图示例</div> : <UiComponentContent project={project} component={component} state={state} assetUrl={assetUrl} scale={scale} />}
   </div>;
 }

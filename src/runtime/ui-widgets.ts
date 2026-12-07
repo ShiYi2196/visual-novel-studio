@@ -1,5 +1,6 @@
 /** Reusable player widgets used by authored UI components as well as templates. */
 import { createSpatialUiWidgets } from './spatial-ui-widgets';
+import { createUiScrollbarRuntime } from './ui-scrollbar-runtime';
 import { defaultVoiceRemoveMessage } from '../core/voice-preview';
 import { pythonLiteral } from './literals';
 import type { UiTheme } from '../core/model';
@@ -17,7 +18,7 @@ export function createUiWidgets(theme: UiTheme): string {
   };
   // Ren'Py interprets float sizes and spacing as proportions. Imported pixel
   // measurements can be fractional, so round them before using style properties.
-  return createSpatialUiWidgets() + `
+  return createSpatialUiWidgets() + createUiScrollbarRuntime() + `
 init python:
     def vn_ui_nav_feedback(options, action):
         # Native style sounds use config.play_channel (vn_ui_feedback). Keep the action and focus behavior intact.
@@ -146,8 +147,8 @@ label vn_confirm_prompt(message, page_id="ui:messageBox", inputs=None):
     call screen confirm(message=message, yes_action=VnUiConfirmationReturn(), no_action=VnUiConfirmationReturn(), page_id=page_id, inputs=inputs if inputs is not None else {})
     return _return if inputs is not None else (isinstance(_return, dict) and _return.get("confirmed", False))
 
-screen vn_preference_slider(key, character_id, caption, width, height, font_size, text_color, font, options, identity, parameter_id=None, component_id=None, layout_rows=None):
-    $ page_key = vn_ui_control_event_key(component_id)
+screen vn_preference_slider(key, character_id, caption, width, height, font_size, text_color, font, options, identity, parameter_id=None, component_id=None, layout_rows=None, list_key=None):
+    $ page_key = vn_ui_control_event_key(component_id, list_key) if list_key is not None else vn_ui_control_event_key(component_id)
     $ screen_available = page_key is not False and vn_ui_control_available(component_id, layout_rows, vn_ui_control_key_get(page_key))
     $ options = vn_ui_slider_options(component_id, options, vn_ui_control_key_get(page_key))
     $ title_height = min(int(height * 0.45), 32) if options.get("showLabel", True) else 0
@@ -213,7 +214,7 @@ screen vn_preference_choice(key, character_id, options, skin, x, y, width, heigh
         id (identity + "_choice")
         alt caption
         action Function(vn_ui_control_show_popup, key=key, character_id=character_id, options=options, x=x, y=y, width=width, button_height=height, font_size=font_size, text_color=text_color, surface=surface, font=font, component_id=component_id, page_key=page_key)
-        sensitive ((not component_id or bool(vn_ui_control_options(component_id))) and screen_available and (True if component_id and vn_ui_property_control(component_id, vn_ui_controls[component_id]["primary"], vn_ui_control_owner_get(owner)) is not None else (not _preferences.fullscreen and renpy.get_renderer_info().get("resizable", False)) if key == "windowSize" else VnSetPreference(key, vn_preference_get(key, character_id), character_id, component_id).get_sensitive(screen_available, vn_ui_control_owner_get(owner))))
+        sensitive ((not component_id or bool(vn_ui_control_options(component_id))) and screen_available and (True if component_id and (key is None or vn_ui_property_control(component_id, vn_ui_controls[component_id]["primary"], vn_ui_control_owner_get(owner)) is not None) else (not _preferences.fullscreen and renpy.get_renderer_info().get("resizable", False)) if key == "windowSize" else VnSetPreference(key, vn_preference_get(key, character_id), character_id, component_id).get_sensitive(screen_available, vn_ui_control_owner_get(owner))))
         xysize (width, height)
         padding (8, 2)
         background vn_ui_surface(skin, "idle", width, height, surface)
@@ -239,7 +240,10 @@ screen vn_preference_popup(key, character_id, options, x, y, width, button_heigh
     $ choice_options = (vn_ui_control_options(component_id) if source_available else []) if component_id else options["options"]
     $ options_key = vn_ui_control_options_key(component_id) if component_id and source_available else None
     $ item_height = max(5, int(options.get("itemHeight", 40)))
-    $ popup_width = max(9, int(min(max(width, font_size * 17) if key == "windowSize" else width, config.screen_width - 16)))
+    $ item_skin = options.get("itemSkin") or {}
+    $ item_color = options.get("itemTextColor", text_color)
+    $ highlight_selection = item_skin.get("idle") and not item_skin.get("selected") and (item_skin.get("brightness") or {}).get("selected") is None
+    $ popup_width = max(9, int(min(width, config.screen_width - 16)))
     $ popup_height = min(item_height * len(choice_options) + 8, config.screen_height - 16)
     $ popup_x = max(8, min(x, config.screen_width - popup_width - 8))
     $ popup_y = max(8, min(y + button_height if y + button_height + popup_height < config.screen_height - 8 else y - popup_height, config.screen_height - popup_height - 8))
@@ -254,7 +258,7 @@ screen vn_preference_popup(key, character_id, options, x, y, width, button_heigh
         pos (popup_x, popup_y)
         xysize (popup_width, popup_height)
         padding (4, 4)
-        background (Solid("#262b30") if key == "windowSize" else Transform(options["popupPath"], xysize=(popup_width, popup_height)) if options.get("popupPath") else Solid(surface))
+        background (Transform(options["popupPath"], xysize=(popup_width, popup_height)) if options.get("popupPath") else Solid(surface))
         viewport:
             xysize (popup_width - 8, popup_height - 8)
             mousewheel True
@@ -264,7 +268,12 @@ screen vn_preference_popup(key, character_id, options, x, y, width, button_heigh
                 for index, option in enumerate(choice_options):
                     $ option_action = VnSelectControlOption(component_id, index, options_key, source_task, source_available) if component_id else VnSetPreference(key, option["value"], character_id)
                     $ option_caption = (("当前 · " if option_action.get_selected() else "") + ("%d × %d" % vn_window_dimensions(option["value"])) + ("（超出屏幕）" if not option_action.get_sensitive() else "")) if key == "windowSize" and not component_id else option["label"]
-                    use vn_styled_button(vn_ui_literal(option_caption), [Hide("vn_preference_popup"), option_action], "vn_preference_option_%d" % index, popup_width - 8, item_height, max(1, min(font_size, item_height - 4)), ("#ffffff" if key == "windowSize" else text_color), ("#262b30" if key == "windowSize" else surface), ({} if key == "windowSize" else options.get("itemSkin") or {}), font)
+                    fixed:
+                        xysize (popup_width - 8, item_height)
+                        use vn_styled_button(vn_ui_literal(option_caption), [Hide("vn_preference_popup"), option_action], "vn_preference_option_%d" % index, popup_width - 8, item_height, max(1, min(options.get("itemFontSize", font_size), item_height - 4)), item_color, surface, item_skin, font)
+                        if highlight_selection and option_action.get_selected():
+                            add Transform(Solid(item_color), alpha=.18) id ("vn_preference_highlight_%d" % index) xysize (popup_width - 8, item_height)
+                            add Solid(item_color) xysize (3, item_height)
     key "game_menu" action Hide("vn_preference_popup")
 
 screen vn_styled_button(caption, action, identity, width, height, font_size, text_color, surface, skin, font, selected_text_color=None, hover_text_color=None, text_outlines=None, text_bold=False, button_padding=(8, 4), appearance=None, sounds=None, caption_align=0.5, browse_hint=False):
@@ -423,14 +432,14 @@ screen vn_history_voice_controls(filename, identity, size, font_size, text_color
     hbox:
         spacing gap
         if filename:
-            use vn_styled_button("重播语音", VnReplayVoice(filename, voice_record), identity + "_replay", size, size, vn_voice_button_font(font_size, size, size), text_color, "#00000000", options.get("voiceReplaySkin") or {}, font, button_padding=(0, 0), sounds=options)
+            use vn_styled_button("重播语音", VnReplayVoice(filename, voice_record, options.get("audioPage"), options.get("audioComponent")), identity + "_replay", size, size, vn_voice_button_font(font_size, size, size), text_color, "#00000000", options.get("voiceReplaySkin") or {}, font, button_padding=(0, 0), sounds=options)
             use vn_styled_button("取消收藏" if VnFavoriteVoice(filename, voice_record).get_selected() else "收藏语音", VnFavoriteVoice(filename, voice_record), identity + "_favorite", size, size, vn_voice_button_font(font_size, size, size), text_color, "#00000000", options.get("voiceFavoriteSkin") or {}, font, button_padding=(0, 0), sounds=options)
         else:
             null width (size * 2 + gap) height size
 
 screen vn_voice_collection_item(entry_id, caption, entry_path, width, height, font_size, text_color, surface, skin, options, identity, font, favorites_only):
     $ voice_record = vn_voice_record(entry_path, entry_id)
-    $ voice_action = VnReplayVoice(entry_path, voice_record)
+    $ voice_action = VnReplayVoice(entry_path, voice_record, options.get("audioPage"), options.get("audioComponent"))
     $ favorite_size = min(int(options.get("voiceButtonSize", 49)), int(width / 3))
     $ favorite_rect = vn_ui_rect(options["voiceFavoriteRect"], width, height) if options.get("voiceFavoriteRect") else (width - favorite_size, int((height - favorite_size) / 2), favorite_size, favorite_size)
     $ caption_rect = vn_ui_rect(options["caption"], width, height) if options.get("caption") else (8, 0, max(1, favorite_rect[0] - 16), height)
@@ -607,7 +616,7 @@ screen vn_collection(kind, area_width, area_height, font_size, text_color, surfa
                     ysize controls_height
                     spacing 20
                     use vn_styled_button("仅收藏" if collection_favorites else "全部语音", [SetLocalVariable("collection_favorites", not collection_favorites), SetLocalVariable("collection_page", 0)], component_id + "_filter", controls_width, controls_height, min(font_size, 24), text_color, surface, dict(skin, hideText=False), font, sounds=options)
-                    use vn_styled_button("停止试听", Stop("vn_replayvoice"), component_id + "_stop", controls_width, controls_height, min(font_size, 24), text_color, surface, dict(skin, hideText=False), font, sounds=options)
+                    use vn_styled_button("停止试听", Function(vn_replay_voice_stop, vn_audio_ui_task(options.get("audioPage"), options.get("audioComponent"))), component_id + "_stop", controls_width, controls_height, min(font_size, 24), text_color, surface, dict(skin, hideText=False), font, sounds=options)
             if not entries:
                 text ("暂无图片" if kind == "galleryGrid" else "暂无音乐" if kind == "musicTrackList" else "尚未收藏语音，可在对话历史中点击收藏" if kind == "voiceCollection" and collection_favorites else "暂无语音" if kind == "voiceCollection" else "暂无条目") font font size font_size color text_color
             else:
@@ -645,7 +654,7 @@ screen vn_collection(kind, area_width, area_height, font_size, text_color, surfa
                                     if unlocked and options.get("showLabels", True):
                                         text caption substitute False font font size min(font_size, 24) color text_color xalign 0.5 yalign 0.98 xmaximum max(1, cell_width - 16)
                         elif kind == "musicTrackList":
-                            use vn_styled_button(caption if vn_music_room.is_unlocked(entry_path) else "未解锁", vn_music_room.Play(entry_path), component_id + "_" + entry_id, cell_width, cell_height, font_size, text_color, surface, skin, font, sounds=options)
+                            use vn_styled_button(caption if vn_music_room.is_unlocked(entry_path) else "未解锁", vn_music_room.Play(entry_path, options.get("audioPage"), options.get("audioComponent")), component_id + "_" + entry_id, cell_width, cell_height, font_size, text_color, surface, skin, font, sounds=options)
                         elif kind == "voiceCollection":
                             if options.get("caption") or options.get("voiceFavoriteRect") or options.get("voiceSingleLine") or options.get("voiceCaptionMode") == "text":
                                 use vn_voice_collection_item(entry_id, caption, entry_path, cell_width, cell_height, font_size, text_color, surface, skin, options, component_id, font, collection_favorites)
@@ -654,7 +663,7 @@ screen vn_collection(kind, area_width, area_height, font_size, text_color, surfa
                                 hbox:
                                     xysize (cell_width, cell_height)
                                     spacing 8
-                                    use vn_styled_button(vn_voice_caption(entry_path, caption, entry_id) if VnReplayVoice(entry_path, entry_id).get_sensitive() else "未解锁", VnReplayVoice(entry_path, entry_id), component_id + "_" + entry_id, cell_width - favorite_size - 8, cell_height, font_size, text_color, surface, skin, font, sounds=options)
+                                    use vn_styled_button(vn_voice_caption(entry_path, caption, entry_id) if VnReplayVoice(entry_path, entry_id).get_sensitive() else "未解锁", VnReplayVoice(entry_path, entry_id, options.get("audioPage"), options.get("audioComponent")), component_id + "_" + entry_id, cell_width - favorite_size - 8, cell_height, font_size, text_color, surface, skin, font, sounds=options)
                                     vbox:
                                         yalign 0.5
                                         use vn_styled_button("取消收藏" if VnFavoriteVoice(entry_path, entry_id).get_selected() else "收藏", VnRemoveFavoriteVoice(entry_path, options.get("voiceRemoveConfirm", False), options.get("voiceRemoveMessage", ${pythonLiteral(defaultVoiceRemoveMessage)}), entry_id) if collection_favorites else VnFavoriteVoice(entry_path, entry_id), component_id + "_favorite_" + entry_id, favorite_size, favorite_size, vn_voice_button_font(font_size, favorite_size, favorite_size), text_color, "#00000000", options.get("voiceFavoriteSkin") or {}, font, button_padding=(0, 0), sounds=options)

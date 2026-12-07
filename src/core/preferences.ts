@@ -1,12 +1,22 @@
 import type { Project, UiComponent, VariableValue } from './model';
+import { gameRuntimeComponentBindings } from './game-runtime-bindings';
 
-export function replacesStandardPreferences(components: readonly UiComponent[]): boolean {
+export function parameterPreferenceSource(project: Pick<Project, 'gameRuntime'> | undefined, parameterId: string | undefined): { preference: PlayerPreference; characterId?: string } | undefined {
+  if (!parameterId) return;
+  for (const object of project?.gameRuntime?.objects ?? []) if (object.enabled !== false) for (const component of object.components) {
+    if (component.enabled === false || !component.builtin) continue;
+    for (const { key, binding, characterId } of gameRuntimeComponentBindings(component)) if (binding.source === 'parameter' && binding.parameterId === parameterId) return { preference: key, characterId };
+  }
+}
+
+export function replacesStandardPreferences(components: readonly UiComponent[], project?: Pick<Project, 'gameRuntime'>): boolean {
   // Older authored layouts signalled a completely custom page with this full set.
   // Assigning one template to a system slot only replaces that individual row.
   const sliders = new Set<PlayerPreference>(), actions = new Set<UiComponent['action']>();
   for (const component of components) {
     if (component.page !== 'preferences' || component.template || component.templatePart || component.kind === 'preference' && component.nativeSlot) continue;
-    if (component.kind === 'preference' && component.preference) sliders.add(component.preference);
+    const preference = component.parameterId ? parameterPreferenceSource(project, component.parameterId)?.preference : component.preference;
+    if (component.kind === 'preference' && preference) sliders.add(preference);
     if (component.kind === 'button') actions.add(component.action);
   }
   return (['textSpeed', 'autoForwardTime', 'musicVolume', 'soundVolume', 'voiceVolume'] as const).every(key => sliders.has(key)) &&
@@ -26,15 +36,16 @@ export function nativeSlotForCopy(component: UiComponent): string | undefined {
 }
 
 /** A template may control any channel while occupying a separately selected system slot. */
-export function replacesPreferenceSlider(component: UiComponent, key: PlayerPreference): boolean {
+export function replacesPreferenceSlider(component: UiComponent, key: PlayerPreference, project?: Pick<Project, 'gameRuntime'>): boolean {
   if (component.page !== 'preferences' || component.kind !== 'preference') return false;
   if (component.nativeSlot || component.templatePart === 'slider') return component.nativeSlot === preferenceSliderSlot(key);
-  return component.preference === key;
+  return (component.parameterId ? parameterPreferenceSource(project, component.parameterId)?.preference : component.preference) === key;
 }
 
-export function replacesVoiceSlider(component: UiComponent, characterId?: string): boolean {
+export function replacesVoiceSlider(component: UiComponent, characterId?: string, project?: Pick<Project, 'gameRuntime'>): boolean {
+  const source = component.parameterId ? parameterPreferenceSource(project, component.parameterId) : { preference: component.preference, characterId: component.preferenceCharacterId };
   return component.page === 'voiceSettings' && component.kind === 'preference' && !component.nativeSlot && component.templatePart !== 'slider'
-    && component.preference === 'characterVolume' && component.preferenceCharacterId === characterId;
+    && source?.preference === 'characterVolume' && source.characterId === characterId;
 }
 
 export function replacesPreferenceAction(component: UiComponent, action: NonNullable<UiComponent['action']>): boolean {

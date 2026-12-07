@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { blueprintNodeDefaults, blueprintPin, connectBlueprintPins, createBlueprintGraph } from '../src/core/blueprint';
 import { blueprintCardSummary } from '../src/core/blueprint-card-summary';
+import { componentBlueprintPins } from '../src/core/component-v2-blueprint';
 import { blueprintGraphSchema, createProject, type BlueprintGraph, type UiComponent } from '../src/core/model';
 import { pageAndBindingFormat, requireProjectFormat } from '../src/core/project-format';
 import { projectReferences, projectShape, rewriteReferences } from '../src/core/project-references';
@@ -16,7 +17,7 @@ import { migrateHungryLambPackage } from '../scripts/lib/hungry-lamb-page-logic'
 function declaration(): BlueprintGraph {
   return { id: 'page_logic', name: '页面逻辑', kind: 'function', nodes: [], links: [], exposedOutputs: [],
     exposedInputs: [blueprintPin('caption', '正文', 'input', 'component'), blueprintPin('button', '开始按钮', 'input', 'component'), blueprintPin('other', '备用组件', 'input', 'component')],
-    componentDefinition: { version: 1, routes: { button: { kind: 'action', action: 'start' }, caption: { kind: 'text', binding: 'dialogue' } } } };
+    componentDefinition: { version: 2, routes: { button: { kind: 'action', action: 'start' }, caption: { kind: 'text', binding: 'dialogue' } } } };
 }
 
 function routePair(graph: BlueprintGraph, inputId: string) {
@@ -37,7 +38,7 @@ test('旧定义按公开字段顺序投影；节点、连线标识稳定且不�
   assert.ok(caption.reader.x < caption.node.x && caption.node.y < button.node.y);
   assert.deepEqual([caption.link.fromPinId, caption.link.toPinId], ['value', 'target']);
   assert.deepEqual(button.node.pins, [blueprintPin('target', '目标组件', 'input', 'component')]);
-  assert.equal(blueprintCardSummary(createProject(), graph, button.node), '按钮操作 · 开始游戏');
+  assert.equal(blueprintCardSummary(createProject(), graph, button.node), '按钮操作 · 开始新游戏');
   assert.equal(uiComponentRouteSummary(parseUiComponentRouteProperty(caption.node)!), '系统文字 · 对白正文');
   assert.deepEqual(uiComponentRouteNodeProblems(graph), []);
   assert.equal(uiBehaviorIsRouteOnly(graph), true);
@@ -124,7 +125,7 @@ test('节点化纯路由不编译执行入口；同图添加执行流后既投�
   project.blueprints = [graph]; requireProjectFormat(project, pageAndBindingFormat(project));
   const bounds = { x: 0, y: 0, width: .3, height: .1, text: '', page: 'main' as const };
   project.ui.components = [{ ...bounds, id: 'page_owner', kind: 'panel', objectRoot: true,
-    scriptBehaviors: [{ id: 'mount_logic', definition: true, graphId: graph.id, event: 'show', inputs: { button: { source: 'component', componentId: 'start_button' } } }] },
+    scriptBehaviors: [{ version: 2 as const, id: 'mount_logic', definition: true, graphId: graph.id, event: 'show', inputs: { button: { source: 'component', componentId: 'start_button' } } }] },
   { ...bounds, width: 1, height: 1, id: 'start_button', kind: 'button', objectId: 'page_owner' }];
   project.ui.pages = { main: { layout: 'custom' } };
   assert.equal(uiBehaviorIsRouteOnly(graph), true);
@@ -132,6 +133,8 @@ test('节点化纯路由不编译执行入口；同图添加执行流后既投�
   assert.deepEqual(pure.diagnostics.filter(issue => issue.severity === 'error'), []);
   assert.doesNotMatch(pure.files['game/story.rpy'], /label vn_blueprint_page_logic/);
   const event = blueprintNodeDefaults('event'), wait = blueprintNodeDefaults('delay');
+  graph.componentDefinition!.events = [{ id: 'show', event: 'show', entryNodeId: event.id }];
+  event.pins = componentBlueprintPins(project, graph, event)!;
   graph.nodes.push(event, wait); wait.properties.seconds = 3.75;
   assert.equal(connectBlueprintPins(graph, event.id, 'exec', wait.id, 'exec_in'), undefined);
   assert.equal(uiBehaviorIsRouteOnly(graph), false); assert.equal(uiBehaviorDefinitionProblem(graph), undefined);
@@ -158,17 +161,17 @@ test('按钮执行蓝图的内嵌引用与声明引用都能追踪和重映射',
   assert.equal(uiComponentRouteSummary(expected, renamed), '按钮操作 · 执行蓝图 · 检查结局');
 });
 
-test('旧格式十八和二十只读投影不升级，实际保存节点才要求格式二十一', () => {
+test('当前组件定义的路由投影与落盘使用同一版本契约', () => {
   const project = createProject(), graph = declaration(); project.blueprints.push(graph);
-  requireProjectFormat(project, pageAndBindingFormat(project)); assert.equal(project.schemaVersion, 18);
+  requireProjectFormat(project, pageAndBindingFormat(project)); assert.equal(project.schemaVersion, 23);
   const projected = materializeUiBehaviorRouteNodes(graph);
-  assert.equal(pageAndBindingFormat(project), 18); assert.equal(graph.nodes.length, 0);
+  assert.equal(pageAndBindingFormat(project), 23); assert.equal(graph.nodes.length, 0);
   project.ui.components.push({ id: 'music', kind: 'panel', page: 'main', text: '', x: 0, y: 0, width: 1, height: 1,
-    pageAudio: { version: 1, loop: true, volume: 1, fadeIn: 0, fadeOut: 0, onClose: 'keep' } });
-  requireProjectFormat(project, pageAndBindingFormat(project)); assert.equal(project.schemaVersion, 20);
-  assert.deepEqual(materializeUiBehaviorRouteNodes(graph), projected); assert.equal(pageAndBindingFormat(project), 20);
+    audioSource: { version: 1, mixer: 'music', autoplay: false, loop: true, volume: 1, fadeIn: 0, fadeOut: 0 } });
+  requireProjectFormat(project, pageAndBindingFormat(project)); assert.equal(project.schemaVersion, 48);
+  assert.deepEqual(materializeUiBehaviorRouteNodes(graph), projected); assert.equal(pageAndBindingFormat(project), 48);
   project.blueprints[0] = projected;
-  requireProjectFormat(project, pageAndBindingFormat(project)); assert.equal(project.schemaVersion, 21);
+  requireProjectFormat(project, pageAndBindingFormat(project)); assert.equal(project.schemaVersion, 48);
 });
 
 test('饿殍按目标版本生成：旧包幂等，新包将十一页及共用定义全部节点化', () => {
@@ -183,11 +186,11 @@ test('饿殍按目标版本生成：旧包幂等，新包将十一页及共用�
       controller: { version: 1, routes: [page === 'say' ? { kind: 'text', binding: 'dialogue', targetId: target } : { kind: 'action', action: 'gallery', targetId: target }] } }, component);
   }
   source.assets.push({ id: 'music', name: '配乐', kind: 'audio', path: 'assets/music.ogg' }, { id: 'mark', name: '提示', kind: 'image', path: 'assets/mark.png' });
-  source.ui.menuMusicId = 'music'; source.ui.continueIndicatorId = 'mark'; source.ui.continueIndicatorWidth = 42;
+  source.ui.continueIndicatorId = 'mark'; source.ui.continueIndicatorWidth = 42;
   const legacy = migrateHungryLambPackage(source, '1.1.0'), original = structuredClone(legacy);
-  assert.equal(legacy.schemaVersion, 20); assert.deepEqual(migrateHungryLambPackage(legacy, '1.1.0'), legacy);
+  assert.equal(legacy.schemaVersion, 23); assert.deepEqual(migrateHungryLambPackage(legacy, '1.1.0'), legacy);
   const next = migrateHungryLambPackage(legacy, hungryLambVisualRouteVersion);
-  assert.deepEqual(legacy, original); assert.equal(next.schemaVersion, 21);
+  assert.deepEqual(legacy, original); assert.equal(next.schemaVersion, 23);
   const definitions = next.blueprints.filter(graph => graph.componentDefinition?.routes);
   assert.equal(definitions.length, 12);
   for (const graph of definitions) {

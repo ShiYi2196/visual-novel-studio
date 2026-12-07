@@ -12,7 +12,7 @@ import type { AiChange, AiConfigResetResult, AiConfigUpdate, AiConfigView, AiReq
 import type { ImportedText, TextExportMode } from './text-exchange';
 import type { AiProgress, AiWorkflowProposal } from './ai-workflow';
 import type { AiAttachment } from './ai-attachments';
-import type { ProjectTemplate, ProjectTemplateInfo, ProjectTemplateUpgrade } from './project-templates';
+import type { ProjectTemplate, ProjectTemplateInfo } from './project-templates';
 import type { ExtensionCommand, ExtensionManifest, ExtensionSource } from './extensions';
 import type { ExtensionMetadata, ExtensionSelection } from './extension-authoring';
 import type { ExtensionLibraryLocationInfo, ExtensionLibraryMovePreview, ExtensionLibraryMoveResult } from './extension-library-location';
@@ -21,6 +21,8 @@ import type { ExtensionDevelopmentSettings, ExtensionDevelopmentSettingsResult, 
 import type { ExtensionWindowAction, ExtensionWindowContext, ExtensionWindowResult } from './extension-window';
 import type { ContentWindowContext, ContentWindowRequest, ContentWindowResult } from './content-window';
 import type { BrowserResourceSelection } from './resource-session';
+import type { ResourceContentLocation, ResourceShareInspection, ResourceShareOptions } from './resource-sharing-bridge';
+import type { ResourceShareImportResult } from './resource-share-types';
 import type { RuntimeExtensionInfo, RuntimeExtensionManifest } from './runtime-extension-schema';
 import type { EditorPluginInfo, EditorPluginManifest, EditorPluginPreview, EditorPluginValues } from './editor-plugin-schema';
 
@@ -35,7 +37,6 @@ export interface ProjectHubInfo { recent: RecentProject[]; templates: ProjectTem
 export interface ExtensionStorageInfo { directory: string; localFiles: number; sharedFiles: number; problems: string[] }
 
 export interface ProjectRecoveryOptions {
-  uiDraft?: Project;
   projectDirty?: boolean;
   /** Clear a discarded or fully undone draft without writing the main file. */
   clear?: boolean;
@@ -43,7 +44,6 @@ export interface ProjectRecoveryOptions {
 
 export interface ProjectRecoverySnapshot {
   project: Project;
-  uiDraft?: Project;
   projectDirty: boolean;
 }
 
@@ -65,8 +65,8 @@ export interface ProjectSession {
   compatibilityNotice?: string;
   diskRevision?: ProjectDiskRevision | null;
   recoveryStamp?: ProjectRecoveryStamp;
-  /** Recovery preserves the distinction between project edits and UI drafts. */
-  uiDraft?: Project;
+  /** Before a recovered edit: undo restores this project and its previous dirty state. */
+  recoveryUndo?: { project: Project; dirty: boolean };
   recoveredProjectDirty?: boolean;
   locationMissing?: boolean;
   template?: { id: ProjectTemplateInfo['id'] };
@@ -176,6 +176,8 @@ export interface StudioBridge {
   onExtensionWindowAction?(callback: (action: ExtensionWindowAction, requestId: number) => Promise<ExtensionWindowResult>): () => void;
   setExtensionWindowBusy?(busy: boolean): Promise<void>;
   extensionCatalog?(): Promise<ExtensionManifest[]>;
+  officialBaseSource?(): Promise<ExtensionSource>;
+  revealOfficialBase?(): Promise<void>;
   runtimeExtensionCatalog?(): Promise<RuntimeExtensionInfo[]>;
   addRuntimeExtensionSource?(): Promise<RuntimeExtensionInfo | null>;
   createRuntimeExtension?(): Promise<string | null>;
@@ -209,8 +211,6 @@ export interface StudioBridge {
   exportExtension?(project: Project, selection: ExtensionSelection, metadata: ExtensionMetadata): Promise<string | null>;
   createTemplate?(name: string, source?: ProjectTemplate): Promise<ProjectSession>;
   editTemplate?(id: ProjectTemplateInfo['id']): Promise<ProjectSession>;
-  previewTemplateUpgrade?(id: ProjectTemplateInfo['id']): Promise<ProjectTemplateUpgrade>;
-  upgradeTemplate?(id: ProjectTemplateInfo['id'], revision: string): Promise<ProjectSession>;
   openRecentProject?(path: string): Promise<ProjectSession>;
   relocateProject?(path: string, current?: ProjectRecoverySnapshot, expectedProjectId?: string): Promise<ProjectSession | null>;
   recoverRecentProject?(path: string, expectedProjectId?: string): Promise<ProjectSession>;
@@ -224,11 +224,17 @@ export interface StudioBridge {
   save(project: Project, saveAs?: boolean, recovery?: ProjectRecoverySnapshot): Promise<ProjectSession | null>;
   autosave(project: Project, options?: ProjectRecoveryOptions): Promise<{ savedAt: number; locationMissing?: boolean }>;
   importAssets(project: Project, options?: AssetImportOptions): Promise<ProjectSession | null>;
+  saveImageCopy?(name: string, png: Uint8Array): Promise<string | null>;
+  saveAudioCopy?(name: string, wav: Uint8Array): Promise<string | null>;
   discoverAssets?(input: AssetDiscoveryInput): Promise<DiscoveredAssets | null>;
   revealAsset?(project: Project, assetId: string): Promise<void>;
+  locateContent?(project: Project, key: string, reveal?: boolean): Promise<ResourceContentLocation | null>;
+  exportResources?(project: Project, keys: string[], includeAssets: boolean): Promise<string | null>;
+  inspectResourceShare?(project: Project): Promise<ResourceShareInspection | null>;
+  importResourceShare?(project: Project, ticket: string, options: ResourceShareOptions): Promise<ResourceShareImportResult>;
   openResourceDirectory?(project: Project): Promise<void>;
   pathForFile?(file: File): string;
-  importSpine?(project: Project): Promise<ProjectSession | null>;
+  importSpine?(project: Project, options?: AssetImportOptions): Promise<ProjectSession | null>;
   importText(path?: string): Promise<ImportedText | null>;
   exportText?(project: Project, mode: TextExportMode): Promise<string | null>;
   preview(project: Project, options?: PreviewOptions): Promise<RunResult>;

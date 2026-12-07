@@ -6,6 +6,7 @@ import { editorPluginCommandValues, type EditorPluginCommand, type EditorPluginI
 import { compareExtensionVersions } from '../core/extensions';
 import { errorMessage } from '../core/error-message';
 import { GamePresetAssetField, useGamePresetAssetUrl } from './GamePresetFields';
+import { SharedColorInput } from './SharedColorPicker';
 import './editor-plugins.css';
 
 type FieldDrafts = Record<string, string | boolean>;
@@ -50,11 +51,10 @@ function ProposalContents({ review }: { review: Review }) {
   </details>;
 }
 
-export function EditorPluginBrowser({ project, studio, blockedReason, canSave = false, onBusyChange }: {
+export function EditorPluginBrowser({ project, studio, blockedReason, onBusyChange }: {
   project: Project;
   studio: StudioBridge;
   blockedReason: string;
-  canSave?: boolean;
   onBusyChange: (busy: boolean) => void;
 }) {
   const assetUrl = useGamePresetAssetUrl(project);
@@ -166,7 +166,7 @@ export function EditorPluginBrowser({ project, studio, blockedReason, canSave = 
   return <section className="editor-plugin-browser" aria-label="编辑器工具列表">
     <div className="editor-plugin-toolbar">
       <p>工具可读取当前作品、整理文本或提出批量修改。运行后先查看结果，再决定是否应用。</p>
-      {blockedReason && <p className="editor-plugin-blocked" role="status">编辑器工具暂不可操作：{blockedReason}{canSave && ' 可使用窗口上方的“保存作品并刷新”后继续。'}</p>}
+      {blockedReason && <p className="editor-plugin-blocked" role="status">编辑器工具暂不可操作：{blockedReason}</p>}
       <div className="extension-actions">
         <button type="button" className="small-button" disabled={!!busy || !!blockedReason || !studio.addEditorPluginSource} onClick={() => void run('读取编辑器工具', async () => {
           const info = await studio.addEditorPluginSource!();
@@ -213,7 +213,7 @@ export function EditorPluginBrowser({ project, studio, blockedReason, canSave = 
                 {field.type !== 'boolean' && <span>{field.label}{field.required && <small>必填</small>}</span>}
                 {field.type === 'asset' ? <GamePresetAssetField project={project} label={field.label} kind={field.assetKind} value={String(drafts[field.id] ?? '')} assetUrl={assetUrl} onChange={value => { setDrafts(previous => ({ ...previous, [field.id]: value })); clearReview(); }} />
                   : field.type === 'character' ? <select aria-label={field.label} required={field.required} value={String(drafts[field.id] ?? '')} onChange={event => { setDrafts(previous => ({ ...previous, [field.id]: event.target.value })); clearReview(); }}><option value="">选择角色</option>{drafts[field.id] && !project.characters.some(character => character.id === drafts[field.id]) && <option value={String(drafts[field.id])}>原角色已不存在</option>}{project.characters.map(character => <option key={character.id} value={character.id}>{character.name}</option>)}</select>
-                    : field.type === 'color' ? <div className="game-preset-color"><input type="color" aria-label={`${field.label}取色器`} value={/^#[0-9a-f]{6}$/i.test(String(drafts[field.id])) ? String(drafts[field.id]) : '#000000'} onChange={event => { setDrafts(previous => ({ ...previous, [field.id]: event.target.value })); clearReview(); }} /><input aria-label={field.label} required={field.required} pattern="#[0-9a-fA-F]{6}" maxLength={7} placeholder="#71C0AB" value={String(drafts[field.id] ?? '')} onChange={event => { setDrafts(previous => ({ ...previous, [field.id]: event.target.value })); clearReview(); }} /></div>
+                    : field.type === 'color' ? <div className="game-preset-color"><SharedColorInput label={field.label} triggerLabel={`${field.label}取色器`} value={String(drafts[field.id] ?? '')} allowAlpha={false} inlineHex={false} swatchOnly revision={field.id} onChange={color => { setDrafts(previous => ({ ...previous, [field.id]: color })); clearReview(); }} /><input aria-label={field.label} required={field.required} pattern="#[0-9a-fA-F]{6}" maxLength={7} placeholder="#71C0AB" value={String(drafts[field.id] ?? '')} onChange={event => { setDrafts(previous => ({ ...previous, [field.id]: event.target.value })); clearReview(); }} /></div>
                       : field.type === 'multiline' ? <textarea aria-label={field.label} rows={7} required={field.required} maxLength={1_000_000} value={String(drafts[field.id] ?? '')} onChange={event => { setDrafts(previous => ({ ...previous, [field.id]: event.target.value })); clearReview(); }} />
                   : field.type === 'select' ? <select aria-label={field.label} required={field.required} value={String(drafts[field.id] ?? '')} onChange={event => { setDrafts(previous => ({ ...previous, [field.id]: event.target.value })); clearReview(); }}>{!field.options.some(option => option.value === '') && <option value="">选择…</option>}{field.options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select>
                     : field.type === 'boolean' ? <label><input type="checkbox" aria-label={field.label} checked={drafts[field.id] === true} onChange={event => { setDrafts(previous => ({ ...previous, [field.id]: event.target.checked })); clearReview(); }} /><span>{field.label}</span></label>

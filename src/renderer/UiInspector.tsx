@@ -1,4 +1,5 @@
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useComponentDefinitionActions } from './ComponentDefinitionMenu';
 import { isUiPageMedia } from '../core/ui-page-media';
 import { restoreHiddenUiObject } from '../core/ui-page-media-transfer';
 import { UiPageMediaFields } from './UiPageMediaFields';
@@ -6,6 +7,8 @@ import { ArrowDown, ArrowLeft, ArrowUp, ArrowUpRight, Box, Copy, Eye, Layers, Li
 import { editableUiComponent, effectiveUiComponents, effectiveUiTheme, localUiComponents, uiComponentLimit, type Project, type UiButtonState, type UiComponent } from '../core/model';
 import { applyUiDesignProperty } from '../core/ui-design-properties';
 import { uiOffersDisplayState } from '../core/ui-author-state';
+import { setGameRuntimeUiActive } from '../core/game-runtime-ui';
+import { UiActiveCheckbox } from './UiActiveCheckbox';
 import { uiPropertyControlDesignSnapshot } from '../core/ui-property-control-snapshot';
 import { uiPropertyControlFor, uiPropertyControlSourceName } from '../core/ui-property-control';
 import { uiControlKindName } from '../core/ui-control-authoring';
@@ -15,6 +18,7 @@ import { uiAncestors } from '../core/ui-hierarchy';
 import { captureUiSelection, pasteUiSelection } from '../core/ui-component-clipboard';
 import { removeUiObjectComponent, setUiObjectStageDisplayFit, uiObjectMembers, uiObjectRemovalProblem, uiObjectRoot } from '../core/ui-objects';
 import { uiStageDisplayName } from '../core/ui-names';
+import type { UiControllerRoute } from '../core/ui-controller-schema';
 import { projectUiObjectComponents } from '../core/ui-object-projection';
 import { buildUiObjectInventory, uiInstalledComponentType } from '../core/ui-object-inventory';
 import { uiClickComponentHasOwnAppearance } from '../core/ui-click-component';
@@ -37,19 +41,21 @@ import { UiPropertyControlProvider, UiPropertyControlRepairs } from './UiPropert
 import { UiInspectorProvider, UiInspectorSearchScope, useUiInspectorGroupActive, useUiInspectorGroupPreference } from './UiInspectorContext';
 import { UiInspectorContent, inspectorCollectionKinds, uiInspectorContentSummary } from './UiInspectorContent';
 import { UiCommonAppearance } from './UiCommonAppearance';
+import { UiComponentRegionFields } from './UiComponentRegionFields';
 import { UiInspectorPreview } from './UiInspectorPreview';
 import { UiPrefabInspector } from './UiPrefabInspector';
 import { UiTextStyleFields } from './UiTextStyleFields';
 import { UiInspectorOpacity } from './UiInspectorVisibility';
 import { UiComponentTemplateInspector } from './UiComponentTemplateInspector';
 import { UiComponentShelf } from './UiComponentShelf';
-import { UiObjectButtonBehaviors, UiObjectConversion, UiObjectInteractionImages, uiInspectorMemberLabels } from './UiObjectComponents';
+import { UiObjectButtonBehaviors, UiObjectInteractionImages, uiInspectorMemberLabels } from './UiObjectComponents';
 import { UiCapabilitiesDialog, UiDropdownMenu, UiInlineObjectCards, type UiMenuItem } from './UiInlineObjectCards';
 import { addUiScriptBehavior, UiScriptBehaviors, uiScriptBehaviorOptions } from './UiScriptBehaviors';
-import { UiLegacyComponentCard } from './UiLegacyComponentCard';
+import { uiInspectorSourceActions } from './ui-inspector-source-actions';
+import { WorkbenchDialog } from './WorkbenchDialog';
 import { UiComponentMenu } from './UiComponentMenu';
 import { createUiBehaviorResource, uiBehaviorCanAttach } from './ui-behavior-authoring';
-import { UiPageControllerLinkNotice, uiPageControllerLinks, uiPageControllerProperties, uiPageControllerTextLink, uiPageControllerTitle } from './UiPageControllerInspector';
+import { UiPageControllerInspector, UiPageControllerLinkNotice, uiPageControllerLinks, uiPageControllerProperties, uiPageControllerTextLink, uiPageControllerTitle } from './UiPageControllerInspector';
 import { resolveUiControllerPage } from '../core/ui-controller-routes';
 import { hasUiBehaviorRoutes } from '../core/ui-behavior-routes';
 import { UiRepeatFields } from './UiRepeatFields';
@@ -213,6 +219,9 @@ export function ThemeInspector({ project, id, selectionRequest, pageContext, com
   const [capabilitiesTargetId, setCapabilitiesTargetId] = useState<string>();
   const [enabledPanels, setEnabledPanels] = useState<Record<string, { arrange?: boolean; scroll?: boolean; repeat?: boolean }>>({});
   const [focusSequence, setFocusSequence] = useState(0);
+  const [sourceRequest, setSourceRequest] = useState<{ ownerId: string; groupId: string; pageKey: string }>();
+  const [flowRequest, setFlowRequest] = useState<{ componentId: string; target: FlowInspectorTarget; pageKey: string }>();
+  const [wiring, setWiring] = useState<{ objectKey: string; ownerId: string; route?: UiControllerRoute }>();
   const root = useRef<HTMLDivElement>(null), header = useRef<HTMLDivElement>(null), scrollPositions = useRef(new Map<string, number>());
   const flowKey = flowSubview ? JSON.stringify([flowSubview, flowEditing?.groupId, flowEditing?.browseTrail]) : '';
   const flowNode = useMemo(() => selectedCandidate && flowSubview && 'nodeId' in flowSubview ? playerFlowAllEntries(project, selectedCandidate).find(entry => entry.id === flowSubview.nodeId) : undefined, [project, selectedCandidate, flowKey]);
@@ -240,7 +249,7 @@ export function ThemeInspector({ project, id, selectionRequest, pageContext, com
   const scrollKey = activeSection === 'page' ? pageTaskKey : `${currentTaskKey}/${searching ? 'search' : 'component'}${logicOnly ? '/' + id : ''}`;
 
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  useEffect(() => { setSection(component ? 'component' : 'page'); setNotice(''); setCapabilitiesTargetId(undefined); }, [id, selectionRequest, pageContext?.pageId, !!component]);
+  useEffect(() => { setSection(component ? 'component' : 'page'); setNotice(''); setCapabilitiesTargetId(undefined); setWiring(undefined); }, [id, selectionRequest, pageContext?.pageId, !!component]);
   useEffect(() => {
     if (!focusedMemberId) return;
     setFocusSequence(previous => previous + 1);
@@ -253,7 +262,7 @@ export function ThemeInspector({ project, id, selectionRequest, pageContext, com
   useLayoutEffect(() => {
     const scroll = root.current?.closest<HTMLElement>('.inspector-scroll'), element = header.current;
     if (!scroll || !element) return;
-    const measure = () => scroll.style.setProperty('--ui-inspector-sticky-height', `${element.offsetHeight + 12}px`);
+    const measure = () => scroll.style.setProperty('--ui-inspector-sticky-height', `${element.offsetHeight + 8}px`);
     const observer = new ResizeObserver(measure); observer.observe(element); measure();
     return () => { observer.disconnect(); scroll.style.removeProperty('--ui-inspector-sticky-height'); };
   }, []);
@@ -375,7 +384,13 @@ export function ThemeInspector({ project, id, selectionRequest, pageContext, com
     collectionEditing?.clear();
     requestAnimationFrame(() => header.current?.querySelector<HTMLElement>('[data-ui-inspector-breadcrumb]')?.focus({ preventScroll: true }));
   };
-  const navigateFlow = (target: FlowInspectorTarget) => {
+  const navigateFlow = (target: FlowInspectorTarget, componentId = id) => {
+    if (componentId && componentId !== flowEditing?.componentId) {
+      if (!selectUi || !peers.some(item => item.id === componentId && item.kind === 'flowchart')) return;
+      setFlowRequest({ componentId, target, pageKey: sourcePageKey });
+      selectUi(componentId);
+      return;
+    }
     flowEditing?.inspect?.(target);
     requestAnimationFrame(() => header.current?.querySelector<HTMLElement>('[data-ui-inspector-breadcrumb]')?.focus({ preventScroll: true }));
   };
@@ -394,7 +409,7 @@ export function ThemeInspector({ project, id, selectionRequest, pageContext, com
     const selected = () => mounted.current && latest.current.objectKey === objectKey && !latest.current.part && !latest.current.flowKey && latest.current.section === 'component' && !latest.current.saving;
     requestAnimationFrame(() => {
       if (!selected()) return;
-      const group = root.current?.querySelector<HTMLDetailsElement>(`[data-ui-inspector-group="${groupId}"]`);
+      const group = root.current?.querySelector<HTMLDetailsElement>(`[data-ui-inspector-group="${CSS.escape(groupId)}"]`);
       if (!group) return;
       if (!group.open) group.querySelector('summary')?.click();
       group.scrollIntoView({ block: 'nearest' });
@@ -407,6 +422,38 @@ export function ThemeInspector({ project, id, selectionRequest, pageContext, com
       });
     });
   };
+  const sourcePageKey = JSON.stringify([project.id, scope, pageId]);
+  useLayoutEffect(() => {
+    if (!flowRequest) return;
+    if (flowRequest.pageKey === sourcePageKey && flowRequest.componentId === id && flowEditing?.componentId === id) {
+      flowEditing.inspect?.(flowRequest.target);
+    }
+    setFlowRequest(undefined);
+  }, [flowRequest, sourcePageKey, id, flowEditing]);
+  const selectForInspector = selectUi && ((ownerId?: string, groupId?: string, route?: UiControllerRoute) => {
+    if (ownerId && groupId) {
+      const host = peers.find(item => item.id === ownerId);
+      if (!host) return;
+      if (groupId === 'page-controller') {
+        if (host.controller) setWiring({ objectKey, ownerId, route });
+        return;
+      }
+      setSourceRequest({ ownerId, groupId, pageKey: sourcePageKey });
+    }
+    selectUi(ownerId);
+  });
+  useEffect(() => {
+    if (!sourceRequest) return;
+    if (sourceRequest.pageKey === sourcePageKey && sourceRequest.ownerId === id) focusComponentGroup(sourceRequest.groupId);
+    setSourceRequest(undefined);
+  }, [id, sourcePageKey, sourceRequest]);
+  const wiringOwner = wiring?.objectKey === objectKey ? peers.find(item => item.id === wiring.ownerId && item.controller) : undefined;
+  const definitionActions = useComponentDefinitionActions(project);
+  const sourceActions = (target: UiComponent) => uiInspectorSourceActions(project, peers, target, pageId, {
+    commit: makeTargetCommit(target), disabled: status.saving || !canEdit || !!target.editor?.locked,
+    onOpenEvent: pageContext?.onOpenGraph, onOpenScript: pageContext?.onOpenDefinition, onError: setNotice,
+    onOpenController: () => setWiring({ objectKey, ownerId: target.id }),
+  });
   const focusParentField = () => {
     changeSearch('', taskKey);
     const selected = () => mounted.current && latest.current.objectKey === objectKey && !latest.current.part && !latest.current.flowKey && latest.current.section === 'component' && !latest.current.saving;
@@ -444,7 +491,7 @@ export function ThemeInspector({ project, id, selectionRequest, pageContext, com
   </>;
   const interaction = component && <>
     {viewComponent && isCollection && <UiCollectionInspector project={project} component={viewComponent} edit={editComponent} assetUrl={assetUrl} section="interaction" />}
-    <UiInspectorInteraction project={project} component={component} pageId={pageId} edit={editComponent} commit={scopedCommit} assetUrl={assetUrl} onOpenGraph={pageContext?.onOpenGraph} onOpenDefinition={pageContext?.onOpenDefinition} onSelectComponent={selectUi} onParameter={onParameter} includeVisibility={false} controllerLinks={controllerLinks} controlledInput={controlledInput} />
+    <UiInspectorInteraction project={project} component={component} pageId={pageId} edit={editComponent} commit={scopedCommit} assetUrl={assetUrl} onOpenGraph={pageContext?.onOpenGraph} onOpenDefinition={pageContext?.onOpenDefinition} onSelectComponent={selectForInspector} onParameter={onParameter} includeVisibility={false} controllerLinks={controllerLinks} controlledInput={controlledInput} />
   </>;
   const hasTextSection = component && uiInspectorUsesTextSection(component);
   const previewScene = component && !logicOnly && !inputOnly && hasInspectorSample(component) ? pageContext?.previewScene : undefined;
@@ -454,7 +501,7 @@ export function ThemeInspector({ project, id, selectionRequest, pageContext, com
   const arrangedInParent = !!resolvedParent && component?.childLayer !== 'background' && uiLayoutValues(resolvedParent).flow !== 'absolute';
   const positionContextLabel = arrangedInParent ? '队列微调' : resolvedParent ? component?.childLayer === 'background' ? '相对父外框' : '相对父内容区' : '相对画面';
   const layoutDefaultOpen = objectRoot
-    ? objectMembers.length === 0 && !logicOnly && !component?.controller && !component?.scriptBehaviors?.length
+    ? !logicOnly
     : !logicOnly && !templateKind && !plainPanel;
   const layoutSummary = previewComponent ? `${positionContextLabel} · ${Math.round(previewComponent.width * 100)}% × ${Math.round(previewComponent.height * 100)}%` : '';
   const layoutValues = component ? uiLayoutValues(component) : undefined;
@@ -500,7 +547,10 @@ export function ThemeInspector({ project, id, selectionRequest, pageContext, com
     }
     return list;
   }, [component, selectedName, objectRoot, objectMembers, memberLabels]);
+  const runtimeOwner = component?.objectRoot && project.gameRuntime?.objects.find(object => object.uiObjectId === component.id);
+  const persistentRoot = !!component?.objectRoot && component.page === 'custom' && project.ui.customPages.find(page => page.id === project.gameRuntime?.pageId)?.components.some(item => item.id === component.id);
   const objectMenuItems: UiMenuItem[] = component ? [
+    ...(!objectRoot ? definitionActions() : []),
     { key: 'component-switches', label: '显示组件开关', title: '显示各组件、页面控制器和脚本实例的启用开关；只影响编辑器显示。', active: showComponentSwitches, onSelect: () => setShowComponentSwitches(!showComponentSwitches) },
     ...(objectRoot ? [{ key: 'object-state', label: '对象状态与关联', title: '设置游戏中是否显示，或右键关联对象启用和显示状态。', active: showObjectState, onSelect: () => setShowObjectState(previous => !previous) }] : []),
     ...(previewScene ? [{ key: 'preview', label: '单独预览对象', title: '只查看所选对象的设计外观，不执行游戏或修改作品。', icon: <Eye size={13} aria-hidden="true" />, active: showPreview, onSelect: () => setShowPreview(previous => !previous) }] : []),
@@ -522,10 +572,12 @@ export function ThemeInspector({ project, id, selectionRequest, pageContext, com
       key: 'capabilities', label: '查看蓝图可用项…', icon: <Layers size={13} aria-hidden="true" />, dividerBefore: true,
       onSelect: () => setCapabilitiesTargetId(component.id),
     }] : []),
+    ...(runtimeOwner ? [{ key: 'unlink-runtime', label: '解除常驻逻辑与画布关联', title: '保留独立运行的逻辑，画布对象继续显示。', disabled: status.saving || !canEdit,
+      onSelect: () => scopedCommit('解除常驻对象关联', draft => { const owner = draft.gameRuntime?.objects.find(object => object.id === runtimeOwner.id); if (owner) delete owner.uiObjectId; }, { separate: true }) }] : []),
     {
       key: 'delete', label: attached ? '移除此组件' : baseComponent ? '在本方案隐藏' : objectRoot ? '删除对象' : '删除控件',
       icon: <Trash2 size={13} aria-hidden="true" />, danger: true, dividerBefore: true,
-      disabled: status.saving || locked || !!removalProblem, title: removalProblem, onSelect: deleteOrHideObject,
+      disabled: status.saving || locked || !!removalProblem, title: removalProblem, disabledReason: removalProblem, onSelect: deleteOrHideObject,
     },
   ] : [];
 
@@ -566,8 +618,8 @@ export function ThemeInspector({ project, id, selectionRequest, pageContext, com
   </UiPropertyGroup>;
   const objectLayoutAndDisplay = component && !attached && <>
       {objectRoot && <UiPropertyControlRepairs />}
-      <UiLayoutTransformLink project={project} component={component} pageId={pageId} edit={editComponent} disabled={internalView || status.saving || !canEdit} groupProps={{ id: 'layout', title: '位置与大小', icon: <Box size={15} />, summary: layoutSummary, searchKeywords: objectRoot ? [...keywords.layout, '关联界面变换 变换来源 页面输入'] : keywords.layout, defaultOpen: layoutDefaultOpen }}>{layout}</UiLayoutTransformLink>
-      {(!logicOnly && offersDisplayState(component) || controllerLinks.length > 0) && <UiPropertyGroup id="visibility" title="显示与透明度" icon={<Eye size={15} />} summary={`${visibleSummary} · ${Math.round((previewComponent?.style?.opacity ?? 1) * 100)}%`} searchKeywords={withStyleKeywords('visibility', [...keywords.visibility, '游戏中显示 运行时显示 显示状态', ...(plainPanel && !objectRoot ? keywords.interaction : [])])} searchChildren={styleSection?.owner === 'visibility' ? 'title' : undefined}>
+      <UiLayoutTransformLink project={project} component={component} pageId={pageId} disabled={internalView || status.saving || !canEdit} groupProps={{ id: 'layout', title: '位置与大小', icon: <Box size={15} />, summary: layoutSummary, searchKeywords: objectRoot ? [...keywords.layout, '关联界面变换 变换来源 页面输入'] : keywords.layout, defaultOpen: layoutDefaultOpen }}>{layout}</UiLayoutTransformLink>
+      {!objectRoot && !inputOnly && (!logicOnly && offersDisplayState(component) || controllerLinks.length > 0) && <UiPropertyGroup id="visibility" title="显示与透明度" icon={<Eye size={15} />} summary={`${visibleSummary} · ${Math.round((previewComponent?.style?.opacity ?? 1) * 100)}%`} searchKeywords={withStyleKeywords('visibility', [...keywords.visibility, '游戏中显示 运行时显示 显示状态', ...(plainPanel && !objectRoot ? keywords.interaction : [])])} searchChildren={styleSection?.owner === 'visibility' ? 'title' : undefined}>
         <UiInspectorOpacity project={project} component={component} edit={editComponent} />
         {!visibilityDriven && <UiInspectorVisibilityRule project={project} component={component} edit={editComponent} includeToggle={!objectRoot && showComponentSwitches} />}
         {plainPanel && !objectRoot && interaction}
@@ -599,7 +651,8 @@ export function ThemeInspector({ project, id, selectionRequest, pageContext, com
     assetUrl={assetUrl}
     state={state}
     onStateChange={fieldStatePicker}
-    onSelect={selectUi}
+    onSelect={selectForInspector}
+    sourceActions={sourceActions}
     onOpenGraph={pageContext?.onOpenGraph}
     onOpenDefinition={pageContext?.onOpenDefinition}
     onParameter={onParameter}
@@ -619,7 +672,6 @@ export function ThemeInspector({ project, id, selectionRequest, pageContext, com
     previewSceneRows={sceneRows}
     navigateFlow={navigateFlow}
     active={!internalView && activeSection === 'component'}
-    compact={logicOnly}
   />;
 
   return <UiComponentSwitchesContext.Provider value={showComponentSwitches}><UiInspectorProvider taskKey={activeSection === 'page' ? pageTaskKey : currentTaskKey} query={activeSection === 'component' ? query : ''}>
@@ -644,27 +696,27 @@ export function ThemeInspector({ project, id, selectionRequest, pageContext, com
             {part && <><Field label="编辑部件"><select aria-label="当前列表部件" value={part} onChange={event => collectionEditing?.select(selectedCandidate!.id, event.target.value as CollectionPart)}>{availableParts.map(value => <option key={value} value={value}>{collectionInspectorPartName(selectedViewComponent!, value)}</option>)}</select></Field><p className="ui-inspector-part-scope" role="note">{collectionInspectorPartScope(selectedViewComponent!, part)}</p></>}
           </> : <>
             <div className="ui-inspector-title-row">
+              {objectRoot && <Box className="ui-inspector-object-icon" size={17} aria-hidden="true" />}
+              {persistentRoot && <UiActiveCheckbox label="启用对象" checked={(!runtimeOwner || runtimeOwner.enabled !== false) && component.active !== false} disabled={status.saving || !canEdit || !!component.propertyControls?.active}
+                onChange={enabled => scopedCommit('切换对象启用', draft => { setGameRuntimeUiActive(draft, component.id, enabled); }, { separate: true })} />}
               {!objectRoot && <UiComponentActiveToggle project={project} component={component} label="启用控件" disabled={status.saving || !canEdit}
                 description="启用控件：停用会停止此控件，保留各项设置" edit={editComponent} />}
               <input className="ui-inspector-name-input" aria-label="控件显示名称" maxLength={120} disabled={status.saving || !canEdit} value={component.name ?? ''} placeholder={selectedName} onChange={event => editComponent(target => { target.name = event.target.value || undefined; })} />
-              <UiDropdownMenu label="更多设置" items={objectMenuItems} propertySources />
+              <UiDropdownMenu label="更多设置" items={objectMenuItems} sourceActions={() => sourceActions(component)} propertySources />
             </div>
-            {objectRoot && showObjectState && <UiObjectStateFields component={component} disabled={status.saving || !canEdit} showVisibility={offersDisplayState(component)} visibilitySource={visibilityDriven ? controllerTitle : undefined} edit={editComponent} />}
+            {objectRoot && showObjectState && <UiObjectStateFields project={project} component={component} disabled={status.saving || !canEdit} showVisibility={offersDisplayState(component)} visibilitySource={visibilityDriven ? controllerTitle : undefined} edit={editComponent} />}
             <div className="ui-inspector-meta-row">
               {schemeBadge && <span className="ui-meta-chip" title={instance && baseComponent && !localComponent ? `${schemeBadge}。修改后在当前方案保存副本。` : schemeBadge}>{schemeBadge}</span>}
               {owner && <button type="button" className="ui-meta-chip ui-meta-link" disabled={!selectUi} aria-label={attached ? '返回所属对象' : `选择父对象${componentName(owner)}`} onClick={() => selectUi?.(owner.id)}>父级：{componentName(owner)}</button>}
               {lockedBy && <span className="ui-meta-chip ui-meta-warn">已锁定</span>}
               {inactiveSource && <span className="ui-meta-chip ui-meta-warn" title={inactiveSource}>{inactiveSource}</span>}
-              {legacy && !protectedStructure && <button type="button" className="ui-meta-chip ui-meta-link" onClick={() => focusComponentGroup('convert-ui-object')}>旧版控件 · 转换…</button>}
             </div>
           </>}
-          {legacy && !internalView && <p className="ui-object-attachment-scope" role="note">{protectedStructure ? '旧版组合结构：按原模板规则编辑；没有自动转换为可装卸的组件。' : <>旧版控件：布局与功能仍保存在同一项。可继续按原样编辑。{' '}<button type="button" className="text-button" onClick={() => focusComponentGroup('convert-ui-object')}>查看转换方式</button></>}</p>}
-          {!internalView && <UiPageControllerLinkNotice links={controllerLinks} title={controllerTitle} onSelect={selectUi} />}
+          {!internalView && <UiPageControllerLinkNotice links={controllerLinks} title={controllerTitle} onSelect={selectForInspector} omitActions={component.kind === 'button' && !objectRoot} />}
         </div>
         {!internalView && !pageMedia && showPreview && previewScene && <UiInspectorPreview project={project} component={component} scene={previewScene} assetUrl={assetUrl} state={state} onStateChange={changeState} />}
-        <div className="ui-inspector-search"><Search size={14} aria-hidden="true" /><input type="search" aria-label="搜索控件属性" placeholder={part ? `搜索${partName}属性` : flowSubview ? `搜索${flowTitle}的属性` : '搜索属性，例如 位置、字体、点击'} value={query} onChange={event => changeSearch(event.target.value)} />{query && <button type="button" className="icon-button" aria-label="清除属性搜索" onClick={() => changeSearch('')}><X size={13} /></button>}</div>
+        <div className="ui-inspector-search"><Search size={14} aria-hidden="true" /><input type="search" aria-label="搜索控件属性" placeholder={part ? `搜索${partName}属性` : flowSubview ? `搜索${flowTitle}的属性` : '搜索属性…'} value={query} onChange={event => changeSearch(event.target.value)} />{query && <button type="button" className="icon-button" aria-label="清除属性搜索" onClick={() => changeSearch('')}><X size={13} /></button>}</div>
         {!canEdit && <p className="ui-inspector-source" role="status">{lockedBy ? `“${componentName(lockedBy)}”已锁定，属性仅供查看。请先在左侧对象列表解锁后再编辑。` : '当前方案的控件数量已达上限，暂时不能创建此继承控件的覆盖。'}</p>}
-        {removalProblem && !internalView && <p className="ui-object-footer-problem" role="note">{removalProblem}</p>}
         {notice && <p className="ui-inspector-notice" role="alert">{notice}</p>}
         <fieldset className="ui-inspector-fields" key={identity} disabled={status.saving || !canEdit}>
           <UiInspectorProvider taskKey={taskKey} query={rootQuery}>
@@ -682,11 +734,12 @@ export function ThemeInspector({ project, id, selectionRequest, pageContext, com
             </>
           ) : <>
             {!pageMedia && objectLayoutAndDisplay}
+            {attached && <UiComponentRegionFields project={project} component={component} edit={editComponent} />}
             <section className="ui-inspector-region" data-ui-inspector-region="function" aria-label={`${actualKind}功能`}>
               {prefab}
-              {!attached && !viewDriven && <UiComponentShelf project={project} component={component} peers={peers} pageId={pageId} commit={scopedCommit} actualKind={actualKind} disabled={status.saving || !canEdit} assetUrl={assetUrl} state={state} onStateChange={fieldStatePicker} onSelect={selectUi} onParameter={onParameter} onOpenGraph={pageContext?.onOpenGraph} onReveal={focusComponentGroup} interactionIconLink={iconLink} scriptOptions={scriptOptions} onAddScript={attachScript} onCreateScript={implementation => attachDefinition(undefined, implementation)} />}
+              {!attached && !viewDriven && <UiComponentShelf project={project} component={component} peers={peers} pageId={pageId} commit={scopedCommit} actualKind={actualKind} disabled={status.saving || !canEdit} assetUrl={assetUrl} state={state} onStateChange={fieldStatePicker} onSelect={selectForInspector} onParameter={onParameter} onOpenGraph={pageContext?.onOpenGraph} onOpenDefinition={pageContext?.onOpenDefinition} onReveal={focusComponentGroup} interactionIconLink={iconLink} scriptOptions={scriptOptions} onAddScript={attachScript} onCreateScript={implementation => attachDefinition(undefined, implementation)} />}
               {stageDisplay && <UiPropertyGroup id="stage-display" title={uiStageDisplayName} icon={<Scan size={15} />} summary={stageDisplay.fit === 'contain' ? '完整显示' : '填充裁切'} searchKeywords="演出 舞台 背景 立绘 显示方式 完整显示 适配 填充 裁切" defaultOpen>
-                <p className="ui-object-help">{stageDisplayConnected ? '已关联演出画面，位置和大小跟随所属对象。' : '尚未连接页面逻辑的“演出显示”目标。'}</p>
+                <p className="ui-object-help">{stageDisplay.source === 'story' ? '来源：当前剧情' : stageDisplayConnected ? '沿用原演出接线' : '原演出接线尚未连接'}</p>
                 <Field label="显示方式"><select aria-label="演出显示方式" value={stageDisplay.fit} onChange={event => {
                   const fit = event.currentTarget.value === 'cover' ? 'cover' : 'contain';
                   try { if (scopedCommit('演出显示方式', draft => setUiObjectStageDisplayFit(draft, pageId, component.id, fit), { separate: true }) !== false) setNotice(''); }
@@ -696,16 +749,15 @@ export function ThemeInspector({ project, id, selectionRequest, pageContext, com
               {pageMedia && <UiPageMediaFields project={project} component={component} peers={peers} pageId={pageId} edit={editComponent} assetUrl={assetUrl} />}
               {!stageDisplay && !pageMedia && (attached || viewDriven) && !rootQuery.trim() && <UiComponentMenu project={project} options={scriptOptions} disabled={status.saving || !canEdit} onAdd={attachScript} onCreate={implementation => attachDefinition(undefined, implementation)} />}
               {!!component.scriptBehaviors?.length && <UiScriptBehaviors project={project} component={component} peers={peers} pageId={pageId} commit={scopedCommit} disabled={status.saving || !canEdit} onOpenGraph={pageContext?.onOpenDefinition} />}
-              <UiLegacyComponentCard project={project} component={component} peers={peers} pageId={pageId} commit={scopedCommit} disabled={status.saving || !canEdit} onOpenGraph={pageContext?.onOpenDefinition} onOpenEventGraph={pageContext?.onOpenGraph} />
-              {attached && !stageDisplay && !pageMedia && <UiPropertyGroup id="visibility" title="组件显示" icon={<Eye size={15} />} summary={visibleSummary} searchKeywords={withStyleKeywords('visibility', keywords.visibility)} searchChildren={styleSection?.owner === 'visibility' ? 'title' : undefined}>
+              {attached && !inputOnly && !stageDisplay && !pageMedia && <UiPropertyGroup id="visibility" title="组件显示" icon={<Eye size={15} />} summary={visibleSummary} searchKeywords={withStyleKeywords('visibility', keywords.visibility)} searchChildren={styleSection?.owner === 'visibility' ? 'title' : undefined}>
                 <UiInspectorOpacity project={project} component={component} edit={editComponent} />
                 {!visibilityDriven && <UiInspectorVisibilityRule project={project} component={component} edit={editComponent} />}
                 {styleSection?.owner === 'visibility' && styleFields}
               </UiPropertyGroup>}
               {!plainPanel && !stageDisplay && !pageMedia && <>
                 {component.kind === 'flowchart' ? <UiFlowInspector project={project} component={component} previewComponent={pageContext?.previewComponent} commit={scopedCommit} edit={editComponent} assetUrl={assetUrl} target={{ kind: 'map' }} active={!internalView && activeSection === 'component'} onNavigate={navigateFlow} /> : <>
-                  {templateKind ? <UiComponentTemplateInspector project={project} component={component} peers={peers} pageId={pageId} commit={scopedCommit} assetUrl={assetUrl} state={state} onStateChange={fieldStatePicker} disabled={status.saving || !canEdit} onSelect={selectUi} onLocateChildren={locateChildren} onOpenGraph={pageContext?.onOpenGraph} onParameter={onParameter} /> : contentTitle && <UiPropertyGroup id="content" title={contentTitle} icon={hasTextSection ? <Type size={15} /> : <List size={15} />} summary={controlledTextSummary ?? uiInspectorContentSummary(project, component)} searchKeywords={withStyleKeywords('content', keywords.content)} searchChildren={hasTextSection || styleSection?.owner === 'content' ? 'title' : undefined} defaultOpen>
-                    <UiInspectorContent project={project} component={component.kind === 'image' && attached ? component : presentationComponent!} peers={attached ? presentationPeers : peers} edit={editComponent} commit={scopedCommit} assetUrl={assetUrl} pageId={pageId} onOpenGraph={pageContext?.onOpenGraph} onParameter={onParameter} includeBindings={false} controllerLinks={controllerLinks} controlledInput={controlledInput} />
+                  {templateKind ? <UiComponentTemplateInspector project={project} component={component} peers={peers} pageId={pageId} commit={scopedCommit} assetUrl={assetUrl} state={state} onStateChange={fieldStatePicker} disabled={status.saving || !canEdit} onSelect={selectForInspector} onLocateChildren={locateChildren} onOpenGraph={pageContext?.onOpenGraph} onParameter={onParameter} /> : contentTitle && <UiPropertyGroup id="content" title={contentTitle} icon={hasTextSection ? <Type size={15} /> : <List size={15} />} summary={controlledTextSummary ?? uiInspectorContentSummary(project, component)} searchKeywords={withStyleKeywords('content', keywords.content)} searchChildren={hasTextSection || styleSection?.owner === 'content' ? 'title' : undefined} defaultOpen>
+                    <UiInspectorContent project={project} component={component.kind === 'image' && attached ? component : presentationComponent!} peers={attached ? presentationPeers : peers} previewRows={sceneRows} state={state} edit={editComponent} commit={scopedCommit} assetUrl={assetUrl} pageId={pageId} onOpenGraph={pageContext?.onOpenGraph} onParameter={onParameter} includeBindings={false} controllerLinks={controllerLinks} controlledInput={controlledInput} />
                     {attached && component.kind === 'image' && <UiObjectInteractionImages project={project} component={component} peers={peers} assetUrl={assetUrl} edit={editComponent} />}
                     {hasTextSection && <UiTextStyleFields project={project} component={presentationComponent!} edit={editComponent} assetUrl={assetUrl} state={state} onStateChange={fieldStatePicker} />}
                     {styleSection?.owner === 'content' && styleFields}
@@ -717,7 +769,6 @@ export function ThemeInspector({ project, id, selectionRequest, pageContext, com
                 </>}
                 {interactionGroup}
               </>}
-              {!objectRoot && !attached && <UiObjectConversion project={project} component={component} pageId={pageId} commit={scopedCommit} disabled={status.saving || !canEdit} onSelect={selectUi} />}
             </section>
           </>}
           {rootQuery.trim() && <p className="ui-inspector-no-matches" role="status">没有匹配的属性，试试“字体”“位置”或“点击”。</p>}
@@ -748,6 +799,14 @@ export function ThemeInspector({ project, id, selectionRequest, pageContext, com
           </div>}
         </fieldset>}
         {capabilitiesTargetId && capabilityTargets.length > 0 && <UiCapabilitiesDialog project={project} targets={capabilityTargets} initialTargetId={capabilitiesTargetId} onClose={() => setCapabilitiesTargetId(undefined)} />}
+        {wiringOwner && <WorkbenchDialog label="页面接线" onCancel={() => setWiring(undefined)}>
+          <section className="dialog ui-wiring-dialog">
+            <header><h2>页面接线 · {componentName(wiringOwner)}</h2><button type="button" className="icon-button" aria-label="关闭页面接线" onClick={() => setWiring(undefined)}><X size={16} /></button></header>
+            <UiPageControllerInspector project={project} component={wiringOwner} peers={peers} pageId={pageId} commit={makeTargetCommit(wiringOwner)}
+              disabled={status.saving || !canEdit || [wiringOwner, ...uiAncestors(peers, wiringOwner.id)].some(item => item.editor?.locked)} initialRoute={wiring?.route} compact inDialog
+              onRemoved={() => setWiring(undefined)} onSelect={selectUi && (targetId => { setWiring(undefined); selectUi(targetId); })} />
+          </section>
+        </WorkbenchDialog>}
       </> : <div className="ui-inspector-empty"><Box size={27} /><strong>选择一个对象</strong><p>点击画布或左侧层级，调整对象位置，或选中它的组件编辑内容和交互。</p><button type="button" className="text-button" onClick={() => setSection('page')}>查看页面设置</button></div> : <>
         <fieldset className="ui-inspector-fields" disabled={status.saving}>{pageContext?.settings ?? <div className="ui-inspector-empty"><strong>先选择一个页面</strong><p>在页面设置中管理打开行为、功能组件和页面事件。</p></div>}</fieldset>
         {notice && <p className="ui-inspector-notice" role="alert">{notice}</p>}
@@ -786,9 +845,9 @@ function UiInspectorGeometry({ project, component, peers, edit, unit, setUnit }:
       <div className="ui-rect-transform-grid">{(['x', 'y', 'width', 'height'] as const).map(property => {
         const horizontal = property === 'x' || property === 'width';
         const factor = unit === 'percent' ? 100 : (horizontal ? geometry?.basis.width : geometry?.basis.height) ?? 0;
-        const label = { x: arranged ? '左右偏移' : 'X', y: arranged ? '上下偏移' : 'Y', width: '宽', height: '高' }[property];
+        const label = { x: arranged ? '偏移 X' : 'X', y: arranged ? '偏移 Y' : 'Y', width: 'W', height: 'H' }[property];
         const accessible = { x: arranged ? '横向附加偏移' : '横向位置', y: arranged ? '纵向附加偏移' : '纵向位置', width: '宽度', height: '高度' }[property];
-        return <Field key={property} label={label} uiProperty={property}><div className="ui-inspector-number"><NumberInput aria-label={`${accessible} ${unitLabel}`} disabled={!!problem || factor === 0} min={property === 'width' || property === 'height' ? 0 : undefined} step={unit === 'percent' ? .1 : 1} value={Number((component[property] * factor).toFixed(4))} onChange={event => edit(target => { applyUiDesignProperty(project, target, property, Number(event.target.value) / factor); })} /><small aria-hidden="true">{unitLabel}</small></div></Field>;
+        return <Field key={property} label={label} uiProperty={property} numeric={{ unit: unitLabel }}><NumberInput aria-label={`${accessible} ${unitLabel}`} disabled={!!problem || factor === 0} min={property === 'width' || property === 'height' ? 0 : undefined} step={unit === 'percent' ? .1 : 1} value={Number((component[property] * factor).toFixed(4))} onChange={event => edit(target => { applyUiDesignProperty(project, target, property, Number(event.target.value) / factor); })} /></Field>;
       })}</div>
     </div>
   </div>;

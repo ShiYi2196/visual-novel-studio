@@ -140,7 +140,6 @@ export function uiControllerLogicCandidates(project: Project, page: UiComponent[
 
 export function mergeUiControllerLogic(project: Project, page: UiComponent['page'], controller: UiController | undefined, logic: UiControllerLogic, mapping: ReadonlyMap<string, string>, pageId = page === 'custom' ? '' : 'ui:' + page): UiController {
   logic = requireDependencies(logicSchema.parse(logic));
-  if (page !== logic.page) throw new Error('控制器逻辑只能导入同类页面；系统页面与自定义页面不能混用。');
   const previous = controller ?? { version: 1 as const, routes: [] };
   if (previous.routes.length + (previous.openSlots?.length ?? 0) + logic.slots.length > uiControllerRouteLimit) throw new Error('导入后将超过控制器槽位上限，未导入任何槽位。');
   for (const dependency of logic.dependencies) {

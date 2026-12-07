@@ -30,15 +30,15 @@ export function addEngineComponentMenuFixture(project: Project): EngineComponent
     && !project.ui.components.some(item => item.id === objectId || item.id === legacyControlId), '菜单夹具已存在，请使用未添加过菜单夹具的桌面测试工程。');
 
   const localDefinition = createBlueprintGraph('function', '本地短签');
-  localDefinition.id = localId; localDefinition.description = '作品自己的短签，可在多个对象间复用。'; localDefinition.componentDefinition = { version: 1 };
+  localDefinition.id = localId; localDefinition.description = '作品自己的短签，可在多个对象间复用。'; localDefinition.componentDefinition = { version: 2 };
   const author = createProject('菜单扩展来源'), descriptionQuery = '潮表页脚';
   const offered = createBlueprintGraph('function', '海岸短签'), source = 'function caption_value(caption: string): void { return; }';
   offered.id = 'qa_component_menu_offered'; offered.description = `为${descriptionQuery}提供一条简短题词。`;
-  offered.nodes = []; offered.script = { language: 'vns-ts', version: 1, source }; offered.componentDefinition = { version: 1 };
+  offered.nodes = []; offered.script = { language: 'vns-ts', version: 2, source }; offered.componentDefinition = { version: 2 };
   const { exposedInputs, exposedOutputs } = behaviorScriptPins(compileBehaviorScript(source));
   offered.exposedInputs = exposedInputs; offered.exposedOutputs = exposedOutputs;
   const field = exposedInputs[0]; field.name = '题词'; field.defaultValue = '晚潮';
-  author.blueprints.push(offered); requireProjectFormat(author, uiBehaviorProjectFormat);
+  author.blueprints.push(offered); requireProjectFormat(author, 23);
 
   const built = buildExtension(author, { pages: [], blueprints: [], components: [offered.id] }, metadata, {});
   assert.ok(built.manifest && built.project, built.problems.join('；'));

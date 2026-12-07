@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildExtension } from '../src/core/extension-authoring';
 import { createAuthoringProject, createProject, projectSchema, type Project, type UiComponent } from '../src/core/model';
-import { pageAndBindingFormat } from '../src/core/project-format';
+import { audioSourceProjectFormat, gameRuntimeProjectFormat, pageAndBindingFormat } from '../src/core/project-format';
+import { editableConfirmationInterface } from '../src/core/ui-dialog-contract';
+import { gameRuntimeSlots } from '../src/core/game-runtime';
+import { parameterPreferenceSource } from '../src/core/preferences';
 import { mutateProject } from '../src/core/project-mutation';
 import { resolveUiControllerPage } from '../src/core/ui-controller-routes';
 import { baseConfirmationInterface } from '../src/core/ui-confirmation-schema';
@@ -13,7 +16,7 @@ import { uiPropertyControlDesignSnapshot } from '../src/core/ui-property-control
 import { detachUiPrefabInstance, instantiateUiPrefab, uiPrefabProblems } from '../src/core/ui-prefab';
 import { planUiPrefabUpdate, updateUiPrefabFromInstance } from '../src/core/ui-prefab-update';
 import { placeSystemUiPrefab, systemInstancesToUnpack, systemPrefabPlacementProblem } from '../src/core/ui-system-prefab-placement';
-import { systemPrefabSourceId } from '../src/core/ui-system-prefabs';
+import { buildSystemUiPrefab, systemPrefabSourceId } from '../src/core/ui-system-prefabs';
 import { createScreens } from '../src/runtime/screens';
 import { expectCandidate, install, sha256 } from './helpers/extension-packages';
 
@@ -24,40 +27,48 @@ test('空白作品的所有内置页直接使用无外部依赖的对象化布�
   const old = createProject();
   assert.deepEqual(old.ui.components, []); assert.equal(old.ui.pages, undefined); assert.equal(old.ui.prefabInstances, undefined);
   const project = projectSchema.parse(createAuthoringProject('无美术开场'));
-  assert.deepEqual(project.assets, []); assert.equal(project.ui.disabledPages?.length ?? 0, 0);
-  assert.deepEqual(Object.keys(project.ui.pages!).sort(), Object.keys(builtinUiPages).sort());
-  for (const page of Object.keys(builtinUiPages) as (keyof typeof builtinUiPages)[]) {
+  assert.deepEqual(project.assets, []); assert.deepEqual(project.ui.disabledPages, ['pause', 'chapterSelect', 'voiceSettings', 'staff', 'keyboard', 'chapterTitle']);
+  const offered = (Object.keys(builtinUiPages) as (keyof typeof builtinUiPages)[]).filter(page => !builtinUiPages[page].authoringRetired);
+  assert.deepEqual(Object.keys(project.ui.pages!).sort(), [...offered].sort());
+  for (const page of offered) {
     assert.deepEqual(project.ui.pages?.[page], page === 'say' ? { layout: 'custom', showQuickMenu: false } : { layout: 'custom' });
     const parts = objects(project, page);
     assert.ok(parts.some(component => component.objectRoot)); assert.ok(parts.some(component => component.objectId));
-    assert.ok(parts.every(component => (component.objectRoot && component.kind === 'panel' || component.objectId) && !component.assetId && !component.template && !component.nativeSlot));
+    assert.ok(parts.every(component => (component.objectRoot && component.kind === 'panel' || component.objectId) && !component.assetId && !component.template && (!component.nativeSlot || component.page === 'messageBox')));
     assert.deepEqual(uiHierarchyProblems(parts), [], page);
     assert.deepEqual(resolveUiControllerPage(project, parts, 'ui:' + page).problems, [], page);
   }
-  assert.deepEqual(project.ui.pageInterfaces?.['ui:messageBox'], baseConfirmationInterface());
-  assert.ok(project.schemaVersion >= pageAndBindingFormat(project) && project.schemaVersion < 24);
+  assert.deepEqual(project.ui.pageInterfaces?.['ui:messageBox'], editableConfirmationInterface());
+  assert.equal(project.schemaVersion, audioSourceProjectFormat); assert.equal(pageAndBindingFormat(project), audioSourceProjectFormat);
   assert.equal(new Set(project.ui.components.map(component => component.id)).size, project.ui.components.length);
-  assert.equal(project.ui.prefabs!.length, Object.keys(builtinUiPages).length + 2);
+  assert.equal(project.ui.prefabs!.length, offered.length + 2);
   assert.equal(project.ui.prefabInstances!.length, project.ui.prefabs!.length);
   for (const instance of project.ui.prefabInstances!) {
     const source = project.ui.prefabs!.find(prefab => prefab.id === instance.prefabId)!;
     assert.deepEqual(source, instance.baseline);
     assert.deepEqual(uiPrefabProblems(project, source), [], source.name);
     assert.ok(project.ui.components.some(component => component.id === instance.rootId && `ui:${component.page}` === instance.pageId));
-    assert.ok(Object.values(instance.ids).every(id => project.ui.components.some(component => component.id === id)));
+    const live = new Set(project.ui.components.flatMap(component => [component.id, ...(component.scriptBehaviors ?? []).map(behavior => behavior.id)]));
+    assert.ok(Object.values(instance.ids).every(id => live.has(id)));
   }
 });
 
 test('空白设置的文字速度和自动间隔按实时数值及单位显示；不透明度与各路音量保持百分比', () => {
   const project = createAuthoringProject();
+  let serial = 0;
+  project.ui.components.push(...buildSystemUiPrefab(project, 'voiceSettings', 'ui:voiceSettings', () => 'legacy_voice_' + ++serial));
   const controls = (['preferences', 'voiceSettings'] as const).flatMap(page => resolveUiControllerPage(project, objects(project, page), `ui:${page}`).components);
-  const readings = controls.filter(item => item.kind === 'text' && item.propertyControls?.text?.preference);
+  const readings = controls.filter(item => item.kind === 'text' && item.propertyControls?.text?.parameterId);
   const captions = () => readings.map(item => uiPropertyControlDesignSnapshot(project, item).component.text);
   assert.deepEqual(captions(), ['35 字/秒', '15 秒']);
-  project.playerDefaults = { textSpeed: 0, autoForwardTime: 1.5 };
+  for (const [key, value] of [['textSpeed', 0], ['autoForwardTime', 1.5]] as const) {
+    const binding = gameRuntimeSlots(project).find(slot => slot.key === key)?.binding;
+    assert.ok(binding?.source === 'parameter');
+    project.variables.find(variable => variable.id === binding.parameterId)!.initial = value;
+  }
   assert.deepEqual(captions(), ['立即显示', '1.5 秒']);
   for (const key of ['textSpeed', 'autoForwardTime', 'dialogueOpacity', 'masterVolume', 'musicVolume', 'soundVolume', 'ambientVolume', 'voiceVolume', 'characterVolume'] as const) {
-    const sliders = controls.filter(item => item.kind === 'preference' && item.preference === key);
+    const sliders = controls.filter(item => item.kind === 'preference' && (item.preference ?? (item.parameterId && parameterPreferenceSource(project, item.parameterId)?.preference)) === key);
     assert.ok(sliders.length, key); assert.ok(sliders.every(item => item.slider?.showPercentage === (key !== 'textSpeed' && key !== 'autoForwardTime')), key);
   }
 });
@@ -86,10 +97,10 @@ test('快捷菜单是拥有独立来源和七个可拆改按钮的预制体；�
   assert.equal(updated.ui.pages?.say?.showQuickMenu, false);
 });
 
-test('将快捷菜单放入选中对象会填充该对象，保留独立内部身份和关联；锁定、尺寸和跨页失败不写入', () => {
+test('将快捷菜单放入选中对象会填充该对象，保留独立内部身份和关联；锁定和尺寸失败不写入', () => {
   const project = createProject(); const parent = empty('quick_host'); project.ui.components.push(parent);
   const invalid = structuredClone(project);
-  assert.throws(() => placeSystemUiPrefab(project, 'quickMenu', 'ui:save'), /对话/); assert.deepEqual(project, invalid);
+  assert.equal(systemPrefabPlacementProblem(project, 'quickMenu', 'ui:save'), undefined); assert.deepEqual(project, invalid);
   parent.editor = { locked: true }; assert.match(systemPrefabPlacementProblem(project, 'quickMenu', 'ui:say', parent.id)!, /解锁/);
   delete parent.editor; parent.width = .02; assert.match(systemPrefabPlacementProblem(project, 'quickMenu', 'ui:say', parent.id)!, /像素/);
   parent.width = .8;
@@ -113,11 +124,12 @@ test('完整布局不覆盖原控件或派生方案；自定义确认框按目�
   const root = placeSystemUiPrefab(project, 'save', 'ui:save'); assert.ok(project.ui.components.some(component => component.id === root));
   assert.equal(project.ui.pages?.save?.layout, 'custom'); assert.match(systemPrefabPlacementProblem(project, 'save', 'ui:save')!, /已有内容/);
   project.ui.customPages.push({ id: 'purchase', name: '购买', components: [], modal: true });
-  assert.match(systemPrefabPlacementProblem(project, 'messageBox', 'purchase')!, /叠加弹窗/);
+  assert.equal(systemPrefabPlacementProblem(project, 'messageBox', 'purchase'), undefined);
   project.ui.customPages[0].opening = { presentation: 'overlay', wait: true, input: 'block' };
   const window = placeSystemUiPrefab(project, 'messageBox', 'purchase'), parts = project.ui.customPages[0].components;
-  const route = parts.find(component => component.id === window)?.controller?.routes.find(route => route.kind === 'pageInput');
-  assert.equal(route?.kind === 'pageInput' && route.pageId, 'purchase'); assert.equal(project.ui.pageInterfaces?.purchase.inputs[0].id, 'message');
+  const source = parts.find(component => component.propertyControls?.text?.stack)?.propertyControls?.text?.stack?.base;
+  assert.deepEqual(source, { kind: 'pageInput', pageId: 'purchase', parameterId: 'message' }); assert.equal(project.ui.pageInterfaces?.purchase.inputs[0].id, 'message');
+  assert.equal(parts.find(component => component.id === window)?.controller, undefined);
   assert.deepEqual(resolveUiControllerPage(project, parts, 'purchase').problems, []);
 });
 
@@ -135,7 +147,7 @@ test('快捷菜单写回来源后，从官方目录再次放置也使用作者�
   assert.ok(project.ui.components.some(item => Object.values(placed.ids).includes(item.id) && item.text === '旅途回顾'));
 });
 
-test('确认窗口写回与跨作品安装后仍使用接收页提示文字，保留作者修改且不接受不兼容宿主', () => {
+test('确认窗口跨作品保留作者修改；普通页保留动态提示，确认页改接该页输入', () => {
   const project = createProject(), pageId = 'purchase';
   project.ui.customPages.push({ id: pageId, name: '购买', components: [], modal: true, opening: { presentation: 'overlay', wait: true, input: 'block' } });
   const root = placeSystemUiPrefab(project, 'messageBox', pageId);
@@ -146,19 +158,22 @@ test('确认窗口写回与跨作品安装后仍使用接收页提示文字，�
   updateUiPrefabFromInstance(project, instance.id);
   const window = project.ui.prefabs!.find(item => item.id === instance.prefabId)!;
   assert.ok(window.components.every(item => item.page === 'messageBox'));
-  assert.ok(window.components.find(item => item.id === window.rootId)?.controller?.routes.some(route => route.kind === 'text' && route.binding === 'confirmation'));
+  assert.ok(window.components.some(item => item.propertyControls?.text?.stack?.base.kind === 'content' && item.propertyControls.text.stack.base.binding === 'confirmation'));
   const built = buildExtension(project, { pages: [], blueprints: [], prefabs: [window.id] }, { id: 'sample.confirmation-window', name: '确认窗口', version: '1.0.0', author: '作者', license: '允许使用' }, {});
   assert.deepEqual(built.problems, []);
   const installed = expectCandidate(install(createProject(), { project: built.project!, manifest: { ...built.manifest!, project: sha256(JSON.stringify(built.project)) } }));
   const imported = installed.ui.prefabs!.find(item => item.name === window.name)!;
   assert.notEqual(imported.id, window.id); assert.notEqual(imported.rootId, window.rootId);
-  assert.throws(() => instantiateUiPrefab(installed, imported.id, 'ui:main', {}), /确认页|弹窗/);
+  const plain = instantiateUiPrefab(installed, imported.id, 'ui:main', {});
+  assert.ok(installed.ui.components.some(component => component.id === plain));
+  assert.ok(installed.ui.components.some(component => component.propertyControls?.text?.stack?.base.kind === 'content' && component.propertyControls.text.stack.base.binding === 'confirmation'));
+  assert.equal(installed.ui.pageInterfaces?.['ui:main'], undefined);
   const destination = 'travel';
   installed.ui.customPages.push({ id: destination, name: '出发', components: [], modal: true, opening: { presentation: 'overlay', wait: true, input: 'block' } });
   (installed.ui.pageInterfaces ??= {})[destination] = baseConfirmationInterface();
   const placed = instantiateUiPrefab(installed, imported.id, destination, {}), rows = installed.ui.customPages[0].components;
-  const route = rows.find(item => item.id === placed)?.controller?.routes.find(item => item.kind === 'pageInput');
-  assert.equal(route?.kind === 'pageInput' && route.pageId, destination); assert.equal(route?.kind === 'pageInput' && route.parameterId, 'message');
+  assert.ok(rows.some(item => item.id === placed));
+  assert.deepEqual(rows.find(item => item.propertyControls?.text?.stack)?.propertyControls?.text?.stack?.base, { kind: 'pageInput', pageId: destination, parameterId: 'message' });
   assert.ok(rows.some(item => item.text === '立即购买')); assert.deepEqual(resolveUiControllerPage(installed, rows, destination).problems, []);
 });
 
@@ -169,6 +184,10 @@ test('新作者界面生成真实标题动作、Ren’Py 对白标识、动态�
   assert.ok(compiled.includes(`vn_component_${start.id}`)); assert.doesNotMatch(screen('main_menu'), /vn_main_start|vbox:/);
   assert.match(screen('quick_menu'), /and False:/); assert.match(compiled, /vn_dialogue_text .*id "what"/);
   assert.match(compiled, /use vn_choice_items\(items,/); assert.match(compiled, /use vn_skin_slots\(/);
-  assert.match(compiled, /vn_preference_get\("dialogueOpacity"\)/);
+  const binding = gameRuntimeSlots(project).find(slot => slot.key === 'dialogueOpacity')?.binding;
+  assert.ok(binding?.source === 'parameter');
+  assert.ok(compiled.includes(binding.parameterId));
+  assert.ok(project.ui.components.some(component => component.propertyControls?.opacity?.stack?.base.kind === 'variable' && component.propertyControls.opacity.stack.base.variableId === binding.parameterId));
+  assert.ok(project.ui.components.every(component => !component.style?.playerOpacity));
   const old = createScreens(createProject()); assert.match(old, /vn_main_start/); assert.doesNotMatch(old.split('screen quick_menu():')[1].split('screen vn_game_menu')[0], /and False:/);
 });

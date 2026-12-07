@@ -52,9 +52,6 @@ details.timeline-parameter-destinations > summary { padding: 4px 6px; cursor: po
 .timeline-parameter-destinations ul { margin: 0; padding: 0 6px 5px 20px; }
 .timeline-parameter-row-actions:empty { display: none; }
 .timeline-parameter-row-heading .parameter-name-input input { width: 100%; min-width: 0; }
-.timeline-parameter-value-color { display: grid; grid-template-columns: 25px minmax(0, 1fr); align-items: center; gap: 5px; }
-.timeline-parameter-value-color > input[type=color] { width: 25px; height: 25px; padding: 1px; }
-.timeline-parameter-value-color > input[type=text] { width: 100%; min-width: 0; }
 .timeline-variable-number { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 4px; align-items: center; min-width: 0; }
 .timeline-variable-number > input { width: 100%; min-width: 0; }
 .timeline-variable-number > small { color: var(--editor-muted); font-size: 11px; }

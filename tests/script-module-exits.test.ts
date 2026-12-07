@@ -175,7 +175,7 @@ test('内联跳转断开后可文本往返再重连，不会误接名为「无�
     if (!withSceneTransition) delete jump.sceneTransition;
     assert.equal(setScriptModuleExitTarget(project, attached), true);
     const text = projectToText(project);
-    assert.match(text, withSceneTransition ? /@跳转：无，淡入淡出，1\.2，#112233/ : /@跳转：无\r?\n/);
+    assert.match(text, withSceneTransition ? /@剧本跳转：无，淡入淡出，1\.2，#112233/ : /@剧本跳转：无\r?\n/);
 
     const restored = applyTextScript(project, text);
     assert.deepEqual(restored.issues, []);
@@ -190,7 +190,7 @@ test('内联跳转断开后可文本往返再重连，不会误接名为「无�
 
     assert.equal(setScriptModuleExitTarget(restored.project, attached, far.id), true);
     const connectedText = projectToText(restored.project);
-    assert.match(connectedText, /@跳转：无【far】/);
+    assert.match(connectedText, /@剧本跳转：无【far】/);
     const reconnected = applyTextScript(restored.project, connectedText);
     assert.deepEqual(reconnected.issues, []);
     const connected = scriptModuleExitIndex(reconnected.project).inlineJumpByPassageId.get(passage.id);

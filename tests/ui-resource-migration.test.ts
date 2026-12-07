@@ -7,7 +7,6 @@ import { createProject, effectiveUiComponents, type Project, type UiComponent } 
 import { createBlueprintGraph, blueprintNodeDefaults } from '../src/core/blueprint';
 import { blueprintCommandReference, renameBlueprint, resolveBlueprintCall } from '../src/core/blueprint-names';
 import { projectContent, removeContentSelection, renameContent, createContentFolder, moveContent } from '../src/core/content-browser';
-import { applyUiDraft } from '../src/core/ui-draft';
 import { loadProject, saveProject } from '../src/desktop/project-store';
 import { createUiResourceMigrationFixture } from '../scripts/lib/ui-resource-migration-fixture';
 
@@ -45,21 +44,6 @@ test('legacy named commands in effects, saved script text and scene-action nodes
   }
   const f = createUiResourceMigrationFixture(); assert.equal(blueprintCommandReference(f.project.blueprints, '旁白：@稳定调用'), undefined); assert.equal(blueprintCommandReference(f.project.blueprints, '// @稳定调用'), undefined);
   assert.equal(removeContentSelection(f.project, ['blueprint:' + f.module.id, 'blueprint:' + f.caller.id]), 2, 'Removing an entire caller/callee selection is allowed.');
-});
-test('renaming resources while UI drafts exist preserves stable references, call aliases, public pins and independent edits', () => {
-  const f = createUiResourceMigrationFixture(), base = f.project, current = structuredClone(base), value = structuredClone(base);
-  renameContent(current, projectContent(current).find(row => row.id === 'resource_used')!, '新图片名');
-  renameBlueprint(current, f.module.id, { name: '新模块显示名' });
-  value.blueprints.find(graph => graph.id === f.cases[2].graph.id)!.nodes.find(node => node.id === f.cases[2].event.id)!.name = '派生草稿点击';
-  value.ui.instances![1].components.push({ ...f.controls[0], x: .37 });
-  const merged = applyUiDraft(current, { base, value });
-  assert.equal(merged.assets[0].id, 'resource_used'); assert.equal(merged.assets[0].name, '新图片名'); assert.equal(merged.assets[0].path, 'assets/used.png');
-  assert.equal(resolveBlueprintCall(merged.blueprints, '稳定调用')?.id, f.module.id);
-  assert.deepEqual(merged.blueprints.find(graph => graph.id === f.module.id)!.exposedInputs, f.module.exposedInputs);
-  assert.equal(merged.blueprints.find(graph => graph.id === f.cases[2].graph.id)!.nodes.find(node => node.id === f.cases[2].event.id)!.name, '派生草稿点击');
-  merged.ui.activeInstanceId = 'resource_derived'; assert.equal(effectiveUiComponents(merged.ui).find(component => component.id === 'resource_image')!.assetId, 'resource_used');
-  const removed = structuredClone(current); removed.assets = []; const dangling = applyUiDraft(removed, { base, value });
-  assert.equal(dangling.assets.length, 0, 'A draft must never recreate a deleted external resource.'); assert.equal(dangling.ui.instances![1].components[0].assetId, 'resource_used', 'Keep the broken stable reference visible for repair.');
 });
 test('resource rename/delete and derived edits survive whole-project save/reopen without replacing IDs', async t => {
   const parent = await fs.realpath(os.tmpdir()), directory = await fs.mkdtemp(path.join(parent, 'vns-ui-resource-migration-'));

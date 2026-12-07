@@ -178,7 +178,38 @@ export function StoryPassageText({ project, node, commit, selected, selectedLine
       input.setSelectionRange(restore.selection.start, restore.selection.end, restore.selection.direction);
       selectAt(input);
     } else if (input && offset !== undefined) { input.setSelectionRange(offset, offset); selectAt(input); }
-  }, [draft]);
+  });
+  const finishComposition = (input: HTMLTextAreaElement) => {
+    const selection = composition.current, current = active.current;
+    composition.current = undefined;
+    pendingSelection.current = undefined;
+    setCompositionText(undefined);
+    if (!selection) return;
+    if (current?.draft === selection.draft && current.draft.text === selection.source) {
+      write(input.value, selection);
+      selectAt(input);
+    } else {
+      if (current) selectionRestore.current = { draft: current.draft, selection: relocatePassageTextSelection(selection.draft, current.draft, selection) };
+      setDraft(current?.draft);
+      setRejected(true);
+    }
+    if (endAfterComposition.current) setEditing(false);
+  };
+  const interruptedComposition = useRef(false);
+  const finishInterrupted = useRef(finishComposition);
+  finishInterrupted.current = finishComposition;
+  useLayoutEffect(() => {
+    const input = textarea.current, view = input?.ownerDocument.defaultView;
+    if (!input || !view) return;
+    const blur = () => { interruptedComposition.current = !!composition.current; };
+    const focus = () => {
+      if (interruptedComposition.current && composition.current) finishInterrupted.current(input);
+      interruptedComposition.current = false;
+    };
+    view.addEventListener('blur', blur);
+    view.addEventListener('focus', focus);
+    return () => { view.removeEventListener('blur', blur); view.removeEventListener('focus', focus); };
+  }, []);
   const editKeys = (event: KeyboardEvent<HTMLElement>) => {
     if (composition.current || event.nativeEvent.isComposing || event.keyCode === 229) { event.stopPropagation(); return; }
     if (event.key === 'Escape') {
@@ -222,7 +253,20 @@ export function StoryPassageText({ project, node, commit, selected, selectedLine
         data-active-line-id={selectedLineId}
         data-project-history="true" spellCheck={false} rows={5} value={compositionText ?? draft?.text ?? source.text} placeholder="旁白：故事从这里开始。"
         title={'每行一句，格式为“发言人：台词”。句中换行使用 \\n，反斜杠使用 \\\\。'}
-        onFocus={begin} onKeyDown={editKeys} onKeyUp={event => selectAt(event.currentTarget)} onSelect={event => selectAt(event.currentTarget)} onClick={event => selectAt(event.currentTarget)}
+        onFocus={event => {
+          if (interruptedComposition.current && composition.current) finishComposition(event.currentTarget);
+          interruptedComposition.current = false;
+          begin();
+        }} onBlur={event => {
+          const input = event.currentTarget, interrupted = composition.current;
+          interruptedComposition.current = !!interrupted;
+          if (interrupted) queueMicrotask(() => {
+            if (textarea.current === input && input.isConnected && input.ownerDocument.activeElement !== input && composition.current === interrupted) {
+              finishInterrupted.current(input);
+              interruptedComposition.current = false;
+            }
+          });
+        }} onKeyDown={editKeys} onKeyUp={event => selectAt(event.currentTarget)} onSelect={event => selectAt(event.currentTarget)} onClick={event => selectAt(event.currentTarget)}
         onCut={event => {
           const input = event.currentTarget, { selectionStart: start, selectionEnd: end, value: source } = input;
           if (composition.current || start === end) return;
@@ -244,24 +288,13 @@ export function StoryPassageText({ project, node, commit, selected, selectedLine
         onCompositionStart={event => {
           const input = event.currentTarget, current = active.current;
           if (!current) return;
+          interruptedComposition.current = false;
           composition.current = { draft: current.draft, source: input.value, start: input.selectionStart, end: input.selectionEnd, direction: input.selectionDirection };
           pendingSelection.current = undefined;
           setCompositionText(input.value);
         }} onCompositionEnd={event => {
-          const input = event.currentTarget, selection = composition.current, current = active.current;
-          composition.current = undefined;
-          pendingSelection.current = undefined;
-          setCompositionText(undefined);
-          if (!selection) return;
-          if (current?.draft === selection.draft && current.draft.text === selection.source) {
-            write(input.value, selection);
-            selectAt(input);
-          } else {
-            if (current) selectionRestore.current = { draft: current.draft, selection: relocatePassageTextSelection(selection.draft, current.draft, selection) };
-            setDraft(current?.draft);
-            setRejected(true);
-          }
-          if (endAfterComposition.current) setEditing(false);
+          interruptedComposition.current = false;
+          finishComposition(event.currentTarget);
         }} onChange={event => {
           const input = event.currentTarget;
           if (composition.current || (event.nativeEvent as InputEvent).isComposing) { setCompositionText(input.value); return; }

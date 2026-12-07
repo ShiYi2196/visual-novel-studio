@@ -155,7 +155,7 @@ test('empty music parameters skip playback instead of raising', () => {
   synchronizeBlueprintSignatures(project);
   connectBlueprintPins(graph, graph.nodes[0].id, 'exec', play.id, 'exec_in'); connectBlueprintPins(graph, read.id, 'value', play.id, 'assetId');
   const output = Object.values(compileProject(project).files).join('\n');
-  assert.match(output, new RegExp(`if vn_var_${music.id}:\\n\\s+\\$ renpy\\.music\\.play\\(vn_bp_asset\\(vn_var_${music.id}, "audio"\\), channel="music"`));
+  assert.match(output, new RegExp(`if vn_var_${music.id}:\\n\\s+\\$ vn_audio_story_play\\("music", vn_bp_asset\\(vn_var_${music.id}, "audio"\\)`));
 });
 
 test('pasting an asset parameter into another project drops a missing asset', () => {

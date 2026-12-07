@@ -11,8 +11,8 @@ test('click order includes other objects component instances before page hooks a
   const project = createProject('完整点击顺序');
   const owner = object('owner'), button = object('click', { kind: 'button', objectRoot: undefined, objectId: owner.id, action: 'start' });
   const logic = object('logic', { name: '页面逻辑' });
-  const definition = createBlueprintGraph('function', '计数器'); definition.componentDefinition = { version: 1 };
-  logic.scriptBehaviors = [{ id: 'count', graphId: definition.id, definition: true, event: 'click', sourceId: owner.id, inputs: {} }];
+  const definition = createBlueprintGraph('function', '计数器'); definition.componentDefinition = { version: 2 };
+  logic.scriptBehaviors = [{ version: 2 as const, id: 'count', graphId: definition.id, definition: true, event: 'click', sourceId: owner.id, inputs: {} }];
   project.ui.components = [owner, button, logic]; project.blueprints.push(definition);
   const before = createBlueprintGraph('ui', '接入'), callback = createBlueprintGraph('ui', '完成');
   project.blueprints.push(before, callback); button.events = { beforeClick: before.id, onClick: callback.id };
@@ -41,8 +41,8 @@ test('route-owned primary action links to page logic and reports authored fallba
 test('disabled, wrong-page and wrong-scheme component bindings never become active steps', () => {
   const project = createProject('限定范围');
   const button = object('button', { kind: 'button', objectRoot: undefined });
-  const definition = createBlueprintGraph('function', '点击定义'); definition.componentDefinition = { version: 1 };
-  button.scriptBehaviors = [{ id: 'local', graphId: definition.id, definition: true, event: 'click', inputs: {} }];
+  const definition = createBlueprintGraph('function', '点击定义'); definition.componentDefinition = { version: 2 };
+  button.scriptBehaviors = [{ version: 2 as const, id: 'local', graphId: definition.id, definition: true, event: 'click', inputs: {} }];
   project.blueprints.push(definition); project.ui.components = [button];
   assert.equal(uiClickExecutionSteps(project, 'ui:main', button.id).length, 1);
   button.scriptBehaviors[0].enabled = false;

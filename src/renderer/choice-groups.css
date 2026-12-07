@@ -1,0 +1,9 @@
+.choice-group-tools { display: inline-flex; flex: none; align-items: center; gap: 1px; }
+.choice-group-tools > button { display: grid; place-items: center; inline-size: 24px; block-size: 26px; padding: 0; border: 1px solid transparent; border-radius: 3px; color: var(--editor-muted); background: transparent; }
+.choice-group-tools > button:is(:hover, :focus-visible) { color: var(--editor-text); background: var(--editor-raised); border-color: var(--editor-border); }
+:is(.ui-click-steps-menu, .ui-component-add-menu) .choice-group-heading { display: flex; align-items: center; gap: 5px; inline-size: 100%; min-block-size: 28px; padding: 4px 5px; border: 1px solid transparent; border-radius: 3px; color: var(--editor-text); background: transparent; font-size: 12px; font-weight: 600; text-align: start; }
+:is(.ui-click-steps-menu, .ui-component-add-menu) .choice-group-heading > svg { flex: none; margin: 0; color: var(--editor-muted); }
+:is(.ui-click-steps-menu, .ui-component-add-menu) .choice-group-heading[aria-expanded="true"] > svg { transform: rotate(90deg); }
+:is(.ui-click-steps-menu, .ui-component-add-menu) .choice-group-heading > span { flex: 1; min-inline-size: 0; overflow-wrap: anywhere; }
+:is(.ui-click-steps-menu, .ui-component-add-menu) .choice-group-heading > small { flex: none; margin: 0; color: var(--editor-muted); font-size: 11px; font-weight: 400; }
+:is(.ui-click-steps-menu, .ui-component-add-menu) .choice-group-heading:is(:hover, :focus-visible) { background: var(--editor-raised); border-color: var(--editor-border); }

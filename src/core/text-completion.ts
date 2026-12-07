@@ -1,5 +1,6 @@
 import { graphResourceKey, isTimelineResource, projectGraphs, withProjectGraphs } from './project-resources';
-import { characterDisplayPresets } from './character-presets';
+import { scanTextComments, textCommentAt } from './text-comments';
+import { characterDisplayPresets, characterFramingPresets } from './character-presets';
 import { characterActorMotions } from './actor-motion';
 import { actorInstanceIds, actorInstanceLabel, actorLifetimes } from './actor-instance';
 import { pinyin } from 'pinyin-pro';
@@ -18,6 +19,13 @@ import { argumentTokens, argumentText, argumentName, bindArguments } from './tex
 import { parameterDisplayValue, parameterTypeName } from './parameter-sets';
 import { storyTransitionPorts } from './flow-transitions';
 import { uiPageInterface } from './ui-page-interface';
+import { commandParameterChoices, commandParameterGroups, type CommandParameterGroup } from './command-parameter-layout';
+import { changeTextParameterChoice } from './text-command-choices';
+import { commandParameterBundles, parameterBundleBindings, type TextParameterBundle } from './text-parameter-bundles';
+import { actorTransformFields, parseTransformText, videoTransformFields } from './stage-transform-text';
+import { parseImageTransform } from './image-transform';
+import { headingParameterNameSchema, legacyHeadingParameters, storyHeadingParameterHints } from './story-heading-parameters';
+import { storyControlAssistance, storyControlSnippet } from './text-control-authoring';
 export { commandSignatures, type CommandSignature, type CommandParameter } from './command-parameters';
 
 const searchCache = new Map<string, string[]>();
@@ -42,7 +50,7 @@ export function completionScore(label: string, query: string, aliases: string[] 
   }
   return score;
 }
-export interface TextCompletion { id: string; label: string; detail: string; insertText: string; kind: string; assetId?: string; aliases?: string[]; group?: string; replaceStart?: number; replaceEnd?: number; caretOffset?: number; openParameters?: boolean }
+export interface TextCompletion { id: string; label: string; detail: string; insertText: string; kind: string; assetId?: string; aliases?: string[]; group?: string; replaceStart?: number; replaceEnd?: number; caretOffset?: number; openParameters?: boolean; problem?: string }
 function actorNumberItems(project: Project, characterId?: string): TextCompletion[] {
   return [...new Set(['1', '2', '3', ...actorInstanceIds(project, characterId)])].map(id => ({
     id, label: actorInstanceLabel(id), insertText: id, aliases: [id], kind: '第几个',
@@ -51,7 +59,22 @@ function actorNumberItems(project: Project, characterId?: string): TextCompletio
 }
 export interface CompletionResource { kind: Asset['kind'] | 'all'; category: AssetCategory | 'all' }
 export const commandGroup = (_name: string) => '基础';
-export interface TextAssistance { start: number; end: number; query: string; items: TextCompletion[]; signature?: CommandSignature; syntax?: 'heading'; parameterIndex?: number; parameterEdits?: TextCompletion[]; resource?: CompletionResource }
+export interface TextTransformField { name: string; value: number; key: string; axis?: number; min?: number; max?: number }
+export interface TextTransformEditor { value: Record<string, unknown>; fields: TextTransformField[]; start: number; end: number }
+export interface TextParameterChoice { id: string; group: string; selector?: string; alternatives: { id: string; name: string; fields: string[]; selected: boolean; change?: TextCompletion; problem?: string }[] }
+export interface TextAssistance { start: number; end: number; query: string; items: TextCompletion[]; columns?: 2; signature?: CommandSignature; syntax?: 'heading' | 'control'; parameterIndex?: number; parameterEdits?: TextCompletion[]; parameterGroups?: CommandParameterGroup[]; parameterChoices?: TextParameterChoice[]; parameterValues?: Record<string, string>; parameterBundles?: TextParameterBundle[]; transform?: TextTransformEditor; placement?: { mode: 'preset' | 'manual'; change?: TextCompletion; problem?: string }; resource?: CompletionResource }
+
+export function textTransformEdit(editor: TextTransformEditor, field: TextTransformField, value: number): TextCompletion {
+  const next = { ...editor.value };
+  if (field.axis === undefined) next[field.key] = value;
+  else {
+    const vector = editor.fields.filter(item => item.key === field.key).map(item => item.value);
+    vector[field.axis] = value;
+    next[field.key] = vector;
+  }
+  const insertText = JSON.stringify(next);
+  return { id: 'transform-edit', label: field.name, detail: '', kind: '变换', insertText, replaceStart: editor.start, replaceEnd: editor.end, caretOffset: insertText.length, openParameters: true };
+}
 
 /** Directory destinations share the same references in pickers and completion. */
 export function storyTargetItems(project: Project): TextCompletion[] {
@@ -82,10 +105,12 @@ function argumentItems(project: Project, spec: CommandSignature, index: number, 
     });
   }
   const selectedCharacter = effectiveCharacter(project, project.characters.find(c => c.name === argumentName(values[0] ?? '') || c.id === values[0]?.trim() || values[0]?.endsWith('【' + c.id + '】'))?.id ?? (spec.name === '显示角色' && !values[0] ? speakerId : '') ?? '');
-  if (field.name === '第几个' && commandSignatures.includes(spec) && (spec.name === '显示角色' || spec.name === '隐藏角色')) return actorNumberItems(project, selectedCharacter?.id);
+  if (spec.name === '显示角色' && field.name === '立绘构图') return [item('default', '角色默认', '跟随角色的默认立绘构图', false), ...characterFramingPresets(project, selectedCharacter?.id ?? '').map(frame => item(frame.id, frame.name, `顶部 ${+(frame.top * 100).toFixed(2)}% · 底部 ${+(frame.bottom * 100).toFixed(2)}%`))];
+  if (field.name === '第几个' && commandSignatures.includes(spec) && ['显示角色', '隐藏角色', '播放角色动画'].includes(spec.name)) return actorNumberItems(project, selectedCharacter?.id);
+  if (field.name === '动画' && spec.name === '播放角色动画') return characterActorMotions(project, selectedCharacter?.id ?? '').map(motion => item(motion.id, motion.name, `${motion.duration} 秒`));
   if ((field.name === '入场动画' || field.name === '离场动画') && (spec.name === '显示角色' || spec.name === '隐藏角色')) return [item('none', '无', '本次只使用原有角色过渡', false), ...characterActorMotions(project, selectedCharacter?.id ?? '', field.name === '入场动画' ? 'enter' : 'exit').map(motion => item(motion.id, motion.name, `${motion.duration} 秒 · 幅度 ${motion.amount}`))];
   switch (field.kind) {
-    case 'gamePreset': return (project.gamePresets ?? []).map(preset => ({ ...item(preset.id, preset.name, preset.description ?? '调用此玩法'), insertText: presetArgumentReference(preset.name, preset.id) }));
+    case 'gamePreset': case 'scenePreset': return (project.gamePresets ?? []).filter(preset => field.kind !== 'scenePreset' || preset.scene).map(preset => ({ ...item(preset.id, preset.name, preset.description ?? (field.kind === 'scenePreset' ? '打开此场景' : '调用此玩法')), insertText: presetArgumentReference(preset.name, preset.id) }));
     case 'character': return project.characters.map(c => ({ ...item(c.id, c.name, ''), assetId: effectiveCharacter(project, c.id)?.expressions[0]?.assetId }));
     case 'preset': return [item('default', '角色默认', '跟随角色默认预设', false), ...characterDisplayPresets(project, selectedCharacter?.id ?? '').map(p => item(p.id, p.name, '关联站位预设', true)), item('manual', '手动', '本次使用坐标和缩放', false)];
     case 'expression': return (selectedCharacter?.expressions ?? []).map(e => ({ ...item(e.id, e.name, selectedCharacter!.name, false), assetId: e.assetId }));
@@ -104,14 +129,20 @@ function argumentItems(project: Project, spec: CommandSignature, index: number, 
 }
 
 function headingParameterAssistance(project: Project, heading: TextHeading, line: string, lineStart: number, column: number, explicit: boolean): TextAssistance {
-  const parameters = heading.parameters!;
-  const signature: CommandSignature = { name: heading.kind, detail: '目录参数写在括号内；省略时使用默认设置。', parameters: [
+  const insertion = line.match(/^\s*#{1,3}\s*(章节|小章节|段落)/)![0].length;
+  const parameters = heading.parameters ?? { start: insertion, end: insertion, closed: true };
+  const overview = !heading.parameters || column < parameters.start || column > parameters.end;
+  const args = heading.parameters ? line.slice(parameters.start, parameters.end) : '', base = lineStart + parameters.start;
+  const remembered = storyHeadingParameterHints(project, heading.kind);
+  const custom = new Map(remembered.map(field => [field.name, field]));
+  for (const token of argumentTokens(args, true)) if (token.name && !(legacyHeadingParameters as readonly string[]).includes(token.name) && headingParameterNameSchema.safeParse(token.name).success && !custom.has(token.name)) custom.set(token.name, { name: token.name, values: [] });
+  const signature: CommandSignature = { name: heading.kind, detail: '目录参数写在括号内，确认后添加。', parameters: [
     parameter('流程图', 'keyword', `是否在游戏流程图中显示此${heading.kind}；默认${heading.kind === '章节' ? '是' : '否'}。`, ['是', '否']),
     parameter('显示名称', 'text', '游戏流程图中的名称；省略时使用目录标题。用 ｜ 分段后，每段可以用不同的字体和大小，例如 记 第一回｜醉梦。最多 120 个字，包含逗号时用引号包住。'),
     parameter('样式', 'text', '选择玩家剧情图“节点样式 → 节点外观预设”中的预设；省略时使用基础外观。'),
+    ...[...custom.values()].filter(field => !['流程图', '显示名称', '样式'].includes(field.name)).map(field => parameter(field.name, 'text', '当前作品使用的目录参数，可填写新值。')),
   ] };
-  const args = line.slice(parameters.start, parameters.end), base = lineStart + parameters.start;
-  const binding = bindArguments(args, signature.parameters, true), relativeCaret = column - parameters.start;
+  const binding = { bindings: argumentTokens(args, true).map(token => ({ token, index: token.name === undefined ? 0 : signature.parameters.findIndex(field => field.name === token.name) })) }, relativeCaret = overview ? args.length : column - parameters.start;
   const current = binding.bindings.find(item => relativeCaret <= item.token.end) ?? binding.bindings.at(-1)!;
   const { token, index: parameterIndex } = current;
   const naming = token.name === undefined || relativeCaret < token.valueStart;
@@ -120,12 +151,13 @@ function headingParameterAssistance(project: Project, heading: TextHeading, line
   const query = args.slice(from, Math.max(from, relativeCaret)).trim().replace(/^["']/, '').replace(/["']$/, '');
   const used = new Set(binding.bindings.filter(item => item !== current && item.token.name !== undefined).map(item => item.index));
   const field = signature.parameters[parameterIndex];
-  const items: TextCompletion[] = naming ? signature.parameters.flatMap((field, index) => used.has(index) ? [] : [{
+  const items: TextCompletion[] = overview ? [] : naming ? signature.parameters.flatMap((field, index) => used.has(index) ? [] : [{
     id: 'name:' + index, label: field.name, detail: field.detail, insertText: field.name + '=', kind: '参数名', openParameters: true,
-  }]) : field?.name === '样式' ? (project.ui.flowStyles ?? []).map(style => ({ id: style.id, label: style.name, detail: '节点外观预设', insertText: serializeParameterValue(textReference(style.name, style.id)), kind: '样式', assetId: style.skin?.idle })) : (field?.values ?? []).map(value => ({ id: value, label: value, detail: field.detail, insertText: value, kind: field.name }));
+  }]) : field?.name === '样式' ? (project.ui.flowStyles ?? []).map(style => ({ id: style.id, label: style.name, detail: '节点外观预设', insertText: serializeParameterValue(textReference(style.name, style.id)), kind: '样式', assetId: style.skin?.idle })) : custom.has(field?.name) ? custom.get(field.name)!.values.map((value, index) => ({ id: `heading-value:${index}`, label: typeof value === 'boolean' ? value ? '是' : '否' : String(value) || '空文字', detail: typeof value === 'string' ? '用过的文字' : typeof value === 'number' ? '用过的数值' : '用过的开关', insertText: typeof value === 'string' ? JSON.stringify(value) : serializeParameterValue(value), kind: field.name })) : (field?.values ?? []).map(value => ({ id: value, label: value, detail: field.detail, insertText: value, kind: field.name }));
   const edits = signature.parameters.map((field, index): TextCompletion => {
+    if (!heading.parameters) return { id: 'parameter:' + index, label: field.name, detail: field.detail, kind: '参数', insertText: '(' + field.name + '=)' + (heading.nameFrom === undefined ? '：' : ''), replaceStart: lineStart + insertion, replaceEnd: lineStart + insertion, caretOffset: field.name.length + 2, openParameters: true };
     const existing = binding.bindings.find(item => item.index === index && item.token.name !== undefined);
-    const partial = naming && token.name === undefined && completionScore(field.name, query) > 0 ? token : undefined;
+    const partial = !overview && naming && token.name === undefined && completionScore(field.name, query) > 0 ? token : undefined;
     const target = existing?.token ?? partial;
     if (target) return {
       id: 'parameter:' + index, label: field.name, detail: field.detail, kind: '参数',
@@ -135,11 +167,15 @@ function headingParameterAssistance(project: Project, heading: TextHeading, line
     const prefix = args.trim() && !/[，,;；]\s*$/.test(args) ? '，' : '';
     return { id: 'parameter:' + index, label: field.name, detail: field.detail, kind: '参数', insertText: prefix + field.name + '=', replaceStart: lineStart + parameters.end, replaceEnd: lineStart + parameters.end, openParameters: true };
   });
-  return { start: base + from, end: base + to, query, items: !explicit && !naming && items.some(item => item.label === query) ? [] : rank(items, query), signature, syntax: 'heading', parameterIndex, parameterEdits: edits };
+  const parameterValues = Object.fromEntries(binding.bindings.flatMap(({ token, index }) => token.raw && signature.parameters[index] ? [[signature.parameters[index].name, token.raw]] : []));
+  return { start: base + from, end: base + to, query: overview ? '' : query, items: !explicit && !naming && items.some(item => item.label === query) ? [] : rank(items, overview ? '' : query), signature, syntax: 'heading', parameterIndex: overview ? -1 : parameterIndex, parameterEdits: edits, parameterValues };
 }
 
 /** Completion edits are offsets in the visible document, never its hidden IDs. */
-export function textAssistance(project: Project, source: string, offset: number, explicit = false): TextAssistance | undefined {
+export function textAssistance(project: Project, source: string, offset: number, explicit = false, referenceLine?: string): TextAssistance | undefined {
+  if (textCommentAt(source, offset)) return;
+  source = scanTextComments(source).masked;
+  if (referenceLine !== undefined) referenceLine = scanTextComments(referenceLine).masked;
   const caret = Math.max(0, Math.min(offset, source.length));
   const lineStart = caret === 0 ? 0 : source.lastIndexOf('\n', caret - 1) + 1;
   const lineEnd = source.indexOf('\n', caret);
@@ -147,9 +183,31 @@ export function textAssistance(project: Project, source: string, offset: number,
   const column = caret - lineStart;
   const before = line.slice(0, column);
   const colon = line.search(/[:：]/);
+  const spacedCommand = line.match(/^\s*[@／/]\s*([^\s:：]+)(\s)/);
+  if (colon < 0 && spacedCommand && column >= spacedCommand[0].length && commandSignatures.some(spec => [spec.name, ...(spec.aliases ?? [])].includes(spacedCommand[1]))) {
+    const separator = lineStart + spacedCommand[0].length - 1;
+    return textAssistance(project, source.slice(0, separator) + '：' + source.slice(separator + 1), offset, explicit, referenceLine);
+  }
+  const control = storyControlAssistance(project, source, caret);
+  if (control) return { ...control, syntax: 'control', items: rank(control.items, control.query) };
+  const inlineCommand = before.match(/^\s*(?:[@／/]\s*(?:满足|不满足)\s*[:：]\s*|(?:}\s*)?else\s+|(?:(?:}\s*)?else\s+)?if\s*[(（].*[)）]\s*)([@／/])/);
+  if (inlineCommand) {
+    const nestedStart = inlineCommand[0].length - 1;
+    const nested = textAssistance(project, line.slice(nestedStart), column - nestedStart, explicit);
+    if (nested) {
+      const shift = lineStart + nestedStart;
+      const shiftItem = (item: TextCompletion) => ({ ...item, replaceStart: item.replaceStart === undefined ? undefined : item.replaceStart + shift, replaceEnd: item.replaceEnd === undefined ? undefined : item.replaceEnd + shift });
+      return { ...nested, start: nested.start + shift, end: nested.end + shift, items: nested.items.map(shiftItem), parameterEdits: nested.parameterEdits?.map(shiftItem),
+        parameterBundles: nested.parameterBundles?.map(bundle => ({ ...bundle, start: bundle.start + shift, end: bundle.end + shift })),
+        parameterChoices: nested.parameterChoices?.map(choice => ({ ...choice, alternatives: choice.alternatives.map(alternative => ({ ...alternative, change: alternative.change && shiftItem(alternative.change) })) })),
+        transform: nested.transform && { ...nested.transform, start: nested.transform.start + shift, end: nested.transform.end + shift },
+        placement: nested.placement && { ...nested.placement, change: nested.placement.change && shiftItem(nested.placement.change) } };
+    }
+  }
   const heading = line.match(/^\s*#{1,3}\s*/);
   if (heading) {
     const declaration = textHeading(line, true), parameters = declaration?.parameters;
+    if (declaration && explicit && (!parameters || column < parameters.start || column > parameters.end)) return headingParameterAssistance(project, declaration, line, lineStart, column, true);
     if (parameters && column >= parameters.start) {
       if (column > parameters.end) return;
       return headingParameterAssistance(project, declaration, line, lineStart, column, explicit);
@@ -166,20 +224,26 @@ export function textAssistance(project: Project, source: string, offset: number,
   if (colon < 0 || column <= colon) {
     const typed = before.slice(nameStart).trim();
     if ((!typed && !marked && !explicit) || !/^[\p{Letter}\p{Number}_\s-]*$/u.test(typed)) return;
-    const choices: TextCompletion[] = commandSignatures.filter(spec => !spec.legacy).map(spec => ({ id: `command:${spec.name}`, label: spec.name, detail: spec.detail, aliases: spec.aliases, insertText: `@${spec.name}${spec.parameters.length ? '：' : ''}`, kind: '指令', group: commandGroup(spec.name) }));
+    const indentation = line.match(/^\s*/)?.[0] ?? '';
+    const choices: TextCompletion[] = commandSignatures.filter(spec => !spec.legacy).map(spec => ({ id: `command:${spec.name}`, label: spec.name, detail: spec.detail, aliases: spec.aliases, insertText: `@${spec.name}${spec.parameters.length ? '：' : ''}`, kind: '指令', group: commandGroup(spec.name),
+      ...(['条件', '分支'].includes(spec.name) ? storyControlSnippet(spec.name as '条件' | '分支', indentation) : {}) }));
+    if (!marked && /^(?:if|else|switch|case|default)/i.test(typed)) choices.push(...(['if', 'switch'] as const).map(kind => ({ id: `code:${kind}`, label: kind === 'if' ? 'if / else' : 'switch', detail: kind === 'if' ? '条件成立与不成立的台词块' : '按参数值执行一个分支', kind: '代码结构', ...storyControlSnippet(kind, indentation) })));
     choices.push(...commandPerformanceBlueprints(project).map(graph => ({ id: graphResourceKey(graph), label: blueprintCallName(graph), detail: `${graph.exposedInputs.length} 个参数`, aliases: [graph.name, blueprintGroup(project, graph.id)], insertText: `@${textReference(blueprintCallName(graph), graph.id)}${graph.exposedInputs.length ? '：' : ''}`, kind: isTimelineResource(graph) ? '时间轴预设' : '蓝图', group: blueprintGroup(project, graph.id) || (projectGraphs(project).some(item => item.id === graph.id) ? '项目演出' : '内置演出') })));
     if (!marked) choices.push(...[{ id: '', name: '旁白' }, ...project.characters].map(c => ({ id: `speaker:${c.id}`, label: c.name, detail: '填写这位角色的台词', insertText: `${c.name}：`, kind: '说话人' })));
-    return { start: lineStart + (line.match(/^\s*/)?.[0].length ?? 0), end: lineStart + (colon < 0 ? line.length : colon + 1), query: typed, items: rank(choices, typed) };
+    return { start: lineStart + (line.match(/^\s*/)?.[0].length ?? 0), end: lineStart + (colon < 0 ? line.length : colon + 1), query: typed, items: rank(choices, typed), ...(marked ? { columns: 2 as const } : {}) };
   }
   if (!marked) return;
   const name = line.slice(nameStart, colon).trim().toLocaleLowerCase();
   const baseSignature = commandSignatures.find(spec => spec.name.toLocaleLowerCase() === name || spec.aliases?.some(alias => alias.toLocaleLowerCase() === name));
-  const directGraph = baseSignature?.name.startsWith('玩法') ? undefined : resolveBlueprintCall(availablePerformanceBlueprints(project), name);
+  const directGraph = baseSignature?.name.startsWith('玩法') || baseSignature?.name === '场景交互' ? undefined : resolveBlueprintCall(availablePerformanceBlueprints(project), name);
   let signature: CommandSignature | undefined = directGraph ? { name: blueprintCallName(directGraph), detail: '调用演出；可按顺序或参数名填写，省略项使用默认值。', parameters: [] } : baseSignature;
   if (!signature) return;
   const args = line.slice(colon + 1);
   let preset: ReturnType<typeof resolveTextGamePreset>;
-  if (signature.name === '玩法预设') try { preset = resolveTextGamePreset(project, args); } catch { /* The first argument is still being typed. */ }
+  if (signature.name === '玩法预设' || signature.name === '场景交互') try {
+    const referenceArgs = referenceLine?.slice((referenceLine.search(/[:：]/) ?? -1) + 1);
+    preset = (referenceArgs && resolveTextGamePreset(project, referenceArgs, signature.name) || undefined) ?? resolveTextGamePreset(project, args, signature.name);
+  } catch { /* The first argument is still being typed. */ }
   const presetInputs = preset && uiPageInterface(project, preset.pageId)?.inputs;
   if (presetInputs) signature = { ...signature, parameters: [...signature.parameters, ...presetInputs.map(port => ({ ...parameter(port.name, port.dataType === 'number' ? 'number' : port.dataType === 'boolean' ? 'keyword' : port.dataType === 'asset' ? 'asset' : 'text', '默认：' + String(preset?.inputs?.[port.id] ?? port.defaultValue ?? '未设置'), port.dataType === 'boolean' ? ['是', '否'] : undefined), id: port.id }))] };
   const graph = directGraph ?? (signature.name === '蓝图' ? resolveBlueprintCall(availablePerformanceBlueprints(project), argumentText(argumentTokens(args, true)[0]?.raw)) : undefined);
@@ -194,6 +258,7 @@ export function textAssistance(project: Project, source: string, offset: number,
       items: rank(storyTargetItems(project), query).map(item => ({ ...item, insertText: choiceFieldText(item.insertText) })), signature, parameterIndex: 0 };
   }
   const binding = bindArguments(args, signature.parameters, true);
+  const referenceBinding = referenceLine ? bindArguments(referenceLine.slice(referenceLine.search(/[:：]/) + 1), signature.parameters, true) : undefined;
   const relativeCaret = column - colon - 1;
   const current = [...binding.bindings].reverse().find(item => item.token.start <= relativeCaret) ?? binding.bindings[0];
   const token = current.token;
@@ -204,22 +269,114 @@ export function textAssistance(project: Project, source: string, offset: number,
   const rawQuery = args.slice(from, Math.max(from, relativeCaret)).trim();
   const query = rawQuery.replace(/^["']/, '').replace(/["']$/, '');
   const field = signature.parameters[parameterIndex];
-  const values = binding.values.map(value => { try { return argumentText(value); } catch { return value ?? ''; } });
+  const values = (referenceBinding ?? binding).values.map(value => { try { return argumentText(value); } catch { return value ?? ''; } });
+  const specified = (name: string) => values[signature.parameters.findIndex(field => field.name === name)];
+  const manualTransform = binding.bindings.some(item => {
+    if (signature.parameters[item.index]?.name !== '变换' || item.token.name === undefined && !item.token.raw) return false;
+    if (signature.name !== '显示角色' || !specified('站位预设') && !specified('立绘构图') || !item.token.raw) return true;
+    try { const transform = parseTransformText(item.token.raw, actorTransformFields); return transform.x !== undefined || transform.y !== undefined || transform.scale !== undefined; }
+    catch { return true; }
+  });
+  const manualPlacement = manualTransform || ['横向位置', '纵向位置', '缩放'].some(name => !!specified(name)) && !specified('站位预设') && !specified('立绘构图') || /^(手动|手动位置|manual)$/i.test(specified('站位预设') ?? '');
+  const visibleParameter = (name: string) => {
+    if (directGraph) return true;
+    if (specified(name)) return true;
+    if (['显示角色', '显示视频', '显示文字'].includes(signature.name) && ['横向位置', '纵向位置', ...(signature.name === '显示角色' ? ['缩放'] : ['宽度', '高度'])].includes(name)) return !!specified(name);
+    return true;
+  };
   const edits = signature.parameters.map((field, index): TextCompletion => {
     const existing = binding.bindings.find(item => item.index === index);
     const label = argumentName(field.name);
     const key = presetInputs && field.id ? presetPortReference(field.name, field.id) : label;
     if (existing) {
-      const value = existing.token.raw;
+      const value = referenceBinding?.bindings.find(item => item.index === index)?.token.raw ?? existing.token.raw;
       return { id: 'parameter:' + index, label, detail: field.detail, kind: '参数', insertText: key + '=' + value, replaceStart: lineStart + colon + 1 + existing.token.start, replaceEnd: lineStart + colon + 1 + existing.token.end, caretOffset: key.length + 1, openParameters: true };
     }
     const trailing = args.match(/[，,]\s*$/);
     const prefix = args.trim() && !trailing ? '，' : '';
     return { id: 'parameter:' + index, label, detail: field.detail, kind: '参数', insertText: prefix + key + '=', replaceStart: lineStart + line.length, replaceEnd: lineStart + line.length, openParameters: true };
-  });
+  }).filter(item => visibleParameter(item.label));
   const nextSpeaker = source.slice(source.indexOf('\n', caret) < 0 ? source.length : source.indexOf('\n', caret) + 1).split('\n').map(line => line.trim()).find(line => line && !line.startsWith('@') && !line.startsWith('//'));
   const speakerId = project.characters.find(c => c.name === nextSpeaker?.split(/[：:]/)[0].trim())?.id;
+  const parameterGroups = directGraph || graph || presetInputs ? undefined : commandParameterGroups(signature, edits.map(item => Number(item.id.slice('parameter:'.length))));
+  const parameterValues = Object.fromEntries((referenceBinding ?? binding).bindings.flatMap(({ token, index }) => token.raw && signature.parameters[index] ? [[signature.parameters[index].name, token.raw]] : []));
+  const parameterBundles = parameterGroups ? commandParameterBundles(signature).map(bundle => {
+    let problem: string | undefined;
+    try { parameterBundleBindings(referenceLine ?? line, signature); } catch (error) { problem = error instanceof Error ? error.message : String(error); }
+    return { ...bundle, signature, line: referenceLine ?? line, start: lineStart, end: lineStart + line.length, problem, fields: bundle.fields.map(name => {
+      const index = signature.parameters.findIndex(field => field.name === name);
+      return { parameter: signature.parameters[index], value: parameterValues[name] ?? '', choices: argumentItems(project, signature, index, values, speakerId) };
+    }) };
+  }) : undefined;
+  const parameterMetadata = { parameterValues, parameterBundles };
+  const choices = parameterGroups ? commandParameterChoices(signature, values, manualPlacement) : [];
+  const choiceEdits = new Map<string, TextCompletion>();
+  const choiceChange = (choice: typeof choices[number], alternative: typeof choice.alternatives[number], focusField?: string, targetLine = referenceLine ?? line): TextCompletion => {
+    const cacheKey = JSON.stringify([choice.id, alternative.id, focusField, targetLine]);
+    const cached = choiceEdits.get(cacheKey);
+    if (cached) return cached;
+    try {
+      const result = changeTextParameterChoice(project, targetLine, signature, choice, alternative, speakerId, focusField);
+      const edit = { id: `choice:${choice.id}:${alternative.id}`, label: alternative.name, detail: '', kind: '互斥选项', insertText: result.source, replaceStart: lineStart, replaceEnd: lineStart + line.length, caretOffset: result.caret, openParameters: true };
+      choiceEdits.set(cacheKey, edit);
+      return edit;
+    } catch (error) {
+      const edit = { id: `choice:${choice.id}:${alternative.id}`, label: alternative.name, detail: '', kind: '互斥选项', insertText: '', problem: error instanceof Error ? error.message : String(error) };
+      choiceEdits.set(cacheKey, edit);
+      return edit;
+    }
+  };
+  const parameterChoices: TextParameterChoice[] = choices.map(choice => ({ ...choice, alternatives: choice.alternatives.map(alternative => {
+    if (choice.selected === alternative.id) return { ...alternative, selected: true };
+    const change = choiceChange(choice, alternative, alternative.fields[0]);
+    return { ...alternative, selected: false, change: change.problem ? undefined : change, problem: change.problem };
+  }) }));
+  for (const edit of edits) {
+    const choice = choices.find(choice => choice.alternatives.some(alternative => alternative.fields.includes(edit.label)));
+    const alternative = choice?.alternatives.find(alternative => alternative.fields.includes(edit.label));
+    if (!choice || !alternative) continue;
+    const conflicting = choice.alternatives.some(other => other.id !== alternative.id && other.fields.some(name => specified(name) !== undefined));
+    const legacyTransform = choice.id === 'placement' && edit.label === '变换' && ['横向位置', '纵向位置', '缩放'].some(name => specified(name) !== undefined);
+    if (choice.selected !== alternative.id || conflicting || legacyTransform) {
+      const change = choiceChange(choice, alternative, edit.label);
+      Object.assign(edit, change, { id: edit.id, label: edit.label, kind: edit.kind });
+    }
+  }
+  let placement: TextAssistance['placement'];
+  if (signature.name === '显示角色' && !directGraph) {
+    const alternative = parameterChoices.find(choice => choice.id === 'placement')?.alternatives.find(alternative => !alternative.selected);
+    placement = { mode: manualPlacement ? 'manual' : 'preset', change: alternative?.change, problem: alternative?.problem };
+  }
   let items = field ? argumentItems(project, signature, parameterIndex, values, speakerId) : [];
+  if (!naming) {
+    const choice = choices.find(choice => choice.selector === field?.name);
+    if (choice) items = items.map(item => {
+      const alternative = choice.alternatives.find(alternative => alternative.set?.[choice.selector!] === item.insertText);
+      return alternative ? { ...item, ...choiceChange(choice, alternative), id: item.id, label: item.label, kind: item.kind } : item;
+    });
+    if (signature.name === '显示角色' && field?.name === '站位预设') items = items.filter(item => item.id !== 'manual');
+  }
+  if (field?.name === '变换' && !naming && !directGraph && ['显示角色', '显示图片', '显示视频', '显示文字'].includes(signature.name)) {
+    let current: Record<string, unknown> = {};
+    try {
+      if (token.raw) {
+        if (signature.name === '显示图片') { parseImageTransform(token.raw); current = JSON.parse(token.raw) as Record<string, unknown>; }
+        else {
+          const fields = signature.name === '显示角色' ? actorTransformFields : videoTransformFields;
+          const parsed = parseTransformText(token.raw, fields);
+          current = Object.fromEntries(Object.entries(fields).flatMap(([label, key]) => parsed[key] === undefined ? [] : [[label, parsed[key]]]));
+        }
+      }
+    }
+    catch { return { start: offset, end: offset, items: [], query, signature, parameterIndex, parameterEdits: edits, parameterGroups, parameterChoices, placement, ...parameterMetadata }; }
+    const defaults: Record<string, unknown> = signature.name === '显示角色' ? { 横向位置: .5, 纵向位置: 1, 缩放: 1, 旋转: 0 } : signature.name === '显示图片' ? { 位置: [.5, .5], 缩放: [1, 1], 旋转: 0, 不透明度: 1 } : { 横向位置: .5, 纵向位置: .5, 宽度: signature.name === '显示文字' ? .8 : 1, 高度: signature.name === '显示文字' ? .2 : 1 };
+    items = Object.entries(defaults).map(([key, fallback]) => { const text = JSON.stringify({ ...current, [key]: current[key] ?? fallback }); return { id: 'transform:' + key, label: key, kind: '变换子参数', detail: `当前 ${JSON.stringify(current[key] ?? fallback)}`, insertText: text, caretOffset: text.indexOf(JSON.stringify(key) + ':') + key.length + 3 }; });
+    const fields: TextTransformField[] = Object.entries(defaults).flatMap(([key, fallback]) => Array.isArray(fallback)
+      ? fallback.map((value, axis) => ({ name: `${key} ${axis ? 'Y' : 'X'}`, key, axis, value: Number((Array.isArray(current[key]) ? current[key] : fallback)[axis] ?? value) }))
+      : [{ name: key, key, value: Number(current[key] ?? fallback), ...(key === '不透明度' ? { min: 0, max: 1 } : key === '宽度' || key === '高度' ? { min: .000001 } : {}) }]);
+    const start = lineStart + colon + 1 + token.valueStart, end = lineStart + colon + 1 + token.end;
+    return { start, end, items, query: '', signature, parameterIndex, parameterEdits: edits, parameterGroups, parameterChoices, placement, ...parameterMetadata, transform: { value: current, fields, start, end } };
+  }
   const presetPort = presetInputs?.[parameterIndex - 1];
   if (preset && presetPort) {
     const resources = presetInputResources(project, preset.pageId, presetPort.dataType);
@@ -240,6 +397,12 @@ export function textAssistance(project: Project, source: string, offset: number,
         items = actorNumberItems(project, selected ?? (!specified && actorTarget?.type === 'showCharacter' ? speakerId : undefined));
       }
       else if (target.pinId === 'lifetime') items = Object.entries(actorLifetimes).map(([id, name]) => ({ id, label: name, insertText: id, detail: name, kind: '显示范围' }));
+      else if (target.node?.type === 'showCharacter' && (target.pinId === 'presetId' || target.pinId === 'framingId')) {
+        const ownerIndex = graph.exposedInputs.findIndex(port => port.dataType === 'character' && blueprintInputTarget(graph, port.id, { blueprints: availablePerformanceBlueprints(project) }).node === target.node);
+        const actor = ownerIndex < 0 ? String(target.node.properties.characterId ?? '') : values[ownerIndex + parameterOffset] || String(graph.exposedInputs[ownerIndex].defaultValue ?? '');
+        const id = project.characters.find(character => character.id === actor || character.name === argumentName(actor) || actor.endsWith(`【${character.id}】`))?.id ?? speakerId ?? '';
+        items = [{ id: 'default', label: '角色默认', detail: pin.name, insertText: 'default', kind: pin.name }, ...(target.pinId === 'presetId' ? characterDisplayPresets(project, id) : characterFramingPresets(project, id)).map(preset => ({ id: preset.id, label: preset.name, detail: pin.name, insertText: preset.id, kind: pin.name }))];
+      }
       else if (pin.dataType === 'asset') {
         resource = blueprintAssetFilter(withProjectGraphs({ ...project }, availablePerformanceBlueprints(project)), graph, pin);
         const categories = resource.category === 'all' ? undefined : assetCategories(project);
@@ -259,10 +422,20 @@ export function textAssistance(project: Project, source: string, offset: number,
   }
   const used = new Set(binding.bindings.filter(item => item !== current && item.token.raw).map(item => item.index));
   if (naming || token.name === undefined) {
-    const names = signature.parameters.flatMap((parameter, index) => used.has(index) ? [] : [{ id: 'name:' + index, label: argumentName(parameter.name), detail: parameter.detail, aliases: [argumentName(parameter.name)], insertText: (presetInputs && parameter.id ? presetPortReference(parameter.name, parameter.id) : argumentName(parameter.name)) + '=', kind: '参数名', openParameters: true }]);
-    items = naming ? names : [...items, ...names];
+    const names = signature.parameters.flatMap((parameter, index) => used.has(index) || !visibleParameter(parameter.name) ? [] : [{ id: 'name:' + index, label: argumentName(parameter.name), detail: parameter.detail, aliases: [argumentName(parameter.name)], insertText: (presetInputs && parameter.id ? presetPortReference(parameter.name, parameter.id) : argumentName(parameter.name)) + '=', kind: '参数名', openParameters: true, group: parameterGroups?.find(group => group.indices.includes(index))?.name }]);
+    const safeNames = names.map(item => {
+      const edit = edits.find(edit => edit.label === item.label && (edit.replaceStart === lineStart || edit.problem));
+      const choice = choices.find(choice => choice.alternatives.some(alternative => alternative.fields.includes(item.label)));
+      const alternative = choice?.alternatives.find(alternative => alternative.fields.includes(item.label));
+      if (!edit || !choice || !alternative) return item;
+      const rawLine = referenceLine ?? line, rawToken = referenceBinding?.bindings[binding.bindings.indexOf(current)]?.token ?? token;
+      const rawStart = rawLine.search(/[:：]/) + 1;
+      const targetLine = rawLine.slice(0, rawStart + rawToken.start) + rawLine.slice(rawStart + rawToken.end);
+      return { ...item, ...choiceChange(choice, alternative, item.label, targetLine), id: item.id, label: item.label, kind: item.kind };
+    });
+    items = naming ? safeNames : [...items, ...safeNames];
   }
-  return { start: lineStart + colon + 1 + from, end: lineStart + colon + 1 + to, query, items: !explicit && !naming && items.some(item => item.label === query) ? [] : rank(items, query), signature, parameterIndex, parameterEdits: edits, resource: naming ? undefined : resource };
+  return { start: lineStart + colon + 1 + from, end: lineStart + colon + 1 + to, query, items: !explicit && !naming && items.some(item => item.label === query) ? [] : rank(items, query), signature, parameterIndex, parameterEdits: edits, parameterGroups, parameterChoices, placement, ...parameterMetadata, resource: naming ? undefined : resource };
 }
 function rank(items: TextCompletion[], query: string) {
   return items.map(item => ({ item, score: completionScore(item.label, query, item.aliases) })).filter(entry => entry.score > 0).sort((a, b) => b.score - a.score).slice(0, 60).map(entry => entry.item);

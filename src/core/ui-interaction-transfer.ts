@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { componentIdentitySchema } from './component-v2-schema';
-import { maxBlueprintInputs, maxBlueprintOutputs, uiPageParameterSchema, type BlueprintGraph, type BlueprintLink, type BlueprintNode, type Project, type UiPageParameter } from './model';
+import { maxBlueprintInputs, maxBlueprintOutputs, uiPageInterfaceSchema, uiPageParameterSchema, type BlueprintGraph, type BlueprintLink, type BlueprintNode, type Project, type UiPageParameter } from './model';
 import { interactionPinType } from './blueprint-interaction';
 import { sameProjectValue } from './project-history';
 import { defaultConfirmationPageId, isConfirmationPage } from './ui-confirmation';
@@ -9,12 +9,15 @@ import { sameUiPageParameterContract, uiPageInterface, uiPageInterfaceKnown, val
 import { uiPageOpeningDefaults } from './ui-page-opening';
 import { uiPage } from './ui-pages';
 import { uiValuePageIdSchema, uiValueTypeMatches, type UiValueType } from './ui-value-stack-schema';
+import { confirmationAdapterProblem } from './ui-dialog-contract';
 
 const actionName = z.string().trim().min(1).max(120);
 const port = uiPageParameterSchema.strict();
 export const dataDialogTransferContractSchema = z.strictObject({
   pageId: uiValuePageIdSchema, name: actionName,
   inputs: z.array(port).max(maxBlueprintInputs), outputs: z.array(port).max(maxBlueprintOutputs), actions: uiDialogActionsSchema,
+  confirmationAdapter: uiPageInterfaceSchema.shape.confirmationAdapter.refine(adapter => !adapter
+    || [adapter.messageInputId, adapter.confirmedOutputId].every(id => id === undefined || componentIdentitySchema.safeParse(id).success), '确认调用映射包含无效或保留的参数标识。'),
 }).superRefine((contract, context) => {
   const ids = new Set<string>();
   for (const [key, direction] of [['inputs', 'input'], ['outputs', 'output']] as const) contract[key].forEach((parameter, index) => {
@@ -24,6 +27,8 @@ export const dataDialogTransferContractSchema = z.strictObject({
     }
     ids.add(parameter.id);
   });
+  const problem = confirmationAdapterProblem({ version: 1, ...contract });
+  if (problem) context.addIssue({ code: 'custom', path: ['confirmationAdapter'], message: problem });
 });
 export type DataDialogTransferContract = z.infer<typeof dataDialogTransferContractSchema>;
 
@@ -52,7 +57,8 @@ export function dataDialogTransferContract(project: Project, pageId: string): Da
   const definition = uiPageInterface(project, pageId);
   if (!uiPageInterfaceKnown(definition) || definition?.recovery !== undefined) return;
   const parsed = dataDialogTransferContractSchema.safeParse({ pageId, name: owner.name, inputs: definition?.inputs ?? [], outputs: definition?.outputs ?? [],
-    actions: definition?.dialogActions?.length ? definition.dialogActions : fallbackActions });
+    actions: definition?.dialogActions?.length ? definition.dialogActions : fallbackActions,
+    ...(definition?.confirmationAdapter ? { confirmationAdapter: definition.confirmationAdapter } : {}) });
   if (parsed.success) return parsed.data;
 }
 
@@ -64,6 +70,7 @@ export function sameDataDialogActions(first?: readonly UiDialogAction[], second?
 
 export function compatibleDataDialogContracts(first: DataDialogTransferContract, second: DataDialogTransferContract): boolean {
   return sameDataDialogActions(first.actions, second.actions)
+    && sameProjectValue(first.confirmationAdapter, second.confirmationAdapter)
     && (['inputs', 'outputs'] as const).every(direction => first[direction].length === second[direction].length && first[direction].every(source => {
       const target = second[direction].find(port => source.id === port.id);
       return !!target && sameUiPageParameterContract(source, target);
@@ -119,9 +126,9 @@ export function dataDialogNodeTransferProblem(project: Project, graph: Blueprint
   ]);
 }
 
-export function clickPlanNodeTransferProblem(plan: UiClickPlan | undefined, node: BlueprintNode, links: readonly BlueprintLink[]): string | undefined {
+export function clickPlanNodeTransferProblem(plan: UiClickPlan | undefined, node: BlueprintNode, links: readonly BlueprintLink[], sceneOwned = false): string | undefined {
   if (!plan) return '选中的点击步骤资源已不存在。';
-  if (!plan.reusable) return '只能调用已另存为可复用预设的点击步骤。';
+  if (!plan.reusable && !sceneOwned) return '只能调用已另存为可复用预设的点击步骤。';
   const valid = componentIdentitySchema.safeParse(node.properties.planId);
   if (!valid.success || valid.data !== plan.id) return '点击步骤资源的稳定标识无效。';
   const typed = (row: NonNullable<UiClickPlan['inputs']>[number], direction: TransferPort['direction'], prefix: string): TransferPort => ({

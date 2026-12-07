@@ -54,7 +54,10 @@ export function bindArguments(text: string, specs: ArgumentSpec[], tolerant = fa
 }
 export function argumentValue(raw: string): string | number | boolean {
   const value = raw.trim();
-  if (value.startsWith('"')) return JSON.parse(value) as string;
+  if (value.startsWith('"')) {
+    const identified = value.match(/^("(?:[^"\\]|\\.)*")(【[a-z][a-z0-9_]{0,63}】)$/);
+    return identified ? String(JSON.parse(identified[1])) + identified[2] : JSON.parse(value) as string;
+  }
   if (value.startsWith("'") && value.endsWith("'")) return value.slice(1, -1).replace(/\\(['\\])/g, '$1');
   if (/^(是|true)$/i.test(value)) return true;
   if (/^(否|false)$/i.test(value)) return false;

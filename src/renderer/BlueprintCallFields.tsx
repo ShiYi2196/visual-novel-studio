@@ -1,4 +1,5 @@
 import { BlueprintValueInput } from './BlueprintValueInput';
+import { SharedColorInput } from './SharedColorPicker';
 import { behaviorScriptTextWriteInputs } from '../core/behavior-script-authoring';
 import { ActorInstanceField, ActorLifetimeSelect } from './ActorInstanceFields';
 import type { ShowActor } from '../core/actor-instance';
@@ -9,7 +10,7 @@ import { visualInputFields } from '../core/visual-object';
 import { UiAssetSelect } from './AssetPicker';
 import type { AssetUrl } from './StageEditor';
 import { browserBridge } from './browserBridge';
-import { CharacterPresetSelect } from './CharacterPresets';
+import { CharacterPresetSelect, CharacterFramingSelect } from './CharacterPresets';
 import { blueprintAssetFilter } from '../core/blueprint-assets';
 import { audioBusNames } from '../core/audio-clip';
 import { VisualVariableNumberInput, visualVariableChoices, visualVariableNumberSettings } from './VisualVariableNumberInput';
@@ -40,6 +41,7 @@ export function BlueprintParameterValue({ project, graph, pin, value, onChange, 
     return <ActorLifetimeSelect value={(value || undefined) as ShowActor['lifetime']} label={label} onChange={value => onChange(value ?? '')} />;
   }
   if (pin.dataType === 'string' && typeof value === 'string' && target.pinId === 'presetId' && target.node?.type === 'showCharacter') return <CharacterPresetSelect project={project} characterId={characterId} value={value} label={label} onChange={onChange} />;
+  if (pin.dataType === 'string' && target.pinId === 'framingId' && target.node?.type === 'showCharacter') return <CharacterFramingSelect project={project} characterId={characterId} value={String(value ?? '')} label={label} onChange={onChange} />;
   const url = assetUrl ?? (id => { const asset = project.assets.find(asset => asset.id === id); return asset ? (window.studio ?? browserBridge).assetUrl(asset.path) : undefined; });
   if (expression && character && typeof value === 'string') {
     const expressions = character.expressions;
@@ -61,7 +63,7 @@ export function BlueprintParameterValue({ project, graph, pin, value, onChange, 
   }
   const choices = object?.kind === 'visual' && field ? visualVariableChoices(object, field.path) : object?.kind === 'audioClip' && target.pinId === 'clip_bus' ? audioBusNames : undefined;
   if (pin.dataType === 'string' && typeof value === 'string' && choices) return <select aria-label={label} value={value} onChange={event => onChange(event.target.value)}>{!Object.hasOwn(choices, value) && <option value={value} disabled>{value || '未设置'}</option>}{Object.entries(choices).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select>;
-  if (pin.dataType === 'string' && (property === 'outlineColor' || property === 'shadowColor') && typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)) return <input type="color" aria-label={label} value={value} onChange={event => onChange(event.target.value)} />;
+  if (pin.dataType === 'string' && (property === 'outlineColor' || property === 'shadowColor') && typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)) return <SharedColorInput label={label} hexLabel={label} value={value} allowAlpha={false} revision={`${project.id}/${pin.id}`} onChange={onChange} />;
   if (pin.dataType === 'asset') {
     const { kind, category } = blueprintAssetFilter(project, graph, pin);
     return <UiAssetSelect buttonOnly={compact} project={project} kind={kind} category={category} allowEmpty={!pin.required} value={String(value) || undefined} onChange={value => onChange(value ?? '')} label={label} assetUrl={url} empty={kind === 'font' ? '使用对象原字体' : '无'} />;

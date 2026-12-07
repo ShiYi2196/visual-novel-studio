@@ -223,7 +223,7 @@ test('jump previews never take the dialogue anchor or receive a target dialogue 
   const document = textDocument(project.scriptText!.content, parsed.sourceMap);
   const anchor = document.anchors.find(anchor => anchor.text.includes('one'))!;
   assert.equal(document.text.slice(anchor.start, anchor.end), '旁白：相同的台词');
-  const jump = project.scriptText!.content.split('\n').find(line => line.startsWith('@跳转：'))!;
+  const jump = project.scriptText!.content.split('\n').find(line => line.startsWith('@剧本跳转：'))!;
   const edited = stageEditedProject(project, draft => setStageAction(draft, { nodeId: node.id, lineId: 'one' }, { kind: 'pause', seconds: .3 }))!;
   assert.ok(edited.source.includes(jump));
   assert.match(edited.source, /@对白标记：one\n@等待：0\.3\n旁白：相同的台词/);
@@ -350,7 +350,7 @@ test('vertical stage edits remain editable show commands through text edits and 
 test('inherited positions, layers and transitions stay explicit instead of replacing show with a snapshot', () => {
   const { project, selection } = fixture();
   const moved = stageEditedProject(project, draft => moveStageActor(draft, selection, 'sly', { y: -.2, layer: 25 }))!;
-  assert.match(textDocument(moved.source, moved.sourceMap).text, /@显示角色：角色=苏怜烟，表情=通常，缩放=0\.8，纵向位置=-0\.2，图层=25，入场过渡=移动，入场秒数=0\.5，表情切换过渡=移动，表情切换秒数=0\.5/);
+  assert.match(textDocument(moved.source, moved.sourceMap).text, /@显示角色：角色=苏怜烟，表情=通常，缩放=0\.8，纵向位置=-0\.2，图层=25，入场过渡=移动，入场秒数=0\.5，更新过渡=移动，更新秒数=0\.5/);
   assert.doesNotMatch(moved.source, /@演出实例/);
   assert.deepEqual(findLine(applyTextScript(moved.project, moved.source).project, 'two').actions, [{ ...show, y: -.2, layer: 25, actorTransitions: { enter: { mode: 'move', duration: .5 }, expression: { mode: 'move', duration: .5 } } }]);
 });

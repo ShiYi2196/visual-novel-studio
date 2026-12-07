@@ -10,7 +10,7 @@ import { projectReferences, rewriteReferences, uiScriptBehaviorShape, undescribe
 function fixture() {
   const project = createProject('事件来源格式');
   project.schemaVersion = 22;
-  const behavior: UiScriptBehavior = { id: 'mount', graphId: 'definition', event: 'show', inputs: {} };
+  const behavior: UiScriptBehavior = { id: 'mount', graphId: 'definition', version: 2, definition: true, event: 'show', inputs: {} };
   const owner: UiComponent = { id: 'owner', page: 'say', kind: 'panel', objectRoot: true, text: '', x: 0, y: 0, width: 1, height: 1, scriptBehaviors: [behavior] };
   project.ui.components = [owner];
   return { project, behavior, owner };
@@ -20,8 +20,8 @@ test('source and message name selectors alone require format 23 without silently
   for (const source of ['source', 'messageName'] as const) {
     const { project, behavior } = fixture();
     behavior.inputs.value = { source: 'constant', value: '旧值' };
-    assert.equal(usesComponentV2Features(project), false);
-    assert.ok(pageAndBindingFormat(project) < 23);
+    assert.equal(usesComponentV2Features(project), true);
+    assert.equal(pageAndBindingFormat(project), 23);
     behavior.inputs.value = { source };
     assert.equal(usesComponentV2Features(project), true);
     assert.equal(pageAndBindingFormat(project), 23);
@@ -31,7 +31,7 @@ test('source and message name selectors alone require format 23 without silently
     assert.deepEqual(upgraded.ui, project.ui);
     assert.deepEqual(project, before);
     delete behavior.inputs.value;
-    assert.equal(usesComponentV2Features(project), false);
+    assert.equal(usesComponentV2Features(project), true);
     assert.equal(project.schemaVersion, 22);
   }
 });

@@ -49,7 +49,7 @@ export const uiComponentCatalog = {
     { id: 'click', label: '点击时', type: 'eventClick', description: uiClickEventDescription },
     ...Object.entries(uiButtonEvents).map(([trigger, event]): UiComponentEventDefinition => ({ id: 'button:' + trigger, label: event.name, description: event.description, type: 'eventButton', trigger: trigger as UiButtonEvent })),
   ], defaults: ({ page }) => ({ text: page === 'main' ? '开始游戏' : page === 'custom' ? '完成' : '返回', action: page === 'main' ? 'start' : 'return', style: { textColor: '#f5f7f7' } }) }),
-  image: define('图像', { asset: 'image', events: mediaEvents('image', 'eventImage', uiImageEvents), defaults: () => ({ width: .3, height: .3 }) }),
+  image: define('图像', { asset: 'image', events: mediaEvents('image', 'eventImage', uiImageEvents), defaults: () => ({ width: .3, height: .3, imageMode: 'image' }) }),
   panel: define('布局容器', { defaults: () => ({ x: .2, y: .2, width: .6, height: .6 }) }),
   progress: define('进度条', { defaults: ({ project }) => ({ text: '进度条', x: .3, y: .5, width: .4, height: .035, value: .5, style: { background: '#283133', selectedBackground: project.ui.accent } }) }),
   spine: define('骨骼动画', { asset: 'spine', events: mediaEvents('spine', 'eventSpine', uiSpineEvents), defaults: ({ project }) => {
@@ -82,10 +82,10 @@ export const uiNativePageKinds = Object.fromEntries(uiComponentKinds.flatMap(kin
 })) as Partial<Record<UiComponent['page'], UiComponent['kind']>>;
 export const uiSingletonKinds: ReadonlySet<UiComponent['kind']> = new Set(uiComponentKinds.filter(kind => uiComponentCatalog[kind].singleton));
 
-export function uiPaletteKinds(page: UiComponent['page']): UiComponent['kind'][] {
+export function uiPaletteKinds(_page: UiComponent['page']): UiComponent['kind'][] {
   return uiComponentKinds.filter(kind => {
     const entry = uiComponentCatalog[kind];
-    return kind !== 'panel' && (entry.palette === 'ordinary' || entry.palette === 'system' && entry.requiredPage === page && kind !== 'messageBox');
+    return kind !== 'panel' && (entry.palette === 'ordinary' || entry.palette === 'system' && kind !== 'messageBox');
   });
 }
 

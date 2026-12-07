@@ -65,10 +65,10 @@ test('jump accepts positional and named transition values and emits concise comm
     assert.doesNotMatch(projectToText(parsed.project), /-切换方式-|参数：/);
     assert.deepEqual(applyTextScript(parsed.project, projectToText(parsed.project)).issues, []);
   }
-  assert.equal(jumpCommandText('段落 2'), '@跳转：段落 2');
-  assert.equal(jumpCommandText('段落 2', { mode: 'none', duration: 0, color: '#000000' }), '@跳转：段落 2，无，0，#000000');
+  assert.equal(jumpCommandText('段落 2'), '@剧本跳转：段落 2');
+  assert.equal(jumpCommandText('段落 2', { mode: 'none', duration: 0, color: '#000000' }), '@剧本跳转：段落 2，无，0，#000000');
   const old = '// 注释\n@跳转：段落 2-切换方式-淡入淡出-参数：时长=1，颜色=#000000\n旁白：保留原文。';
-  assert.equal(replaceLegacyJumpCommands(old), '// 注释\n@跳转：段落 2，淡入淡出，1，#000000\n旁白：保留原文。');
+  assert.equal(replaceLegacyJumpCommands(old), '// 注释\n@剧本跳转：段落 2，淡入淡出，1，#000000\n旁白：保留原文。');
 });
 test('jump text round trips authored zero and remembers an inactive nonzero duration', () => {
   for (const mode of ['dissolve', 'fade', 'none'] as const) for (const duration of [0, .5, 2]) {

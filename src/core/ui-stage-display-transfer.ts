@@ -20,7 +20,7 @@ export function uiStageDisplayTransferProblems(project: Project, pageId: string,
         const kind = graphs.get(behavior.graphId)?.componentDefinition?.routes?.[attachment.pinId]?.kind;
         return kind === 'stageDisplay' || kind === 'stage';
       })
-        : problem.routeIndex === undefined ? owner.stageDisplay || routes.some(route => route.kind === 'stageDisplay') : routes[problem.routeIndex]?.kind === 'stageDisplay';
+          : owner.stageDisplay?.source === 'story' || (problem.routeIndex === undefined ? owner.stageDisplay || routes.some(route => route.kind === 'stageDisplay') : routes[problem.routeIndex]?.kind === 'stageDisplay');
       return related ? [{ id: problem.ownerId, index: problem.routeIndex, behavior: attachment, message: problem.message, owner }] : [];
     });
   };

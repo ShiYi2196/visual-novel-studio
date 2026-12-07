@@ -3,7 +3,7 @@ import test from 'node:test';
 import { projectForExport } from '../src/core/export-assets';
 import { addGameDataParameter, parameterSuits } from '../src/core/game-data';
 import { createProject, projectSchema, uiComponentSchema, type Project, type UiComponent } from '../src/core/model';
-import { uiCaptionProjectFormat, uiControllerReuseProjectFormat } from '../src/core/project-format';
+import { managedUiListFormat, uiCaptionProjectFormat, uiControllerReuseProjectFormat } from '../src/core/project-format';
 import { prepareUiComponentsForPaste } from '../src/core/ui-component-page';
 import { uiHasSystemRepeat, uiRecordImageProblem, uiRepeatPageSize } from '../src/core/ui-repeat';
 import { addUiRepeatContent } from '../src/core/ui-repeat-authoring';
@@ -21,10 +21,17 @@ function addList(project: Project, page: 'save' | 'gallery', prefix: string, pag
   return { area, row, button: parts.find(part => part.recordAction)!, image: parts.find(part => part.recordImage)!, parts };
 }
 
-test('system row data stays at format 15; composed row captions opt into their own format', () => {
+test('system row data stays at format 15, legacy caption rows at 17, and new explicit image modes require 32', () => {
   const project = createProject(), saves = addList(project, 'save', 'saves'), gallery = addList(project, 'gallery', 'gallery');
-  assert.equal(project.schemaVersion, uiCaptionProjectFormat);
-  assert.equal(projectSchema.safeParse({ ...project, schemaVersion: 16 }).success, false);
+  assert.equal(project.schemaVersion, managedUiListFormat);
+  assert.equal(projectSchema.safeParse({ ...project, schemaVersion: uiCaptionProjectFormat }).success, false);
+  const legacy = structuredClone(project);
+  legacy.schemaVersion = uiCaptionProjectFormat;
+  for (const component of legacy.ui.components) delete component.imageMode;
+  const reopened = projectSchema.parse(legacy);
+  assert.equal(reopened.schemaVersion, uiCaptionProjectFormat);
+  assert.ok(reopened.ui.components.every(component => component.imageMode === undefined));
+  assert.equal(projectSchema.safeParse({ ...legacy, schemaVersion: 16 }).success, false);
   assert.equal(uiRepeatPageSize(saves.row), 6);
   assert.equal(uiRepeatPageSize(gallery.row), 9);
   for (const list of [saves, gallery]) {
@@ -37,8 +44,8 @@ test('system row data stays at format 15; composed row captions opt into their o
   assert.equal(projectSchema.safeParse(JSON.parse(JSON.stringify(project))).success, true);
   assert.equal(projectSchema.safeParse({ ...project, schemaVersion: 14 }).success, false);
   assert.equal(uiComponentSchema.safeParse({ ...saves.row, repeat: { ...saves.row.repeat, pageSize: systemRowPageSizeLimit + 1 } }).success, false);
-  assert.throws(() => prepareUiComponentsForPaste([saves.area, saves.row, ...saves.parts], 'gallery'), /存读档/);
-  assert.throws(() => prepareUiComponentsForPaste([gallery.area, gallery.row, ...gallery.parts], 'save'), /画廊/);
+  assert.ok(prepareUiComponentsForPaste([saves.area, saves.row, ...saves.parts], 'gallery').every(component => component.page === 'gallery'));
+  assert.ok(prepareUiComponentsForPaste([gallery.area, gallery.row, ...gallery.parts], 'save').every(component => component.page === 'save'));
   for (const source of systemRowData) {
     const onlyData = createProject(), id = addGameDataParameter(onlyData, source);
     assert.equal(onlyData.schemaVersion, uiControllerReuseProjectFormat);
@@ -58,7 +65,7 @@ test('a replacement must have an available action in the native save or load mod
   const screens = compiled.files['game/screens.rpy'];
   assert.match(screens, /screen save\(\):[^]*?use vn_game_menu\("存档", page="save"\)/);
   assert.match(screens, /screen load\(\):[^]*?use vn_slots\("读档"\)/);
-  assert.match(screens, /screen vn_components_save_component_save_mode_row\([^\n]*\):\n    default _vn_repeat_scroll = vn_ui_repeat_scroll\(\)\n    if renpy.get_screen\("save"\)/);
+  assert.match(screens, /screen vn_components_save_component_save_mode_row\([^\n]*\):\n    default _vn_repeat_scroll = vn_ui_repeat_scroll\(\)\n    if _vn_context\["role"\] == "save" and _vn_context\["saveMode"\] == "save":/);
   assert.match(compiled.files['game/00-vn-game-data.rpy'], /FileSave\(slot, page=page\).*FileLoad\(slot, page=page\)/);
   assert.match(compiled.files['game/00-vn-ui.rpy'], /FileScreenshot\(slot, page=page\)/);
   list.area.disabled = true;

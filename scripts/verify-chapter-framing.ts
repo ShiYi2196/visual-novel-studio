@@ -45,7 +45,16 @@ try {
   await launch();
   await expect(page!.getByLabel('背景横向偏移 %', { exact: true })).toHaveValue('13.802');
   await expect(page!.getByLabel('章节粒子颜色', { exact: true })).toHaveValue('#bcbcbc');
-  await page!.getByLabel('章节粒子颜色', { exact: true }).fill('#d96231');
+  await page!.getByRole('button', { name: '章节粒子颜色色块', exact: true }).click();
+  const palette = page!.getByRole('dialog', { name: '章节粒子颜色调色', exact: true });
+  await palette.getByLabel('十六进制', { exact: true }).fill('#aabbcc');
+  await page!.keyboard.press('Escape');
+  await expect(palette).toHaveCount(0);
+  await expect(page!.getByLabel('章节粒子颜色', { exact: true })).toHaveValue('#bcbcbc');
+  await page!.getByRole('button', { name: '章节粒子颜色色块', exact: true }).click();
+  await palette.getByLabel('十六进制', { exact: true }).fill('#d96231');
+  await palette.getByRole('button', { name: '完成', exact: true }).click();
+  await expect(page!.getByLabel('章节粒子颜色', { exact: true })).toHaveValue('#d96231');
   await page!.locator('.ui-canvas').screenshot({ path: path.join(output, '01-original-framing.png') });
   await page!.getByLabel('背景横向偏移 %', { exact: true }).fill('20');
   await page!.getByLabel('背景纵向偏移 %', { exact: true }).fill('-5');

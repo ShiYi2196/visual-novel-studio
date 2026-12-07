@@ -8,6 +8,7 @@ import { isUiPageMedia } from './ui-page-media-kind';
 import { uiButtonPropertyRemoved, uiButtonTooltipDefault } from './ui-button-behavior-state';
 import { uiControlDefinition, uiControlPropertyApplies, uiControlPropertyDefault, isUiControlValueProperty, isUiControlRangeProperty, type UiControlDefinition } from './ui-control-properties';
 import { uiTransformPropertyField } from './ui-transform-properties';
+import { uiComponentHasRegion, uiComponentRegionFields } from './ui-component-region';
 
 export interface UiPropertyDefinition {
   name: string;
@@ -59,6 +60,10 @@ export const uiProperties = {
   y: define({ name: '纵向位置（父级比例）', type: 'number', initial: 0, path: ['y'], unit: '父级高度比例', animated: true }),
   width: define({ name: '宽度（父级比例）', type: 'number', initial: 1, path: ['width'], unit: '父级宽度比例', min: 0, animated: true }),
   height: define({ name: '高度（父级比例）', type: 'number', initial: 1, path: ['height'], unit: '父级高度比例', min: 0, animated: true }),
+  regionX: define({ name: '区域横向位置', type: 'number', initial: 0, path: ['region', 'x'], unit: '对象宽度比例' }),
+  regionY: define({ name: '区域纵向位置', type: 'number', initial: 0, path: ['region', 'y'], unit: '对象高度比例' }),
+  regionWidth: define({ name: '区域宽度', type: 'number', initial: 1, path: ['region', 'width'], unit: '对象宽度比例', min: 0 }),
+  regionHeight: define({ name: '区域高度', type: 'number', initial: 1, path: ['region', 'height'], unit: '对象高度比例', min: 0 }),
   opacity: define({ name: '不透明度（0～1）', type: 'number', initial: 1, path: ['style', 'opacity'], min: 0, max: 1, animated: true }),
   value: define({ name: '进度（0～1）', type: 'number', initial: 0, path: ['value'], kinds: ['progress'], min: 0, max: 1, animated: true }),
   numberValue: define({ name: '当前数值', type: 'number', initial: 0, path: [], kinds: controlKinds, description: '实际控件值。默认设置下，临时覆盖仅影响本控件，修改绑定源会同步其他控件；有关联时按这一项的控制方式处理。程序赋值不触发用户改值事件。' }),
@@ -194,10 +199,18 @@ export const uiProperties = {
   tooltip: define({ name: '按钮提示', type: 'string', initial: '', path: ['tooltip'], kinds: ['button'], max: 200 }),
   hoverSound: define({ name: '悬停音效（空值静音）', type: 'string', initial: '', path: ['hoverSoundId'], kinds: ['button'], resource: 'audio' }),
   clickSound: define({ name: '点击音效（空值静音）', type: 'string', initial: '', path: ['clickSoundId'], kinds: ['button'], resource: 'audio' }),
+  audioAsset: define({ name: '音频素材', type: 'string', initial: '', path: ['audioSource', 'assetId'], resource: 'audio' }),
+  audioLoop: define({ name: '循环播放', type: 'boolean', initial: false, path: ['audioSource', 'loop'] }),
+  audioVolume: define({ name: '音源音量', type: 'number', initial: 1, min: 0, max: 1, path: ['audioSource', 'volume'] }),
+  audioFadeIn: define({ name: '音频淡入', type: 'number', initial: 0, min: 0, unit: '秒', path: ['audioSource', 'fadeIn'] }),
+  audioFadeOut: define({ name: '音频淡出', type: 'number', initial: 0, min: 0, unit: '秒', path: ['audioSource', 'fadeOut'] }),
 };
 export type UiProperty = keyof typeof uiProperties;
 export function uiPropertyApplies(component: UiComponent, property: UiProperty, project?: Project, control?: UiControlDefinition): boolean {
   const info = uiProperties[property];
+  if (info?.path[0] === 'audioSource') return !!component.audioSource;
+  if (component.audioSource) return property === 'active';
+  if (Object.hasOwn(uiComponentRegionFields, property)) return uiComponentHasRegion(component);
   if (isUiPageMedia(component)) return property === 'active' || (property === 'visible' && !!component.dialogueIndicator);
   if (component.objectId && (['x', 'y', 'width', 'height', 'layer'].includes(property) || info?.path[0] === 'layout')) return false;
   if (component.objectRoot && !(['visible', 'active', 'opacity', 'layer', 'x', 'y', 'width', 'height'].includes(property) || info?.path[0] === 'layout' || isUiLayoutObservation(property))) return false;
@@ -326,7 +339,7 @@ export function uiPropertyFallbacks(component: UiComponent, property: UiProperty
 
 export function uiPropertySources(component: UiComponent, property: UiProperty): string[] {
   const info = uiProperties[property], sources = [info.writable ? '设计默认值 / 方案继承' : '当前页面实例（只读）'];
-  if (component.objectRoot && component.transformInput && uiTransformPropertyField(property)) sources.push('整卡关联的页面变换只覆盖已填写的项；单项关联和实例覆盖优先。');
+  if (component.objectRoot && component.transformInput && uiTransformPropertyField(property)) sources.push('位置与大小的整卡来源只覆盖有值的项；单项关联和实例覆盖优先。');
   if (isUiControlValueProperty(property)) sources.push('绑定源实时值；临时覆盖 / 修改绑定源由节点明确选择；用户改值解除本控件值覆盖');
   if (isUiControlRangeProperty(property)) sources.push('控件设计范围 / 绑定源范围；缩小只限制本控件显示，扩大或重置会重新显示原来源值');
   if (property === 'text' && component.binding) sources.push('系统文字绑定；只能临时覆盖显示，不修改系统来源');

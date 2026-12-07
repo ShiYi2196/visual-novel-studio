@@ -173,11 +173,12 @@ export function pasteUiSelection(project: Project, source: UiSelectionClipboard,
   const rootOrder = new Map(roots.map((id, index) => [id, index]));
   const originalById = new Map(clipboard.components.map(component => [component.id, component]));
   const order = Math.max(0, ...peers.map(c => c.editor?.listOrder ?? 0));
-  if (otherPage) for (const component of clipboard.components) if (component.transformInput) {
-    const problem = uiTransformInputProblem(project, pageId, component.transformInput);
-    if (problem) throw new Error(`“${componentName(component)}”不能跨页面粘贴：${problem}请先解除位置与大小的整卡关联。`);
+  const transformPeers = [...peers.filter(component => !ids.has(component.id)), ...clipboard.components];
+  for (const component of clipboard.components) if (component.transformInput && (otherPage || component.transformInput.stack)) {
+    const problem = uiTransformInputProblem(project, pageId, component.transformInput, component, transformPeers);
+    if (problem) throw new Error(`“${componentName(component)}”不能${otherPage ? '跨页面' : ''}粘贴：${problem}请先调整或解除位置与大小的整卡关联。`);
   }
-  const prepared = prepareUiComponentsForPaste(cloneData(clipboard.components), target.page);
+  const prepared = prepareUiComponentsForPaste(cloneData(clipboard.components), target.page, peers);
   const callbacks = new Set<string>();
   const definitions = new Map(projectGraphs(project).filter(graph => graph.componentDefinition).map(graph => [graph.id, graph.componentDefinition!]));
   const referenceTransferContext = prepared.some(component => component.confirmBeforeClick || Object.values(component.propertyControls ?? {}).some(control => control.mode === 'follow' && control.stack))

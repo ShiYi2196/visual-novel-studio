@@ -109,7 +109,7 @@ test('reset fields in an unsaved draft compile like absent fields after JSON per
   assert.match(music, /"showLabels": False/);
   assert.match(music, /"gapY": 0/);
   const history = screenBlock(source, 'history', 'history');
-  const historyOptions = history.match(/(\{"historyScrollbar": .*\}), "vn_component_history",/)?.[1];
+  const historyOptions = history.match(/dict\((\{"historyScrollbar": .*\}), audioPage="ui:history", audioComponent="history"\), "vn_component_history",/)?.[1];
   assert.ok(historyOptions, 'History options must be inspected separately from the collection root skin');
   const scrollbar = pythonLiteral({
     rect: { x: .9, y: 0, width: .08, height: 1 }, thumb: { brightness: {} },

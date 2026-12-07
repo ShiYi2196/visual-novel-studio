@@ -77,12 +77,16 @@ export function uiPageGraphs(project:Project,pageId:string,graphs:readonly Bluep
  const bound=new Set([project.ui.customPages.find(p=>p.id===pageId)?.onShowBlueprintId,...components.flatMap(c=>[c.action==='blueprint'?c.blueprintId:undefined,c.events?.beforeClick,c.events?.onClick,c.events?.onShow]),...(pageId.startsWith('ui:')?[project.ui.instances?.find(i=>i.id===project.ui.activeInstanceId)?.blueprintId]:[])]);
  return graphs.filter(graph=>bound.has(graph.id)||(graph.uiPageId?uiGraphOnPage(project,graph,pageId):graph.nodes.some(node=>['eventKey','eventTimer','eventPage','eventComponentMessage'].includes(node.type)?node.properties.pageId===pageId&&uiEventInActiveInstance(project,node):['eventClick','eventButton','eventValueChanged','eventTextCommitted','eventImage', 'eventVideo', 'eventSpine'].includes(node.type)&&ids.has(String(node.properties.componentId))&&uiEventInActiveInstance(project,node))));
 }
-export function createUiEventGraph(project:Project,pageId:string,name:string) {
+export function draftUiEventGraph(project:Project,pageId:string,name:string) {
  if(!standardUiEventPages.some(p=>p.id===pageId)&&!project.ui.customPages.some(p=>p.id===pageId))throw new Error('页面已不存在。');
- if(projectGraphs(project).length>=256)throw new Error('蓝图数量已达到上限。');
  const graph=createBlueprintGraph('ui',availableBlueprintName(project,name+' · 事件图'));
  graph.uiPageId=pageId;if(pageId.startsWith('ui:'))graph.uiInstanceId=project.ui.activeInstanceId??'base';
  graph.nodes[0].name='页面显示时';graph.nodes[0].x=60;graph.nodes[0].y=60;
+ return graph;
+}
+export function createUiEventGraph(project:Project,pageId:string,name:string) {
+ if(projectGraphs(project).length>=256)throw new Error('蓝图数量已达到上限。');
+ const graph=draftUiEventGraph(project,pageId,name);
  addProjectGraphs(project, graph);return graph;
 }
 /** New control events belong to the edited scheme, even while viewing an inherited or called graph. */

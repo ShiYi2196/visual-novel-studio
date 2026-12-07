@@ -70,6 +70,7 @@ init python:
         vn_bp_live_frames = {}
         vn_bp_temporal_clock = dict(elapsed=0.0)
         vn_bp_async_cursor = 0
+        if "vn_ui_blueprint_clear" in globals(): vn_ui_blueprint_clear()
 
     config.after_load_callbacks.append(vn_bp_async_after_load)
 
@@ -111,7 +112,7 @@ init python:
         return record.get("status") in ("queued", "running", "waiting")
 
     def vn_bp_async_owner_alive(record):
-        return (record.get("ownerFrame") is None or str(record["ownerFrame"]) in vn_bp_live_frames) and vn_bp_task_alive(record.get("task"))
+        return (not record.get("uiOwner") or vn_ui_interaction_owner(dict(owner=record["uiOwner"])) is not None) and (record.get("ownerFrame") is None or str(record["ownerFrame"]) in vn_bp_live_frames) and vn_bp_task_alive(record.get("task"))
 
     def vn_bp_async_put(handle, record):
         global vn_bp_async_tasks
@@ -143,7 +144,7 @@ init python:
         wait = record.get("wait") or {}
         if status != "completed" and wait.get("kind") == "interaction" and record.get("version") == 1:
             child = wait.get("handle")
-            if wait.get("type") == "dialog" and "vn_ui_dialog_abandon" in globals(): vn_ui_dialog_abandon(child)
+            if wait.get("type") in ("dialog", "confirmation") and "vn_ui_dialog_abandon" in globals(): vn_ui_dialog_abandon(child)
             elif wait.get("type") == "plan" and child in globals().get("vn_ui_click_runs", {}):
                 pending = vn_ui_click_runs[child]
                 if "result" not in pending: vn_ui_click_end(child, pending, "aborted", "callerClosed")
@@ -195,6 +196,8 @@ init python:
             renpy.pause(0.02, hard=True, modal=False)
 
     def vn_bp_async_valid_value(kind, value):
+        if kind == "uiObject" or "VnBlueprintUiTarget" in globals() and isinstance(value, VnBlueprintUiTarget):
+            return "VnBlueprintUiTarget" in globals() and isinstance(value, VnBlueprintUiTarget) and (kind == "component" or kind == "uiObject" and value.kind is None)
         if kind == "boolean":
             return isinstance(value, bool)
         if kind == "number":
@@ -219,16 +222,21 @@ init python:
             result[key] = value
         return result
 
-    def vn_bp_async_start(scope, page_id, source_graph, node_id, graph_id, arguments, seconds=0.0, conflict="parallel"):
+    def vn_bp_async_start(scope, page_id, source_graph, node_id, graph_id, arguments, seconds=0.0, conflict="parallel", ui_callback=None):
         global vn_bp_async_serial
         if scope not in ("call", "page") or conflict not in ("parallel", "replace", "ignore"):
             raise Exception("任务生命周期或重复策略无效。")
         definition = vn_bp_async_graphs.get(graph_id)
-        if not definition or definition.get("problem"):
+        if not definition or (ui_callback is None and definition.get("problem")):
             raise Exception((definition or {}).get("problem") or "任务模块不存在。")
+        if ui_callback is not None and ui_callback.get("entry") not in definition.get("uiEntries", ()):
+            raise Exception("此按钮入口未通过可保存执行路线检查。")
         seconds = vn_bp_number(seconds, 0, None, "任务延后秒数")
         inputs = vn_bp_async_inputs(graph_id, arguments)
-        if scope == "page":
+        if ui_callback is not None:
+            task, owner_frame = dict(ui_callback["task"]), None
+            owner = ("ui", ui_callback["owner"], vn_ui_interface_key(task))
+        elif scope == "page":
             if (vn_bp_task or {}).get("componentInstance") and vn_bp_task.get("page") != page_id:
                 raise Exception("自定义组件的后台任务不能脱离挂载页面的生命周期。")
             task, owner = vn_ui_state_owner(page_id)
@@ -256,14 +264,15 @@ init python:
         vn_bp_async_serial += 1
         handle = "task:" + str(vn_bp_async_serial) + ":" + __import__("uuid").uuid4().hex
         record = dict(version=1, handle=handle, serial=vn_bp_async_serial, graph=graph_id, arguments=inputs, task=task, ownerFrame=owner_frame, group=group, status="queued", reason="", due=vn_bp_time_now() + seconds, stack=[], steps=0)
+        if ui_callback is not None: record.update(entry=ui_callback["entry"], uiOwner=ui_callback["owner"], eventValues=dict(ui_callback.get("values") or {}))
         vn_bp_async_put(handle, record)
         renpy.restart_interaction()
         return dict(handle=handle, output="exec_out")
 
-    def vn_bp_async_new_frame(graph_id, arguments, handle, return_node=None):
+    def vn_bp_async_new_frame(graph_id, arguments, handle, return_node=None, entry_node=None, event_values=None):
         definition = vn_bp_async_graphs[graph_id]
         frame = vn_bp_enter_frame(graph_id, definition["defaults"], async_handle=handle)
-        return dict(frame, arguments=vn_bp_async_inputs(graph_id, arguments), todo=[(definition["entry"], "exec_in")], returnNode=return_node)
+        return dict(frame, arguments=vn_bp_async_inputs(graph_id, arguments), todo=[(entry_node or definition["entry"], "exec_in")], returnNode=return_node, **({"eventValues": dict(event_values)} if event_values is not None else {}))
 
     def vn_bp_async_successors(graph_id, node_id, pins):
         links = vn_bp_async_graphs[graph_id]["links"]
@@ -306,6 +315,8 @@ init python:
         if type(record.get("version", 1)) is not int or record.get("version", 1) != 1:
             vn_bp_async_finish(handle, "failed", "unsupportedTaskVersion")
             return True
+        if record.get("uiOwner") and record["uiOwner"] != vn_ui_interaction_context_id():
+            return False
         if record.get("due", 0.0) > now:
             return False
         wait = record.get("wait") or {}
@@ -313,6 +324,11 @@ init python:
             return False
         if wait.get("kind") == "animation" and vn_ui_animation_active(wait["token"]):
             return False
+        if wait.get("kind") == "story" and (globals().get("vn_story_jobs", {}).get(wait["handle"]) or {}).get("status") != "returned":
+            if wait["handle"] in globals().get("vn_story_jobs", {}): return False
+            vn_bp_async_finish(handle, "cancelled", "storyEnded")
+            return True
+        if wait.get("kind") == "story": vn_story_take(wait["handle"])
         if wait.get("kind") == "task" and vn_bp_async_result(wait["handle"], wait.get("graph"))["status"] in ("queued", "running", "waiting"):
             return False
         if wait.get("kind") == "confirm" and "completion" not in wait:
@@ -321,7 +337,7 @@ init python:
             if not vn_bp_async_owner_alive(record):
                 vn_bp_async_finish(handle, "cancelled", "ownerClosed")
                 return True
-            result_for = vn_ui_dialog_result if wait["type"] == "dialog" else vn_ui_click_plan_result
+            result_for = vn_ui_dialog_result if wait["type"] in ("dialog", "confirmation") else vn_ui_click_plan_result
             if result_for(wait["handle"]) is None: return False
         record = dict(record, status="running", wait=None, stack=list(record["stack"]), steps=record["steps"] + 1)
         if record["steps"] > 100000:
@@ -332,7 +348,7 @@ init python:
         try:
             vn_ui_lifecycle_context = record.get("lifecycle")
             if not record["stack"]:
-                record["stack"].append(vn_bp_async_new_frame(record["graph"], record["arguments"], handle))
+                record["stack"].append(vn_bp_async_new_frame(record["graph"], record["arguments"], handle, entry_node=record.get("entry"), event_values=record.get("eventValues")))
             vn_bp_async_put(handle, record)
             if vn_bp_async_return_frames(handle, record):
                 return True
@@ -346,16 +362,22 @@ init python:
             vn_bp_async_put(handle, record)
             if wait.get("kind") == "interaction" and entry == "__interaction":
                 result = result_for(wait["handle"], consume=True)
-                if wait["type"] == "dialog" and result["reason"] not in ("completed", "cancelled"):
+                if wait["type"] in ("dialog", "confirmation") and result["reason"] not in ("completed", "cancelled"):
                     vn_bp_async_finish(handle, "cancelled", result["reason"])
                     return True
-                for key in wait["outputs"]:
-                    vn_bp_capture_local("vn_bp_interaction_out_" + key + "_" + node_id, result["outputs"].get(key))
+                if wait["type"] == "confirmation":
+                    result = vn_bp_confirmation_result(result)
+                    for key, default in wait["defaults"].items():
+                        vn_bp_capture_local("vn_bp_page_out_" + key + "_" + node_id, result["outputs"].get(key, default))
+                    command = ("next", ["yes" if result["confirmed"] else "no"])
+                else:
+                    for key in wait["outputs"]:
+                        vn_bp_capture_local("vn_bp_interaction_out_" + key + "_" + node_id, result["outputs"].get(key))
                 if wait["type"] == "dialog":
                     vn_bp_capture_local("vn_bp_interaction_actionId_" + node_id, result.get("actionId") or "")
                     vn_bp_capture_local("vn_bp_interaction_reason_" + node_id, result["reason"])
                     command = ("next", ["exec_out"])
-                else:
+                elif wait["type"] == "plan":
                     command = ("next", ["exec_out" if result["status"] == "completed" else "aborted"])
             elif wait.get("kind") == "confirm" and entry == "__confirm":
                 result = wait["completion"]
@@ -374,14 +396,21 @@ init python:
                 todo = []
             elif op == "walk":
                 todo = list(command[1]) + todo
-            elif op in ("next", "time", "animation", "call"):
+            elif op in ("next", "time", "animation", "call", "story"):
                 todo = vn_bp_async_successors(frame["graph"], node_id, command[1]) + todo
             elif op == "interaction":
                 todo = [(node_id, "__interaction")] + todo
                 record = dict(record, status="waiting", wait=dict(kind="interaction", type=command[1], handle=command[2], outputs=command[3]))
             elif op == "confirm":
-                todo = [(node_id, "__confirm")] + todo
-                record = dict(record, status="waiting", wait=dict(kind="confirm", ticket=__import__("uuid").uuid4().hex, message=command[1], page=command[2], inputs=command[3], defaults=command[4]))
+                if record.get("uiOwner"):
+                    page = vn_ui_confirmation_target(command[2])
+                    inputs = vn_ui_confirmation_supplied(page, command[1], command[3]) if "vn_ui_confirmation_supplied" in globals() else dict(dict(message=str(command[1])), **command[3])
+                    child = vn_ui_dialog_begin(page, inputs, vn_bp_task, command[1], confirmation=True)
+                    todo = [(node_id, "__interaction")] + todo
+                    record = dict(record, status="waiting", wait=dict(kind="interaction", type="confirmation", handle=child, defaults=command[4]))
+                else:
+                    todo = [(node_id, "__confirm")] + todo
+                    record = dict(record, status="waiting", wait=dict(kind="confirm", ticket=__import__("uuid").uuid4().hex, message=command[1], page=command[2], inputs=command[3], defaults=command[4]))
             elif op == "await":
                 result = vn_bp_async_result(command[1], command[2])
                 if result["status"] in ("queued", "running", "waiting"):
@@ -403,6 +432,8 @@ init python:
             record["stack"][-1] = frame
             if op == "time":
                 record = dict(record, status="waiting", wait=dict(kind="time", until=now + vn_bp_number(command[2], 0, None, "任务等待秒数")))
+            elif op == "story":
+                record = dict(record, status="waiting", wait=dict(kind="story", handle=command[2]))
             elif op == "animation":
                 record = dict(record, status="waiting", wait=dict(kind="animation", token=command[2]))
             elif op == "call":
@@ -415,6 +446,8 @@ init python:
                     return True
             vn_bp_async_put(handle, record)
             return True
+        except renpy.game.FullRestartException:
+            raise
         except Exception as error:
             vn_bp_async_finish(handle, "failed", str(error)[:1000])
             return True
@@ -424,7 +457,7 @@ init python:
 
     def vn_bp_async_needs_tick():
         now = vn_bp_temporal_clock.get("elapsed", 0.0)
-        return any(vn_bp_async_active(record) for record in vn_bp_async_tasks.values()) or any(record.get("until", 0.0) > now for record in vn_bp_live_frames.values()) or any(until > now for record in vn_ui_state_records.values() for until in record.get("temporal", {}).values())
+        return bool(globals().get("vn_ui_blueprint_callbacks")) or any(vn_bp_async_active(record) for record in vn_bp_async_tasks.values()) or any(record.get("until", 0.0) > now for record in vn_bp_live_frames.values()) or any(until > now for record in vn_ui_state_records.values() for until in record.get("temporal", {}).values())
 
     def vn_bp_async_confirm_pending():
         if getattr(vn_bp_async_confirm_pending, "presenting", False) or renpy.get_screen("confirm"):
@@ -440,6 +473,8 @@ init python:
                 if (current.get("wait") or {}).get("ticket") == wait["ticket"] and vn_bp_async_owner_alive(current):
                     vn_bp_async_put(handle, dict(current, wait=dict(wait, completion=vn_bp_confirmation_result(result))))
                     renpy.restart_interaction()
+            except renpy.game.FullRestartException:
+                raise
             except Exception as error:
                 vn_bp_async_finish(handle, "failed", str(error)[:1000])
             finally:

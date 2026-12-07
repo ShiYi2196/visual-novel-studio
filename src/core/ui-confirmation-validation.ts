@@ -1,7 +1,8 @@
-import { declaredUiComponents, type BlueprintValue, type Diagnostic, type Project, type UiComponent, type UiDialogMotion, type UiPageParameter, type UiTransformInput, type UiValueStack } from './model';
+import { declaredUiComponents, type BlueprintValue, type Diagnostic, type Project, type UiComponent, type UiDialogMotion, type UiPageParameter, type UiValueStack } from './model';
 import { builtinUiPageId } from './ui-page-catalog';
-import { uiPageInterface, uiPageInterfaceKnown, uiPageInputValues, validUiPageParameterValue } from './ui-page-interface';
-import { availableSystemConfirmationFields, confirmationPageInterface, confirmationPageProblem, dataDialogActions, dataDialogPageProblem, defaultConfirmationPageId, dialogRoleActionId, systemConfirmationFields, systemConfirmationKeys, systemConfirmationNames, systemConfirmationRouteInterface, usesDataConfirmationRoute, type SystemConfirmationField, type SystemConfirmationKey, type SystemConfirmationRoute } from './ui-confirmation';
+import { uiPageInputValues, validUiPageParameterValue } from './ui-page-interface';
+import { availableSystemConfirmationFields, confirmationMessageInputId, confirmationPageInterface, confirmationPageProblem, dataDialogActions, dataDialogPageProblem, defaultConfirmationPageId, dialogRoleActionId, systemConfirmationFields, systemConfirmationKeys, systemConfirmationNames, systemConfirmationRouteInterface, usesDataConfirmationRoute, type SystemConfirmationField, type SystemConfirmationKey, type SystemConfirmationRoute } from './ui-confirmation';
+import { confirmationAdapterProblem } from './ui-dialog-contract';
 import { uiPage } from './ui-pages';
 import { uiValueStackProblem } from './ui-value-source-validation';
 import { evaluateUiValueStack, type UiValueSourceContext } from './ui-value-source';
@@ -21,7 +22,8 @@ export function confirmationCallProblem(project: Project, pageId: string, inputs
   const pageProblem = confirmationPageProblem(project, pageId, system);
   if (pageProblem) return pageProblem;
   let values: Record<string, BlueprintValue>;
-  try { values = uiPageInputValues(project, pageId, system ? { message: '', ...inputs } : inputs, system, true); }
+  const messageId = confirmationMessageInputId(project, pageId);
+  try { values = uiPageInputValues(project, pageId, system && messageId ? { [messageId]: '', ...inputs } : inputs, system, true); }
   catch (error) { return error instanceof Error ? error.message : String(error); }
   for (const parameter of confirmationPageInterface(project, pageId).inputs) {
     const value = values[parameter.id];
@@ -47,6 +49,8 @@ export function systemConfirmationRouteProblem(project: Project, key: SystemConf
     if (issue) return '询问条件：' + issue;
   }
   const definition = systemConfirmationRouteInterface(project, pageId, route);
+  const adapterProblem = confirmationAdapterProblem(definition);
+  if (adapterProblem) return adapterProblem;
   for (const [id, stack] of Object.entries(route?.inputs ?? {})) {
     const parameter = definition.inputs.find(parameter => parameter.id === id);
     if (!parameter) return `页面输入定义已不存在：${id}。请移除原实参。`;
@@ -54,7 +58,7 @@ export function systemConfirmationRouteProblem(project: Project, key: SystemConf
     if (issue) return `页面输入「${parameter.name}」：${issue}`;
   }
   for (const parameter of definition.inputs) {
-    if (Object.hasOwn(route?.inputs ?? {}, parameter.id) || parameter.id === 'message' && parameter.dataType === 'string') continue;
+    if (Object.hasOwn(route?.inputs ?? {}, parameter.id) || parameter.id === confirmationMessageInputId(project, pageId) && parameter.dataType === 'string') continue;
     if (parameter.required && parameter.defaultValue === undefined) return `缺少页面输入「${parameter.name}」。请映射系统实参或设置接口默认值。`;
     if (missingReference(project, parameter.dataType, parameter.defaultValue)) return `页面输入「${parameter.name}」的默认资源不存在。`;
   }
@@ -85,7 +89,8 @@ export function prepareSystemConfirmation(project: Project, key: SystemConfirmat
       if (!ask) return { kind: 'proceed' };
     }
     const definition = systemConfirmationRouteInterface(project, pageId, route), supplied: Record<string, BlueprintValue> = {};
-    if (definition.inputs.some(parameter => parameter.id === 'message' && parameter.dataType === 'string')) supplied.message = prompt;
+    const messageId = confirmationMessageInputId(project, pageId);
+    if (messageId && definition.inputs.some(parameter => parameter.id === messageId && parameter.dataType === 'string')) supplied[messageId] = prompt;
     for (const parameter of definition.inputs) {
       const stack = route.inputs?.[parameter.id];
       if (!stack) continue;
@@ -113,13 +118,7 @@ export function systemConfirmationProblems(project: Project): Diagnostic[] {
   return issues;
 }
 
-export function uiTransformInputProblem(project: Project, pageId: string, binding: UiTransformInput): string | undefined {
-  if (binding.pageId !== pageId) return '界面变换只能关联本页的页面输入，请重新选择来源。';
-  const definition = uiPageInterface(project, pageId);
-  if (!uiPageInterfaceKnown(definition) || definition?.inputs.find(parameter => parameter.id === binding.parameterId)?.dataType !== 'uiTransform') {
-    return '关联的页面输入已不存在、接口版本不支持，或不是「界面变换」类型，请重新选择来源。';
-  }
-}
+export { uiTransformInputProblem } from './ui-transform-input';
 
 export function dialogMotionWindowProblem(motion: UiDialogMotion | undefined, components: readonly UiComponent[]): string | undefined {
   if (motion?.windowId && !components.some(component => component.id === motion.windowId && component.objectRoot)) return '进出场动效的弹窗窗口已不存在或不是本页的对象根，请重新选择。';

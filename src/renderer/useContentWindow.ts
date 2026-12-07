@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AssetImportOptions, StudioBridge } from '../core/bridge';
-import { projectContent, type ContentItem } from '../core/content-browser';
+import { projectContent, type ContentItem, type UiPageContentView } from '../core/content-browser';
+import { contentPackageCatalog } from '../core/content-packages';
 import { assertContentWindowRevision, checkedContentWindowEdit, checkedContentWindowRemoval, isContentWindowShortcut, type ContentWindowContext, type ContentWindowResult } from '../core/content-window';
 import type { BlueprintGraph, Project } from '../core/model';
 import type { Commit } from './editor';
@@ -8,11 +9,16 @@ import { checkedBrowserResourceSelection } from '../core/resource-session';
 import { resourceProjectSession } from './story-asset-transfer';
 import { reconcileBrowserAsset, selectBrowserAsset } from './resource-selection';
 import { useResourceDragBoundary } from './resource-drag-session';
+import { renameUiPage, uiPage } from '../core/ui-pages';
+import type { ResourceShareOptions } from '../core/resource-sharing-bridge';
 
 interface Options {
   studio: StudioBridge; project: Project; revision: number; session: string; assetScope: string; busy: boolean; dockAvailable: boolean;
-  blocked: () => boolean; getProject: () => Project; getWorkingProject: () => Project; commit: Commit; onError: (message: string) => void;
-  onOpen: (item: ContentItem) => void; onImport: (options?: AssetImportOptions, spine?: boolean) => Promise<ContentWindowResult>;
+  blocked: () => boolean; getProject: () => Project; commit: Commit; onError: (message: string) => void;
+  onOpen: (item: ContentItem, pageView?: UiPageContentView) => void; onImport: (options?: AssetImportOptions, spine?: boolean) => Promise<ContentWindowResult>;
+  onDuplicateUiPage: (pageId: string) => ContentWindowResult;
+  onImportResourceShare: (ticket: string, options: ResourceShareOptions) => Promise<boolean>;
+  onCopyOfficialResource: (key: string, destinationFolderId?: string) => Promise<void>;
   onCreate: (kind: BlueprintGraph['kind'] | 'timeline', folderId?: string) => void; onExtension: (id?: string) => unknown;
   onDock: () => void; onHideDock: () => void; onToggleDock: () => void; onUndo: () => void; onRedo: () => void;
 }
@@ -59,14 +65,24 @@ export function useContentWindow(options: Options) {
         break;
       }
       case 'remove': {
-        const apply = checkedContentWindowRemoval(current.project, host.getWorkingProject(), operation.keys);
+        const apply = checkedContentWindowRemoval(current.project, current.project, operation.keys);
         if (host.commit('删除所选资源及文件夹内容', apply, { separate: true }) === false) return { ok: false, message: '已取消删除，项目内容保持原样。' };
         break;
       }
       case 'open': {
-        const item = projectContent(current.project).find(entry => entry.key === operation.key);
+        const items = projectContent(current.project);
+        const item = items.find(entry => entry.key === operation.key) ?? (operation.key.startsWith('blueprint:')
+          ? contentPackageCatalog(current.project, items).packages.flatMap(entry => entry.items).find(entry => entry.key === operation.key && entry.pageOwned)
+          : undefined);
         if (!item) throw new Error('所选资源已不存在。');
-        host.onOpen(item); break;
+        if (operation.pageView && item.kind !== 'uiPage') throw new Error('该资源不是界面蓝图。');
+        host.onOpen(item, operation.pageView); break;
+      }
+      case 'duplicateUiPage': return host.onDuplicateUiPage(operation.pageId);
+      case 'renameUiPage': {
+        if (!uiPage(current.project, operation.pageId)) throw new Error('页面已不存在。');
+        if (host.commit('重命名界面蓝图', draft => renameUiPage(draft, operation.pageId, operation.name), { separate: true }) === false) return { ok: false, message: '已取消改名。' };
+        break;
       }
       case 'import': return host.onImport(operation.options, operation.spine);
       case 'create': host.onCreate(operation.graphKind, operation.folderId); break;
@@ -74,6 +90,17 @@ export function useContentWindow(options: Options) {
       case 'reveal':
         if (!studio.revealAsset || !current.project.assets.some(asset => asset.id === operation.assetId)) throw new Error('所选素材已不存在。');
         await studio.revealAsset(current.project, operation.assetId); break;
+      case 'locateContent':
+        if (!studio.locateContent) throw new Error('当前版本不支持资源文件定位。');
+        return { ok: true, location: await studio.locateContent(current.project, operation.key, operation.reveal) };
+      case 'exportResources':
+        if (!studio.exportResources) throw new Error('当前版本不支持资源包导出。');
+        return { ok: true, file: await studio.exportResources(current.project, operation.keys, operation.includeAssets) };
+      case 'inspectResourceShare':
+        if (!studio.inspectResourceShare) throw new Error('当前版本不支持资源包导入。');
+        return { ok: true, inspection: await studio.inspectResourceShare(current.project) };
+      case 'importResourceShare': return { ok: await host.onImportResourceShare(operation.ticket, operation.options) };
+      case 'copyOfficialResource': await host.onCopyOfficialResource(operation.key, operation.destinationFolderId); break;
       case 'dock': docked.current = true; host.onDock(); break;
       case 'undo': host.onUndo(); break;
       case 'redo': host.onRedo(); break;

@@ -158,7 +158,7 @@ test('system replacement is explicit and unique across affected schemes, even if
 
 test('rejected insertions are atomic and keep version 1; merged additions refresh followers without changing either input snapshot', () => {
   const project = createProject(), sample: UiComponent = { id: 'sample', page: 'main', kind: 'text', text: '', x: 0, y: 0, width: 1, height: 1 };
-  assert.match(uiTemplateInsertProblem(project, 'ui:main', 'volumeRow')!, /设置页/);
+  assert.equal(uiTemplateInsertProblem(project, 'ui:main', 'volumeRow'), undefined);
   const original = project.ui.components;
   project.ui.components = Array(uiComponentLimit - 1).fill(sample);
   assert.throws(() => row(project), /位置/);

@@ -79,7 +79,7 @@ async function capture(name: string, isDesign: boolean) {
   await expect(header().getByRole('button', { name: '页面使用位置', exact: true })).toHaveCount(0);
   await expect(button('接入游戏')).toHaveCount(0);
   await expect(header().getByRole('button', { name: '保存界面', exact: true })).toBeVisible();
-  await expect(header().getByRole('button', { name: '预览窗口', exact: true })).toBeEnabled();
+  await expect(header().getByRole('button', { name: '测试当前界面', exact: true })).toBeEnabled();
   const value = await header().evaluate(element => {
     const bounds = element.getBoundingClientRect();
     return { header: { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height }, width: element.clientWidth, scroll: element.scrollWidth, groups: [...element.querySelectorAll('.ui-editor-mode-group, .ui-blueprint-page, .ui-editor-save-controls')].map(item => {
@@ -227,7 +227,7 @@ try {
   const preview = await openUiPreviewWindow(app, page); preview.on('pageerror', error => errors.push(error.message));
   await expect(preview.getByLabel('画面缩放比例', { exact: true })).toBeVisible();
   await preview.getByRole('button', { name: '关闭预览', exact: true }).click();
-  await expect(button('预览窗口')).toHaveAttribute('aria-pressed', 'false');
+  await expect(button('测试当前界面')).toHaveAttribute('aria-pressed', 'false');
   assert.equal(await fs.readFile(projectFile, 'utf8'), originalBytes);
   record('长方案名保持单行；切换方案仍进入对应事件图；空页面的次级入口与独立预览可用，以上查看操作未改动工程文件。');
 

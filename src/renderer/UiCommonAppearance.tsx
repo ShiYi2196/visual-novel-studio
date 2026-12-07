@@ -1,6 +1,7 @@
 import { RotateCcw } from 'lucide-react';
 import type { Project, UiButtonState, UiComponent, UiSkin } from '../core/model';
 import { uiFitNames } from '../core/ui';
+import { uiImageAuthoringMode } from '../core/ui-image';
 import { uiInspectorAppearanceStates, uiInspectorSkinApplies, uiInspectorStateNames as stateLabels } from '../core/ui-inspector-appearance';
 import { uiInspectorUsesTextSection } from '../core/ui-inspector-content';
 import { uiAssetBinding, uiBoundAssetId } from '../core/ui-asset-binding';
@@ -42,27 +43,30 @@ export function UiCommonAppearance({ project, component, edit, assetUrl, state =
 }) {
   const availableStates = uiInspectorAppearanceStates(project, component);
   const activeState = availableStates.includes(state) ? state : 'idle';
-  const repeated = repeatedKinds.has(component.kind), skin = uiInspectorSkinApplies(project, component), hasBrightness = skin || component.kind === 'image';
+  const imageMode = component.kind === 'image' ? uiImageAuthoringMode(component) : undefined;
+  const repeated = repeatedKinds.has(component.kind), skin = uiInspectorSkinApplies(project, component), hasBrightness = component.kind !== 'image' && skin;
   const textInAppearance = !uiInspectorUsesTextSection(component) && component.kind !== 'button' && uiDesignPropertyApplies(component, 'textColor', project);
   const hasBorder = uiDesignPropertyApplies(component, 'borderWidth', project);
   const { read, number, color } = uiDesignFieldEditors(project, component, edit);
   const supportedStateColor = !repeated && (component.kind === 'button' || component.kind === 'text' || component.kind === 'image');
   const backgroundProperty = supportedStateColor ? backgroundProperties[activeState] : 'background';
+  const hasFill = imageMode !== 'image' && uiDesignPropertyApplies(component, 'background', project);
   const image = skinSource(project, component, activeState);
   const hasImageControl = !!component.propertyControls?.image || availableStates.some(key => !!component.propertyControls?.[imageProperties[key]]);
   const skinFit = component.skin?.fit ?? 'stretch';
 
   const resetProperties: UiProperty[] = includeVisibility ? ['opacity'] : [];
-  if (uiDesignPropertyApplies(component, 'background', project)) resetProperties.push('background');
-  if (supportedStateColor && availableStates.length > 1) resetProperties.push('hoverBackground', 'pressedBackground', 'selectedBackground', 'disabledBackground');
+  if (hasFill) resetProperties.push('background');
+  if (hasFill && supportedStateColor && availableStates.length > 1) resetProperties.push('hoverBackground', 'pressedBackground', 'selectedBackground', 'disabledBackground');
   if (component.kind === 'progress') resetProperties.push('selectedBackground');
   if (textInAppearance) resetProperties.push(...editableTextStyleProperties(project, component, availableStates));
   if (hasBorder) resetProperties.push('borderWidth', 'borderColor', 'radius');
   const stateImages = skin && component.kind !== 'image' && availableStates.some(key => !component.propertyControls?.[imageProperties[key]] && component.skin?.[key] !== undefined);
   const stateBrightness = hasBrightness && availableStates.some(key => component.skin?.brightness?.[key] !== undefined);
   const canResetSkinFit = skin && component.kind !== 'image' && (component.skin?.fit !== undefined || component.skin?.borders !== undefined);
-  const canResetGroup = resetProperties.some(property => !component.propertyControls?.[property] && read(property).canReset) || stateImages || stateBrightness || canResetSkinFit || component.kind === 'image' && imageEffectProperties.some(property => !component.propertyControls?.[property] && read(property).canReset) || includeVisibility && component.style?.playerOpacity !== undefined;
-  const groupHasControls = [...resetProperties, ...(component.kind === 'image' ? imageEffectProperties : []), ...(skin ? availableStates.map(key => imageProperties[key]) : [])].some(property => component.propertyControls?.[property]);
+  const visibleImageEffects = imageMode === 'image' ? imageEffectProperties : [];
+  const canResetGroup = resetProperties.some(property => !component.propertyControls?.[property] && read(property).canReset) || stateImages || stateBrightness || canResetSkinFit || visibleImageEffects.some(property => !component.propertyControls?.[property] && read(property).canReset) || includeVisibility && component.style?.playerOpacity !== undefined;
+  const groupHasControls = [...resetProperties, ...visibleImageEffects, ...(skin ? availableStates.map(key => imageProperties[key]) : [])].some(property => component.propertyControls?.[property]);
 
   const skinConfigured = !!(component.skin?.idle || component.skin?.hover || component.skin?.pressed || component.skin?.selected || component.skin?.disabled || component.propertyControls?.idleImage || component.propertyControls?.hoverImage);
   const skinFields = <>
@@ -98,8 +102,8 @@ export function UiCommonAppearance({ project, component, edit, assetUrl, state =
     </Field></div>}
 
     {!compact && skinFields}
-    {uiDesignPropertyApplies(component, 'background', project) && <>
-      {color(backgroundProperty, component.kind === 'progress' ? '轨道颜色' : repeated ? '条目普通背景颜色' : '背景颜色', availableStates.length > 1 && !repeated ? `${stateLabels[supportedStateColor ? activeState : 'idle']}背景 · ${read(backgroundProperty).source}` : undefined)}
+    {hasFill && <>
+      {color(backgroundProperty, imageMode === 'color' ? '色块颜色' : component.kind === 'progress' ? '轨道颜色' : repeated ? '条目普通背景颜色' : '背景颜色', availableStates.length > 1 && !repeated ? `${stateLabels[supportedStateColor ? activeState : 'idle']}${imageMode === 'color' ? '色块' : '背景'} · ${read(backgroundProperty).source}` : undefined)}
       {image.value && (component.kind === 'button' || repeated) && <p className="ui-appearance-note">使用图片时，背景颜色只在该状态没有可用图片时显示。</p>}
     </>}
     {component.kind === 'progress' && color('selectedBackground', '填充颜色')}
@@ -109,11 +113,6 @@ export function UiCommonAppearance({ project, component, edit, assetUrl, state =
     {compact && skin && component.kind !== 'image' && <UiPropertyGroup id="appearance-skin" title="贴图与状态图" summary={skinConfigured ? '已设置贴图' : '使用纯色'} defaultOpen={skinConfigured} searchKeywords="普通图片 鼠标经过图片 按住图片 开启图片 不可用图片 图片缩放 九宫格 图片亮度">
       {skinFields}
     </UiPropertyGroup>}
-    {compact && component.kind === 'image' && hasBrightness && (image.value || component.assetParameterId || hasImageControl || component.skin?.brightness?.[activeState] !== undefined) && <div className="ui-design-property" data-ui-design-field={`brightness.${activeState}`}>
-      <div className="ui-design-property-control"><Field label="图片亮度 %"><NumberInput aria-label="图片亮度 %" min={0} max={100} step={1} value={Math.round((component.skin?.brightness?.[activeState] ?? 1) * 100)} onChange={event => edit(c => { c.skin = { ...c.skin, brightness: { ...c.skin?.brightness, [activeState]: Number(event.target.value) / 100 } }; })} /></Field>
-        {component.skin?.brightness?.[activeState] !== undefined && <button type="button" className="ui-design-reset" aria-label="恢复图片亮度" title="恢复图片亮度" onClick={() => edit(c => { if (c.skin?.brightness) delete c.skin.brightness[activeState]; }, { separate: true })}><RotateCcw size={12} aria-hidden="true" /></button>}
-      </div><small className="ui-design-source" data-ui-design-source={`brightness.${activeState}`}>{component.skin?.brightness?.[activeState] === undefined ? '原图亮度' : '本控件'}</small>
-    </div>}
 
     {textInAppearance && <UiPropertyGroup id="appearance-text" title="文字" summary={`${read('fontSize').value}px`} searchKeywords="字体 字号 文字颜色 文字对齐 左对齐 居中 右对齐 描边 阴影" defaultOpen>
         <UiTextStyleFields project={project} component={component} edit={edit} assetUrl={assetUrl} state={activeState} withinAppearance />
@@ -126,14 +125,14 @@ export function UiCommonAppearance({ project, component, edit, assetUrl, state =
       {Number(read('radius').value) > 0 && <p className="ui-appearance-note">圆角只作用于自身背景和图片；子控件及文字阴影保持原来的显示范围。</p>}
     </UiPropertyGroup>}
 
-    {component.kind === 'image' && <UiImageEffectsFields project={project} component={component} edit={edit} />}
+    {imageMode === 'image' && <UiImageEffectsFields key={component.id} project={project} component={component} edit={edit} imageUrl={assetUrl(image.value)} />}
     {includeVisibility && <UiInspectorOpacity project={project} component={component} edit={edit} />}
     {(!compact || canResetGroup) && <>
       {groupHasControls && <p className="ui-appearance-note">恢复本组外观只影响未关联项；已关联项的原设计默认值保留。</p>}
       <button type="button" className="text-button" aria-label="恢复本组外观" disabled={!canResetGroup} onClick={() => edit(c => {
         for (const property of resetProperties) if (!c.propertyControls?.[property]) resetUiDesignProperty(c, property, project);
         if (includeVisibility && c.style) delete c.style.playerOpacity;
-        if (c.kind === 'image') for (const property of imageEffectProperties) if (!c.propertyControls?.[property]) resetUiDesignProperty(c, property);
+        for (const property of visibleImageEffects) if (!c.propertyControls?.[property]) resetUiDesignProperty(c, property);
         if (hasBrightness && c.skin?.brightness) for (const key of availableStates) delete c.skin.brightness[key];
         if (skin && c.skin) {
           for (const key of availableStates) {

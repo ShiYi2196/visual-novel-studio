@@ -7,6 +7,7 @@ import { setStageViewport } from '../src/core/stage-viewport';
 import { createStageObjectRuntime } from '../src/runtime/minigame-runtime';
 import { createUiLayoutRuntime } from '../src/runtime/ui-layout-runtime';
 import { createUiStageDisplayRuntime } from '../src/runtime/ui-stage-display-runtime';
+import { systemPresenterScreens } from '../src/runtime/ui-system-presenter-runtime';
 
 function fixture() {
   const project = createProject('舞台热区坐标');
@@ -59,6 +60,7 @@ vn_minigame_finished, vn_bp_task = None, None
 vn_current_node, vn_flow_phase, vn_interface_visible, vn_performance_active = 'line', None, True, False
 vn_ui_native_page_screens, vn_ui_page_sessions = {}, {}
 vn_input_screens, vn_ui_visible_page_order = lambda: [host], lambda: []
+exec(textwrap.dedent(${JSON.stringify(systemPresenterScreens(project).runtime.split('init python:\n')[1].split('\nscreen ')[0])}))
 exec(textwrap.dedent(${JSON.stringify(geometry)}))
 exec(textwrap.dedent(${JSON.stringify(runtime)}))
 ${outlet ? `exec(textwrap.dedent(${JSON.stringify(display)}))` : ''}

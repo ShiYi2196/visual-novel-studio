@@ -1,0 +1,4 @@
+.character-station-import { min-width: 0; max-width: 100%; }
+.character-station-import select { width: 100%; min-width: 0; max-width: 100%; padding: 4px 6px; font-size: 11px; }
+.character-station-import p { margin: 4px 0; color: var(--editor-error); font-size: 11px; overflow-wrap: anywhere; }
+.actor-motion-pose-panel > .character-station-import { padding: 6px 8px 0; }

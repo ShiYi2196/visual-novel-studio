@@ -22,6 +22,11 @@ export function uiPageMediaChangeProblems(before: Project['ui'], after: Project[
 }
 
 export function uiPageMediaPlacementProblems(project: Project, pageId: string, incoming: readonly UiComponent[], replaced?: ReadonlySet<string>, includeHidden = false): string[] {
+  if (incoming.some(component => component.audioSource?.background)) {
+    if (pageId !== project.gameRuntime?.pageId) return ['默认背景音乐源只能放入游戏常驻画布；请先取消默认背景音乐标记。'];
+    const retained = project.ui.customPages.find(page => page.id === pageId)?.components.filter(component => !replaced?.has(component.id)) ?? [];
+    if ([...retained, ...incoming].filter(component => component.audioSource?.background).length > 1) return ['游戏常驻画布已经有默认背景音乐源。'];
+  }
   if (!incoming.some(isUiPageMedia) && !replaced?.size) return [];
   const { ui } = project, active = ui.activeInstanceId;
   const provisional = (components: readonly UiComponent[]) => [...components.filter(component => !replaced?.has(component.id)), ...incoming];

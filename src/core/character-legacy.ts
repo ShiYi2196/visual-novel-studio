@@ -1,4 +1,4 @@
-import { effectiveCharacter, type Character, type Project } from './model';
+import { effectiveCharacter, type Character, type Project, type StageAction } from './model';
 import { projectGraphs } from './project-resources';
 
 /** Old associations are read for explanation only; opening a character never materializes them. */
@@ -60,6 +60,23 @@ export function characterDeletionDependents(project: Project, characterId: strin
     }
     return false;
   });
+}
+
+export function characterStoryReferenceCount(project: Project, characterId: string): number {
+  let count = 0; const effects = new Set<string>();
+  const visit = (action: StageAction) => {
+    if ((action.kind === 'show' || action.kind === 'hide' || action.kind === 'animate' || action.kind === 'characterFeature' || action.kind === 'playActorMotion') && action.characterId === characterId) count++;
+    if (action.kind === 'effect' && !effects.has(action.effectId)) { effects.add(action.effectId); project.effects.find(effect => effect.id === action.effectId)?.actions?.forEach(visit); }
+  };
+  for (const node of project.nodes) if (node.kind === 'passage') for (const line of node.lines) {
+    if (line.speakerId === characterId) count++;
+    line.actions.forEach(visit);
+    for (const action of line.actions) if (action.kind === 'linePerformance') {
+      action.cues.forEach(cue => visit(cue.action));
+      action.tracks.forEach(track => { if (track.kind === 'actor' && track.characterId === characterId) count++; });
+    }
+  }
+  return count;
 }
 
 /** Check again inside the edit transaction; callers cannot accidentally leave dangling associations. */

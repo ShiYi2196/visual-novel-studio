@@ -5,7 +5,7 @@ import {
   type ExtensionCredit, type ExtensionOrigin, type ManagedExtensionResource,
 } from '../src/core/extension-state';
 import { createProject, projectSchema, type Project } from '../src/core/model';
-import { projectRecoveryOptionsSchema } from '../src/core/project-draft-schema';
+import { projectDraftSchema } from '../src/core/project-draft-schema';
 import {
   checkProjectFormatError, extensionProvenanceVersionMessage, latestProjectFormat, pageAndBindingFormat, projectFormatVersion, UnsupportedProjectFormatError,
 } from '../src/core/project-format';
@@ -115,13 +115,13 @@ test('界面恢复草稿沿用来源格式保护，拒绝以较低版本保存�
   drafts[1].extensions!.credits = [{ ...origins[0], resourceIds: [], pages: [] }];
   drafts[2].extensions!.credits = [{ ...origins[0], resourceIds: [], themes: [] }];
   for (const uiDraft of drafts) {
-    const result = projectRecoveryOptionsSchema.safeParse({ uiDraft });
+    const result = projectDraftSchema.safeParse(uiDraft);
     assert.equal(result.success, false);
     assert.ok(!result.success);
-    assert.ok(result.error.issues.some(issue => issue.path.join('.') === 'uiDraft.schemaVersion' && issue.message === extensionProvenanceVersionMessage));
+    assert.ok(result.error.issues.some(issue => issue.path.join('.') === 'schemaVersion' && issue.message === extensionProvenanceVersionMessage));
     assert.throws(() => checkProjectFormatError(result.error), error => error instanceof UnsupportedProjectFormatError && error.message === extensionProvenanceVersionMessage);
     uiDraft.schemaVersion = 9;
-    assert.equal(projectRecoveryOptionsSchema.safeParse({ uiDraft }).success, true);
+    assert.equal(projectDraftSchema.safeParse(uiDraft).success, true);
   }
 });
 
@@ -152,6 +152,6 @@ test('未使用新来源字段的普通工程、旧署名和原有扩展仍维�
   assert.equal(pageAndBindingFormat(plain), 4); assert.equal(projectSchema.safeParse(plain).success, true);
   const managed = managedProject();
   assert.equal(pageAndBindingFormat(managed), 8); assert.equal(projectSchema.safeParse(managed).success, true);
-  for (let schemaVersion = 1; schemaVersion <= latestProjectFormat; schemaVersion++) assert.equal(projectFormatVersion.safeParse(schemaVersion).success, true);
+  for (let schemaVersion = 1; schemaVersion <= latestProjectFormat; schemaVersion++) assert.equal(projectFormatVersion.safeParse(schemaVersion).success, schemaVersion !== 27);
   assert.equal(projectFormatVersion.safeParse(latestProjectFormat + 1).success, false);
 });

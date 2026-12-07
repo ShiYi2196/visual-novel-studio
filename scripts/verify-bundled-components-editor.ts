@@ -8,10 +8,11 @@ import { projectGraphs } from '../src/core/project-resources';
 import { builtinUiPages, type BuiltinUiPage } from '../src/core/ui-page-catalog';
 import { samePage, visiblePage } from '../src/core/extension-pages';
 import { extensionManifestFile, readExtensionFolder } from '../src/desktop/extension-library';
-import { confirmObjects, digest, inputAction, inside, isolate, newRun, pageParts, presenterFields, presenterInstance, presenterName, projectFile, readProject, skins, stageContent, stagedComponentTemplate, templates, verifySources, type DesktopSkin, type Fingerprints, type Template } from './lib/bundled-components-fixture';
+import { confirmObjects, digest, inputAction, inside, isolate, newRun, pageParts, presenterFields, presenterInstance, presenterName, projectFile, readProject, readSavedComponentProject, skins, stageContent, stagedComponentTemplate, templates, verifySources, type DesktopSkin, type Fingerprints, type Template } from './lib/bundled-components-fixture';
 import { launchDesktopFixture } from './lib/desktop-fixture';
 import { retiredExtensionFixtureDirectory } from './lib/retired-extension-fixtures';
 import { isRetiredTemplateFixture } from './lib/retired-template-fixtures';
+import { readSavedProjectSource } from './lib/saved-project-data';
 import { openUiPreviewWindow } from './lib/ui-preview-window';
 import { cleanVerificationDirectories } from './lib/verification-cleanup';
 import { checkEngineComponentScriptEditor } from './lib/engine-component-script-editor';
@@ -30,7 +31,7 @@ const byId = (id: string) => editor().locator(`[data-hierarchy-id="${id}"]`);
 const summary = (id: string) => byId(id).locator(`[data-ui-hierarchy-summary="${id}"]`);
 const inspector = () => editor().locator('.ui-inspector');
 const projectDirty = () => editor().locator('.project-title .dirty-dot[title="未保存"]');
-const load = () => readProject(file);
+const load = () => readSavedComponentProject(file);
 const writeReport = () => fs.writeFile(inside(run.output, 'report.json'), JSON.stringify({ ...report, phase }, null, 2));
 async function check(name: string, task: () => Promise<void>) { phase = name; await task(); checks.push(name); await writeReport(); console.log('通过：' + name); }
 async function shot(name: string, surface = editor()) { const target = inside(run.output, name + '.png'); await surface.screenshot({ path: target }); shots[path.basename(target)] = await digest(target); }
@@ -40,7 +41,7 @@ async function launch(profile: string, project?: string) {
   assert.ok(!app); app = await launchDesktopFixture({ root: run.root, profile: inside(profiles, profile), projectFile: project, confirmClose: true, projectHub: !project });
   processes.push({ pid: app.process().pid, normal: false }); app.process().stderr?.on('data', chunk => { const text = String(chunk); if (/Error occurred in handler for 'studio:(?:autosave|save)'|ZodError:|UnhandledPromiseRejection/i.test(text)) errors.push(text); });
   page = await app.firstWindow(); watch(page); await app.evaluate(({ BrowserWindow }) => { const win = BrowserWindow.getAllWindows()[0]; if (win.isMaximized()) win.unmaximize(); win.setContentSize(1500, 930); win.webContents.setBackgroundThrottling(false); });
-  if (project) { const source = await readProject(project); await expect(page.locator('.project-title strong')).toHaveText(source.name, { timeout: 90000 }); file = project; }
+  if (project) { const source = await readSavedComponentProject(project); await expect(page.locator('.project-title strong')).toHaveText(source.name, { timeout: 90000 }); file = project; }
   else await expect(page.getByRole('main', { name: '项目窗口', exact: true })).toBeVisible({ timeout: 90000 });
   assert.equal(path.relative(inside(run.root, 'dist/index.html'), fileURLToPath(page.url())), '');
   if (!report.bundles) {
@@ -295,7 +296,11 @@ try {
     await check(`${key}：正常关闭重开，校验运行时输入与文件指纹`, async () => {
       const saved = await saveUi(), before = await digest(file); await close(); await launch(key, file); await design('main'); await expect(summary(inputAction(saved, 'main', 'start').objectId!)).toContainText('点击交互');
       if (authored) { for (const [index, host] of [authored.host, authored.other].entries()) { await select(host); const settings = await group('script-behavior-' + authored.ids[index]); await expect(settings.getByLabel('caption 值', { exact: true })).toHaveValue(index === 0 ? labelFirst : labelSecond); } }
-      await close(); assert.equal(await digest(file), before); assert.deepEqual(await load(), saved); const name = key + '.vns.json'; await fs.copyFile(file, inside(run.output, name)); snapshots[key] = { project: name, template: key, sha256: before, sourceSha256: sources['templates/' + key + '/' + projectFile] };
+      await close(); assert.equal(await digest(file), before);
+      const published = await readSavedProjectSource(file), name = key + '.vns.json', snapshot = inside(run.output, name);
+      await fs.writeFile(snapshot, published.externalPages ? JSON.stringify(published.value, null, 2) + '\n' : published.bytes, { flag: 'wx' });
+      assert.deepEqual(await readProject(snapshot), saved);
+      snapshots[key] = { project: name, template: key, sha256: await digest(snapshot), publishedSha256: before, sourceSha256: sources['templates/' + key + '/' + projectFile] };
     });
   }
   await check('新作品从独立扩展窗口导入、添加并采用退役中性对白页，重开复查接线', async () => { await launch('receiver'); await create('blank'); await installPage(); const hash = await digest(file); await close(); await launch('receiver', file); await verifyPresenter(await load(), 'adopted-neutral'); await close(); assert.equal(await digest(file), hash); });

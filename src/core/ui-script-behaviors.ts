@@ -1,11 +1,11 @@
-import { effectiveUiComponents, type BlueprintGraph, type Project, type UiComponent, type VariableValue } from './model';
+import { effectiveUiComponents, type BlueprintGraph, type Project, type UiComponent } from './model';
 import type { UiScriptBehavior } from './behavior-script-schema';
 import { behaviorScriptProblem } from './behavior-script';
 import { projectGraphs } from './project-resources';
 import { projectUiInputEventComponents, uiControlValueType, uiTextInput } from './ui-control-events';
 import { parameterSuits } from './game-data';
 import { uiRepeatDataProblem, uiRepeatRow } from './ui-repeat';
-import { isUiBehaviorDefinition, uiBehaviorDefinitionProblem, uiBehaviorIsRouteOnly, uiBehaviorTargetMatches } from './ui-behavior-definition';
+import { isUiBehaviorDefinition, uiBehaviorDefinitionProblem, uiBehaviorIsRouteOnly } from './ui-behavior-definition';
 import { uiObjectComponentHasInput } from './ui-object-projection';
 import { componentDefinitionV2, componentFieldForPin, componentFieldPinType, componentFieldValueProblem, componentInputDefault, componentReferenceField, componentReferenceValueProblem, uiComponentArguments, uiComponentEvents } from './component-v2-contract';
 import type { ComponentEvent } from './component-v2-schema';
@@ -17,20 +17,6 @@ export const uiScriptEventNames: Record<UiScriptBehavior['event'], string> = { c
 
 export function uiScriptEvents(project: Project, component: UiComponent): UiScriptBehavior['event'][] {
   return ['show', 'hide', 'timer', 'message', ...(component.kind === 'button' ? ['click' as const] : []), ...(uiControlValueType(project, component) ? ['valueChanged' as const] : []), ...(uiTextInput(project, component) ? ['textCommitted' as const] : [])];
-}
-
-export function uiScriptArguments(graph: BlueprintGraph, behavior: UiScriptBehavior, componentId: string, payload: Record<string, VariableValue>, parameter: (id: string) => VariableValue | undefined): Record<string, VariableValue> {
-  const result: Record<string, VariableValue> = {};
-  if (graph.componentDefinition?.version !== 2 && graph.script?.version !== 2) {
-    for (const pin of graph.exposedInputs) {
-      const source = behavior.inputs[pin.id];
-      const value = !source ? pin.defaultValue : source.source === 'constant' ? source.value : source.source === 'component' ? source.componentId : source.source === 'self' ? componentId : source.source === 'parameter' ? parameter(source.parameterId) : source.source === 'value' || source.source === 'previous' ? payload[source.source] : undefined;
-      if (value !== undefined && typeof value !== 'object') result[pin.id] = value;
-    }
-    return result;
-  }
-  for (const [id, value] of Object.entries(uiComponentArguments(graph, behavior, componentId, payload, { parameter }))) if (typeof value !== 'object') result[id] = value;
-  return result;
 }
 
 function sourceResolver(peers: readonly UiComponent[]) {
@@ -144,8 +130,8 @@ export function inspectUiBehaviorBindings(project: Project, peers: readonly UiCo
     if (repeated(host)) { issue('组件按页面实例触发，不能挂在按数据重复的记录行内。'); continue; }
     const graph = graphs.get(behavior.graphId);
     if (graph?.actionModule) { issue('按钮动作模块只能在点击步骤中调用，不能注册为页面组件。'); continue; }
-    if (!graph || (behavior.definition ? !isUiBehaviorDefinition(graph) : !graph.script || graph.native || graph.kind !== 'function')) {
-      issue(behavior.definition ? `组件定义“${behavior.graphId}”不可用，实例字段已保留，可重新连接。` : '旧版脚本挂载引用的函数不存在。'); continue;
+    if (!graph || !behavior.definition || behavior.version !== 2 || !isUiBehaviorDefinition(graph)) {
+      issue(`组件定义“${behavior.graphId}”不可用，请重新连接当前组件定义。`); continue;
     }
     if (!definitionProblems.has(graph.id)) definitionProblems.set(graph.id, graph.componentDefinition ? uiBehaviorDefinitionProblem(graph) : behaviorScriptProblem(graph));
     const invalid = definitionProblems.get(graph.id);
@@ -169,34 +155,7 @@ export function inspectUiBehaviorBindings(project: Project, peers: readonly UiCo
       else if (!routeOnly && behavior.enabled !== false) bindings.push(...eventBindings);
       continue;
     }
-    const source = routeOnly ? byId.get(host.id) : resolve(host, behavior);
-    if (!source || repeated(source) || !routeOnly && !uiScriptEvents(project, source).includes(behavior.event)) {
-      issue(`请在同一页面选择支持“${uiScriptEventNames[behavior.event]}”的事件来源；不能引用重复记录或有多项输入的对象。`); continue;
-    }
-    for (const inputId of Object.keys(behavior.inputs)) if (!graph.exposedInputs.some(pin => pin.id === inputId)) issues.push('输入“' + inputId + '”已不存在，请重新设置。');
-    for (const pin of graph.exposedInputs) {
-      const input = behavior.inputs[pin.id]; let type: string | undefined;
-      if (input?.source === 'source' || input?.source === 'messageName') { issues.push(`输入“${pin.name}”的事件来源仅用于第二版组件，请先升级组件定义。`); continue; }
-      if (!input && behavior.definition && !pin.required && (pin.defaultValue === undefined || pin.dataType === 'component' && pin.defaultValue === '')) continue;
-      const targetKind = behavior.definition ? graph.componentDefinition?.targets?.[pin.id] : undefined;
-      const targetType = (id: unknown) => {
-        const target = typeof id === 'string' ? byId.get(id) : undefined;
-        return target && target.page === host.page && !repeated(target) && uiBehaviorTargetMatches(target, targetKind) ? 'component' : undefined;
-      };
-      if (!input) type = pin.dataType === 'component' ? targetType(pin.defaultValue) : typeof pin.defaultValue;
-      else if (input.source === 'constant') type = typeof input.value;
-      else if (input.source === 'component') type = targetType(input.componentId);
-      else if (input.source === 'self') type = targetType(host.id);
-      else if (input.source === 'parameter') {
-        const variable = project.variables.find(variable => variable.id === input.parameterId), rowProblem = uiRepeatDataProblem(project, page, host, input.parameterId);
-        if (rowProblem) issues.push(rowProblem);
-        type = variable && parameterSuits(variable) ? variable.type : undefined;
-      }
-      else if ((input.source === 'value' || input.source === 'previous') && (behavior.event === 'valueChanged' || input.source === 'value' && behavior.event === 'textCommitted')) type = uiControlValueType(project, source);
-      if (type !== pin.dataType) issues.push('输入“' + pin.name + '”需要 ' + pin.dataType + ' 来源；组件引用须在同一页面且具备所需功能。');
-    }
-    if (issues.length) issues.forEach(issue);
-    else if (!routeOnly && behavior.enabled !== false) bindings.push({ host, behavior, graph, source });
+    issue('组件定义必须使用当前格式，请重新创建组件定义。');
   }
   return { bindings, problems };
 }

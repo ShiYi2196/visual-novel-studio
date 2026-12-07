@@ -9,6 +9,7 @@ import { compileProject } from '../src/runtime/compiler';
 import { createUiImageFixture, uiImageFixturePng } from './lib/ui-image-fixture';
 import { launchDesktopFixture } from './lib/desktop-fixture';
 import { fitBlueprintCanvas } from './lib/blueprint-canvas';
+import { expectWorkbenchSaved, saveWorkbenchProject } from './lib/ui-design-controls';
 import { openUiPreviewWindow, showUiPreviewTestData } from './lib/ui-preview-window';
 import { cleanVerificationDirectories } from './lib/verification-cleanup';
 
@@ -22,9 +23,7 @@ const read = async () => projectSchema.parse(JSON.parse(await fs.readFile(projec
 const inspector = () => page.locator('.blueprint-properties');
 const card = (id: string) => page.locator('.react-flow__node[data-id="' + id + '"]');
 async function save() {
-  const uiSave = page.getByRole('button', { name: '保存界面', exact: true });
-  if (await uiSave.isVisible() && await uiSave.isEnabled()) await uiSave.click();
-  await page.getByRole('button', { name: '保存工程', exact: true }).click(); await expect(page.locator('.dirty-dot')).toHaveCount(0);
+  await saveWorkbenchProject(page);
   return read();
 }
 async function launch(devUrl: string) {
@@ -131,6 +130,7 @@ try {
   checks.push('设计入口保存源图裁切、翻转和九宫格；能力说明与两个窗口尺寸有截图，重开不丢效果。');
 
   phase = 'common event shortcuts reuse authored roots';
+  const beforeEvents = await fs.readFile(projectFile, 'utf8');
   await page.getByLabel('界面编辑模式').getByRole('button', { name: '事件图', exact: true }).click();
   await page.getByLabel('搜索事件图控件', { exact: true }).fill('被测图片');
   await page.locator('.ui-event-components [data-ui-component-id="picture"]').click();
@@ -138,10 +138,11 @@ try {
   await expect(card(f.eventRoots.loaded.id)).toHaveClass(/selected/);
   await page.getByLabel('图片加载事件', { exact: true }).getByRole('button', { name: '图片加载失败时', exact: true }).click();
   await expect(card(f.eventRoots.failed.id)).toHaveClass(/selected/);
-  saved = await save(); assert.equal(saved.blueprints.find(g => g.id === f.graph.id)!.nodes.filter(n => n.type === 'eventImage').length, 2);
+  await expectWorkbenchSaved(page); assert.equal(await fs.readFile(projectFile, 'utf8'), beforeEvents);
+  saved = await read(); assert.equal(saved.blueprints.find(g => g.id === f.graph.id)!.nodes.filter(n => n.type === 'eventImage').length, 2);
   checks.push('图片加载事件使用统一页面图，重复入口定位已有成功/失败节点而不复制事件。');
 
-  phase = 'actual decoded image preview'; await enterDesign(); await save(); const beforePreview = await fs.readFile(projectFile, 'utf8');
+  phase = 'actual decoded image preview'; await enterDesign(); await expectWorkbenchSaved(page); const beforePreview = await fs.readFile(projectFile, 'utf8');
   preview = await openUiPreviewWindow(app!, page); preview.setDefaultTimeout(18000); preview.on('pageerror', error => errors.push(error.message));
   await app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(window => window.webContents.getURL().endsWith('#ui-preview'))!.setContentSize(1440, 1000));
   await showUiPreviewTestData(preview); await preview.getByLabel('画面缩放比例', { exact: true }).selectOption('fit');

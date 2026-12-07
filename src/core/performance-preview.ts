@@ -28,7 +28,7 @@ export function followingPerformancePreview(project: Project, selection: Preview
     if (node.kind === 'passage' && node.lines[0]) { selected = { ...selection, nodeId: node.id, lineId: node.lines[0].id }; break; }
     if (node.kind === 'chapterTitle') {
       const before = clonePreviewStage(snapshot.after); finishPreviewPerformance(before, snapshot.actions);
-      return { values, sample: sampleLinePlayback(before, linePlaybackPlan(before, [{ ...node, kind: 'chapter', wait: true }]), 0) };
+      return { values, sample: sampleLinePlayback(before, linePlaybackPlan(before, [{ ...node, kind: 'chapter', wait: true }], project), 0) };
     }
     if (node.kind === 'set' && (!node.when || matches(node.when, values))) values[node.variableId] = node.operation === 'add' ? Number(values[node.variableId]) + Number(node.value) : node.value;
     nextId = node.kind === 'condition' ? matches(node.condition, values) ? node.yes : node.no : node.kind === 'jump' || node.kind === 'call' ? node.target : 'next' in node ? node.next : undefined;
@@ -39,7 +39,7 @@ export function followingPerformancePreview(project: Project, selection: Preview
   }
   const next = linePreviewSnapshot(project, selected), before = clonePreviewStage(next.before);
   finishPreviewPerformance(before, snapshot.actions);
-  const plan = linePlaybackPlan(before, next.actions);
+  const plan = linePlaybackPlan(before, next.actions, project);
   // This is the following dialogue's static frame, revealed by the outgoing
   // performance transition. Sampling at zero freezes a blocking background
   // dissolve fully transparent and exposes the empty stage after the cover fades.

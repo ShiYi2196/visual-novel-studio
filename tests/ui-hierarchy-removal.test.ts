@@ -8,7 +8,7 @@ import { hideInheritedUiObject, removeUiObject, removeUiObjects } from '../src/c
 import { createUiEventGraph, ensureUiClickEvent } from '../src/core/ui-logic';
 import { restoreHiddenUiObject } from '../src/core/ui-page-media-transfer';
 import { addUiObjectPageMedia, insertUiObject } from '../src/core/ui-objects';
-import { pageAudioSetting } from '../src/core/ui-page-media';
+import { addUiAudioSource } from '../src/core/ui-audio-source';
 import { addUiPart } from '../src/core/ui-component-parts';
 
 function panel(id: string, name: string, parentId?: string): UiComponent {
@@ -19,11 +19,11 @@ function members(project: Project, instanceId?: string) {
   return effectiveUiComponents({ ...project.ui, activeInstanceId: instanceId }).map(component => component.id);
 }
 
-test('restoring a hidden music subtree checks descendant schemes and keeps all masks unchanged on failure', () => {
+test('restoring a hidden audio subtree preserves independent descendant sources and other masks', () => {
   const project = createProject('恢复隐藏页面音乐'), pageId = 'ui:preferences';
   const container = insertUiObject(project, pageId, undefined, { name: '容器' });
   const inherited = insertUiObject(project, pageId, undefined, { name: '基础音乐', parentId: container.id });
-  const music = addUiObjectPageMedia(project, pageId, inherited.id, 'audio');
+  const music = addUiAudioSource(project, pageId, inherited.id);
   project.ui.instances = [{ id: 'parent_scheme', name: '中间方案', components: [] },
     { id: 'child_scheme', name: '派生方案', baseUiId: 'parent_scheme', components: [] }];
   project.ui.activeInstanceId = 'parent_scheme';
@@ -33,31 +33,28 @@ test('restoring a hidden music subtree checks descendant schemes and keeps all m
   const local = { ...structuredClone(music), id: 'local_music', objectId: replacement.id };
   project.ui.instances[1].components.push(local);
   project.ui.activeInstanceId = 'parent_scheme';
-  const before = structuredClone(project);
-  assert.throws(() => restoreHiddenUiObject(project, container.id), /不能恢复显示.*派生方案.*同一页面只能有一个页面音乐组件/);
-  assert.deepEqual(project, before);
-  project.ui.instances[1].components = project.ui.instances[1].components.filter(component => component.id !== local.id);
   const restored = mutateProject(project, draft => restoreHiddenUiObject(draft, container.id));
   assert.deepEqual(project.ui.instances[0].hiddenComponentIds, [container.id]);
   assert.deepEqual(restored.ui.instances![0].hiddenComponentIds, []);
   for (const scheme of ['parent_scheme', 'child_scheme']) {
-    assert.equal(pageAudioSetting({ ...restored, ui: { ...restored.ui, activeInstanceId: scheme } }, pageId)?.componentId, music.id);
+    assert.ok(members(restored, scheme).includes(music.id));
   }
+  assert.ok(members(restored, 'child_scheme').includes(local.id));
 });
 
-test('restoring a legacy template part also rejects media conflicts in its subtree', () => {
+test('restoring a template part retains both independent audio sources', () => {
   const project = createProject('恢复旧部件下的音乐'), pageId = 'ui:main';
   project.ui.components = [panel('host', '容器'), { ...panel('old_caption', '旧标题', 'host'), kind: 'text', templatePart: 'title' }];
   const inherited = insertUiObject(project, pageId, undefined, { name: '基础音乐', parentId: 'old_caption' });
-  const music = addUiObjectPageMedia(project, pageId, inherited.id, 'audio');
+  const music = addUiAudioSource(project, pageId, inherited.id);
   project.ui.instances = [{ id: 'variant', name: '本地方案', components: [] }];
   project.ui.activeInstanceId = 'variant';
   hideInheritedUiObject(project, 'old_caption');
   const replacement = insertUiObject(project, pageId, undefined, { name: '本地音乐' });
   project.ui.instances[0].components.push({ ...structuredClone(music), id: 'local_music', objectId: replacement.id });
-  const before = structuredClone(project);
-  assert.throws(() => addUiPart(project, pageId, 'host', 'title'), /恢复部件.*同一页面只能有一个页面音乐组件/);
-  assert.deepEqual(project, before);
+  addUiPart(project, pageId, 'host', 'title');
+  assert.ok(members(project, 'variant').includes(music.id));
+  assert.ok(members(project, 'variant').includes('local_music'));
 });
 
 test('a sibling reparented only in one variant cannot be erased by deleting the base parent', () => {

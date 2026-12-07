@@ -1,0 +1,6 @@
+.blueprint-game-data .blueprint-parameter-group > .blueprint-parameter-group-toggle { grid-template-columns: 12px minmax(0, 1fr) max-content; }
+.blueprint-game-data-entry { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 30px; padding: 4px 8px; border: 0; border-radius: 3px; background: transparent; text-align: left; }
+.blueprint-game-data-entry > span:not(.blueprint-member-type) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.blueprint-game-data-entry > .blueprint-member-type { flex: 0 0 auto; }
+.blueprint-game-data-entry > svg { flex-shrink: 0; opacity: .6; }
+.blueprint-game-data-entry:hover:not(:disabled), .blueprint-game-data-entry:focus-visible { background: var(--editor-raised); }

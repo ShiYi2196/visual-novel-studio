@@ -26,15 +26,12 @@ init python:
     vn_story_entry = ${pythonLiteral(project.entryId)}
     vn_voice_metadata = ${pythonLiteral(voices)}
     vn_voice_asset_paths = ${pythonLiteral(voicePaths)}
-    renpy.music.register_channel("vn_replayvoice", mixer="voice", loop=False)
+    vn_audio_register("vn_replayvoice", "voice")
 
     def vn_cleanup_replayed_voice():
         global vn_replay_voice_identity
-        # Returning from a game-menu context restores its parent's audio state.
-        # Enforce preview lifetime after that return, including Escape and loads.
-        if not renpy.get_screen("history") and not renpy.get_screen("voice_collection") and renpy.music.get_playing(channel="vn_replayvoice"):
-            renpy.music.stop(channel="vn_replayvoice")
-        if not renpy.music.get_playing(channel="vn_replayvoice"):
+        state = vn_audio_state(vn_audio_context("vn_replayvoice"))
+        if not state or state["ended"]:
             vn_replay_voice_identity = None
 
     config.interact_callbacks.append(vn_cleanup_replayed_voice)
@@ -226,21 +223,40 @@ init python:
 
     @renpy.pure
     class VnReplayVoice(Action, DictEquality):
-        def __init__(self, filename, identity=None):
+        def __init__(self, filename, identity=None, page_id=None, component_id=None):
             self.filename, self.record = filename, vn_voice_record(filename, identity)
+            self.task = vn_audio_ui_task(page_id, component_id)
             if self.record is not None:
                 self.filename = vn_voice_asset_paths.get(self.record["assetId"], filename)
         def get_sensitive(self):
             return self.record is not None and self.record["assetId"] in vn_voice_asset_paths and self.record["assetId"] in persistent.vn_unlocks
         def get_selected(self):
-            return self.record is not None and vn_replay_voice_identity == self.record["id"] and renpy.music.get_playing(channel="vn_replayvoice") == self.filename
+            state = vn_audio_state(vn_audio_context("vn_replayvoice"))
+            return bool(self.record and vn_replay_voice_identity == self.record["id"] and state and not state["ended"] and state["path"] == self.filename)
         def __call__(self):
             global vn_replay_voice_identity
-            if self.get_sensitive():
+            if self.get_sensitive() and self.task and vn_bp_task_alive(self.task):
                 vn_replay_voice_identity = self.record["id"]
-                renpy.music.set_volume(vn_preference_get("characterVolume", self.record["speakerId"]), channel="vn_replayvoice")
-                renpy.music.play(self.filename, channel="vn_replayvoice")
+                vn_audio_set_volume("vn_replayvoice", vn_preference_get("characterVolume", self.record["speakerId"]))
+                task = self.task
+                claim = vn_audio_play("vn_replayvoice", self.filename, owner=vn_ui_interface_key(task), restart=True)
+                vn_audio_context("vn_replayvoice").vn_replay_owner = dict(task=task, claim=claim)
+                vn_audio_retain("vn_replayvoice")
                 renpy.restart_interaction()
+
+    def vn_replay_voice_prune():
+        record = getattr(vn_audio_context("vn_replayvoice"), "vn_replay_owner", None)
+        if record and not vn_bp_task_alive(record["task"]):
+            vn_audio_stop("vn_replayvoice", claim=record["claim"])
+            renpy.audio.audio.get_channel("vn_replayvoice").copy_context().vn_replay_owner = None
+            vn_audio_retain("vn_replayvoice")
+
+    config.interact_callbacks.append(vn_replay_voice_prune)
+
+    def vn_replay_voice_stop(task=None):
+        task = task or vn_audio_ui_task()
+        record = getattr(vn_audio_context("vn_replayvoice"), "vn_replay_owner", None)
+        if record and task and vn_ui_interface_key(record["task"]) == vn_ui_interface_key(task): vn_audio_stop("vn_replayvoice", claim=record["claim"])
 
     @renpy.pure
     class VnFavoriteVoice(Action, DictEquality):
@@ -273,8 +289,8 @@ init python:
                 prompt = vn_ui_literal(self.message).replace("[", "[[")
                 return renpy.display.behavior.run(Confirm(prompt, VnRemoveFavoriteVoice(self.filename, identity=self.record)))
             vn_set_voice_favorite(self.record, False)
-            if vn_replay_voice_identity == self.record["id"] and renpy.music.get_playing(channel="vn_replayvoice") == self.filename:
-                renpy.music.stop(channel="vn_replayvoice")
+            if vn_replay_voice_identity == self.record["id"] and (vn_audio_state(vn_audio_context("vn_replayvoice")) or {}).get("path") == self.filename:
+                vn_replay_voice_stop()
                 vn_replay_voice_identity = None
             renpy.restart_interaction()
 

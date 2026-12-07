@@ -181,7 +181,7 @@ try {
   await previewField('预览视觉状态', 'hover');
   await expect(flow().locator('[data-flow-sample-state]')).toHaveAttribute('data-flow-sample-state', 'hover');
   await openGroup('flow-preset-skin');
-  await field('悬停底色颜色值').fill('#224466');
+  await field('悬停底色颜色值').fill('#224466'); await field('悬停底色颜色值').press('Enter');
   await expect(flow().locator('.flow-node-sample > div')).toHaveCSS('background-color', 'rgb(34, 68, 102)');
   await previewField('预览视觉状态', 'idle'); await openGroup('flow-preset-base-text');
   await field('预设字号').fill('64');

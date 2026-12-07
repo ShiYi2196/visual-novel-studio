@@ -64,7 +64,7 @@ function derive(project: Project, saved: DesktopMounts): Probe {
   const peers = effectiveUiComponents(project.ui).filter(part => part.page === 'main');
   const button = peers.find(part => part.objectId === triggerRoot.id && part.kind === 'button'), locked = peers.find(part => part.objectId === lockRoot.id && part.kind === 'text');
   assert.ok(button && !button.action && locked?.propertyControls?.text?.mode === 'follow');
-  project.blueprints.push({ ...structuredClone(original), id: graphId, name: '实机双目标对白', script: { ...original.script, source: script }, ...behaviorScriptPins(compileBehaviorScript(script)), componentDefinition: { version: 1, targets: { speaker: 'text', dialogue: 'text', locked: 'text' } } });
+  project.blueprints.push({ ...structuredClone(original), id: graphId, name: '实机双目标对白', script: { ...original.script, source: script }, ...behaviorScriptPins(compileBehaviorScript(script)), componentDefinition: { version: 2, targets: { speaker: 'text', dialogue: 'text', locked: 'text' } } });
   const [mount] = mounts, targets = [saved.text, saved.otherText, locked.id];
   Object.assign(mount, { graphId, event: 'click', sourceId: button.id });
   mount.inputs = Object.fromEntries(['speaker', 'dialogue', 'locked'].map((field, index) => [field, { source: 'component' as const, componentId: targets[index] }]));

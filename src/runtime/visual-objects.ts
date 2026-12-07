@@ -14,6 +14,7 @@ init python:
     import math as vn_visual_math
     import copy as vn_visual_copy
     import functools as vn_visual_functools
+    from bisect import bisect_right as vn_visual_frame_after
     from builtins import list as vn_visual_list, dict as vn_visual_dict
     vn_visual_glyph_cache = {}
     vn_visual_particle_cache = {}
@@ -199,6 +200,17 @@ init python:
     def vn_visual_with_inputs(data, paths, values):
         data = vn_visual_copy.deepcopy(data)
         entries = {tuple(paths[key]): value for key, value in values.items()}
+        def variable_key(path):
+            offset = 0
+            while offset < len(path) and path[offset] == "children":
+                offset += 2
+            local = path[offset:]
+            if len(local) == 3 and local[0] == "keyframes" and local[1] == 0:
+                return "pose_" + str(local[2])
+            return "/".join(str(part) for part in local)
+        def variable_mode(target, path):
+            mode = (target.get("variableModes") or {}).get(variable_key(path))
+            return mode if mode in ("add", "fixed") else None
         def locate(item, instance_id, path):
             if item["instanceId"] == instance_id:
                 return path
@@ -225,23 +237,27 @@ init python:
                     target = target[part]
                 key = path[-1]
                 frames = target["keyframes"]
-                if isinstance(value, (int, float)) and not isinstance(value, bool) and vn_visual_math.isfinite(value) and not (target.get("curves") or {}).get(key) and all(frame.get(key, 1) == frames[0].get(key, 1) for frame in frames):
-                    for frame in frames:
-                        frame[key] = max(0.0, min(1.0, value)) if key == "opacity" else value
+                mode = variable_mode(target, path)
+                if isinstance(value, (int, float)) and not isinstance(value, bool) and vn_visual_math.isfinite(value):
+                    if mode:
+                        base = frames[0].get(key, 1.0) + value if mode == "add" else value
+                        for frame in frames:
+                            authored = frame.get(key, 1.0)
+                            frame[key] = authored + value if mode == "add" else base
+                    elif not (target.get("curves") or {}).get(key) and all(frame.get(key, 1) == frames[0].get(key, 1) for frame in frames):
+                        for frame in frames:
+                            frame[key] = max(0.0, min(1.0, value)) if key == "opacity" else value
                 continue
+            owner, offset = data, 0
+            while path[offset:offset + 1] == ("children",):
+                owner = owner["children"][path[offset + 1]]
+                offset += 2
+            mode = variable_mode(owner, path)
+            local = path[offset:]
             for part in path[:-1]:
                 if isinstance(target, dict) and target.get(part) is None:
                     target[part] = dict(vn_visual_default_particle_rect) if part == "rect" and path[-3:-1] == ("particles", "rect") else {}
                 target = target[part]
-            if len(path) >= 2 and path[-2] in ("particles", "glyphParticles", "rect"):
-                spec = vn_visual_particle_inputs.get(path[-3:]) or vn_visual_particle_inputs.get(path[-2:])
-                if spec:
-                    name, minimum, maximum, positive, integer = spec
-                    value = vn_bp_number(value, minimum, maximum, name)
-                    if (positive and value <= 0) or (integer and int(value) != value):
-                        raise Exception(name + "超出允许范围。")
-                    if integer:
-                        value = int(value)
             if path[-1] == "fontAssetId" and value == "":
                 continue
             if value == "" and (path[-1] == "maskAssetId" or path[-1] == "assetId" and target.get("content") != "video"):
@@ -252,14 +268,23 @@ init python:
                     continue
                 if value != target.get("assetId"):
                     target.pop("sourceDuration", None)
+            authored = target.get(path[-1])
+            resolved_value = authored + value if mode == "add" and isinstance(authored, (int, float)) and not isinstance(authored, bool) and isinstance(value, (int, float)) and not isinstance(value, bool) else value
+            resolved_spec = vn_visual_particle_inputs.get(path[-3:]) or vn_visual_particle_inputs.get(path[-2:])
+            if resolved_spec:
+                name, minimum, maximum, positive, integer = resolved_spec
+                resolved_value = vn_bp_number(resolved_value, minimum, maximum, name)
+                if (positive and resolved_value <= 0) or (integer and int(resolved_value) != resolved_value):
+                    raise Exception(name + "超出允许范围。")
+                if integer: resolved_value = int(resolved_value)
             if path[-1] == "duration" and "persistent" in target:
-                target["persistent"] = value == 0
+                target["persistent"] = resolved_value == 0
                 if target["persistent"]:
                     target["wait"] = False
-            if path[-1] == "duration" and target.get("retimeOnDuration") and value >= 0:
-                vn_visual_retime(target, value)
+            if path[-1] == "duration" and target.get("retimeOnDuration") and resolved_value >= 0:
+                vn_visual_retime(target, resolved_value)
             else:
-                target[path[-1]] = value
+                target[path[-1]] = resolved_value
         def limit_sources(item):
             if item.get("content") == "video" and not item.get("loop") and not item.get("persistent") and item.get("sourceDuration") is not None:
                 item["duration"] = max(0.0, min(item["duration"], item["sourceDuration"] - item.get("mediaOffset", 0.0)))
@@ -318,22 +343,27 @@ init python:
                 opacity=alpha * (max(0, min(1, vn_visual_curve(opacity_curve, "x", age, 1))) if opacity_curve else 1), color=vn_particle_life_color(data["color"], curves, age) if color_curve else color))
         return result
 
-    def vn_visual_curve(data, key, time, fallback):
+    def vn_visual_curve(data, key, time, fallback, base=None):
         frames = (data.get("curves") or {}).get(key)
         if not frames:
             return fallback
+        if base is None:
+            base = fallback
+        def value(frame):
+            return base + frame["value"] if frame.get("mode") == "add" else frame["value"]
         frames = sorted(frames, key=lambda frame: frame["at"])
         previous = frames[0]
         if time < previous["at"]:
-            return previous["value"]
+            return value(previous)
         for frame in frames[1:]:
             if time < frame["at"] and frame["at"] > previous["at"]:
+                if frame["easing"] == "step": return value(previous)
                 t = (time - previous["at"]) / (frame["at"] - previous["at"])
                 easing = frame["easing"]
                 k = 1 - (1 - t) ** 2 if easing == "outquad" else t if easing == "linear" else 1 - vn_visual_math.cos(t * vn_visual_math.pi / 2) if easing == "easein" else vn_visual_math.sin(t * vn_visual_math.pi / 2) if easing == "easeout" else .5 - vn_visual_math.cos(t * vn_visual_math.pi) / 2
-                return previous["value"] + (frame["value"] - previous["value"]) * k
+                return value(previous) + (value(frame) - value(previous)) * k
             previous = frame
-        return previous["value"]
+        return value(previous)
 
     def vn_visual_media_gain(data, time):
         duration = float("inf") if data.get("persistent") else data["duration"]
@@ -345,7 +375,7 @@ init python:
 
     def vn_visual_pose(data, time):
         pose = vn_visual_base_pose(data, time)
-        result = {key: vn_visual_curve(data, key, time, pose.get(key, 1.0)) for key in ("x", "y", "scale", "scaleX", "scaleY", "rotation", "opacity")}
+        result = {key: vn_visual_curve(data, key, time, pose.get(key, 1.0), data["keyframes"][0].get(key, 1.0)) for key in ("x", "y", "scale", "scaleX", "scaleY", "rotation", "opacity")}
         result["opacity"] = max(0.0, min(1.0, result["opacity"]))
         return result
 
@@ -354,6 +384,7 @@ init python:
         for frame in data["keyframes"]:
             duration = frame["duration"]
             if duration > 0 and time < duration:
+                if frame["easing"] == "step": return previous
                 t = max(0.0, time / duration)
                 easing = frame["easing"]
                 k = t if easing == "linear" else 1 - vn_visual_math.cos(t * vn_visual_math.pi / 2) if easing == "easein" else vn_visual_math.sin(t * vn_visual_math.pi / 2) if easing == "easeout" else .5 - vn_visual_math.cos(t * vn_visual_math.pi) / 2
@@ -597,6 +628,25 @@ init python:
             return (content, width, height, data["text"], data.get("fontPath"), data["fontSize"], data["color"], data.get("textAlign"), data.get("textVerticalAlign"), data.get("textItalic", False), tuple(sorted((data.get("textEffects") or {}).items())), tuple(sorted((data.get("textClip") or {}).items())), repr(data.get("textMotion")))
         return None
 
+    @vn_visual_functools.lru_cache(maxsize=1)
+    def vn_visual_gif_manifest():
+        import json
+        if not renpy.loadable("vns-timed-images/index.json"):
+            return {}
+        with renpy.file("vns-timed-images/index.json") as source:
+            return json.load(source)
+
+    def vn_visual_image_path(path, elapsed):
+        if not path or not path.lower().endswith(".gif"):
+            return path
+        clip = vn_visual_gif_manifest().get(path.replace(chr(92), "/"))
+        if not clip:
+            return path
+        ends, plays = clip["ends"], clip["plays"]
+        milliseconds = max(0, int(vn_visual_math.floor(elapsed * 1000 + 0.0000001)))
+        index = len(ends) - 1 if plays and milliseconds >= ends[-1] * plays else vn_visual_frame_after(ends, milliseconds % ends[-1])
+        return "vns-timed-images/%s/%d.png" % (clip["key"], index)
+
     def vn_visual_resume_flow_movie(data):
         movie = data.get("_vn_movie")
         data.pop("_vn_flow_movie_paused", None)
@@ -686,6 +736,10 @@ init python:
         vw, vh = viewport or (config.screen_width, config.screen_height)
         width, height = max(1, int(data["width"] * vw)), max(1, int(data["height"] * vh))
         static_key = vn_visual_artwork_key(data, width, height)
+        if data["content"] == "image":
+            image_path = vn_visual_image_path(data.get("path"), st)
+            if image_path != data.get("path"):
+                static_key += (image_path,)
         if static_key is not None and data.get("_vn_static_key") == static_key:
             child = data["_vn_static_displayable"]
         elif data["content"] == "group":
@@ -702,7 +756,7 @@ init python:
             child = Solid(data["color"], xysize=(width, height))
         elif data["content"] == "image":
             fit = data.get("imageFit", "stretch")
-            fitted = Transform(data["path"], xysize=(width, height), fit=None if fit == "stretch" else fit) if data.get("path") else Null(width, height)
+            fitted = Transform(image_path, xysize=(width, height), fit=None if fit == "stretch" else fit) if image_path else Null(width, height)
             image_y = 0.0 if data.get("imageAlign") == "top" else 1.0 if data.get("imageAlign") == "bottom" else .5
             child = Transform(Fixed(Transform(fitted, align=(.5, image_y)), xysize=(width, height)), crop=(0, 0, width, height))
         elif data["content"] == "video":

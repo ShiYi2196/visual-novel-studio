@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { createProject, projectSchema, type VisualObject } from '../src/core/model';
 import { chapterBlueprintPair, createChapterPerformance } from '../src/core/chapter-performances';
 import { chapterCompositionBlueprint } from '../src/core/chapter-composition-blueprint';
-import { upgradeChapterPresetTypography } from '../src/core/chapter-preset-typography';
 import { rawSavedBlueprintAction, updateSavedBlueprintAction } from '../src/core/blueprint-authoring';
 import { visualInputFields } from '../src/core/visual-object';
 import { expandPreviewActions, previewActionContext } from '../src/core/preview-actions';
@@ -43,51 +42,4 @@ test('shared chapter typography parameters can turn italics on and off for both 
     assert.equal(pair.length, 2);
     assert.ok(pair.every(object => object.textItalic === italic));
   }
-});
-
-test('legacy chapter upgrade changes only missing era typography and new pins, once', () => {
-  const project = fixture(), [owner, graph] = project.blueprints;
-  owner.chapterPresetRevision = graph.chapterPresetRevision = 2;
-  const node = graph.nodes.find(node => node.type === 'savedAction')!;
-  const root = rawSavedBlueprintAction(node) as VisualObject;
-  for (const object of walk(root)) delete object.textItalic;
-  const era = walk(root).find(object => object.name === '右侧字')!;
-  era.text = '自定义纪年'; era.fontSize = 37; era.keyframes[0].x += .03;
-  era.curves!.x![1].value += .07;
-  node.properties.action = JSON.stringify(root);
-  const italicPins = new Set(visualInputFields(root).filter(field => field.path.at(-1) === 'textItalic').map(field => 'object_' + field.key));
-  node.pins = node.pins.filter(pin => !italicPins.has(pin.id));
-  const before = structuredClone(project);
-  assert.equal(upgradeChapterPresetTypography(project), true);
-  const updated = rawSavedBlueprintAction(node) as VisualObject;
-  assert.equal(walk(updated).filter(object => object.textItalic).length, 2);
-  const stripped = structuredClone(project), strippedNode = stripped.blueprints[1].nodes.find(item => item.id === node.id)!;
-  const strippedAction = rawSavedBlueprintAction(strippedNode) as VisualObject;
-  for (const object of walk(strippedAction)) delete object.textItalic;
-  strippedNode.properties.action = JSON.stringify(strippedAction);
-  strippedNode.pins = strippedNode.pins.filter(pin => !italicPins.has(pin.id));
-  stripped.blueprints.forEach(graph => graph.chapterPresetRevision = 2);
-  assert.deepEqual(stripped, before);
-  const once = structuredClone(project);
-  assert.equal(upgradeChapterPresetTypography(project), false);
-  assert.deepEqual(project, once);
-  assert.ok(children(parseProject(project).project).filter(object => object.name === '右侧字' || object.name === '右侧字字形粒子').every(object => object.textItalic));
-});
-
-test('explicit upright text and customized chapter layouts survive the typography upgrade', () => {
-  const project = fixture(), [owner, graph] = project.blueprints;
-  owner.chapterPresetRevision = graph.chapterPresetRevision = 2;
-  const node = graph.nodes.find(node => node.type === 'savedAction')!;
-  const root = rawSavedBlueprintAction(node) as VisualObject;
-  const era = walk(root).find(object => object.name === '右侧字')!;
-  const emitter = walk(root).find(object => object.name === '右侧字字形粒子')!;
-  era.textItalic = false; delete emitter.textItalic;
-  updateSavedBlueprintAction(node, root);
-  assert.equal(upgradeChapterPresetTypography(project), true);
-  assert.ok(children(project).filter(object => object.name === era.name || object.name === emitter.name).every(object => object.textItalic === false));
-  owner.chapterPresetRevision = graph.chapterPresetRevision = 2;
-  era.name = '自定义右栏'; node.properties.action = JSON.stringify(root);
-  const before = structuredClone(project);
-  assert.equal(upgradeChapterPresetTypography(project), false);
-  assert.deepEqual(project, before);
 });

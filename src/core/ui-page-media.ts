@@ -1,27 +1,19 @@
-import { effectiveUiComponents, effectiveUiTheme, type Asset, type Project, type UiComponent } from './model';
+import { effectiveUiComponents, effectiveUiTheme, variableAssetKind, type Asset, type Project, type UiComponent, type Variable, type VariableValue } from './model';
 import { resolveUiControllerPage } from './ui-controller-routes';
 import { uiAncestors } from './ui-hierarchy';
-import { uiPageMediaAttachmentProblem, type UiPageAudio } from './ui-page-media-schema';
+import { uiPageMediaAttachmentProblem, type UiDialogueIndicator } from './ui-page-media-schema';
 import { resolveUiComponentStates, type UiComponentState } from './ui-component-state';
 import { uiPropertyControlInitial, uiPropertyControlSourceProblem } from './ui-property-control';
-import { isUiPageMedia, uiDialogueIndicatorName, uiPageAudioName, uiPageMediaFields, uiPageSoundName } from './ui-page-media-kind';
+import { isUiPageMedia, uiDialogueIndicatorName, uiPageMediaFields } from './ui-page-media-kind';
 
-export { isUiPageMedia, uiPageAudioName, uiDialogueIndicatorName, uiPageSoundName, uiPageMediaFields, type UiPageMediaKind } from './ui-page-media-kind';
+export { isUiPageMedia, uiDialogueIndicatorName, uiPageMediaFields, type UiPageMediaKind } from './ui-page-media-kind';
 
 export const uiTitleBackgroundSlot = 'main:background';
-export const uiPageMediaNames = { pageAudio: uiPageAudioName, dialogueIndicator: uiDialogueIndicatorName, pageSound: uiPageSoundName } as const;
+export const uiPageMediaNames = { dialogueIndicator: uiDialogueIndicatorName } as const;
 
 export function uiPageMediaComponents(project: Project, pageId: string): UiComponent[] {
   return pageId.startsWith('ui:') ? effectiveUiComponents(project.ui).filter(component => 'ui:' + component.page === pageId)
     : project.ui.customPages.find(page => page.id === pageId)?.components ?? [];
-}
-
-export function pageAudioSetting(project: Project, pageId: string, components = uiPageMediaComponents(project, pageId)): { setting: UiPageAudio; componentId?: string } | undefined {
-  const authored = components.find(component => component.pageAudio);
-  if (authored) return { setting: authored.pageAudio!, componentId: authored.id };
-  if (pageId !== 'ui:main') return;
-  const theme = effectiveUiTheme(project.ui);
-  return { setting: { version: 1, assetId: theme.menuMusicId, loop: true, volume: 1, fadeIn: theme.menuMusicFade ?? .3, fadeOut: 0, onClose: 'keep' } };
 }
 
 function mediaDesignStates(project: Project, components: readonly UiComponent[]) {
@@ -34,31 +26,46 @@ function mediaDesignStates(project: Project, components: readonly UiComponent[])
   return resolveUiComponentStates(components, { active: component => value(component, 'active'), visible: component => value(component, 'visible') });
 }
 
-export function pageSoundDefinition(project: Project, pageId: string, components: readonly UiComponent[] = uiPageMediaComponents(project, pageId)) {
-  const owner = components.find(component => component.pageSound);
+export function pageSoundSetting(project: Project, pageId: string) {
   const theme = effectiveUiTheme(project.ui);
   const appearance = pageId.startsWith('ui:') ? theme.pages?.[pageId.slice(3) as UiComponent['page']]?.appearance
     : project.ui.customPages.find(page => page.id === pageId)?.appearance;
   const fallback = (field: 'hoverSoundId' | 'clickSoundId') => appearance?.[field] === '' ? undefined : appearance?.[field] ?? theme[field];
-  const resolve = (field: 'hoverSoundId' | 'clickSoundId') => {
-    const value = owner?.pageSound?.[field];
-    return value === undefined ? fallback(field) : value ?? undefined;
-  };
-  return { componentId: owner?.id, enabled: { hoverSoundId: resolve('hoverSoundId'), clickSoundId: resolve('clickSoundId') },
-    fallback: { hoverSoundId: fallback('hoverSoundId'), clickSoundId: fallback('clickSoundId') } };
+  return { hoverSoundId: fallback('hoverSoundId'), clickSoundId: fallback('clickSoundId') };
 }
 
-export function pageSoundSetting(project: Project, pageId: string, components: readonly UiComponent[] = uiPageMediaComponents(project, pageId), states?: ReadonlyMap<string, UiComponentState>) {
-  const sound = pageSoundDefinition(project, pageId, components);
-  return !sound.componentId || (states ?? mediaDesignStates(project, components)).get(sound.componentId)?.active ? sound.enabled : sound.fallback;
+type IndicatorSource = Pick<UiDialogueIndicator, 'assetId' | 'parameterId'>;
+type IndicatorSetting = IndicatorSource & Pick<UiDialogueIndicator, 'targetId' | 'width'> & Partial<Pick<UiDialogueIndicator, 'version'>>;
+
+export function acceptsDialogueIndicatorParameter(parameter: Variable): boolean {
+  return !parameter.source && variableAssetKind(parameter) === 'image';
 }
 
-function resolveIndicator(project: Project, components: UiComponent[], targetId?: string, states?: ReadonlyMap<string, UiComponentState>) {
+function dialogueIndicatorParameterProblem(parameterId: string, parameter?: Variable): string | undefined {
+  if (!parameter) return `对白继续提示的图片参数已不存在（${parameterId}），请重新选择。`;
+  if (!acceptsDialogueIndicatorParameter(parameter)) return `对白继续提示的来源“${parameter.name}”必须是图片参数，请重新选择。`;
+}
+
+export function dialogueIndicatorAsset(project: Project, setting: IndicatorSource, values?: Readonly<Record<string, VariableValue>>): Asset | undefined {
+  let assetId: VariableValue | undefined = setting.assetId;
+  if (setting.parameterId) {
+    const parameter = project.variables.find(candidate => candidate.id === setting.parameterId);
+    if (!parameter || !acceptsDialogueIndicatorParameter(parameter)) return;
+    assetId = values && Object.hasOwn(values, parameter.id) ? values[parameter.id] : parameter.initial;
+  }
+  return typeof assetId === 'string' && assetId ? project.assets.find(asset => asset.id === assetId && asset.kind === 'image') : undefined;
+}
+
+export function dialogueIndicatorSourceSize(asset: Asset) {
+  return { width: asset.width && asset.width > 0 ? asset.width : 32, height: asset.height && asset.height > 0 ? asset.height : 32 };
+}
+
+function resolveIndicator(project: Project, components: UiComponent[], targetId?: string, states?: ReadonlyMap<string, UiComponentState>, pageId = 'ui:say'): IndicatorSetting {
   const authored = components.find(component => component.dialogueIndicator);
   if (authored) {
     const setting = authored.dialogueIndicator!;
     if (targetId && targetId !== setting.targetId || states && (!states.get(authored.id)?.paintable || !setting.targetId || !states.get(setting.targetId)?.paintable)) return {};
-    const target = setting.targetId && resolveUiControllerPage(project, components, 'ui:say', states ? { active: component => states.get(component.id)?.active } : { deferActive: true }).components.find(component => component.id === setting.targetId);
+    const target = setting.targetId && resolveUiControllerPage(project, components, pageId, states ? { active: component => states.get(component.id)?.active } : { deferActive: true }).components.find(component => component.id === setting.targetId);
     if (!target || target.kind !== 'text' || target.binding !== 'dialogue') return {};
     return setting;
   }
@@ -66,19 +73,23 @@ function resolveIndicator(project: Project, components: UiComponent[], targetId?
   return { assetId: theme.continueIndicatorId, width: theme.continueIndicatorWidth };
 }
 
-export function dialogueIndicatorDefinition(project: Project, targetId?: string) {
-  return resolveIndicator(project, uiPageMediaComponents(project, 'ui:say'), targetId);
+export function dialogueIndicatorDefinition(project: Project, targetId?: string, pageId = 'ui:say') {
+  return resolveIndicator(project, uiPageMediaComponents(project, pageId), targetId, undefined, pageId);
 }
 
-export function dialogueIndicatorSetting(project: Project, targetId?: string, states?: ReadonlyMap<string, UiComponentState>) {
-  const components = uiPageMediaComponents(project, 'ui:say');
-  return resolveIndicator(project, components, targetId, components.some(component => component.dialogueIndicator) ? states ?? mediaDesignStates(project, components) : undefined);
+function currentIndicator(project: Project, setting: IndicatorSetting, values?: Readonly<Record<string, VariableValue>>) {
+  return setting.parameterId ? { ...setting, assetId: dialogueIndicatorAsset(project, setting, values)?.id } : setting;
 }
 
-export function dialogueIndicatorForTarget(project: Project, targetId?: string, states?: ReadonlyMap<string, UiComponentState>) {
-  const components = uiPageMediaComponents(project, 'ui:say');
-  if (!components.some(component => component.dialogueIndicator)) return resolveIndicator(project, components, targetId);
-  return targetId ? resolveIndicator(project, components, targetId, states ?? mediaDesignStates(project, components)) : {};
+export function dialogueIndicatorSetting(project: Project, targetId?: string, states?: ReadonlyMap<string, UiComponentState>, pageId = 'ui:say', values?: Readonly<Record<string, VariableValue>>) {
+  const components = uiPageMediaComponents(project, pageId);
+  return currentIndicator(project, resolveIndicator(project, components, targetId, components.some(component => component.dialogueIndicator) ? states ?? mediaDesignStates(project, components) : undefined, pageId), values);
+}
+
+export function dialogueIndicatorForTarget(project: Project, targetId?: string, states?: ReadonlyMap<string, UiComponentState>, pageId = 'ui:say', values?: Readonly<Record<string, VariableValue>>) {
+  const components = uiPageMediaComponents(project, pageId);
+  if (!components.some(component => component.dialogueIndicator)) return resolveIndicator(project, components, targetId, undefined, pageId);
+  return targetId ? currentIndicator(project, resolveIndicator(project, components, targetId, states ?? mediaDesignStates(project, components), pageId), values) : {};
 }
 
 export function uiPageMediaProblems(components: readonly UiComponent[]): { componentId: string; message: string }[] {
@@ -104,17 +115,21 @@ export function uiPageMediaAssetProblems(project: Project) {
   type Location = { page: UiComponent['page']; componentId: string; instanceId?: string; customPageId?: string };
   const problems: { ui: Location; message: string }[] = [];
   const assets = new Map(project.assets.map(asset => [asset.id, asset]));
+  const parameters = new Map(project.variables.map(parameter => [parameter.id, parameter]));
   const check = (components: readonly UiComponent[], owner: Pick<Location, 'instanceId' | 'customPageId'>) => {
     for (const component of components.filter(isUiPageMedia)) {
+      const ui = { page: component.page, componentId: component.id, ...owner };
       const asset = (id: string | null | undefined, kind: Asset['kind']) => {
         if (!id) return;
         const found = assets.get(id);
-        if (found?.kind !== kind) problems.push({ ui: { page: component.page, componentId: component.id, ...owner }, message: `素材不存在或格式不匹配：${found?.name ?? id}` });
+        if (found?.kind !== kind) problems.push({ ui, message: `素材不存在或格式不匹配：${found?.name ?? id}` });
       };
-      asset(component.pageAudio?.assetId, 'audio');
       asset(component.dialogueIndicator?.assetId, 'image');
-      asset(component.pageSound?.hoverSoundId, 'audio');
-      asset(component.pageSound?.clickSoundId, 'audio');
+      const indicatorParameterId = component.dialogueIndicator?.parameterId;
+      if (indicatorParameterId) {
+        const message = dialogueIndicatorParameterProblem(indicatorParameterId, parameters.get(indicatorParameterId));
+        if (message) problems.push({ ui, message });
+      }
     }
   };
   check(project.ui.components, {});

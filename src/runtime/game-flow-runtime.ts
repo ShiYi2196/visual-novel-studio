@@ -1,4 +1,5 @@
 import { uiPage } from '../core/ui-pages';
+import { systemPageTarget } from '../core/ui-system-presenters';
 import type { Project } from '../core/model';
 import type { PreviewOptions } from '../core/bridge';
 import { gameFlow } from '../core/game-flow';
@@ -12,6 +13,7 @@ import { gameFlowTransitionRuntime } from './game-flow-transition-runtime';
 
 export function createGameFlowRuntime(project: Project, preview?: PreviewOptions, extendedMusic = false): string {
   const flow = gameFlow(project);
+  const titlePage = systemPageTarget(project, 'main');
   const beforeTitle = gameFlowRoute(project, 'beforeTitle').steps;
   const beforeNewGame = gameFlowRoute(project, 'beforeNewGame').steps;
   const connections = gameFlowConnections(project);
@@ -224,14 +226,6 @@ label main_menu:
         $ vn_game_flow_transition_reset()
     $ renpy.show_screen(_vn_menu_name, *_vn_menu_args, **_vn_menu_kwargs)
     # This is the title host even when reload restores its settings screen.
-    # Start alongside its reveal, never before the opening. A silent title also
-    # clears a music track deliberately authored by the preceding opening.
-${extendedMusic ? '    $ vn_bgm_reset()\n' : ''}    if "ui:main" in vn_ui_page_audio_definitions:
-        $ vn_ui_page_audio_show("ui:main", "title", title=True)
-    elif vn_main_menu_music:
-        $ renpy.music.play(vn_main_menu_music, channel="music", if_changed=True, fadein=vn_main_menu_music_fadein)
-    else:
-        $ renpy.music.stop(channel="music", fadeout=0)
     if vn_game_flow_transition_holding():
         $ renpy.checkpoint(hard=False)
     $ vn_game_flow_transition_flush()

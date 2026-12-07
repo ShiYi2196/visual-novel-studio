@@ -3,8 +3,10 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { PNG } from 'pngjs';
 import { AtlasAttachmentLoader, Skeleton, SkeletonJson, TextureAtlas, Vector2 } from '@esotericsoftware/spine-webgl';
-import { assetSchema, type Asset } from '../core/model';
-import { assetCategoryNames } from '../core/asset-library';
+import { assetSchema, type Asset, type Project } from '../core/model';
+import type { AssetImportOptions } from '../core/bridge';
+import { assetCategoryNames, importedAssetPlacement, validateAssetImportDestination } from '../core/asset-library';
+import { cloneData } from '../core/project-mutation';
 import { containedPath } from './project-store';
 
 const maximumBytes = 64 * 1024 * 1024;
@@ -33,7 +35,7 @@ export async function readSpineAtlas(atlasPath: string) {
 }
 
 /** Imports an editable Spine export as one portable asset. No frames are baked. */
-export async function importSpineAsset(dir: string, skeletonPath: string, atlasPath?: string, textures: Record<string, string> = {}, options: { mode?: 'copy' | 'reference'; directory?: string } = {}): Promise<Asset> {
+export async function importSpineAsset(dir: string, skeletonPath: string, atlasPath?: string, textures: Record<string, string> = {}, options: { mode?: 'copy' | 'reference'; directory?: string; subdirectory?: string; existingIds?: ReadonlySet<string> } = {}): Promise<Asset> {
   atlasPath ??= await findSpineAtlas(skeletonPath);
   if (!atlasPath) throw new Error('请选择与骨骼数据配套的 .atlas 或 .atlas.bytes 文件。');
   const jsonText = (await read(skeletonPath)).toString('utf8').replace(/^\uFEFF/, '');
@@ -66,7 +68,7 @@ export async function importSpineAsset(dir: string, skeletonPath: string, atlasP
     }
     pages.push({ name: page.name, filename: `page_${index}${extension}`, source: path.resolve(texturePath), bytes, sourcePremultipliedAlpha: page.pma, width: page.width, height: page.height });
   }
-  const id = `spine_${hash.digest('hex').slice(0, 24)}`, folder = `${options.directory ?? 'assets'}/${assetCategoryNames.spine}/${id}`;
+  const id = `spine_${hash.digest('hex').slice(0, 24)}`, folder = [options.directory ?? 'assets', options.subdirectory ?? assetCategoryNames.spine, id].filter(Boolean).join('/');
   const files: [string, string | Buffer][] = [[`${folder}/skeleton.json`, jsonText]];
   const names = new Map(pages.map(page => [page.name, page.filename]));
   const atlasLines = text.split(/\r?\n/);
@@ -80,10 +82,25 @@ export async function importSpineAsset(dir: string, skeletonPath: string, atlasP
   const asset = assetSchema.parse({ id, name: path.basename(skeletonPath).replace(/\.(json|bytes)$/i, ''), kind: 'spine', category: 'spine', path: `${folder}/skeleton.json`, ...(externalFiles ? { externalFiles } : {}), width: bounds.width, height: bounds.height,
     spine: { version, atlasPath: `${folder}/skeleton.atlas`, bounds, animations: data.animations.map(animation => ({ name: animation.name, duration: animation.duration })), skins: data.skins.map(skin => skin.name),
       pages: pages.map(page => ({ name: page.filename, path: `${folder}/${page.filename}`, width: page.width, height: page.height, sourcePremultipliedAlpha: page.sourcePremultipliedAlpha })) } });
-  for (const [relative, bytes] of files) {
+  for (const [relative, bytes] of options.existingIds?.has(id) ? [] : files) {
     if (externalFiles?.[relative]) continue;
     const target = containedPath(dir, relative);
     await fs.mkdir(path.dirname(target), { recursive: true }); await fs.writeFile(target, bytes);
   }
   return asset;
+}
+
+export async function importProjectSpine(dir: string, project: Project, skeleton: string, atlas: string, textures: Record<string, string>, options: AssetImportOptions) {
+  validateAssetImportDestination(project, options.folderId);
+  const next = cloneData(project);
+  const { category, folderId, subdirectory } = importedAssetPlacement(next, { kind: 'spine', name: path.basename(skeleton) }, options);
+  const existingIds = new Set(next.assets.map(asset => asset.id));
+  const asset = await importSpineAsset(dir, skeleton, atlas, textures, { mode: next.resourceSettings?.importMode, directory: next.resourceSettings?.directory, subdirectory, existingIds });
+  const duplicate = existingIds.has(asset.id);
+  if (!duplicate) {
+    asset.category = category;
+    next.assets.push(asset);
+    next.contentBrowser!.assignments[`asset:${asset.id}`] = folderId;
+  }
+  return { project: duplicate ? project : next, report: { imported: Number(!duplicate), duplicates: Number(duplicate), skipped: 0, errors: [], assetIds: [asset.id] } };
 }

@@ -3,6 +3,7 @@ import { sameProjectValue } from './project-history';
 import { collectReferences, componentShape, projectReferences, rewriteReferences, uiPrefabShape } from './project-references';
 import { cloneData } from './project-mutation';
 import { adaptSystemConfirmationPrefab } from './ui-system-prefabs';
+import { confirmationMessageInputId } from './ui-confirmation';
 import { captureUiSelection } from './ui-component-clipboard';
 import { materializeUiPrefab, prefabBindingsFor, uiControllerPrefabPageProblem, uiControllerPrefabSlots, uiPrefabContext, uiPrefabInteractionPlacementProblem, uiPrefabPage, uiPrefabPartReference, uiPrefabProblems, unwiredUiPrefabController, validatePrefabBindings } from './ui-prefab';
 import { availableBlueprintName } from './blueprint-names';
@@ -236,7 +237,7 @@ export function restoreUiPrefabField(project: Project, instanceId: string, compo
     }
   }
   const parsed = uiComponentSchema.parse(changed);
-  if (['pageAudio', 'dialogueIndicator', 'pageSound'].includes(path.split('.')[0])) {
+  if (['audioSource', 'dialogueIndicator'].includes(path.split('.')[0])) {
     const problems = uiPageMediaPlacementProblems(scoped, instance.pageId, [parsed], new Set([componentId]));
     if (problems.length) throw new Error(`不能恢复页面媒体属性：${problems.join('；')}`);
   }
@@ -325,7 +326,7 @@ interface OwnershipChange { base: UiComponent; owner?: UiComponent; member?: UiC
 
 function samePrefabFunction(base: UiComponent, member: UiComponent) {
   return member.kind === base.kind && !!member.stageDisplay === !!base.stageDisplay
-    && !!member.pageAudio === !!base.pageAudio && !!member.dialogueIndicator === !!base.dialogueIndicator && !!member.pageSound === !!base.pageSound;
+    && !!member.audioSource === !!base.audioSource && !!member.dialogueIndicator === !!base.dialogueIndicator;
 }
 
 function ownershipConflict(reason: string): never {
@@ -600,7 +601,7 @@ export function updateUiPrefabFromInstance(project: Project, instanceId: string)
   const source: UiPrefab = { ...cloneData(prefab), revision: prefab.revision + 1, rootId: instance.rootId, components: captured.components, graphs, animations: captured.animations, bindings: [], exposed: [] };
   for (const id of uiPrefabInternalIds(source)) if (!inverse.has(id)) inverse.set(id, makeId('prefab_part'));
   const next = rewriteReferences(source, uiPrefabShape, found => found.kind === 'variable' ? variableIds.get(found.id) : uiPrefabPartReference(found.kind) ? inverse.get(found.id) : undefined, uiPrefabContext(project, source));
-  adaptSystemConfirmationPrefab(prefab, next.components, instance.pageId, 'source');
+  adaptSystemConfirmationPrefab(prefab, next.components, instance.pageId, 'source', confirmationMessageInputId(project, instance.pageId) ?? false);
   const previousRoot = prefab.components.find(component => component.id === prefab.rootId)!, root = next.components.find(component => component.id === next.rootId)!;
   root.x = previousRoot.x; root.y = previousRoot.y; delete root.editor;
   next.exposed = cloneData(prefab.exposed);

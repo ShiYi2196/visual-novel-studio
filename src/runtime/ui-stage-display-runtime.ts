@@ -47,7 +47,7 @@ export function createUiStageDisplayRuntime(project: Project, targets: ReturnTyp
                 if vn_stage_display_argument(screen, "_vn_waiting", 2, False): continue
                 page = name[len("vn_custom_page_"):]
             else:
-                page = vn_stage_display_native_pages.get(name)
+                page = vn_system_screen_page(screen) or vn_stage_display_native_pages.get(name)
                 if name == "say" and (not vn_interface_visible or vn_performance_active or vn_line_text_place(vn_stage_display_argument(screen, "what", 1))): continue
             if page in vn_stage_display_targets: return (screen, vn_stage_display_targets[page])
         return (None, None)
@@ -61,6 +61,9 @@ export function createUiStageDisplayRuntime(project: Project, targets: ReturnTyp
 
     def vn_stage_display_page_session(page):
         if page in vn_ui_native_page_screens: return vn_ui_native_page_scope(page, create=False)
+        if page in vn_system_presenter_hosts:
+            native = vn_ui_native_page_scope(page, create=False)
+            if native: return native
         if page in vn_ui_page_sessions: return vn_ui_page_sessions[page]
         game = vn_minigame_context or {}
         if (vn_minigames.get(game.get("minigameId")) or {}).get("uiPageId") == page and vn_minigame_finished is None:

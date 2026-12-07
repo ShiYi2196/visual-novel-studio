@@ -50,10 +50,10 @@ function rect(component: UiComponent) {
   return { x: component.x, y: component.y, width: component.width, height: component.height };
 }
 
-function reopen(project: Project) {
-  assert.equal(project.schemaVersion, 2);
+function reopen(project: Project, format: 2 | 32 = 2) {
+  assert.equal(project.schemaVersion, format);
   const saved = projectSchema.parse(JSON.parse(JSON.stringify(project)));
-  assert.equal(saved.schemaVersion, 2);
+  assert.equal(saved.schemaVersion, format);
   return saved;
 }
 
@@ -82,14 +82,16 @@ for (const order of orders) {
     assert.equal(button.skin?.hideText, true, '透明点击层不能再次绘制默认按钮文字');
     assert.equal(title.kind, 'text');
     assert.equal(icon.kind, 'image');
+    assert.equal(icon.imageMode, 'image');
 
     const partIds = { title: title.id, icon: icon.id, button: button.id };
     const beforeRepeatedAdd = structuredClone(project);
     for (const kind of [...order].reverse()) assert.equal(addUiPart(project, main, root.id, kind).id, partIds[kind]);
     assert.deepEqual(project, beforeRepeatedAdd, '已安装部件的重复添加不改变工程');
-    const saved = reopen(project);
+    const saved = reopen(project, 32);
     assert.equal(installed(saved, main, root.id, 'button').id, button.id);
-    assert.equal(projectSchema.safeParse({ ...saved, schemaVersion: 1 }).success, false, '部件标记必须使用格式 2 保存');
+    assert.equal(installed(saved, main, root.id, 'icon').imageMode, 'image');
+    assert.throws(() => projectSchema.parse({ ...saved, schemaVersion: 31 }), /新版图像配置.*工程格式 32/);
 
     const remaining = structuredClone(project.ui.components.filter(item => item.id !== button.id));
     removeUiPart(project, main, root.id, 'button');
@@ -97,12 +99,28 @@ for (const order of orders) {
     assert.equal(status(project, main, root.id, 'button').component, undefined);
     assert.equal(installed(project, main, root.id, 'title').id, title.id);
     assert.equal(installed(project, main, root.id, 'icon').id, icon.id);
-    assert.equal(object(reopen(project), root.id).kind, 'panel');
+    assert.equal(object(reopen(project, 32), root.id).kind, 'panel');
     const removed = structuredClone(project);
     removeUiPart(project, main, root.id, 'button');
     assert.deepEqual(project, removed, '重复移除不能影响已保留的部件');
   });
 }
+
+test('an inherited format-2 icon with a picture and fill is restored without adding a mode or upgrading', () => {
+  const project = createProject(), host = insertUiTemplate(project, main, 'imageButton');
+  const icon = installed(project, main, host.id, 'icon');
+  project.assets.push({ id: 'legacy_picture', name: '旧图标', kind: 'image', path: 'assets/legacy-picture.png' });
+  icon.assetId = 'legacy_picture';
+  icon.style = { ...icon.style, background: '#356976' };
+  const original = structuredClone(icon);
+  project.ui.instances = [{ id: 'derived', name: '派生方案', components: [], hiddenComponentIds: [icon.id] }];
+  project.ui.activeInstanceId = 'derived';
+  assert.equal(status(project, main, host.id, 'icon').component, undefined);
+  const restored = addUiPart(project, main, host.id, 'icon');
+  assert.deepEqual(restored, original);
+  assert.equal(restored.imageMode, undefined);
+  assert.deepEqual(installed(reopen(project), main, host.id, 'icon'), original);
+});
 
 test('removing and reinstalling a volume title reflows the default slider without changing its identity or channel', () => {
   const project = createProject('音量行布局'), root = insertUiTemplate(project, settings, 'volumeRow');
@@ -233,13 +251,17 @@ for (const [componentKind, partKind, remainingKind] of legacyBodies) {
 
     const restored = addUiPart(project, main, root.id, partKind);
     assert.equal(restored.kind, componentKind);
+    if (partKind === 'icon') {
+      assert.notEqual(restored.id, root.id);
+      assert.equal(restored.imageMode, 'image');
+    }
     assert.equal(installed(project, main, root.id, partKind).id, restored.id);
     const reinstalled = structuredClone(project);
     assert.equal(addUiPart(project, main, root.id, partKind).id, restored.id);
     assert.deepEqual(project, reinstalled);
     assert.deepEqual(rect(object(project, root.id)), originalRect);
     for (const component of otherObjects) assert.deepEqual(object(project, component.id), component);
-    assert.equal(installed(reopen(project), main, root.id, partKind).id, restored.id);
+    assert.equal(installed(reopen(project, partKind === 'icon' ? 32 : 2), main, root.id, partKind).id, restored.id);
   });
 }
 

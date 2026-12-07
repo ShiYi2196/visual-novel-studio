@@ -218,6 +218,37 @@ test('仅显式依赖当前行的列表不共享记录布局', () => {
   assert.equal(uiRepeatSpec(project, components, row).valueRows, true);
 });
 
+test('仅整卡来源读取列表行时，记录各自求布局且不读取另一列表的行', () => {
+  const { project } = fixture();
+  project.ui.customPages = [];
+  const area: UiComponent = { id: 'area', kind: 'panel', page: 'history', text: '', x: 0, y: 0, width: 1, height: .8 };
+  const row: UiComponent = { id: 'row', kind: 'panel', page: 'history', parentId: area.id, text: '', x: 0, y: 0, width: 1, height: .1, repeat: { source: 'history' } };
+  const part: UiComponent = { id: 'part', kind: 'panel', page: 'history', parentId: row.id, objectRoot: true, text: '', x: 0, y: 0, width: .1, height: .5,
+    transformInput: { stack: stack('uiTransform', { kind: 'select', condition: { kind: 'row', field: 'historyHasSpeaker' }, whenTrue: literal({ x: .25 }), whenFalse: literal({ x: .5 }) }) } };
+  const components = [area, row, part];
+  project.ui.components = components;
+  const repeat = createUiRepeatRuntime(project), runtime = createUiRuntime(project);
+  const spec = uiRepeatSpec(project, components, row);
+  const start = runtime.indexOf('    vn_ui_transform_inputs ='), end = runtime.indexOf('    vn_ui_disabled_pages =', start);
+  assert.equal(spec.valueRows, true);
+  assert.ok(start >= 0 && end > start);
+  runPython(`${runtimeContext}
+${dedent(createUiPropertyControlRuntime(project))}
+${dedent(runtime.slice(start, end))}
+${pythonFunctions(runtime, ['vn_ui_transform_property'])}
+${pythonFunctions(repeat, ['vn_ui_repeat_records', 'vn_ui_repeat_row'])}
+spec = ${pythonLiteral(spec)}
+vn_game_list = lambda *args: [dict(historyHasSpeaker=True), dict(historyHasSpeaker=False)]
+vn_ui_repeat_resolve = lambda run: vn_ui_transform_property('part', 'x', False)
+vn_ui_repeat_fit = lambda run, base, natural: base
+run = dict(spec=spec, get=lambda *args: None)
+records = vn_ui_repeat_records(run)
+assert [vn_ui_repeat_row(run, record) for key, record in records] == [.25, .5]
+vn_game_row(dict(historyHasSpeaker=True, _vn_value_root='unrelated_row'))
+assert vn_ui_transform_property('part', 'x', False) is None and not reports
+`);
+});
+
 test('数值控件用绘制时的租约解析范围、修改及派发，不接管同模板的另一个实例', () => {
   const { project } = fixture();
   const slider: UiComponent = { id: 'slider', page: 'custom', kind: 'preference', parameterId: 'amount', text: '', x: .1, y: .2, width: .4, height: .3, controlRange: { min: 0, max: 2, step: .1 },

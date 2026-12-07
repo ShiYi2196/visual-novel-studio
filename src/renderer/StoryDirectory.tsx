@@ -18,12 +18,13 @@ const StoryChapterRow = memo(function StoryChapterRow({ id, name, active, expand
   </div>;
 });
 
-const StorySceneRow = memo(function StorySceneRow({ id, name, active, count, removeDisabled, select, rename, remove }: {
-  id: string; name: string; active: boolean; count: number; removeDisabled: boolean;
-  select: (id: string) => void; rename: (id: string) => void; remove: (id: string) => void;
+const StorySceneRow = memo(function StorySceneRow({ id, name, active, expanded, count, removeDisabled, toggle, select, rename, remove }: {
+  id: string; name: string; active: boolean; expanded: boolean; count: number; removeDisabled: boolean;
+  toggle: (id: string) => void; select: (id: string) => void; rename: (id: string) => void; remove: (id: string) => void;
 }) {
   return <div className={`scene-row ${active ? 'active' : ''}`}>
     <button title={name} aria-current={active ? 'location' : undefined} onClick={() => select(id)} onDoubleClick={() => rename(id)}><Layers size={14} /><span>{name}</span><small>{count}</small></button>
+    <button type="button" className="scene-toggle" aria-label={`${expanded ? '收起' : '展开'}小章节：${name}`} aria-expanded={expanded} onClick={() => toggle(id)}>{expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}</button>
     {active && <IconButton title="重命名小章节" onClick={() => rename(id)}><PencilLine size={13} /></IconButton>}
     <IconButton title="删除小章节" disabled={removeDisabled} onClick={() => remove(id)}><Trash2 size={12} /></IconButton>
   </div>;
@@ -44,6 +45,7 @@ export function StoryDirectory({ project, open, toggle, sceneId, nodeId, selectS
   const [query, setQuery] = useState('');
   const search = useRef<HTMLInputElement>(null);
   const [collapsed, setCollapsed] = useState<string[]>(() => initialStoryDirectoryCollapsed(project, sceneId, activeChapterId));
+  const [sceneExpansion, setSceneExpansion] = useState<Record<string, boolean>>({});
   const [showContent, setShowContent] = useState(false);
   const actions = useStableCallbacks({
     toggleChapter: (id: string) => setCollapsed(previous => previous.includes(id) ? previous.filter(item => item !== id) : [...previous, id]),
@@ -51,7 +53,9 @@ export function StoryDirectory({ project, open, toggle, sceneId, nodeId, selectS
       if (selectChapter) { setCollapsed(previous => previous.includes(id) ? previous.filter(item => item !== id) : previous); selectChapter(id); }
       else setCollapsed(previous => previous.includes(id) ? previous.filter(item => item !== id) : [...previous, id]);
     },
-    selectScene, selectNode, renameScene, removeScene, removeChapter,
+    toggleScene: (id: string) => setSceneExpansion(previous => ({ ...previous, [id]: !(previous[id] ?? (id === sceneId || !!selectChapter && project.scenes.find(scene => scene.id === id)?.chapterId === activeChapterId)) })),
+    selectScene: (id: string) => { setSceneExpansion(previous => ({ ...previous, [id]: true })); selectScene(id); },
+    selectNode, renameScene, removeScene, removeChapter,
   });
   const sceneIndex = useMemo(() => {
     const byChapter = new Map<string, Project['scenes']>();
@@ -74,16 +78,20 @@ export function StoryDirectory({ project, open, toggle, sceneId, nodeId, selectS
     return { byScene, entryScenes };
   }, [project.nodes, project.entryId]);
   const entryChapters = useMemo(() => new Set(project.scenes.filter(scene => nodeIndex.entryScenes.has(scene.id)).map(scene => scene.chapterId)), [project.scenes, nodeIndex.entryScenes]);
-  useEffect(() => { setQuery(''); setCollapsed(initialStoryDirectoryCollapsed(project, sceneId, activeChapterId)); }, [project.id]);
+  useEffect(() => { setQuery(''); setCollapsed(initialStoryDirectoryCollapsed(project, sceneId, activeChapterId)); setSceneExpansion({}); }, [project.id]);
   useEffect(() => {
     const chapterId = activeChapterId ?? sceneIndex.chapterByScene.get(sceneId);
     if (chapterId) setCollapsed(previous => previous.includes(chapterId) ? previous.filter(id => id !== chapterId) : previous);
-  }, [sceneId, nodeId, activeChapterId]);
+  }, [sceneId, activeChapterId]);
+  useEffect(() => { setSceneExpansion(previous => previous[sceneId] === false ? { ...previous, [sceneId]: true } : previous); }, [sceneId]);
   const searching = !!query.trim();
   const index = useMemo(() => open && searching ? storySearchIndex(project) : [], [open, searching, project.chapters, project.scenes, project.nodes, project.characters]);
   const results = useMemo(() => searchStory(index, query), [index, query]);
   const collapsedIds = useMemo(() => new Set(collapsed), [collapsed]);
-  const selectResult = (entry: StorySearchEntry) => entry.nodeId ? selectNode(entry.nodeId, entry.lineId) : selectScene(entry.sceneId);
+  const selectResult = (entry: StorySearchEntry) => {
+    setSceneExpansion(previous => ({ ...previous, [entry.sceneId]: true }));
+    entry.nodeId ? selectNode(entry.nodeId, entry.lineId) : selectScene(entry.sceneId);
+  };
   if (!open) return <aside className="story-directory-rail" aria-label="剧情目录已收起"><IconButton title="展开剧情目录" onClick={toggle}><PanelLeftOpen size={16} /></IconButton><span>剧情目录</span></aside>;
   return <aside className="sidebar story-directory" aria-label="剧情目录">
     <div className="story-directory-heading"><BookOpen size={15} /><strong>剧情目录</strong><div className="spacer" /><IconButton title="收起剧情目录" onClick={toggle}><PanelLeftClose size={16} /></IconButton></div>
@@ -113,10 +121,11 @@ export function StoryDirectory({ project, open, toggle, sceneId, nodeId, selectS
             removeDisabled={project.chapters.length <= 1 || entryChapters.has(chapter.id)} toggle={actions.toggleChapter} select={actions.selectChapter} remove={actions.removeChapter} />
           {expanded && scenes.map(scene => {
             const nodes = nodeIndex.byScene.get(scene.id) ?? [];
-            return <div key={scene.id}>
-            <StorySceneRow id={scene.id} name={scene.name} active={scene.id === sceneId} count={nodes.length}
-              removeDisabled={project.scenes.length <= 1 || nodeIndex.entryScenes.has(scene.id)} select={actions.selectScene} rename={actions.renameScene} remove={actions.removeScene} />
-            {(scene.id === sceneId || selectChapter && chapter.id === activeChapterId) && nodes.filter(node => showContent || !!selectChapter || node.textHeading !== false).map(node => <StoryNodeRow id={node.id} key={node.id} active={node.id === nodeId} kind={node.kind} select={actions.selectNode}
+            const sceneExpanded = sceneExpansion[scene.id] ?? (scene.id === sceneId || !!selectChapter && chapter.id === activeChapterId);
+            return <div key={scene.id} data-story-directory-scene={scene.id}>
+            <StorySceneRow id={scene.id} name={scene.name} active={scene.id === sceneId} expanded={sceneExpanded} count={nodes.length}
+              removeDisabled={project.scenes.length <= 1 || nodeIndex.entryScenes.has(scene.id)} toggle={actions.toggleScene} select={actions.selectScene} rename={actions.renameScene} remove={actions.removeScene} />
+            {sceneExpanded && nodes.filter(node => showContent || !!selectChapter || node.textHeading !== false).map(node => <StoryNodeRow id={node.id} key={node.id} active={node.id === nodeId} kind={node.kind} select={actions.selectNode}
               label={node.textHeading === false && node.kind === 'passage' ? node.lines.find(line => line.text.trim())?.text.slice(0, 24) ?? '演出' : node.textHeading === false && node.kind === 'choice' ? '选择：' + node.prompt : node.name} />)}
           </div>; })}
         </div>;

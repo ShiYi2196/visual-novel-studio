@@ -13,7 +13,7 @@ function owner(id: string, page: UiComponent['page'], ...routes: UiControllerRou
   return component(id, { page, kind: 'panel', objectRoot: true, controller: { version: 1, routes } });
 }
 
-test('page choices advertise system roles only for their own pages and match typed parameters', () => {
+test('page choices advertise reusable component functions and match typed parameters', () => {
   const project = createProject('页面控制器');
   project.ui.disabledPages = ['gallery'];
   project.variables.push(
@@ -30,10 +30,10 @@ test('page choices advertise system roles only for their own pages and match typ
   assert.ok(say.includes('display:text:note'));
   assert.ok(say.includes('display:asset:photo'));
   assert.ok(!say.includes('input:note'));
-  assert.ok(!say.includes('preference:musicVolume'));
+  assert.ok(say.includes('preference:musicVolume'));
   assert.ok(!say.includes('action:gallery'));
-  assert.ok(!say.includes('action:confirmYes'));
-  assert.ok(!say.includes('view:choiceList'));
+  assert.ok(say.includes('action:confirmYes'));
+  assert.ok(say.includes('view:choiceList'));
   assert.ok(keys('choice').includes('view:choiceList'));
   assert.ok(keys('messageBox').includes('action:confirmYes'));
   assert.ok(keys('messageBox').includes('action:confirmNo'));

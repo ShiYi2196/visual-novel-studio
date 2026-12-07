@@ -12,8 +12,11 @@ export function popupPortUsages(project: Project, pageId: string, direction?: 'i
   const reads = (stack?: UiValueStack) => stack && uiValueSourceAtoms(stack.base).some(atom => atom.kind === 'pageInput' && atom.pageId === pageId && (!parameterId || atom.parameterId === parameterId));
   if (direction !== 'outputs') {
     const scan = (components: readonly UiComponent[], scope: string) => {
-      for (const component of components) for (const [property, control] of Object.entries(component.propertyControls ?? {})) {
-        if (reads(control.stack)) add(`source/${scope}/${component.id}/${property}`, `对象「${component.name || component.id}」的属性来源（${property}）`);
+      for (const component of components) {
+        if (reads(component.transformInput?.stack)) add(`transform/${scope}/${component.id}`, `对象「${component.name || component.id}」的位置与大小整卡来源`);
+        for (const [property, control] of Object.entries(component.propertyControls ?? {})) {
+          if (reads(control.stack)) add(`source/${scope}/${component.id}/${property}`, `对象「${component.name || component.id}」的属性来源（${property}）`);
+        }
       }
     };
     scan(project.ui.components, 'base');

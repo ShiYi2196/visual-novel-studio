@@ -6,7 +6,7 @@ export function createShowCharacterFixture() {
  const node = blueprintNodeDefaults('showCharacter'); node.x = 420; node.y = 260;
  node.pins.find(p => p.id === 'useDefaultFraming')!.defaultValue = true;
  graph.nodes.push(node); connectBlueprintPins(graph, graph.nodes[0].id, 'exec', node.id, 'exec_in');
- for (const [index, pin] of node.pins.filter(p => p.direction === 'input' && p.dataType !== 'exec' && p.id !== 'characterId').entries()) {
+ for (const [index, pin] of node.pins.filter(p => p.direction === 'input' && p.dataType !== 'exec' && !['characterId', 'framingId', 'rotation'].includes(p.id)).entries()) {
   const id = ({ instanceId: 'instance', expressionId: 'expression', hideOthers: 'hide_others', useDefaultFraming: 'default_framing', presetId: 'preset' } as Record<string,string>)[pin.id] ?? pin.id;
   graph.exposedInputs.push({ ...pin, id, defaultValue: blueprintInputValue(node, pin.id) ?? '' });
   const read = blueprintNodeDefaults('getInput'); read.properties.inputId = id; read.name = '输入 · ' + pin.name; read.x = 50; read.y = index * 150; read.pins[0].dataType = pin.dataType;

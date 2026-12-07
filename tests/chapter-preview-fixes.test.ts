@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createProject, projectSchema, type StageAction } from '../src/core/model';
 import { chapterBlueprintPair, createChapterPerformance } from '../src/core/chapter-performances';
-import { upgradeChapterPresetSlots } from '../src/core/chapter-preset-slots';
 import { consolidateChapterPresets } from '../src/core/chapter-preset-catalog';
 import { blueprintAssetFilter } from '../src/core/blueprint-assets';
 import { commandPerformanceBlueprints } from '../src/core/builtin-performances';
@@ -49,22 +48,6 @@ test('nested previews keep an explicit empty sound instead of restoring the chil
   const actions = expandPreviewActions(preview, [{ kind: 'blueprint', blueprintId: child.id }], previewActionContext(preview));
   assert.deepEqual(actions.filter(a => a.kind === 'sound').map(a => a.assetId), id ? [id] : []);
  }
-});
-
-test('a disconnected generated sound slot is repaired once without changing authored motion', () => {
- const p = fixture(), [owner, child] = p.blueprints, sound = child.nodes.find(n => n.type === 'playSound')!;
- delete owner.chapterPresetRevision;
- child.exposedInputs = child.exposedInputs.filter(p => p.id !== 'sound');
- child.links = child.links.filter(l => l.toNodeId !== sound.id || l.toPinId !== 'assetId');
- owner.links = owner.links.filter(l => l.toPinId !== 'arg_sound');
- const before = child.nodes.find(n => n.type === 'savedAction')!.properties.action;
- assert.equal(upgradeChapterPresetSlots(p), true);
- assert.equal(child.nodes.find(n => n.type === 'savedAction')!.properties.action, before);
- assert.equal(owner.exposedInputs.find(p => p.id === 'sound')!.defaultValue, '');
- assert.deepEqual(expandPreviewActions(p, [{ kind: 'blueprint', blueprintId: owner.id }], previewActionContext(p)).filter(a => a.kind === 'sound'), []);
- assert.deepEqual(expandPreviewActions(p, [{ kind: 'blueprint', blueprintId: owner.id, inputs: { sound: 'short' } }], previewActionContext(p)).filter(a => a.kind === 'sound').map(a => a.assetId), ['short']);
- assert.equal(upgradeChapterPresetSlots(p), false);
- assert.ok(projectSchema.safeParse(p).success);
 });
 
 test('generated chapter duplicates merge while per-chapter image arguments survive', () => {

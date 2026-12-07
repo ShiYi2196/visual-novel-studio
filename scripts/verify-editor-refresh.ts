@@ -102,6 +102,7 @@ try {
   await particles.click();
   await expect(page.getByLabel('片段颜色', { exact: true })).toHaveValue('#ffffff');
   await page.getByLabel('片段颜色', { exact: true }).fill('#f0a040');
+  await page.getByLabel('片段颜色', { exact: true }).press('Enter');
   await expect(page.getByLabel('片段颜色', { exact: true })).toHaveValue('#f0a040');
   await capture('03-image-chapter');
   checks.push('文字版和图片版参数分开；背景、标题、粒子与淡入淡出子对象可在时间轴中选择。');

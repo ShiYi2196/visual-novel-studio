@@ -1,0 +1,3939 @@
+{
+  "schemaVersion": 35,
+  "id": "pkg_br6sxk",
+  "name": "潮痕档案 · 场景交互玩法",
+  "version": "1.0.0",
+  "extensions": {
+    "formatVersion": 2,
+    "installed": [],
+    "adoptions": [],
+    "credits": [
+      {
+        "id": "studio.tide-archive",
+        "name": "潮痕档案 · 场景交互玩法",
+        "version": "1.3.0",
+        "author": "叙事工坊",
+        "license": "CC0-1.0；原创场景底图、对象、蓝图与文案，可使用、改写和分享。",
+        "resourceIds": [
+          "tide_quay_scene",
+          "tide_investigation_scene",
+          "tide_quay_case",
+          "tide_evidence_page",
+          "tide_investigation_editor",
+          "tide_room"
+        ]
+      },
+      {
+        "id": "studio.tide-archive",
+        "name": "潮痕档案 · 双点调查",
+        "version": "1.1.0",
+        "author": "叙事工坊",
+        "license": "CC0-1.0；原创布局、蓝图与文案，可使用、改写和分享。",
+        "resourceIds": [
+          "tide_quay_case",
+          "tide_evidence_page"
+        ]
+      }
+    ]
+  },
+  "resourceSettings": {
+    "importMode": "copy",
+    "syncFolders": true,
+    "directory": "assets"
+  },
+  "width": 1280,
+  "height": 720,
+  "assets": [
+    {
+      "id": "tide_room",
+      "name": "退潮后的信号室",
+      "kind": "image",
+      "path": "assets/investigation-room.png",
+      "width": 1280,
+      "height": 720
+    }
+  ],
+  "characters": [],
+  "variables": [],
+  "effects": [],
+  "blueprints": [
+    {
+      "id": "tide_investigation_events",
+      "name": "信号室的夜潮 · 场景交互",
+      "uiPageId": "tide_investigation_scene",
+      "kind": "ui",
+      "nodes": [
+        {
+          "id": "tide_scene_node_1",
+          "type": "eventClick",
+          "name": "点击控件时",
+          "x": 0,
+          "y": 0,
+          "pins": [
+            {
+              "id": "exec",
+              "name": "点击时",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "componentId": "tide_scene_part_14"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "tide_scene_node_2",
+          "type": "closeUiPage",
+          "name": "关闭页面",
+          "x": 340,
+          "y": 0,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "pageId",
+              "name": "页面",
+              "direction": "input",
+              "dataType": "ui",
+              "required": false,
+              "defaultValue": "tide_investigation_scene"
+            },
+            {
+              "id": "result",
+              "name": "关闭文字（兼容）",
+              "direction": "input",
+              "dataType": "string",
+              "required": false,
+              "defaultValue": "完成"
+            },
+            {
+              "id": "reason",
+              "name": "关闭原因",
+              "direction": "input",
+              "dataType": "string",
+              "required": false,
+              "defaultValue": "completed"
+            },
+            {
+              "id": "out_clue",
+              "name": "返回内容",
+              "direction": "input",
+              "dataType": "string",
+              "required": false
+            },
+            {
+              "id": "out_point_id",
+              "name": "互动点编号",
+              "direction": "input",
+              "dataType": "string",
+              "required": false
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "pageId": "tide_investigation_scene",
+            "reason": "completed"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "tide_scene_node_3",
+          "type": "eventClick",
+          "name": "点击控件时",
+          "x": 0,
+          "y": 230,
+          "pins": [
+            {
+              "id": "exec",
+              "name": "点击时",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "componentId": "tide_scene_part_18"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "tide_scene_node_4",
+          "type": "closeUiPage",
+          "name": "关闭页面",
+          "x": 340,
+          "y": 230,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "pageId",
+              "name": "页面",
+              "direction": "input",
+              "dataType": "ui",
+              "required": false,
+              "defaultValue": "tide_investigation_scene"
+            },
+            {
+              "id": "result",
+              "name": "关闭文字（兼容）",
+              "direction": "input",
+              "dataType": "string",
+              "required": false,
+              "defaultValue": "完成"
+            },
+            {
+              "id": "reason",
+              "name": "关闭原因",
+              "direction": "input",
+              "dataType": "string",
+              "required": false,
+              "defaultValue": "completed"
+            },
+            {
+              "id": "out_clue",
+              "name": "返回内容",
+              "direction": "input",
+              "dataType": "string",
+              "required": false
+            },
+            {
+              "id": "out_point_id",
+              "name": "互动点编号",
+              "direction": "input",
+              "dataType": "string",
+              "required": false
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "pageId": "tide_investigation_scene",
+            "reason": "cancelled"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "tide_scene_node_5",
+          "type": "eventClick",
+          "name": "点击控件时",
+          "x": 0,
+          "y": 470,
+          "pins": [
+            {
+              "id": "exec",
+              "name": "点击时",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "componentId": "tide_scene_part_22"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "tide_scene_node_6",
+          "type": "setUiProperty",
+          "name": "设置组件属性",
+          "x": 340,
+          "y": 470,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "componentId",
+              "name": "界面组件",
+              "direction": "input",
+              "dataType": "component",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "属性值",
+              "direction": "input",
+              "dataType": "string",
+              "required": false,
+              "defaultValue": ""
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "property": "text",
+            "value": "末行写着：潮水退去时，从东侧旧码头出发。",
+            "writeMode": "override",
+            "componentId": "tide_scene_part_10"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "tide_scene_node_7",
+          "type": "setPageOutput",
+          "name": "设置页面结果",
+          "x": 680,
+          "y": 470,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "pageId",
+              "name": "页面",
+              "direction": "input",
+              "dataType": "ui",
+              "required": false,
+              "defaultValue": "tide_investigation_scene"
+            },
+            {
+              "id": "value",
+              "name": "返回内容",
+              "direction": "input",
+              "dataType": "string",
+              "required": false,
+              "defaultValue": ""
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "pageId": "tide_investigation_scene",
+            "parameterId": "clue",
+            "value": "东侧旧码头"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "tide_scene_node_8",
+          "type": "setPageOutput",
+          "name": "设置页面结果",
+          "x": 1020,
+          "y": 470,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "pageId",
+              "name": "页面",
+              "direction": "input",
+              "dataType": "ui",
+              "required": false,
+              "defaultValue": "tide_investigation_scene"
+            },
+            {
+              "id": "value",
+              "name": "互动点编号",
+              "direction": "input",
+              "dataType": "string",
+              "required": false,
+              "defaultValue": ""
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "pageId": "tide_investigation_scene",
+            "parameterId": "point_id",
+            "value": "logbook"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "tide_scene_node_9",
+          "type": "eventClick",
+          "name": "点击控件时",
+          "x": 0,
+          "y": 710,
+          "pins": [
+            {
+              "id": "exec",
+              "name": "点击时",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "componentId": "tide_scene_part_26"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "tide_scene_node_10",
+          "type": "setUiProperty",
+          "name": "设置组件属性",
+          "x": 340,
+          "y": 710,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "componentId",
+              "name": "界面组件",
+              "direction": "input",
+              "dataType": "component",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "属性值",
+              "direction": "input",
+              "dataType": "string",
+              "required": false,
+              "defaultValue": ""
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "property": "text",
+            "value": "",
+            "writeMode": "override",
+            "componentId": "tide_scene_part_10"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "tide_scene_node_11",
+          "type": "setPageOutput",
+          "name": "设置页面结果",
+          "x": 680,
+          "y": 710,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "pageId",
+              "name": "页面",
+              "direction": "input",
+              "dataType": "ui",
+              "required": false,
+              "defaultValue": "tide_investigation_scene"
+            },
+            {
+              "id": "value",
+              "name": "返回内容",
+              "direction": "input",
+              "dataType": "string",
+              "required": false,
+              "defaultValue": ""
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "pageId": "tide_investigation_scene",
+            "parameterId": "clue",
+            "value": "七号仓库的钥匙"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "tide_scene_node_12",
+          "type": "setPageOutput",
+          "name": "设置页面结果",
+          "x": 1020,
+          "y": 710,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "pageId",
+              "name": "页面",
+              "direction": "input",
+              "dataType": "ui",
+              "required": false,
+              "defaultValue": "tide_investigation_scene"
+            },
+            {
+              "id": "value",
+              "name": "互动点编号",
+              "direction": "input",
+              "dataType": "string",
+              "required": false,
+              "defaultValue": ""
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "pageId": "tide_investigation_scene",
+            "parameterId": "point_id",
+            "value": "key"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "tide_scene_node_13",
+          "type": "closeUiPage",
+          "name": "关闭页面",
+          "x": 1360,
+          "y": 710,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "pageId",
+              "name": "页面",
+              "direction": "input",
+              "dataType": "ui",
+              "required": false,
+              "defaultValue": "tide_investigation_scene"
+            },
+            {
+              "id": "result",
+              "name": "关闭文字（兼容）",
+              "direction": "input",
+              "dataType": "string",
+              "required": false,
+              "defaultValue": "完成"
+            },
+            {
+              "id": "reason",
+              "name": "关闭原因",
+              "direction": "input",
+              "dataType": "string",
+              "required": false,
+              "defaultValue": "completed"
+            },
+            {
+              "id": "out_clue",
+              "name": "返回内容",
+              "direction": "input",
+              "dataType": "string",
+              "required": false
+            },
+            {
+              "id": "out_point_id",
+              "name": "互动点编号",
+              "direction": "input",
+              "dataType": "string",
+              "required": false
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "pageId": "tide_investigation_scene",
+            "reason": "completed"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "tide_scene_node_14",
+          "type": "confirmMessage",
+          "name": "显示确认框",
+          "x": 170,
+          "y": 835,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "message",
+              "name": "提示文字",
+              "direction": "input",
+              "dataType": "string",
+              "required": false,
+              "defaultValue": "确认继续吗？"
+            },
+            {
+              "id": "yes",
+              "name": "确定",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "no",
+              "name": "取消",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "out_confirmed",
+              "name": "是否确认",
+              "direction": "output",
+              "dataType": "boolean",
+              "required": false,
+              "defaultValue": false
+            }
+          ],
+          "properties": {
+            "message": "铜钥匙上刻着仓库编号 07。带上它，继续调查。",
+            "pageId": "ui:messageBox"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "tide_scene_node_15",
+          "type": "eventClick",
+          "name": "点击控件时",
+          "x": 0,
+          "y": 1075,
+          "pins": [
+            {
+              "id": "exec",
+              "name": "点击时",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "componentId": "tide_scene_part_30"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "tide_scene_node_16",
+          "type": "setUiProperty",
+          "name": "设置组件属性",
+          "x": 340,
+          "y": 1075,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "componentId",
+              "name": "界面组件",
+              "direction": "input",
+              "dataType": "component",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "属性值",
+              "direction": "input",
+              "dataType": "string",
+              "required": false,
+              "defaultValue": ""
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "property": "text",
+            "value": "月光照在退去的海水上，一条通往旧码头的小路露了出来。",
+            "writeMode": "override",
+            "componentId": "tide_scene_part_10"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "tide_scene_node_17",
+          "type": "setPageOutput",
+          "name": "设置页面结果",
+          "x": 680,
+          "y": 1075,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "pageId",
+              "name": "页面",
+              "direction": "input",
+              "dataType": "ui",
+              "required": false,
+              "defaultValue": "tide_investigation_scene"
+            },
+            {
+              "id": "value",
+              "name": "返回内容",
+              "direction": "input",
+              "dataType": "string",
+              "required": false,
+              "defaultValue": ""
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "pageId": "tide_investigation_scene",
+            "parameterId": "clue",
+            "value": "通往码头的小路"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "tide_scene_node_18",
+          "type": "setPageOutput",
+          "name": "设置页面结果",
+          "x": 1020,
+          "y": 1075,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "pageId",
+              "name": "页面",
+              "direction": "input",
+              "dataType": "ui",
+              "required": false,
+              "defaultValue": "tide_investigation_scene"
+            },
+            {
+              "id": "value",
+              "name": "互动点编号",
+              "direction": "input",
+              "dataType": "string",
+              "required": false,
+              "defaultValue": ""
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "pageId": "tide_investigation_scene",
+            "parameterId": "point_id",
+            "value": "window"
+          },
+          "collapsed": false
+        }
+      ],
+      "links": [
+        {
+          "id": "tide_scene_link_1",
+          "fromNodeId": "tide_scene_node_1",
+          "fromPinId": "exec",
+          "toNodeId": "tide_scene_node_2",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "tide_scene_link_2",
+          "fromNodeId": "tide_scene_node_3",
+          "fromPinId": "exec",
+          "toNodeId": "tide_scene_node_4",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "tide_scene_link_3",
+          "fromNodeId": "tide_scene_node_5",
+          "fromPinId": "exec",
+          "toNodeId": "tide_scene_node_6",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "tide_scene_link_4",
+          "fromNodeId": "tide_scene_node_6",
+          "fromPinId": "exec_out",
+          "toNodeId": "tide_scene_node_7",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "tide_scene_link_5",
+          "fromNodeId": "tide_scene_node_7",
+          "fromPinId": "exec_out",
+          "toNodeId": "tide_scene_node_8",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "tide_scene_link_6",
+          "fromNodeId": "tide_scene_node_10",
+          "fromPinId": "exec_out",
+          "toNodeId": "tide_scene_node_11",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "tide_scene_link_7",
+          "fromNodeId": "tide_scene_node_11",
+          "fromPinId": "exec_out",
+          "toNodeId": "tide_scene_node_12",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "tide_scene_link_8",
+          "fromNodeId": "tide_scene_node_12",
+          "fromPinId": "exec_out",
+          "toNodeId": "tide_scene_node_13",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "tide_scene_link_9",
+          "fromNodeId": "tide_scene_node_9",
+          "fromPinId": "exec",
+          "toNodeId": "tide_scene_node_14",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "tide_scene_link_10",
+          "fromNodeId": "tide_scene_node_14",
+          "fromPinId": "yes",
+          "toNodeId": "tide_scene_node_10",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "tide_scene_link_11",
+          "fromNodeId": "tide_scene_node_15",
+          "fromPinId": "exec",
+          "toNodeId": "tide_scene_node_16",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "tide_scene_link_12",
+          "fromNodeId": "tide_scene_node_16",
+          "fromPinId": "exec_out",
+          "toNodeId": "tide_scene_node_17",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "tide_scene_link_13",
+          "fromNodeId": "tide_scene_node_17",
+          "fromPinId": "exec_out",
+          "toNodeId": "tide_scene_node_18",
+          "toPinId": "exec_in"
+        }
+      ],
+      "exposedInputs": [],
+      "exposedOutputs": []
+    },
+    {
+      "id": "tide_field_notes",
+      "name": "调查现场 · 展示与取证",
+      "uiPageId": "tide_evidence_page",
+      "kind": "ui",
+      "nodes": [
+        {
+          "id": "tide_show",
+          "type": "event",
+          "name": "事件开始",
+          "x": 0,
+          "y": 0,
+          "pins": [
+            {
+              "id": "exec",
+              "name": "开始",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {},
+          "collapsed": false
+        },
+        {
+          "id": "tide_read_heading",
+          "type": "getPageInput",
+          "name": "读取页面输入",
+          "x": 350,
+          "y": 245,
+          "pins": [
+            {
+              "id": "pageId",
+              "name": "页面",
+              "direction": "input",
+              "dataType": "ui",
+              "required": false,
+              "defaultValue": "tide_evidence_page"
+            },
+            {
+              "id": "value",
+              "name": "现场名称",
+              "direction": "output",
+              "dataType": "string",
+              "required": false,
+              "defaultValue": "退潮后的信号室"
+            }
+          ],
+          "properties": {
+            "pageId": "tide_evidence_page",
+            "parameterId": "heading"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "tide_display_heading",
+          "type": "setUiProperty",
+          "name": "设置组件属性",
+          "x": 350,
+          "y": 0,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "componentId",
+              "name": "界面组件",
+              "direction": "input",
+              "dataType": "component",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "属性值",
+              "direction": "input",
+              "dataType": "string",
+              "required": false,
+              "defaultValue": ""
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "property": "text",
+            "value": true,
+            "writeMode": "override",
+            "componentId": "tide_heading"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "tide_read_brief",
+          "type": "getPageInput",
+          "name": "读取页面输入",
+          "x": 700,
+          "y": 245,
+          "pins": [
+            {
+              "id": "pageId",
+              "name": "页面",
+              "direction": "input",
+              "dataType": "ui",
+              "required": false,
+              "defaultValue": "tide_evidence_page"
+            },
+            {
+              "id": "value",
+              "name": "调查说明",
+              "direction": "output",
+              "dataType": "string",
+              "required": false,
+              "defaultValue": "桌上留下两件物品。日出前，你只能带走一条线索。"
+            }
+          ],
+          "properties": {
+            "pageId": "tide_evidence_page",
+            "parameterId": "brief"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "tide_display_brief",
+          "type": "setUiProperty",
+          "name": "设置组件属性",
+          "x": 700,
+          "y": 0,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "componentId",
+              "name": "界面组件",
+              "direction": "input",
+              "dataType": "component",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "属性值",
+              "direction": "input",
+              "dataType": "string",
+              "required": false,
+              "defaultValue": ""
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "property": "text",
+            "value": true,
+            "writeMode": "override",
+            "componentId": "tide_brief"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "tide_read_first_point",
+          "type": "getPageInput",
+          "name": "读取页面输入",
+          "x": 1050,
+          "y": 245,
+          "pins": [
+            {
+              "id": "pageId",
+              "name": "页面",
+              "direction": "input",
+              "dataType": "ui",
+              "required": false,
+              "defaultValue": "tide_evidence_page"
+            },
+            {
+              "id": "value",
+              "name": "调查点一",
+              "direction": "output",
+              "dataType": "string",
+              "required": false,
+              "defaultValue": "木盒里的测潮尺"
+            }
+          ],
+          "properties": {
+            "pageId": "tide_evidence_page",
+            "parameterId": "first_point"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "tide_display_first_point",
+          "type": "setUiProperty",
+          "name": "设置组件属性",
+          "x": 1050,
+          "y": 0,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "componentId",
+              "name": "界面组件",
+              "direction": "input",
+              "dataType": "component",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "属性值",
+              "direction": "input",
+              "dataType": "string",
+              "required": false,
+              "defaultValue": ""
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "property": "text",
+            "value": true,
+            "writeMode": "override",
+            "componentId": "tide_first_text"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "tide_read_second_point",
+          "type": "getPageInput",
+          "name": "读取页面输入",
+          "x": 1400,
+          "y": 245,
+          "pins": [
+            {
+              "id": "pageId",
+              "name": "页面",
+              "direction": "input",
+              "dataType": "ui",
+              "required": false,
+              "defaultValue": "tide_evidence_page"
+            },
+            {
+              "id": "value",
+              "name": "调查点二",
+              "direction": "output",
+              "dataType": "string",
+              "required": false,
+              "defaultValue": "翻开的灯塔日志"
+            }
+          ],
+          "properties": {
+            "pageId": "tide_evidence_page",
+            "parameterId": "second_point"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "tide_display_second_point",
+          "type": "setUiProperty",
+          "name": "设置组件属性",
+          "x": 1400,
+          "y": 0,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "componentId",
+              "name": "界面组件",
+              "direction": "input",
+              "dataType": "component",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "属性值",
+              "direction": "input",
+              "dataType": "string",
+              "required": false,
+              "defaultValue": ""
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "property": "text",
+            "value": true,
+            "writeMode": "override",
+            "componentId": "tide_second_text"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "tide_read_scene_image",
+          "type": "getPageInput",
+          "name": "读取页面输入",
+          "x": 1750,
+          "y": 245,
+          "pins": [
+            {
+              "id": "pageId",
+              "name": "页面",
+              "direction": "input",
+              "dataType": "ui",
+              "required": false,
+              "defaultValue": "tide_evidence_page"
+            },
+            {
+              "id": "value",
+              "name": "场景底图",
+              "direction": "output",
+              "dataType": "asset",
+              "required": false,
+              "defaultValue": ""
+            }
+          ],
+          "properties": {
+            "pageId": "tide_evidence_page",
+            "parameterId": "scene_image"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "tide_display_scene_image",
+          "type": "setUiProperty",
+          "name": "设置组件属性",
+          "x": 1750,
+          "y": 0,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "componentId",
+              "name": "界面组件",
+              "direction": "input",
+              "dataType": "component",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "属性值",
+              "direction": "input",
+              "dataType": "asset",
+              "required": false,
+              "defaultValue": ""
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "property": "image",
+            "value": true,
+            "writeMode": "override",
+            "componentId": "tide_scene_image"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "tide_read_first_x",
+          "type": "getPageInput",
+          "name": "读取页面输入",
+          "x": 2100,
+          "y": 245,
+          "pins": [
+            {
+              "id": "pageId",
+              "name": "页面",
+              "direction": "input",
+              "dataType": "ui",
+              "required": false,
+              "defaultValue": "tide_evidence_page"
+            },
+            {
+              "id": "value",
+              "name": "第一调查区横坐标",
+              "direction": "output",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0.08
+            }
+          ],
+          "properties": {
+            "pageId": "tide_evidence_page",
+            "parameterId": "first_x"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "tide_display_first_x",
+          "type": "setUiProperty",
+          "name": "设置组件属性",
+          "x": 2100,
+          "y": 0,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "componentId",
+              "name": "界面组件",
+              "direction": "input",
+              "dataType": "component",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "属性值",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "property": "x",
+            "value": true,
+            "writeMode": "override",
+            "componentId": "tide_first_owner"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "tide_read_first_y",
+          "type": "getPageInput",
+          "name": "读取页面输入",
+          "x": 2450,
+          "y": 245,
+          "pins": [
+            {
+              "id": "pageId",
+              "name": "页面",
+              "direction": "input",
+              "dataType": "ui",
+              "required": false,
+              "defaultValue": "tide_evidence_page"
+            },
+            {
+              "id": "value",
+              "name": "第一调查区纵坐标",
+              "direction": "output",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0.625
+            }
+          ],
+          "properties": {
+            "pageId": "tide_evidence_page",
+            "parameterId": "first_y"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "tide_display_first_y",
+          "type": "setUiProperty",
+          "name": "设置组件属性",
+          "x": 2450,
+          "y": 0,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "componentId",
+              "name": "界面组件",
+              "direction": "input",
+              "dataType": "component",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "属性值",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "property": "y",
+            "value": true,
+            "writeMode": "override",
+            "componentId": "tide_first_owner"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "tide_read_first_w",
+          "type": "getPageInput",
+          "name": "读取页面输入",
+          "x": 2800,
+          "y": 245,
+          "pins": [
+            {
+              "id": "pageId",
+              "name": "页面",
+              "direction": "input",
+              "dataType": "ui",
+              "required": false,
+              "defaultValue": "tide_evidence_page"
+            },
+            {
+              "id": "value",
+              "name": "第一调查区宽度",
+              "direction": "output",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0.4
+            }
+          ],
+          "properties": {
+            "pageId": "tide_evidence_page",
+            "parameterId": "first_w"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "tide_display_first_w",
+          "type": "setUiProperty",
+          "name": "设置组件属性",
+          "x": 2800,
+          "y": 0,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "componentId",
+              "name": "界面组件",
+              "direction": "input",
+              "dataType": "component",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "属性值",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 1
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "property": "width",
+            "value": true,
+            "writeMode": "override",
+            "componentId": "tide_first_owner"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "tide_read_first_h",
+          "type": "getPageInput",
+          "name": "读取页面输入",
+          "x": 3150,
+          "y": 245,
+          "pins": [
+            {
+              "id": "pageId",
+              "name": "页面",
+              "direction": "input",
+              "dataType": "ui",
+              "required": false,
+              "defaultValue": "tide_evidence_page"
+            },
+            {
+              "id": "value",
+              "name": "第一调查区高度",
+              "direction": "output",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0.14
+            }
+          ],
+          "properties": {
+            "pageId": "tide_evidence_page",
+            "parameterId": "first_h"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "tide_display_first_h",
+          "type": "setUiProperty",
+          "name": "设置组件属性",
+          "x": 3150,
+          "y": 0,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "componentId",
+              "name": "界面组件",
+              "direction": "input",
+              "dataType": "component",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "属性值",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 1
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "property": "height",
+            "value": true,
+            "writeMode": "override",
+            "componentId": "tide_first_owner"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "tide_read_second_x",
+          "type": "getPageInput",
+          "name": "读取页面输入",
+          "x": 3500,
+          "y": 245,
+          "pins": [
+            {
+              "id": "pageId",
+              "name": "页面",
+              "direction": "input",
+              "dataType": "ui",
+              "required": false,
+              "defaultValue": "tide_evidence_page"
+            },
+            {
+              "id": "value",
+              "name": "第二调查区横坐标",
+              "direction": "output",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0.52
+            }
+          ],
+          "properties": {
+            "pageId": "tide_evidence_page",
+            "parameterId": "second_x"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "tide_display_second_x",
+          "type": "setUiProperty",
+          "name": "设置组件属性",
+          "x": 3500,
+          "y": 0,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "componentId",
+              "name": "界面组件",
+              "direction": "input",
+              "dataType": "component",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "属性值",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "property": "x",
+            "value": true,
+            "writeMode": "override",
+            "componentId": "tide_second_owner"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "tide_read_second_y",
+          "type": "getPageInput",
+          "name": "读取页面输入",
+          "x": 3850,
+          "y": 245,
+          "pins": [
+            {
+              "id": "pageId",
+              "name": "页面",
+              "direction": "input",
+              "dataType": "ui",
+              "required": false,
+              "defaultValue": "tide_evidence_page"
+            },
+            {
+              "id": "value",
+              "name": "第二调查区纵坐标",
+              "direction": "output",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0.625
+            }
+          ],
+          "properties": {
+            "pageId": "tide_evidence_page",
+            "parameterId": "second_y"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "tide_display_second_y",
+          "type": "setUiProperty",
+          "name": "设置组件属性",
+          "x": 3850,
+          "y": 0,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "componentId",
+              "name": "界面组件",
+              "direction": "input",
+              "dataType": "component",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "属性值",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "property": "y",
+            "value": true,
+            "writeMode": "override",
+            "componentId": "tide_second_owner"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "tide_read_second_w",
+          "type": "getPageInput",
+          "name": "读取页面输入",
+          "x": 4200,
+          "y": 245,
+          "pins": [
+            {
+              "id": "pageId",
+              "name": "页面",
+              "direction": "input",
+              "dataType": "ui",
+              "required": false,
+              "defaultValue": "tide_evidence_page"
+            },
+            {
+              "id": "value",
+              "name": "第二调查区宽度",
+              "direction": "output",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0.4
+            }
+          ],
+          "properties": {
+            "pageId": "tide_evidence_page",
+            "parameterId": "second_w"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "tide_display_second_w",
+          "type": "setUiProperty",
+          "name": "设置组件属性",
+          "x": 4200,
+          "y": 0,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "componentId",
+              "name": "界面组件",
+              "direction": "input",
+              "dataType": "component",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "属性值",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 1
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "property": "width",
+            "value": true,
+            "writeMode": "override",
+            "componentId": "tide_second_owner"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "tide_read_second_h",
+          "type": "getPageInput",
+          "name": "读取页面输入",
+          "x": 4550,
+          "y": 245,
+          "pins": [
+            {
+              "id": "pageId",
+              "name": "页面",
+              "direction": "input",
+              "dataType": "ui",
+              "required": false,
+              "defaultValue": "tide_evidence_page"
+            },
+            {
+              "id": "value",
+              "name": "第二调查区高度",
+              "direction": "output",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0.14
+            }
+          ],
+          "properties": {
+            "pageId": "tide_evidence_page",
+            "parameterId": "second_h"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "tide_display_second_h",
+          "type": "setUiProperty",
+          "name": "设置组件属性",
+          "x": 4550,
+          "y": 0,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "componentId",
+              "name": "界面组件",
+              "direction": "input",
+              "dataType": "component",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "属性值",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 1
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "property": "height",
+            "value": true,
+            "writeMode": "override",
+            "componentId": "tide_second_owner"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "tide_first_click",
+          "type": "eventClick",
+          "name": "点击控件时",
+          "x": 0,
+          "y": 490,
+          "pins": [
+            {
+              "id": "exec",
+              "name": "点击时",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "componentId": "tide_first"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "tide_first_read",
+          "type": "getPageInput",
+          "name": "读取页面输入",
+          "x": 0,
+          "y": 735,
+          "pins": [
+            {
+              "id": "pageId",
+              "name": "页面",
+              "direction": "input",
+              "dataType": "ui",
+              "required": false,
+              "defaultValue": "tide_evidence_page"
+            },
+            {
+              "id": "value",
+              "name": "调查点一的线索",
+              "direction": "output",
+              "dataType": "string",
+              "required": false,
+              "defaultValue": "刻痕比昨夜的最高水位高了一寸。"
+            }
+          ],
+          "properties": {
+            "pageId": "tide_evidence_page",
+            "parameterId": "first_clue"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "tide_first_finish",
+          "type": "closeUiPage",
+          "name": "关闭页面",
+          "x": 350,
+          "y": 490,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "pageId",
+              "name": "页面",
+              "direction": "input",
+              "dataType": "ui",
+              "required": false,
+              "defaultValue": "tide_evidence_page"
+            },
+            {
+              "id": "result",
+              "name": "关闭文字（兼容）",
+              "direction": "input",
+              "dataType": "string",
+              "required": false,
+              "defaultValue": "完成"
+            },
+            {
+              "id": "reason",
+              "name": "关闭原因",
+              "direction": "input",
+              "dataType": "string",
+              "required": false,
+              "defaultValue": "completed"
+            },
+            {
+              "id": "out_clue",
+              "name": "取得的线索",
+              "direction": "input",
+              "dataType": "string",
+              "required": false
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "pageId": "tide_evidence_page",
+            "reason": "completed"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "tide_second_click",
+          "type": "eventClick",
+          "name": "点击控件时",
+          "x": 0,
+          "y": 980,
+          "pins": [
+            {
+              "id": "exec",
+              "name": "点击时",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "componentId": "tide_second"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "tide_second_read",
+          "type": "getPageInput",
+          "name": "读取页面输入",
+          "x": 0,
+          "y": 1225,
+          "pins": [
+            {
+              "id": "pageId",
+              "name": "页面",
+              "direction": "input",
+              "dataType": "ui",
+              "required": false,
+              "defaultValue": "tide_evidence_page"
+            },
+            {
+              "id": "value",
+              "name": "调查点二的线索",
+              "direction": "output",
+              "dataType": "string",
+              "required": false,
+              "defaultValue": "末行记录来自一盏早已熄灭的灯。"
+            }
+          ],
+          "properties": {
+            "pageId": "tide_evidence_page",
+            "parameterId": "second_clue"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "tide_second_finish",
+          "type": "closeUiPage",
+          "name": "关闭页面",
+          "x": 350,
+          "y": 980,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "pageId",
+              "name": "页面",
+              "direction": "input",
+              "dataType": "ui",
+              "required": false,
+              "defaultValue": "tide_evidence_page"
+            },
+            {
+              "id": "result",
+              "name": "关闭文字（兼容）",
+              "direction": "input",
+              "dataType": "string",
+              "required": false,
+              "defaultValue": "完成"
+            },
+            {
+              "id": "reason",
+              "name": "关闭原因",
+              "direction": "input",
+              "dataType": "string",
+              "required": false,
+              "defaultValue": "completed"
+            },
+            {
+              "id": "out_clue",
+              "name": "取得的线索",
+              "direction": "input",
+              "dataType": "string",
+              "required": false
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "pageId": "tide_evidence_page",
+            "reason": "completed"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "tide_cancel_click",
+          "type": "eventClick",
+          "name": "点击控件时",
+          "x": 0,
+          "y": 1470,
+          "pins": [
+            {
+              "id": "exec",
+              "name": "点击时",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "componentId": "tide_cancel"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "tide_leave",
+          "type": "closeUiPage",
+          "name": "关闭页面",
+          "x": 350,
+          "y": 1470,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "pageId",
+              "name": "页面",
+              "direction": "input",
+              "dataType": "ui",
+              "required": false,
+              "defaultValue": "tide_evidence_page"
+            },
+            {
+              "id": "result",
+              "name": "关闭文字（兼容）",
+              "direction": "input",
+              "dataType": "string",
+              "required": false,
+              "defaultValue": "完成"
+            },
+            {
+              "id": "reason",
+              "name": "关闭原因",
+              "direction": "input",
+              "dataType": "string",
+              "required": false,
+              "defaultValue": "completed"
+            },
+            {
+              "id": "out_clue",
+              "name": "取得的线索",
+              "direction": "input",
+              "dataType": "string",
+              "required": false
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "pageId": "tide_evidence_page",
+            "reason": "cancelled"
+          },
+          "collapsed": false
+        }
+      ],
+      "links": [
+        {
+          "id": "tide_wire_1",
+          "fromNodeId": "tide_show",
+          "fromPinId": "exec",
+          "toNodeId": "tide_display_heading",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "tide_wire_2",
+          "fromNodeId": "tide_read_heading",
+          "fromPinId": "value",
+          "toNodeId": "tide_display_heading",
+          "toPinId": "value"
+        },
+        {
+          "id": "tide_wire_3",
+          "fromNodeId": "tide_display_heading",
+          "fromPinId": "exec_out",
+          "toNodeId": "tide_display_brief",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "tide_wire_4",
+          "fromNodeId": "tide_read_brief",
+          "fromPinId": "value",
+          "toNodeId": "tide_display_brief",
+          "toPinId": "value"
+        },
+        {
+          "id": "tide_wire_5",
+          "fromNodeId": "tide_display_brief",
+          "fromPinId": "exec_out",
+          "toNodeId": "tide_display_first_point",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "tide_wire_6",
+          "fromNodeId": "tide_read_first_point",
+          "fromPinId": "value",
+          "toNodeId": "tide_display_first_point",
+          "toPinId": "value"
+        },
+        {
+          "id": "tide_wire_7",
+          "fromNodeId": "tide_display_first_point",
+          "fromPinId": "exec_out",
+          "toNodeId": "tide_display_second_point",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "tide_wire_8",
+          "fromNodeId": "tide_read_second_point",
+          "fromPinId": "value",
+          "toNodeId": "tide_display_second_point",
+          "toPinId": "value"
+        },
+        {
+          "id": "tide_wire_9",
+          "fromNodeId": "tide_display_second_point",
+          "fromPinId": "exec_out",
+          "toNodeId": "tide_display_scene_image",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "tide_wire_10",
+          "fromNodeId": "tide_read_scene_image",
+          "fromPinId": "value",
+          "toNodeId": "tide_display_scene_image",
+          "toPinId": "value"
+        },
+        {
+          "id": "tide_wire_11",
+          "fromNodeId": "tide_display_scene_image",
+          "fromPinId": "exec_out",
+          "toNodeId": "tide_display_first_x",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "tide_wire_12",
+          "fromNodeId": "tide_read_first_x",
+          "fromPinId": "value",
+          "toNodeId": "tide_display_first_x",
+          "toPinId": "value"
+        },
+        {
+          "id": "tide_wire_13",
+          "fromNodeId": "tide_display_first_x",
+          "fromPinId": "exec_out",
+          "toNodeId": "tide_display_first_y",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "tide_wire_14",
+          "fromNodeId": "tide_read_first_y",
+          "fromPinId": "value",
+          "toNodeId": "tide_display_first_y",
+          "toPinId": "value"
+        },
+        {
+          "id": "tide_wire_15",
+          "fromNodeId": "tide_display_first_y",
+          "fromPinId": "exec_out",
+          "toNodeId": "tide_display_first_w",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "tide_wire_16",
+          "fromNodeId": "tide_read_first_w",
+          "fromPinId": "value",
+          "toNodeId": "tide_display_first_w",
+          "toPinId": "value"
+        },
+        {
+          "id": "tide_wire_17",
+          "fromNodeId": "tide_display_first_w",
+          "fromPinId": "exec_out",
+          "toNodeId": "tide_display_first_h",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "tide_wire_18",
+          "fromNodeId": "tide_read_first_h",
+          "fromPinId": "value",
+          "toNodeId": "tide_display_first_h",
+          "toPinId": "value"
+        },
+        {
+          "id": "tide_wire_19",
+          "fromNodeId": "tide_display_first_h",
+          "fromPinId": "exec_out",
+          "toNodeId": "tide_display_second_x",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "tide_wire_20",
+          "fromNodeId": "tide_read_second_x",
+          "fromPinId": "value",
+          "toNodeId": "tide_display_second_x",
+          "toPinId": "value"
+        },
+        {
+          "id": "tide_wire_21",
+          "fromNodeId": "tide_display_second_x",
+          "fromPinId": "exec_out",
+          "toNodeId": "tide_display_second_y",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "tide_wire_22",
+          "fromNodeId": "tide_read_second_y",
+          "fromPinId": "value",
+          "toNodeId": "tide_display_second_y",
+          "toPinId": "value"
+        },
+        {
+          "id": "tide_wire_23",
+          "fromNodeId": "tide_display_second_y",
+          "fromPinId": "exec_out",
+          "toNodeId": "tide_display_second_w",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "tide_wire_24",
+          "fromNodeId": "tide_read_second_w",
+          "fromPinId": "value",
+          "toNodeId": "tide_display_second_w",
+          "toPinId": "value"
+        },
+        {
+          "id": "tide_wire_25",
+          "fromNodeId": "tide_display_second_w",
+          "fromPinId": "exec_out",
+          "toNodeId": "tide_display_second_h",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "tide_wire_26",
+          "fromNodeId": "tide_read_second_h",
+          "fromPinId": "value",
+          "toNodeId": "tide_display_second_h",
+          "toPinId": "value"
+        },
+        {
+          "id": "tide_wire_27",
+          "fromNodeId": "tide_first_click",
+          "fromPinId": "exec",
+          "toNodeId": "tide_first_finish",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "tide_wire_28",
+          "fromNodeId": "tide_first_read",
+          "fromPinId": "value",
+          "toNodeId": "tide_first_finish",
+          "toPinId": "out_clue"
+        },
+        {
+          "id": "tide_wire_29",
+          "fromNodeId": "tide_second_click",
+          "fromPinId": "exec",
+          "toNodeId": "tide_second_finish",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "tide_wire_30",
+          "fromNodeId": "tide_second_read",
+          "fromPinId": "value",
+          "toNodeId": "tide_second_finish",
+          "toPinId": "out_clue"
+        },
+        {
+          "id": "tide_wire_31",
+          "fromNodeId": "tide_cancel_click",
+          "fromPinId": "exec",
+          "toNodeId": "tide_leave",
+          "toPinId": "exec_in"
+        }
+      ],
+      "exposedInputs": [],
+      "exposedOutputs": []
+    }
+  ],
+  "timelinePresets": [],
+  "minigames": [],
+  "gamePresets": [
+    {
+      "id": "tide_quay_scene",
+      "name": "信号室的夜潮",
+      "pageId": "tide_investigation_scene",
+      "scene": {
+        "version": 1,
+        "kind": "hotspotScene",
+        "bindings": {
+          "graphId": "tide_investigation_events",
+          "backgroundId": "tide_scene_part_1",
+          "backgroundImageId": "tide_scene_part_2",
+          "titleId": "tide_scene_part_6",
+          "descriptionId": "tide_scene_part_8",
+          "detailId": "tide_scene_part_10",
+          "completeId": "tide_scene_part_14",
+          "cancelId": "tide_scene_part_18",
+          "points": [
+            {
+              "id": "logbook",
+              "objectId": "tide_scene_part_19",
+              "imageId": "tide_scene_part_20",
+              "textId": "tide_scene_part_21",
+              "buttonId": "tide_scene_part_22",
+              "eventId": "tide_scene_node_5",
+              "detailNodeId": "tide_scene_node_6",
+              "clueNodeId": "tide_scene_node_7",
+              "pointNodeId": "tide_scene_node_8"
+            },
+            {
+              "id": "key",
+              "objectId": "tide_scene_part_23",
+              "imageId": "tide_scene_part_24",
+              "textId": "tide_scene_part_25",
+              "buttonId": "tide_scene_part_26",
+              "eventId": "tide_scene_node_9",
+              "detailNodeId": "tide_scene_node_10",
+              "clueNodeId": "tide_scene_node_11",
+              "pointNodeId": "tide_scene_node_12",
+              "closeNodeId": "tide_scene_node_13",
+              "waitingNodeId": "tide_scene_node_14"
+            },
+            {
+              "id": "window",
+              "objectId": "tide_scene_part_27",
+              "imageId": "tide_scene_part_28",
+              "textId": "tide_scene_part_29",
+              "buttonId": "tide_scene_part_30",
+              "eventId": "tide_scene_node_15",
+              "detailNodeId": "tide_scene_node_16",
+              "clueNodeId": "tide_scene_node_17",
+              "pointNodeId": "tide_scene_node_18"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tide_quay_case",
+      "name": "信号室的夜潮 · 旧版表单",
+      "description": "旧版表单，继续支持已有剧情及填写值。在现场底图上布置两个调查区，选择物证后取得对应线索；退出调查不取得线索。",
+      "pageId": "tide_evidence_page",
+      "inputs": {
+        "heading": "退潮后的信号室",
+        "brief": "桌上留下两件物品。日出前，你只能带走一条线索。",
+        "first_point": "木盒里的测潮尺",
+        "first_clue": "刻痕比昨夜的最高水位高了一寸。",
+        "second_point": "翻开的灯塔日志",
+        "second_clue": "末行记录来自一盏早已熄灭的灯。",
+        "first_x": 0.08,
+        "first_y": 0.625,
+        "first_w": 0.4,
+        "first_h": 0.14,
+        "second_x": 0.52,
+        "second_y": 0.625,
+        "second_w": 0.4,
+        "second_h": 0.14,
+        "scene_image": "",
+        "show_notes": false,
+        "clue_table": "[{\"clue\":\"测潮尺\",\"note\":\"记录刻痕与当夜潮位的差异。\",\"verified\":false},{\"clue\":\"灯塔日志\",\"note\":\"核对末行记录的来源。\",\"verified\":false}]"
+      },
+      "editorLayout": {
+        "title": "现场勘查单",
+        "description": "选底图、拖动调查区，再填写每件物证返回的线索。坐标为画布比例，游戏中使用同一位置与尺寸。",
+        "sections": [
+          {
+            "title": "现场记录",
+            "fields": [
+              {
+                "inputId": "heading",
+                "widget": "text"
+              },
+              {
+                "inputId": "brief",
+                "widget": "multiline"
+              },
+              {
+                "inputId": "scene_image",
+                "help": "底图拉伸铺满游戏页面，与标点画布保持一致。",
+                "widget": "asset",
+                "assetKind": "image"
+              }
+            ]
+          },
+          {
+            "title": "调查点布置",
+            "fields": [
+              {
+                "inputId": "first_x",
+                "label": "第一调查区横坐标",
+                "widget": "slider",
+                "min": 0,
+                "max": 1,
+                "step": 0.001,
+                "unit": "比例",
+                "width": "half"
+              },
+              {
+                "inputId": "first_y",
+                "label": "第一调查区纵坐标",
+                "widget": "slider",
+                "min": 0,
+                "max": 1,
+                "step": 0.001,
+                "unit": "比例",
+                "width": "half"
+              },
+              {
+                "inputId": "first_w",
+                "label": "第一调查区宽度",
+                "widget": "slider",
+                "min": 0.04,
+                "max": 1,
+                "step": 0.001,
+                "unit": "比例",
+                "width": "half"
+              },
+              {
+                "inputId": "first_h",
+                "label": "第一调查区高度",
+                "widget": "slider",
+                "min": 0.04,
+                "max": 1,
+                "step": 0.001,
+                "unit": "比例",
+                "width": "half"
+              },
+              {
+                "inputId": "second_x",
+                "label": "第二调查区横坐标",
+                "widget": "slider",
+                "min": 0,
+                "max": 1,
+                "step": 0.001,
+                "unit": "比例",
+                "width": "half"
+              },
+              {
+                "inputId": "second_y",
+                "label": "第二调查区纵坐标",
+                "widget": "slider",
+                "min": 0,
+                "max": 1,
+                "step": 0.001,
+                "unit": "比例",
+                "width": "half"
+              },
+              {
+                "inputId": "second_w",
+                "label": "第二调查区宽度",
+                "widget": "slider",
+                "min": 0.04,
+                "max": 1,
+                "step": 0.001,
+                "unit": "比例",
+                "width": "half"
+              },
+              {
+                "inputId": "second_h",
+                "label": "第二调查区高度",
+                "widget": "slider",
+                "min": 0.04,
+                "max": 1,
+                "step": 0.001,
+                "unit": "比例",
+                "width": "half"
+              }
+            ],
+            "canvas": {
+              "title": "现场底图与可点击调查区",
+              "backgroundInputId": "scene_image",
+              "mode": "rect",
+              "hotspots": [
+                {
+                  "id": "first",
+                  "label": "调查点 1",
+                  "labelInputId": "first_point",
+                  "xInputId": "first_x",
+                  "yInputId": "first_y",
+                  "widthInputId": "first_w",
+                  "heightInputId": "first_h",
+                  "color": "#71C0AB"
+                },
+                {
+                  "id": "second",
+                  "label": "调查点 2",
+                  "labelInputId": "second_point",
+                  "xInputId": "second_x",
+                  "yInputId": "second_y",
+                  "widthInputId": "second_w",
+                  "heightInputId": "second_h",
+                  "color": "#E8BA75"
+                }
+              ]
+            }
+          },
+          {
+            "title": "第一件物证",
+            "fields": [
+              {
+                "inputId": "first_point",
+                "widget": "text"
+              },
+              {
+                "inputId": "first_clue",
+                "help": "取走第一件物证时交给剧本的线索。",
+                "widget": "multiline"
+              }
+            ]
+          },
+          {
+            "title": "第二件物证",
+            "fields": [
+              {
+                "inputId": "second_point",
+                "widget": "text"
+              },
+              {
+                "inputId": "second_clue",
+                "help": "取走第二件物证时交给剧本的线索。",
+                "widget": "multiline"
+              }
+            ]
+          },
+          {
+            "title": "线索备忘",
+            "description": "供作者整理调查思路，不改变玩家取得的线索。",
+            "fields": [
+              {
+                "inputId": "show_notes",
+                "width": "half"
+              },
+              {
+                "inputId": "clue_table",
+                "widget": "table",
+                "visibleWhen": {
+                  "inputId": "show_notes",
+                  "equals": true
+                },
+                "columns": [
+                  {
+                    "key": "clue",
+                    "label": "物证",
+                    "type": "text"
+                  },
+                  {
+                    "key": "note",
+                    "label": "备忘",
+                    "type": "multiline"
+                  },
+                  {
+                    "key": "verified",
+                    "label": "已核对",
+                    "type": "boolean"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "editorPages": [
+    {
+      "id": "tide_investigation_editor",
+      "name": "场景交互",
+      "description": "布置场景与互动点，在剧本中调用。",
+      "kind": "gamePresets",
+      "presetIds": [
+        "tide_quay_scene"
+      ]
+    }
+  ],
+  "chapters": [
+    {
+      "id": "pkg_chapter_br6sxk",
+      "name": "第一章"
+    }
+  ],
+  "scenes": [
+    {
+      "id": "pkg_scene_br6sxk",
+      "name": "开场",
+      "chapterId": "pkg_chapter_br6sxk"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "pkg_start_br6sxk",
+      "name": "开始",
+      "sceneId": "pkg_scene_br6sxk",
+      "x": 40,
+      "y": 120,
+      "kind": "start",
+      "next": "pkg_passage_br6sxk"
+    },
+    {
+      "id": "pkg_passage_br6sxk",
+      "name": "第一段",
+      "sceneId": "pkg_scene_br6sxk",
+      "x": 300,
+      "y": 120,
+      "kind": "passage",
+      "lines": [
+        {
+          "id": "pkg_line_br6sxk",
+          "text": "",
+          "actions": []
+        }
+      ],
+      "next": "pkg_end_br6sxk"
+    },
+    {
+      "id": "pkg_end_br6sxk",
+      "name": "返回标题界面",
+      "sceneId": "pkg_scene_br6sxk",
+      "x": 580,
+      "y": 120,
+      "kind": "end"
+    }
+  ],
+  "entryId": "pkg_start_br6sxk",
+  "ui": {
+    "pageInterfaces": {
+      "tide_investigation_scene": {
+        "version": 1,
+        "inputs": [],
+        "outputs": [
+          {
+            "id": "clue",
+            "name": "返回内容",
+            "direction": "output",
+            "dataType": "string",
+            "required": false,
+            "defaultValue": ""
+          },
+          {
+            "id": "point_id",
+            "name": "互动点编号",
+            "direction": "output",
+            "dataType": "string",
+            "required": false,
+            "defaultValue": ""
+          }
+        ]
+      },
+      "tide_evidence_page": {
+        "version": 1,
+        "inputs": [
+          {
+            "id": "heading",
+            "name": "现场名称",
+            "direction": "input",
+            "dataType": "string",
+            "required": false,
+            "defaultValue": "退潮后的信号室"
+          },
+          {
+            "id": "brief",
+            "name": "调查说明",
+            "direction": "input",
+            "dataType": "string",
+            "required": false,
+            "defaultValue": "桌上留下两件物品。日出前，你只能带走一条线索。"
+          },
+          {
+            "id": "first_point",
+            "name": "调查点一",
+            "direction": "input",
+            "dataType": "string",
+            "required": false,
+            "defaultValue": "木盒里的测潮尺"
+          },
+          {
+            "id": "first_clue",
+            "name": "调查点一的线索",
+            "direction": "input",
+            "dataType": "string",
+            "required": false,
+            "defaultValue": "刻痕比昨夜的最高水位高了一寸。"
+          },
+          {
+            "id": "second_point",
+            "name": "调查点二",
+            "direction": "input",
+            "dataType": "string",
+            "required": false,
+            "defaultValue": "翻开的灯塔日志"
+          },
+          {
+            "id": "second_clue",
+            "name": "调查点二的线索",
+            "direction": "input",
+            "dataType": "string",
+            "required": false,
+            "defaultValue": "末行记录来自一盏早已熄灭的灯。"
+          },
+          {
+            "id": "scene_image",
+            "name": "场景底图",
+            "direction": "input",
+            "dataType": "asset",
+            "required": false,
+            "defaultValue": ""
+          },
+          {
+            "id": "first_x",
+            "name": "第一调查区横坐标",
+            "direction": "input",
+            "dataType": "number",
+            "required": false,
+            "defaultValue": 0.08
+          },
+          {
+            "id": "first_y",
+            "name": "第一调查区纵坐标",
+            "direction": "input",
+            "dataType": "number",
+            "required": false,
+            "defaultValue": 0.625
+          },
+          {
+            "id": "first_w",
+            "name": "第一调查区宽度",
+            "direction": "input",
+            "dataType": "number",
+            "required": false,
+            "defaultValue": 0.4
+          },
+          {
+            "id": "first_h",
+            "name": "第一调查区高度",
+            "direction": "input",
+            "dataType": "number",
+            "required": false,
+            "defaultValue": 0.14
+          },
+          {
+            "id": "second_x",
+            "name": "第二调查区横坐标",
+            "direction": "input",
+            "dataType": "number",
+            "required": false,
+            "defaultValue": 0.52
+          },
+          {
+            "id": "second_y",
+            "name": "第二调查区纵坐标",
+            "direction": "input",
+            "dataType": "number",
+            "required": false,
+            "defaultValue": 0.625
+          },
+          {
+            "id": "second_w",
+            "name": "第二调查区宽度",
+            "direction": "input",
+            "dataType": "number",
+            "required": false,
+            "defaultValue": 0.4
+          },
+          {
+            "id": "second_h",
+            "name": "第二调查区高度",
+            "direction": "input",
+            "dataType": "number",
+            "required": false,
+            "defaultValue": 0.14
+          },
+          {
+            "id": "show_notes",
+            "name": "填写线索备忘表",
+            "direction": "input",
+            "dataType": "boolean",
+            "required": false,
+            "defaultValue": false
+          },
+          {
+            "id": "clue_table",
+            "name": "线索备忘表",
+            "direction": "input",
+            "dataType": "string",
+            "required": false,
+            "defaultValue": ""
+          }
+        ],
+        "outputs": [
+          {
+            "id": "clue",
+            "name": "取得的线索",
+            "direction": "output",
+            "dataType": "string",
+            "required": false,
+            "defaultValue": ""
+          }
+        ]
+      }
+    },
+    "accent": "#1b8a78",
+    "background": "#141819",
+    "textColor": "#f5f7f7",
+    "fontSize": 28,
+    "dialogueHeight": 0.27,
+    "dialogueOpacity": 0.88,
+    "components": [],
+    "customPages": [
+      {
+        "id": "tide_investigation_scene",
+        "name": "信号室的夜潮",
+        "opening": {
+          "presentation": "page",
+          "wait": true,
+          "input": "block",
+          "lifetime": "owner",
+          "closeOnEscape": true,
+          "autoClose": 0
+        },
+        "components": [
+          {
+            "id": "tide_scene_part_1",
+            "page": "custom",
+            "objectRoot": true,
+            "name": "现场底图",
+            "kind": "panel",
+            "text": "",
+            "layer": -100,
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "tide_scene_part_2",
+            "page": "custom",
+            "objectId": "tide_scene_part_1",
+            "visible": true,
+            "name": "底图",
+            "kind": "image",
+            "text": "",
+            "assetId": "tide_room",
+            "imageMode": "image",
+            "style": {
+              "imageFit": "stretch"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "tide_scene_part_3",
+            "page": "custom",
+            "objectRoot": true,
+            "name": "场景抬头衬底",
+            "kind": "panel",
+            "text": "",
+            "layer": 199,
+            "x": 0.045,
+            "y": 0.04,
+            "width": 0.91,
+            "height": 0.22
+          },
+          {
+            "id": "tide_scene_part_4",
+            "page": "custom",
+            "objectId": "tide_scene_part_3",
+            "name": "抬头衬底",
+            "kind": "image",
+            "text": "",
+            "imageMode": "color",
+            "style": {
+              "background": "#172E2DEA"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "tide_scene_part_5",
+            "page": "custom",
+            "objectRoot": true,
+            "name": "现场标题",
+            "kind": "panel",
+            "text": "",
+            "layer": 200,
+            "x": 0.065,
+            "y": 0.065,
+            "width": 0.87,
+            "height": 0.09
+          },
+          {
+            "id": "tide_scene_part_6",
+            "page": "custom",
+            "objectId": "tide_scene_part_5",
+            "name": "现场标题",
+            "kind": "text",
+            "text": "退潮后的信号室",
+            "style": {
+              "fontSize": 40,
+              "textColor": "#F4F0DF"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "tide_scene_part_7",
+            "page": "custom",
+            "objectRoot": true,
+            "name": "场景说明",
+            "kind": "panel",
+            "text": "",
+            "layer": 200,
+            "x": 0.065,
+            "y": 0.165,
+            "width": 0.87,
+            "height": 0.08
+          },
+          {
+            "id": "tide_scene_part_8",
+            "page": "custom",
+            "objectId": "tide_scene_part_7",
+            "name": "场景说明",
+            "kind": "text",
+            "text": "查看现场的遗留物，找到今晚的航线。",
+            "style": {
+              "fontSize": 24,
+              "textColor": "#F4F0DF"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "tide_scene_part_9",
+            "page": "custom",
+            "objectRoot": true,
+            "name": "互动内容提示",
+            "kind": "panel",
+            "text": "",
+            "layer": 200,
+            "x": 0.06,
+            "y": 0.75,
+            "width": 0.88,
+            "height": 0.1
+          },
+          {
+            "id": "tide_scene_part_10",
+            "page": "custom",
+            "objectId": "tide_scene_part_9",
+            "name": "互动内容",
+            "kind": "text",
+            "text": "",
+            "style": {
+              "fontSize": 26,
+              "textColor": "#F4F0DF",
+              "outlineWidth": 2,
+              "outlineColor": "#101D1B"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "tide_scene_part_11",
+            "page": "custom",
+            "objectRoot": true,
+            "name": "完成互动",
+            "kind": "panel",
+            "text": "",
+            "layer": 201,
+            "x": 0.8,
+            "y": 0.86,
+            "width": 0.14,
+            "height": 0.065
+          },
+          {
+            "id": "tide_scene_part_12",
+            "page": "custom",
+            "objectId": "tide_scene_part_11",
+            "name": "按钮图像",
+            "kind": "image",
+            "text": "",
+            "imageMode": "color",
+            "style": {
+              "background": "#172E2DEA",
+              "hoverBackground": "#3A6359",
+              "pressedBackground": "#263E37"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "tide_scene_part_13",
+            "page": "custom",
+            "objectId": "tide_scene_part_11",
+            "name": "按钮文字",
+            "kind": "text",
+            "text": "完成互动",
+            "style": {
+              "fontSize": 22,
+              "textColor": "#F4F0DF",
+              "align": "center",
+              "textBox": "caption"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "tide_scene_part_14",
+            "page": "custom",
+            "objectId": "tide_scene_part_11",
+            "name": "点击交互",
+            "kind": "button",
+            "text": "",
+            "skin": {
+              "hideText": true
+            },
+            "style": {
+              "background": "#00000000",
+              "hoverBackground": "#00000000",
+              "pressedBackground": "#00000000",
+              "selectedBackground": "#00000000",
+              "disabledBackground": "#00000000"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "tide_scene_part_15",
+            "page": "custom",
+            "objectRoot": true,
+            "name": "取消互动",
+            "kind": "panel",
+            "text": "",
+            "layer": 201,
+            "x": 0.64,
+            "y": 0.86,
+            "width": 0.14,
+            "height": 0.065
+          },
+          {
+            "id": "tide_scene_part_16",
+            "page": "custom",
+            "objectId": "tide_scene_part_15",
+            "name": "按钮图像",
+            "kind": "image",
+            "text": "",
+            "imageMode": "color",
+            "style": {
+              "background": "#172E2DEA",
+              "hoverBackground": "#3A6359",
+              "pressedBackground": "#263E37"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "tide_scene_part_17",
+            "page": "custom",
+            "objectId": "tide_scene_part_15",
+            "name": "按钮文字",
+            "kind": "text",
+            "text": "取消互动",
+            "style": {
+              "fontSize": 22,
+              "textColor": "#F4F0DF",
+              "align": "center",
+              "textBox": "caption"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "tide_scene_part_18",
+            "page": "custom",
+            "objectId": "tide_scene_part_15",
+            "name": "点击交互",
+            "kind": "button",
+            "text": "",
+            "skin": {
+              "hideText": true
+            },
+            "style": {
+              "background": "#00000000",
+              "hoverBackground": "#00000000",
+              "pressedBackground": "#00000000",
+              "selectedBackground": "#00000000",
+              "disabledBackground": "#00000000"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "tide_scene_part_19",
+            "page": "custom",
+            "objectRoot": true,
+            "name": "翻开的航海日志",
+            "kind": "panel",
+            "text": "",
+            "layer": 0,
+            "x": 0.285,
+            "y": 0.57,
+            "width": 0.15,
+            "height": 0.1
+          },
+          {
+            "id": "tide_scene_part_20",
+            "page": "custom",
+            "objectId": "tide_scene_part_19",
+            "visible": false,
+            "name": "互动点图像",
+            "kind": "image",
+            "text": "",
+            "imageMode": "color",
+            "style": {
+              "background": "#285649E8",
+              "imageFit": "contain"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "tide_scene_part_21",
+            "page": "custom",
+            "objectId": "tide_scene_part_19",
+            "visible": false,
+            "name": "互动点文字",
+            "kind": "text",
+            "text": "翻开的航海日志",
+            "style": {
+              "fontSize": 24,
+              "textColor": "#F4F0DF",
+              "align": "center"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "tide_scene_part_22",
+            "page": "custom",
+            "objectId": "tide_scene_part_19",
+            "buttonBehaviors": {
+              "sound": false
+            },
+            "name": "点击交互",
+            "kind": "button",
+            "text": "",
+            "skin": {
+              "hideText": true
+            },
+            "style": {
+              "background": "#00000000",
+              "hoverBackground": "#00000000",
+              "pressedBackground": "#00000000",
+              "selectedBackground": "#00000000",
+              "disabledBackground": "#00000000"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "tide_scene_part_23",
+            "page": "custom",
+            "objectRoot": true,
+            "name": "桌上的铜钥匙",
+            "kind": "panel",
+            "text": "",
+            "layer": 0,
+            "x": 0.51,
+            "y": 0.595,
+            "width": 0.105,
+            "height": 0.095
+          },
+          {
+            "id": "tide_scene_part_24",
+            "page": "custom",
+            "objectId": "tide_scene_part_23",
+            "visible": false,
+            "name": "互动点图像",
+            "kind": "image",
+            "text": "",
+            "imageMode": "color",
+            "style": {
+              "background": "#285649E8",
+              "imageFit": "contain"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "tide_scene_part_25",
+            "page": "custom",
+            "objectId": "tide_scene_part_23",
+            "visible": false,
+            "name": "互动点文字",
+            "kind": "text",
+            "text": "桌上的铜钥匙",
+            "style": {
+              "fontSize": 24,
+              "textColor": "#F4F0DF",
+              "align": "center"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "tide_scene_part_26",
+            "page": "custom",
+            "objectId": "tide_scene_part_23",
+            "buttonBehaviors": {
+              "sound": false
+            },
+            "name": "点击交互",
+            "kind": "button",
+            "text": "",
+            "skin": {
+              "hideText": true
+            },
+            "style": {
+              "background": "#00000000",
+              "hoverBackground": "#00000000",
+              "pressedBackground": "#00000000",
+              "selectedBackground": "#00000000",
+              "disabledBackground": "#00000000"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "tide_scene_part_27",
+            "page": "custom",
+            "objectRoot": true,
+            "name": "观察窗外",
+            "kind": "panel",
+            "text": "",
+            "layer": 0,
+            "x": 0.73,
+            "y": 0.32,
+            "width": 0.185,
+            "height": 0.275
+          },
+          {
+            "id": "tide_scene_part_28",
+            "page": "custom",
+            "objectId": "tide_scene_part_27",
+            "visible": true,
+            "name": "互动点图像",
+            "kind": "image",
+            "text": "",
+            "imageMode": "color",
+            "style": {
+              "background": "#285649E8",
+              "imageFit": "contain"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "tide_scene_part_29",
+            "page": "custom",
+            "objectId": "tide_scene_part_27",
+            "visible": true,
+            "name": "互动点文字",
+            "kind": "text",
+            "text": "观察窗外",
+            "style": {
+              "fontSize": 24,
+              "textColor": "#F4F0DF",
+              "align": "center"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "tide_scene_part_30",
+            "page": "custom",
+            "objectId": "tide_scene_part_27",
+            "buttonBehaviors": {
+              "sound": false
+            },
+            "name": "点击交互",
+            "kind": "button",
+            "text": "",
+            "skin": {
+              "hideText": true
+            },
+            "style": {
+              "background": "#00000000",
+              "hoverBackground": "#00000000",
+              "pressedBackground": "#00000000",
+              "selectedBackground": "#00000000",
+              "disabledBackground": "#00000000"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          }
+        ],
+        "background": "#172321",
+        "modal": true
+      },
+      {
+        "id": "tide_evidence_page",
+        "name": "潮痕档案 · 调查现场",
+        "components": [
+          {
+            "id": "tide_paper_owner",
+            "page": "custom",
+            "objectRoot": true,
+            "name": "现场底纸",
+            "kind": "panel",
+            "text": "",
+            "layer": 0,
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "tide_scene_image_owner",
+            "page": "custom",
+            "objectRoot": true,
+            "name": "现场底图",
+            "kind": "panel",
+            "text": "",
+            "layer": 1,
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "tide_caption_shade_owner",
+            "page": "custom",
+            "objectRoot": true,
+            "name": "现场文字衬底",
+            "kind": "panel",
+            "text": "",
+            "layer": 2,
+            "x": 0.06,
+            "y": 0.05,
+            "width": 0.88,
+            "height": 0.47
+          },
+          {
+            "id": "tide_rule_owner",
+            "page": "custom",
+            "objectRoot": true,
+            "name": "档案标线",
+            "kind": "panel",
+            "text": "",
+            "layer": 3,
+            "x": 0.08,
+            "y": 0.17,
+            "width": 0.84,
+            "height": 0.005
+          },
+          {
+            "id": "tide_file_owner",
+            "page": "custom",
+            "objectRoot": true,
+            "name": "档案号",
+            "kind": "panel",
+            "text": "",
+            "layer": 4,
+            "x": 0.08,
+            "y": 0.07,
+            "width": 0.84,
+            "height": 0.08
+          },
+          {
+            "id": "tide_heading_owner",
+            "page": "custom",
+            "objectRoot": true,
+            "name": "现场名称",
+            "kind": "panel",
+            "text": "",
+            "layer": 5,
+            "x": 0.08,
+            "y": 0.22,
+            "width": 0.84,
+            "height": 0.11
+          },
+          {
+            "id": "tide_brief_owner",
+            "page": "custom",
+            "objectRoot": true,
+            "name": "现场记录",
+            "kind": "panel",
+            "text": "",
+            "layer": 6,
+            "x": 0.08,
+            "y": 0.37,
+            "width": 0.84,
+            "height": 0.14
+          },
+          {
+            "id": "tide_first_owner",
+            "page": "custom",
+            "objectRoot": true,
+            "name": "调查点1",
+            "kind": "panel",
+            "text": "",
+            "layer": 7,
+            "x": 0.08,
+            "y": 0.625,
+            "width": 0.4,
+            "height": 0.14
+          },
+          {
+            "id": "tide_second_owner",
+            "page": "custom",
+            "objectRoot": true,
+            "name": "调查点2",
+            "kind": "panel",
+            "text": "",
+            "layer": 8,
+            "x": 0.52,
+            "y": 0.625,
+            "width": 0.4,
+            "height": 0.14
+          },
+          {
+            "id": "tide_cancel_owner",
+            "page": "custom",
+            "objectRoot": true,
+            "name": "退出调查",
+            "kind": "panel",
+            "text": "",
+            "layer": 9,
+            "x": 0.72,
+            "y": 0.85,
+            "width": 0.2,
+            "height": 0.075
+          },
+          {
+            "id": "tide_paper",
+            "page": "custom",
+            "objectId": "tide_paper_owner",
+            "name": "图像",
+            "kind": "image",
+            "text": "",
+            "style": {
+              "background": "#152321"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "tide_scene_image",
+            "page": "custom",
+            "objectId": "tide_scene_image_owner",
+            "name": "图像",
+            "kind": "image",
+            "text": "",
+            "style": {
+              "imageFit": "stretch"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "tide_caption_shade",
+            "page": "custom",
+            "objectId": "tide_caption_shade_owner",
+            "name": "图像",
+            "kind": "image",
+            "text": "",
+            "style": {
+              "background": "#152321CC",
+              "radius": 8
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "tide_rule",
+            "page": "custom",
+            "objectId": "tide_rule_owner",
+            "name": "图像",
+            "kind": "image",
+            "text": "",
+            "style": {
+              "background": "#71C0AB"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "tide_file",
+            "page": "custom",
+            "objectId": "tide_file_owner",
+            "name": "文字",
+            "kind": "text",
+            "text": "潮痕档案　／　勘查记录 01",
+            "style": {
+              "fontSize": 22,
+              "textColor": "#A4DCC7"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "tide_heading",
+            "page": "custom",
+            "objectId": "tide_heading_owner",
+            "name": "文字",
+            "kind": "text",
+            "text": "退潮后的信号室",
+            "style": {
+              "fontSize": 41,
+              "textColor": "#F4F0DF"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "tide_brief",
+            "page": "custom",
+            "objectId": "tide_brief_owner",
+            "name": "文字",
+            "kind": "text",
+            "text": "桌上留下两件物品。日出前，你只能带走一条线索。",
+            "style": {
+              "fontSize": 24,
+              "textColor": "#DFE9DA"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "tide_first_visual",
+            "page": "custom",
+            "objectId": "tide_first_owner",
+            "name": "图像",
+            "kind": "image",
+            "text": "",
+            "style": {
+              "background": "#294642A6",
+              "hoverBackground": "#3D6259CC",
+              "pressedBackground": "#486754",
+              "selectedBackground": "#3D6259CC",
+              "disabledBackground": "#22282a",
+              "borderColor": "#71C0AB",
+              "borderWidth": 2,
+              "radius": 5
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "tide_first_text",
+            "page": "custom",
+            "objectId": "tide_first_owner",
+            "name": "文字",
+            "kind": "text",
+            "text": "木盒里的测潮尺",
+            "style": {
+              "fontSize": 25,
+              "textColor": "#F1F3E9",
+              "align": "center",
+              "textBox": "caption"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "tide_first",
+            "page": "custom",
+            "objectId": "tide_first_owner",
+            "buttonBehaviors": {
+              "tooltipFromText": false
+            },
+            "name": "点击交互",
+            "kind": "button",
+            "text": "",
+            "skin": {
+              "hideText": true
+            },
+            "style": {
+              "background": "#00000000",
+              "hoverBackground": "#00000000",
+              "pressedBackground": "#00000000",
+              "selectedBackground": "#00000000",
+              "disabledBackground": "#00000000",
+              "borderWidth": 0
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "tide_second_visual",
+            "page": "custom",
+            "objectId": "tide_second_owner",
+            "name": "图像",
+            "kind": "image",
+            "text": "",
+            "style": {
+              "background": "#294642A6",
+              "hoverBackground": "#3D6259CC",
+              "pressedBackground": "#486754",
+              "selectedBackground": "#3D6259CC",
+              "disabledBackground": "#22282a",
+              "borderColor": "#71C0AB",
+              "borderWidth": 2,
+              "radius": 5
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "tide_second_text",
+            "page": "custom",
+            "objectId": "tide_second_owner",
+            "name": "文字",
+            "kind": "text",
+            "text": "翻开的灯塔日志",
+            "style": {
+              "fontSize": 25,
+              "textColor": "#F1F3E9",
+              "align": "center",
+              "textBox": "caption"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "tide_second",
+            "page": "custom",
+            "objectId": "tide_second_owner",
+            "buttonBehaviors": {
+              "tooltipFromText": false
+            },
+            "name": "点击交互",
+            "kind": "button",
+            "text": "",
+            "skin": {
+              "hideText": true
+            },
+            "style": {
+              "background": "#00000000",
+              "hoverBackground": "#00000000",
+              "pressedBackground": "#00000000",
+              "selectedBackground": "#00000000",
+              "disabledBackground": "#00000000",
+              "borderWidth": 0
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "tide_cancel_visual",
+            "page": "custom",
+            "objectId": "tide_cancel_owner",
+            "name": "图像",
+            "kind": "image",
+            "text": "",
+            "style": {
+              "background": "#37403A",
+              "hoverBackground": "#37403A",
+              "pressedBackground": "#1b8a78",
+              "selectedBackground": "#1b8a78",
+              "disabledBackground": "#22282a",
+              "radius": 4
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "tide_cancel_text",
+            "page": "custom",
+            "objectId": "tide_cancel_owner",
+            "name": "文字",
+            "kind": "text",
+            "text": "暂不取证",
+            "style": {
+              "fontSize": 20,
+              "textColor": "#E7EBD8",
+              "align": "center",
+              "textBox": "caption"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "tide_cancel",
+            "page": "custom",
+            "objectId": "tide_cancel_owner",
+            "buttonBehaviors": {
+              "tooltipFromText": false
+            },
+            "name": "点击交互",
+            "kind": "button",
+            "text": "",
+            "skin": {
+              "hideText": true
+            },
+            "style": {
+              "background": "#00000000",
+              "hoverBackground": "#00000000",
+              "pressedBackground": "#00000000",
+              "selectedBackground": "#00000000",
+              "disabledBackground": "#00000000",
+              "borderWidth": 0
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          }
+        ],
+        "modal": true
+      }
+    ]
+  }
+}

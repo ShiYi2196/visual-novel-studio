@@ -91,6 +91,10 @@ export function uiRepeatRecordCanActivate(project: Project, components: readonly
   const current = uiRepeatRecordValues(project, values, record);
   return [button, ...uiAncestors(components, button.id)].every(authored => {
     const snapshot = uiPropertyControlSnapshot(project, authored, current, undefined, { ...context, row: record.values });
+    if (authored.transformInput?.stack) {
+      const { scaleX, scaleY } = uiLayoutValues(snapshot.component);
+      if (scaleX === 0 || scaleY === 0 || authored.id !== row.id && (!snapshot.component.width || !snapshot.component.height)) return false;
+    }
     const visible = snapshot.values.visible === undefined ? !authored.visibleWhen || matches(authored.visibleWhen, current) : snapshot.values.visible === true;
     return !snapshot.component.disabled && visible && (snapshot.values.enabled !== undefined || !authored.enabledWhen || matches(authored.enabledWhen, current));
   });

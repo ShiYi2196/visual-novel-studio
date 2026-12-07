@@ -128,9 +128,11 @@ test('ordinary blueprint calls consume text results and tasks accept the checked
 
 function controlsFixture() {
   const project = createProject('文本组件事件'), graph = scriptGraph(defaultUiBehaviorScript, 'show_volume'); project.blueprints = [graph];
+  graph.script!.version = 2; graph.componentDefinition = { version: 2, fields: { target: { type: 'component', targetKind: 'text' } }, capabilities: { objects: [{ fieldId: 'target', access: 'write' }] } };
+  Object.assign(graph, behaviorScriptPins(compileBehaviorScript(defaultUiBehaviorScript, { version: 2 })));
   project.ui.pages = { ...project.ui.pages, preferences: { layout: 'custom' } };
   const label = (id: string, y: number): UiComponent => ({ id, kind: 'text', page: 'preferences', text: '原值', x: .5, y, width: .25, height: .08 });
-  const control = (id: string, target: string, y: number, preference: 'musicVolume' | 'soundVolume'): UiComponent => ({ id, kind: 'preference', page: 'preferences', text: '', preference, x: .1, y, width: .3, height: .08, scriptBehaviors: [{ id: id + '_behavior', graphId: graph.id, event: 'valueChanged', inputs: { value: { source: 'value' }, target: { source: 'component', componentId: target } } }] });
+  const control = (id: string, target: string, y: number, preference: 'musicVolume' | 'soundVolume'): UiComponent => ({ id, kind: 'preference', page: 'preferences', text: '', preference, x: .1, y, width: .3, height: .08, scriptBehaviors: [{ id: id + '_behavior', graphId: graph.id, definition: true, version: 2, event: 'valueChanged', inputs: { value: { source: 'value' }, target: { source: 'component', componentId: target } } }] });
   const music = control('music', 'music_text', .2, 'musicVolume'), sound = control('sound', 'sound_text', .4, 'soundVolume'); project.ui.components = [music, label('music_text', .2), sound, label('sound_text', .4)];
   return { project, graph, music, sound };
 }
@@ -138,43 +140,32 @@ function controlsFixture() {
 test('two attached control instances keep independent targets and preserve data on serialization', () => {
   const { project, music } = controlsFixture();
   const result = previewUiLogic(project, project.ui.components, 'ui:preferences', {}, [{ kind: 'control', componentId: 'music', value: .42 }, { kind: 'control', componentId: 'sound', value: 0 }], { timed: true, trace: true });
-  assert.equal(result.incomplete, false); assert.equal(result.components.find(row => row.component.id === 'music_text')?.component.text, '42%'); assert.equal(result.components.find(row => row.component.id === 'sound_text')?.component.text, '静音');
+  assert.equal(result.incomplete, false, JSON.stringify(result.trace)); assert.equal(result.components.find(row => row.component.id === 'music_text')?.component.text, '42%'); assert.equal(result.components.find(row => row.component.id === 'sound_text')?.component.text, '静音');
   assert.equal(result.preferences.musicVolume, .42); assert.equal(result.preferences.soundVolume, 0); assert.deepEqual(uiScriptBehaviorProblems(project, music), []); assert.equal(blueprintUsages(project, 'show_volume').length, 2);
-  project.schemaVersion = 11; const loaded = projectSchema.parse(JSON.parse(JSON.stringify(project))); assert.equal(loaded.blueprints[0].script?.source, defaultUiBehaviorScript); assert.equal(loaded.ui.components[0].scriptBehaviors?.[0].inputs.target.source, 'component');
+  project.schemaVersion = 23; const loaded = projectSchema.parse(JSON.parse(JSON.stringify(project))); assert.equal(loaded.blueprints[0].script?.source, defaultUiBehaviorScript); assert.equal(loaded.ui.components[0].scriptBehaviors?.[0].inputs.target.source, 'component');
   assert.deepEqual(validateBlueprints(loaded).filter(item => item.severity === 'error'), []);
 });
 
 test('invalid event sources and cross-page component targets reject direct behaviors', () => {
-  const { project, music } = controlsFixture(); music.scriptBehaviors![0].inputs.target = { source: 'component', componentId: 'missing' }; assert.match(uiScriptBehaviorProblems(project, music).join(' '), /同一页面/);
+  const { project, music, graph } = controlsFixture(); music.scriptBehaviors![0].inputs.target = { source: 'component', componentId: 'missing' }; assert.match(uiScriptBehaviorProblems(project, music).join(' '), /属于当前页面/);
   const result = previewUiLogic(project, project.ui.components, 'ui:preferences', {}, [{ kind: 'control', componentId: 'music', value: .42 }], { timed: true }); assert.equal(result.incomplete, true); assert.equal(result.components.find(row => row.component.id === 'music_text')?.component.text, '原值');
-  music.scriptBehaviors![0].event = 'show'; music.scriptBehaviors![0].inputs.target = { source: 'component', componentId: 'music_text' }; assert.match(uiScriptBehaviorProblems(project, music).join(' '), /value/);
+  music.scriptBehaviors![0].event = 'show'; music.scriptBehaviors![0].inputs.target = { source: 'component', componentId: 'music_text' };
+  assert.deepEqual(uiScriptBehaviorProblems(project, music), []);
+  graph.exposedInputs.find(pin => pin.id === 'value')!.required = true;
+  assert.match(uiScriptBehaviorProblems(project, music).join(' '), /当前事件不提供此类型的值/);
 });
 
 test('page behaviors reject record variables outside a row and never share the repeated row identity', () => {
   const { project, music } = controlsFixture();
   project.variables.push({ id: 'record', name: '记录台词', type: 'string', initial: '样本文字', persistent: false, source: 'historyDialogue' });
   const graph = scriptGraph('function show(value: string, target: component): void { setText(target, value); }', 'show_record'); project.blueprints.push(graph);
+  graph.script!.version = 2; graph.componentDefinition = { version: 2, targets: { target: 'text' } };
+  Object.assign(graph, behaviorScriptPins(compileBehaviorScript(graph.script!.source, { version: 2 })));
   music.scriptBehaviors![0].graphId = graph.id; music.scriptBehaviors![0].inputs.value = { source: 'parameter', parameterId: 'record' };
   assert.match(uiScriptBehaviorProblems(project, music).join(' '), /一条记录/);
   const row: UiComponent = { id: 'record_row', kind: 'panel', page: 'preferences', text: '', x: 0, y: 0, width: 1, height: .1, repeat: { source: 'history' } };
   project.ui.components.push(row); music.parentId = row.id;
   assert.match(uiScriptBehaviorProblems(project, music).join(' '), /不能挂在按数据重复/);
-});
-
-test('several individually valid direct scripts share a 100000-step event budget rather than 4096', () => {
-  const { project, music } = controlsFixture(), expressions = Array.from({ length: 180 }, (_, index) => 'const part' + index + ' = value + 1;').join('\n');
-  const source = 'function heavy(value: number, target: component): void {\n' + expressions + '\nsetText(target, String(value));\n}';
-  const graph = scriptGraph(source, 'heavy'); project.blueprints = [graph];
-  music.scriptBehaviors = Array.from({ length: 8 }, (_, index) => ({ id: 'attached_' + index, graphId: graph.id, event: 'valueChanged' as const, inputs: { value: { source: 'value' as const }, target: { source: 'component' as const, componentId: 'music_text' } } }));
-  project.ui.components.find(item => item.id === 'sound')!.scriptBehaviors = undefined;
-  assert.ok(evaluateBehaviorScript(compileBehaviorScript(source), { value: .42, target: 'music_text' }).steps * 8 > 4096);
-  const result = previewUiLogic(project, project.ui.components, 'ui:preferences', {}, [{ kind: 'control', componentId: 'music', value: .42 }], { timed: true });
-  assert.equal(result.incomplete, false); assert.equal(result.components.find(row => row.component.id === 'music_text')?.component.text, '0.42');
-  const runtime = ('    vn_ui_component_epochs = {}\n' + createUiComponentStateRuntime(project) + createBehaviorScriptRuntime(project).replace(/^init python:\n/, '')).replace(/^    /gm, '');
-  const pythonSource = `vn_bp_task = None\nvn_bp_async_tasks = {}\nvn_ui_defaults = {"music_text": {}}\nvn_ui_component_pages = {"music": "ui:preferences", "music_text": "ui:preferences"}\nwrites = []\ntasks = []\ndef vn_bp_task_create(page):\n    task = {"page": page, "pageToken": 9}\n    tasks.append(task)\n    return task\ndef vn_bp_task_alive(task): return True\ndef vn_ui_lifecycle_require_operation(*args): pass\ndef vn_ui_set_many(component, rows): writes.append((component, rows))\n` + runtime + `\nvn_script_emit("music", "valueChanged", {"value": 0.42})\nassert vn_bp_task is None\nassert len(tasks) == 1 and 4096 < tasks[0]["steps"] < 100000\nassert writes == [("music_text", [("text", "0.42", "override")])] * 8\n`;
-  const executable = process.env.VNS_TEST_PYTHON ?? (process.platform === 'win32' ? path.resolve('resources/runtime/lib/py3-windows-x86_64/python.exe') : 'python3');
-  const native = spawnSync(executable, ['-I', '-B', '-'], { input: pythonSource, encoding: 'utf8', windowsHide: true, timeout: 15_000 });
-  assert.ifError(native.error); assert.equal(native.status, 0, native.stderr || native.stdout);
 });
 
 test('generated Python evaluates the same arithmetic and transaction failure matrix', () => {

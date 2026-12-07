@@ -57,7 +57,7 @@ function rows(inputs: BlueprintPin[], outputs: BlueprintPin[]): BlueprintNodeLay
 }
 
 function getterNode(node: BlueprintNode): boolean {
-  return ['getVariable', 'getInput', 'getPlayerPreference', 'getMinigameValue'].includes(node.type)
+  return ['getUiObject', 'getGameData', 'getVariable', 'getInput', 'getPlayerPreference', 'getMinigameValue'].includes(node.type)
     && !node.pins.some(pin => pin.direction === 'input')
     && node.pins.filter(pin => pin.direction === 'output').length === 1;
 }

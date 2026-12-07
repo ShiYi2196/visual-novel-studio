@@ -10,6 +10,7 @@ import { projectGraphs } from '../../src/core/project-resources';
 import { resolveUiControllerPage } from '../../src/core/ui-controller-routes';
 import { isRetiredBundledExtensionFolder } from '../../src/desktop/extension-library';
 import { isRetiredTemplateFixture, retiredLocalTemplateDirectory, retiredTemplateFixtures, templateFixtureDirectory } from './retired-template-fixtures';
+import { readSavedProjectSource } from './saved-project-data';
 
 export const templates = [...retiredTemplateFixtures, 'studio-martial-growth', 'aihong'] as const;
 export type Template = typeof templates[number];
@@ -18,7 +19,7 @@ export const presenterName = '对白呈现';
 export const presenterFields = ['speaker', 'dialogue', 'stage_display'] as const;
 export const projectFile = 'project.vns.json';
 export type Fingerprints = Record<string, string>;
-export type DesktopSkin = { project: string; sha256: string; template: string; sourceSha256: string };
+export type DesktopSkin = { project: string; sha256: string; template: string; sourceSha256: string; publishedSha256?: string };
 
 export async function digest(file: string) {
   const hash = createHash('sha256'); for await (const bytes of createReadStream(file)) hash.update(bytes); return hash.digest('hex');
@@ -35,6 +36,8 @@ export async function regular(file: string) {
 }
 
 export async function readProject(file: string) { return projectSchema.parse(JSON.parse(await fs.readFile(await regular(file), 'utf8'))); }
+
+export async function readSavedComponentProject(file: string) { return projectSchema.parse((await readSavedProjectSource(file)).value); }
 
 export async function newRun(kind: 'editor' | 'runtime') {
   assert.ok(!process.env.VNS_INSTALLED_EXE, '仅使用本轮源码构建。');
@@ -133,7 +136,7 @@ export function presenterInstance(project: Project) {
     assert.equal(pin.direction, 'input'); assert.equal(pin.dataType, 'component'); assert.equal(pin.required, false);
     assert.ok(pin.defaultValue === undefined || pin.defaultValue === '', `${pin.name} 不应把本地目标保存到组件定义中。`);
   }
-  assert.deepEqual(graph.componentDefinition, { version: 1, targets: { speaker: 'text', dialogue: 'text', stage_display: 'stageDisplay' },
+  assert.deepEqual(graph.componentDefinition, { version: 2, targets: { speaker: 'text', dialogue: 'text', stage_display: 'stageDisplay' },
     routes: { speaker: { kind: 'text', binding: 'speaker' }, dialogue: { kind: 'text', binding: 'dialogue' }, stage_display: { kind: 'stageDisplay' } } });
   for (const [id, input] of Object.entries(instance.inputs)) {
     assert.ok(presenterFields.some(field => field === id)); assert.ok(input.source === 'component');

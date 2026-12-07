@@ -5,8 +5,7 @@ import { refreshUnifiedImageContent } from './lib/unified-image-content';
 
 const directories = [
   'resources/templates/aihong', 'resources/templates/studio-martial-growth',
-  'resources/extensions/studio.attribute-check', 'resources/extensions/studio.martial-growth',
-  'resources/extensions/studio.martial-growth-1.1.2', 'resources/extensions/studio.tide-archive', 'resources/extensions/studio.tide-archive-1.1.0',
+  'resources/extensions/studio.tide-archive', 'resources/extensions/studio.tide-archive-1.1.0',
 ];
 const records: unknown[] = [];
 for (const directory of directories) {

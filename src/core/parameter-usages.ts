@@ -6,19 +6,30 @@ import { parameterTextReferences, rewriteParameterReferences } from './parameter
 import { uiPageNames, componentName } from './ui-names';
 import { uiProperties, type UiProperty } from './ui-properties';
 import { pageUsesParameter } from './extension-bindings';
-import { builtinComponentShape, graphShape, projectReferences, visitReferences } from './project-references';
+import { builtinComponentShape, gameRuntimeShape, graphShape, projectReferences, rewriteReferences, scopedReferenceUses, uiValueStackShape, visitReferences } from './project-references';
+import { uiTransformInputProblem } from './ui-transform-input';
 import { pageAndBindingFormat, requireProjectFormat } from './project-format';
+import { gameRuntimeBuiltinNames, gameRuntimeResourceName } from './game-runtime-schema';
 
 export type ParameterUsageLocation =
   | { kind: 'story'; nodeId: string }
   | { kind: 'blueprint'; graphId: string; nodeId: string }
   | { kind: 'ui'; target: NonNullable<Diagnostic['ui']> }
   | { kind: 'prefab'; prefabId: string }
+  | { kind: 'gameRuntime'; objectId: string; componentId?: string }
   | { kind: 'text'; sourceLine: number };
 export interface ParameterUsage { key: string; label: string; location: ParameterUsageLocation }
 
 /** Visit typed references, never arbitrary text values or page/call-local state. */
 function visit(project: Project, id: string, found: (usage: ParameterUsage, replace: (variable: Variable) => void) => void) {
+  if (project.gameRuntime) visitReferences(project.gameRuntime, gameRuntimeShape, reference => {
+    if (reference.role !== 'use' || reference.kind !== 'variable' || reference.id !== id) return;
+    const object = project.gameRuntime!.objects[Number(reference.path[1])], component = object?.components[Number(reference.path[3])];
+    if (object) {
+      const componentName = component?.builtin ? gameRuntimeBuiltinNames[component.builtin.type] : component?.behavior ? projectGraphs(project).find(graph => graph.id === component.behavior?.graphId)?.name : undefined;
+      found({ key: 'gameRuntime:' + reference.path.join('.'), label: [gameRuntimeResourceName, object.name, componentName].filter(Boolean).join(' / '), location: { kind: 'gameRuntime', objectId: object.id, componentId: component?.id } }, variable => reference.replace(variable.id));
+    }
+  });
   const condition = (value: Condition | undefined, usage: ParameterUsage) => {
     if (!value) return;
     if (value.kind === 'compare') {
@@ -58,6 +69,10 @@ function visit(project: Project, id: string, found: (usage: ParameterUsage, repl
       label: label + ' / ' + componentName(value), location: { kind: 'ui', target: { ...target, componentId: value.id } } };
     if (value.parameterId === id) found(usage, variable => { value.parameterId = variable.id; });
     if (value.assetParameterId === id) found(usage, variable => { value.assetParameterId = variable.id; });
+    if (value.dialogueIndicator?.parameterId === id) found({ ...usage, label: usage.label + ' / 提示图片' }, variable => { value.dialogueIndicator!.parameterId = variable.id; });
+    if (value.transformInput?.stack) visitReferences(value.transformInput.stack, uiValueStackShape, reference => {
+      if (reference.role === 'use' && reference.kind === 'variable' && reference.id === id) found({ ...usage, key: `${usage.key}:transform:${reference.path.join('.')}`, label: `${usage.label} / 位置与大小整卡来源` }, variable => reference.replace(variable.id));
+    });
     for (const [index, route] of (value.controller?.routes ?? []).entries()) if ((route.kind === 'input' || route.kind === 'display') && route.parameterId === id) {
       found({ ...usage, key: `${usage.key}:controller:${index}`, label: `${usage.label} / 页面控制器：第 ${index + 1} 项` }, variable => { route.parameterId = variable.id; });
     }
@@ -184,6 +199,8 @@ export function changeParameterKind(project: Project, id: string, kind: Paramete
   if (variable.source) throw new Error('游戏数据的类型由游戏决定，不能更改。');
   const protection = parameterExtensionProtection(project, id, '更改类型');
   if (protection) throw new Error(protection);
+  if (transformParameterUses(project, id).length) throw new Error('位置与大小整卡来源仍引用此参数，请先更换或解除来源再更改类型。');
+  if (runtimeParameterUses(project, id).length) throw new Error('游戏运行组件仍引用此参数，请先更换或解除关联再更改类型。');
   setParameterKind(variable, kind);
   requireProjectFormat(project, pageAndBindingFormat(project));
 }
@@ -217,6 +234,24 @@ export function removeParameter(project: Project, id: string, replacementId?: st
   if (protection) throw new Error(protection);
   const replacement = replacementId ? project.variables.find(variable => variable.id === replacementId) : undefined;
   if (replacementId && (!replacement || replacement.id === id || parameterKind(replacement) !== parameterKind(variable))) throw new Error('请选择另一个同类型参数。');
+  const transformUses = transformParameterUses(project, id);
+  if (runtimeParameterUses(project, id).length && (!replacement || replacement.source)) throw new Error('游戏运行组件仍引用此参数，请选择同类型普通参数替换，或先解除关联。');
+  if (transformUses.length && !replacement) throw new Error('位置与大小整卡来源仍引用此参数，请选择同类型替代参数，或先解除来源。');
+  if (transformUses.some(found => found.path[0] !== 'ui')) throw new Error('扩展基准中的整卡来源仍引用此参数，请先解除关联。');
+  if (replacement && transformUses.length && replacement.source) {
+    for (const found of transformUses) {
+      const prefix = found.path.slice(0, found.path.indexOf('transformInput'));
+      let stored: unknown = project;
+      for (const key of prefix) stored = (stored as Record<string | number, unknown>)[key];
+      const component = stored as UiComponent, source = component.transformInput!.stack!;
+      const stack = rewriteReferences(source, uiValueStackShape, hit => hit.kind === 'variable' && hit.id === id ? replacement.id : undefined);
+      const scheme = found.path[1] === 'instances' ? project.ui.instances?.[Number(found.path[2])]?.id : undefined;
+      const scoped = scheme === project.ui.activeInstanceId ? project : { ...project, ui: { ...project.ui, activeInstanceId: scheme } };
+      const pageId = found.path[1] === 'customPages' ? project.ui.customPages[Number(found.path[2])].id : 'ui:' + component.page;
+      const problem = uiTransformInputProblem(scoped, pageId, { stack }, component);
+      if (problem) throw new Error(`位置与大小整卡来源不能改用此参数：${problem}`);
+    }
+  }
   if (project.scriptText) {
     // Even without replacement, pin old name-only references to the deleted ID
     // so applying a text draft reports them instead of creating a new variable.
@@ -224,4 +259,12 @@ export function removeParameter(project: Project, id: string, replacementId?: st
   }
   if (replacement) visit(project, id, (_usage, replace) => replace(replacement));
   project.variables = project.variables.filter(variable => variable.id !== id);
+}
+
+function transformParameterUses(project: Project, id: string) {
+  return scopedReferenceUses(project, { kind: 'variable', id }).filter(reference => reference.path.includes('transformInput') && reference.path.includes('stack'));
+}
+
+function runtimeParameterUses(project: Project, id: string) {
+  return scopedReferenceUses(project, { kind: 'variable', id }).filter(reference => reference.path[0] === 'gameRuntime');
 }

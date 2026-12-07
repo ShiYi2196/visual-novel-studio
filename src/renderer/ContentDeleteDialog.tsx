@@ -23,6 +23,8 @@ export function ContentDeleteDialog({ removal, error, onCancel, onDelete }: {
   }}><section ref={dialog} className="dialog content-delete-dialog" role="alertdialog" aria-modal="true" aria-label="删除资源" aria-describedby="content-delete-description">
     <h2>删除{count}？</h2>
     <p id="content-delete-description">{removal.folders.length ? '将删除文件夹及其中全部资源和子文件夹，包括筛选隐藏的内容。' : '将从项目中删除所选资源。'}</p>
+    {!!removal.unfiledPages && <p>其中 {removal.unfiledPages} 个界面蓝图会移回资源根目录，页面不会删除。</p>}
+    {!!removal.retainedParameters && <p>参数集中的 {removal.retainedParameters} 项参数保留并移到「故事状态」，现有引用不变。</p>}
     <ul>{[...removal.folders.map(folder => folder.name + ' /'), ...removal.items.map(item => item.name)].slice(0, 6).map((name, index) => <li key={index}>{name}</li>)}{removal.keys.length > 6 && <li>以及其余 {removal.keys.length - 6} 项</li>}</ul>
     <p className="muted">导入的源文件保留。删除后可用 Ctrl+Z 撤销。</p>
     {error && <p role="alert" className="danger-text">{error}</p>}

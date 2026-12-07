@@ -110,6 +110,7 @@ try {
   await expect(toolbar).toBeVisible();
   await expect(toolbar.locator('.text-selection-words')).toHaveText(picked);
   await toolbar.getByLabel('局部文字颜色', { exact: true }).fill('#00ff00');
+  await toolbar.getByLabel('局部文字颜色', { exact: true }).press('Enter');
   await toolbar.getByLabel('局部粗体', { exact: true }).click();
   await toolbar.getByLabel('局部入场效果', { exact: true }).selectOption('slam');
   await toolbar.getByLabel('局部持续效果', { exact: true }).selectOption('shake');

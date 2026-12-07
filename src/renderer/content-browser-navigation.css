@@ -1,6 +1,16 @@
 .content-compact-panes { display: none; }
+.content-toolbar-menus { display: flex; align-items: center; gap: 6px; }
+.content-new-menu { width: min(224px, calc(100vw - 16px)); box-sizing: border-box; }
+.content-new-menu button > svg, .content-drop-target svg { flex: none; }
+.content-new-menu button > span { min-width: 0; }
+.content-new-menu button small { display: block; margin-top: 2px; color: var(--editor-muted); line-height: 1.35; }
+.content-browser button[data-drop-target=true] { box-shadow: inset 0 0 0 2px var(--editor-accent); }
+.content-drop-target { position: absolute; z-index: 22; pointer-events: none; bottom: 32px; right: 10px; max-width: calc(100% - 20px); display: flex; align-items: center; gap: 6px; padding: 6px 9px; border: 1px solid var(--editor-accent); border-radius: 4px; background: var(--editor-panel); color: var(--editor-panel-text); font-size: 12px; }
+.content-drop-target span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .content-page-controls, .content-empty-actions { display: flex; align-items: center; justify-content: center; gap: 6px; }
 .content-empty-actions { flex-wrap: wrap; }
+.content-page-actions { flex-wrap: wrap; }
+.content-page-actions .small-button { flex-basis: 42px; white-space: nowrap; }
 .content-page-controls { flex: none; font-size: 11px; font-variant-numeric: tabular-nums; }
 .content-page-controls button, .content-compact-panes button { padding: 3px 7px; border: 1px solid var(--editor-border); border-radius: 4px; color: var(--editor-panel-text); background: var(--editor-panel); }
 .content-page-controls button:disabled { opacity: .5; }
@@ -24,3 +34,7 @@
   .content-browser .content-type-filters { position: fixed; top: auto; bottom: auto; left: 8px; right: 8px; width: auto; margin-top: 3px; }
   .content-browser.content-dock .content-type-filters { bottom: calc(100% - 4px); }
 }
+.content-file-location { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.content-file-location code { display: block; flex-basis: 100%; min-width: 0; overflow-wrap: anywhere; white-space: normal; font-size: 11px; user-select: text; color: var(--editor-muted); }
+[data-editor-theme] .content-details > strong { color: var(--editor-panel-text); }
+[data-editor-theme] .content-details > span, [data-editor-theme] .content-details .content-move { color: var(--editor-panel-muted); }

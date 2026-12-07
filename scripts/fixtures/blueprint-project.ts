@@ -1,4 +1,4 @@
-import { endingPerformanceNodes } from '../../src/core/ending-migration';
+import { endingPerformanceNodes } from '../../src/core/ending-performance';
 import { createProject, projectSchema, type BlueprintGraph, type BlueprintNode, type Project, type VariableValue } from '../../src/core/model';
 import { blueprintNodeDefaults, blueprintPin, callablePins, connectBlueprintPins, synchronizeBlueprintSignatures } from '../../src/core/blueprint';
 

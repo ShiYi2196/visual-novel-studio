@@ -13,7 +13,8 @@ import { createProject, type UiComponent } from '../src/core/model';
 import { mutateProject } from '../src/core/project-mutation';
 import { projectGraphs } from '../src/core/project-resources';
 import { uiPageControllerProjection } from '../src/core/ui-logic';
-import { dialogueIndicatorSetting, pageAudioSetting } from '../src/core/ui-page-media';
+import { dialogueIndicatorSetting } from '../src/core/ui-page-media';
+import { configureSampleBackgroundMusic, samplePageAudio } from '../scripts/lib/sample-audio-source';
 import { validateProject } from '../src/core/validate';
 import { readExtensionFolder } from '../src/desktop/extension-library';
 import { hungryLambLocal, hungryLambPages, hungryLambSelection } from '../scripts/lib/hungry-lamb-interface';
@@ -58,7 +59,7 @@ test('原外观在首次打开前已配好标题状态图、字体、音频、�
   assert.equal(assetKind(title.find(part => part.id === 'hl_title_version')?.style?.fontAssetId), 'font');
   assert.equal(project.ui.menuMusicId, undefined);
   assert.equal(project.ui.continueIndicatorId, undefined);
-  assert.equal(assetKind(pageAudioSetting(project, 'ui:main')?.setting.assetId), 'audio');
+  assert.equal(assetKind(samplePageAudio(project)?.assetId), 'audio');
   assert.equal(assetKind(dialogueIndicatorSetting(project).assetId), 'image');
   assert.equal(dialogueIndicatorSetting(project).width, 42);
   assert.ok(!project.ui.components.some(part => part.binding === 'speaker' || part.binding === 'dialogue'));
@@ -105,18 +106,18 @@ test('新版的实物素材与开发副本按用途分层，页面逻辑是已�
 test('已有工程须显式采用新版页面才替换页面媒体，恢复页面回到原主题', localPackage, async () => {
   const source = await readExtensionFolder(bundle!), packageId = source.manifest.id;
   const scene = createProject('既有作品');
-  const titleMusic = source.project.assets.find(asset => asset.kind === 'audio' && asset.id === pageAudioSetting(source.project, 'ui:main')?.setting.assetId)!;
+  const titleMusic = source.project.assets.find(asset => asset.kind === 'audio' && asset.id === samplePageAudio(source.project)?.assetId)!;
   const indicator = source.project.assets.find(asset => asset.kind === 'image' && asset.id === dialogueIndicatorSetting(source.project).assetId)!;
   scene.assets.push({ ...titleMusic, id: 'existing_title_music' }, { ...indicator, id: 'existing_continue_indicator' });
-  scene.ui.menuMusicId = 'existing_title_music'; scene.ui.continueIndicatorId = 'existing_continue_indicator';
+  configureSampleBackgroundMusic(scene, 'ui:main', 'existing_title_music'); scene.ui.continueIndicatorId = 'existing_continue_indicator';
   const installed = planExtension(scene, { kind: 'install', packageId }, source);
   assert.deepEqual(installed.problems, []);
   assert.ok(installed.candidate);
-  assert.equal(pageAudioSetting(installed.candidate, 'ui:main')?.setting.assetId, scene.ui.menuMusicId);
+  assert.equal(samplePageAudio(installed.candidate)?.assetId, 'existing_title_music');
   assert.equal(dialogueIndicatorSetting(installed.candidate).assetId, scene.ui.continueIndicatorId);
   let work = installed.candidate;
   for (const [slot, expected, fallback, effective] of [
-    ['main', titleMusic.id, scene.ui.menuMusicId, (project: typeof work) => pageAudioSetting(project, 'ui:main')?.setting.assetId],
+    ['main', titleMusic.id, 'existing_title_music', (project: typeof work) => samplePageAudio(project)?.assetId],
     ['say', indicator.id, scene.ui.continueIndicatorId, (project: typeof work) => dialogueIndicatorSetting(project).assetId],
   ] as const) {
     const resource = work.extensions!.installed[0].resources.find(item => item.kind === 'page' && item.slot === slot)!;
@@ -133,48 +134,6 @@ test('已有工程须显式采用新版页面才替换页面媒体，恢复页�
     work = restored.candidate;
   }
   assert.deepEqual(migrateHungryLambPackage(source.project), source.project, '迁移已经新版化的文件保持幂等');
-});
-
-const previousBundle = process.env.VNS_HUNGRY_LAMB_PREVIOUS_EXTENSION;
-test('锁定的 1.0.0 与新版独立，迁移不修改旧包内存和仍可使用的主题', { skip: !previousBundle }, async () => {
-  const previous = await readExtensionFolder(previousBundle!), before = structuredClone(previous.project);
-  assert.equal(previous.manifest.id, hungryLambLocal.id);
-  assert.equal(previous.manifest.version, '1.0.0');
-  assert.equal(previous.manifest.provides.filter(item => item.kind === 'theme').length, 2);
-  const migrated = migrateHungryLambPackage(previous.project);
-  assert.deepEqual(previous.project, before);
-  assert.equal(migrated.ui.menuMusicId, undefined);
-  assert.equal(migrated.ui.continueIndicatorId, undefined);
-  assert.equal(pageAudioSetting(migrated, 'ui:main')?.setting.assetId, before.ui.menuMusicId);
-  assert.equal(dialogueIndicatorSetting(migrated).assetId, before.ui.continueIndicatorId);
-  assert.equal(dialogueIndicatorSetting(migrated).width, before.ui.continueIndicatorWidth);
-  assert.deepEqual(validateProject(migrated).filter(issue => issue.severity === 'error'), []);
-});
-
-test('升级保留原作品及已采用标题页，先处理仍在采用的旧主题', { skip: !bundle || !previousBundle }, async () => {
-  const source = await readExtensionFolder(bundle!), previous = await readExtensionFolder(previousBundle!), packageId = source.manifest.id;
-  const apply = (plan: ReturnType<typeof planExtension>) => {
-    assert.deepEqual(plan.problems, []);
-    assert.ok(plan.candidate);
-    return plan.candidate;
-  };
-  const work = createProject('仍在使用 1.0.0 的作品');
-  const installed = apply(planExtension(work, { kind: 'install', packageId }, previous));
-  const activeTitle = apply(planExtension(installed, { kind: 'adopt', packageId, resourceId: 'page_main' }));
-  const activeTheme = apply(planExtension(activeTitle, { kind: 'adopt', packageId, resourceId: 'theme_menu_music' }));
-  const blocked = planExtension(activeTheme, { kind: 'install', packageId }, source);
-  assert.equal(blocked.canApply, false);
-  assert.match(blocked.problems.join('；'), /不再提供.*标题音乐.*仍在采用/);
-  assert.equal(activeTheme.extensions!.installed[0].version, previous.manifest.version);
-  const restored = apply(planExtension(activeTheme, { kind: 'restore', packageId, resourceId: 'theme_menu_music' }));
-  const updated = apply(planExtension(restored, { kind: 'install', packageId }, source));
-  const record = updated.extensions!.installed[0];
-  assert.equal(record.version, source.manifest.version);
-  assert.equal(record.name, source.manifest.name);
-  assert.equal(updated.extensions!.adoptions[0]?.resourceId, 'page_main');
-  assert.equal(updated.ui.menuMusicId, undefined);
-  assert.ok(pageAudioSetting(updated, 'ui:main')?.componentId);
-  assert.deepEqual(updated.nodes, work.nodes);
 });
 
 test('采用饿殍页面后更改作品设置或作品变量不会更改扩展演出，主动编辑仍受保护', localPackage, async () => {
@@ -230,12 +189,12 @@ test('迁移器无需原作文件即可证明声明式目标、媒体与旧字�
     );
   }
   work.assets.push({ id: 'music', kind: 'audio', name: '配乐', path: 'assets/music.ogg' }, { id: 'indicator', kind: 'image', name: '提示', path: 'assets/indicator.png' });
-  work.ui.menuMusicId = 'music'; work.ui.menuMusicFade = .9; work.ui.continueIndicatorId = 'indicator'; work.ui.continueIndicatorWidth = 47;
+  configureSampleBackgroundMusic(work, 'ui:main', 'music', .9); work.ui.continueIndicatorId = 'indicator'; work.ui.continueIndicatorWidth = 47;
   const before = structuredClone(work), migrated = migrateHungryLambPackage(work);
   assert.deepEqual(work, before);
   assert.ok(migrated.ui.components.every(part => !part.controller));
   assert.equal(migrated.blueprints.filter(graph => graph.componentDefinition).length, hungryLambPages.length);
-  assert.deepEqual(pageAudioSetting(migrated, 'ui:main')?.setting, { version: 1, assetId: 'music', loop: true, volume: 1, fadeIn: .9, fadeOut: 0, onClose: 'keep' });
+  assert.deepEqual(samplePageAudio(migrated), { assetId: 'music', loop: true, volume: 1, fadeIn: .9 });
   assert.deepEqual(dialogueIndicatorSetting(migrated), { version: 1, targetId: 'hl_say_control', assetId: 'indicator', width: 47 });
   assert.equal(migrated.ui.menuMusicId, undefined);
   assert.equal(migrated.ui.continueIndicatorId, undefined);

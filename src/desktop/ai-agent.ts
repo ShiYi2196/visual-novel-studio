@@ -11,6 +11,7 @@ import { assetCategorySchema, effectiveCharacter, type Project } from '../core/m
 import { currentTextProject, previewDialogueRevision } from '../core/text-exchange';
 import { currentScriptText } from '../core/script-text';
 import { applyTextScript, projectToText } from '../core/text-script';
+import { preserveTextComments } from '../core/text-comments';
 import { readOnlyAiEditorCommand } from '../core/ai-editor-commands';
 import { addedAiProjectErrors, aiProjectDiagnostics } from '../core/ai-project-validation';
 import { AiRetryableError, AiService } from './ai-service';
@@ -104,7 +105,7 @@ export async function runAiAgent(service: Pick<AiService, 'agentStep'>, request:
   };
   const syncSource = (before: Project, next: Project) => {
     const source = projectToText(next);
-    next.scriptText = source === projectToText(before) ? cloneData(before.scriptText) : currentScriptText(source, next.scriptText?.sourceName ?? before.scriptText?.sourceName);
+    next.scriptText = source === projectToText(before) ? cloneData(before.scriptText) : currentScriptText(preserveTextComments(before.scriptText?.content ?? '', source), next.scriptText?.sourceName ?? before.scriptText?.sourceName);
     return next;
   };
   const proposal = () => {

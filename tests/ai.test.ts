@@ -8,6 +8,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { aiContext, aiEndpoint, aiModelsEndpoint, aiRequestMessages, applyAiChanges, defaultAiConfig, parseAiResponse, prepareAiChanges, type AiOperation, type AiRequest } from '../src/core/ai';
+import { aiEditorCommandSchema } from '../src/core/ai-editor-commands';
 import { createProject, type Project } from '../src/core/model';
 import { AiRetryableError, AiService } from '../src/desktop/ai-service';
 
@@ -84,6 +85,23 @@ test('one conversation can answer, explain edits, and carry prior suggestions wi
   const readOnly = aiRequestMessages({ id: 'question', prompt: '怎么修复？', project: fixture(), lineIds: [], readOnly: true });
   assert.match(readOnly[0].content, /仅回答和说明用法/);
   assert.deepEqual(aiContext(fixture(), []).lines, []);
+});
+
+test('AI guidance advertises the current editor commands and unified project history', () => {
+  const { content } = aiRequestMessages({ id: 'editor_guide', prompt: '界面改动怎么保存？', project: createProject(), lineIds: [] })[0];
+  const advertised = content.match(/editorCommands 字符串数组，允许值：([^。]+)。/)?.[1].split('、');
+  assert.deepEqual(advertised, aiEditorCommandSchema.options);
+  assert.match(content, /共用工程的撤销／重做历史/);
+  assert.match(content, /「保存工程」或Ctrl\+S统一保存工程/);
+  assert.doesNotMatch(content, /discardUiDraft|(?:UI|界面)草稿|保存界面|先保存或放弃/);
+});
+
+test('AI guidance distinguishes page object references and held step keyframes', () => {
+  const { content } = aiRequestMessages({ id: 'ui_guide', prompt: '怎么在事件图里取得对象组件并瞬切？', project: createProject(), lineIds: [] })[0];
+  assert.match(content, /getUiObject（properties为pageId、objectId，输出object:uiObject）/);
+  assert.match(content, /getUiObjectComponent（properties为pageId、memberId、memberKind；必接object输入，输出component:component）/);
+  assert.match(content, /step是「瞬切」，在时长结束前保持起值，到结束时切到目标，不等同于把时长设为0/);
+  assert.match(content, /到达此帧前保持上一值，恰好到达时切到该帧值/);
 });
 
 function vault() {

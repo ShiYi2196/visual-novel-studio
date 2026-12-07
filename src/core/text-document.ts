@@ -5,6 +5,10 @@ import { textHeading, type TextHeadingKind } from './text-headings';
 import { choiceFieldText, projectChoiceHints, type ChoiceHints } from './text-choice';
 import type { Project } from './model';
 import { blueprintCallName } from './blueprint-names';
+import { characterDisplayPresets, characterFramingPresets } from './character-presets';
+import { characterActorMotions } from './actor-motion';
+import { argumentText } from './text-arguments';
+import { scanTextComments } from './text-comments';
 
 export interface TextEdit { start: number; end: number; text: string }
 interface DialogueAnchor { text: string; start: number; end: number }
@@ -12,12 +16,13 @@ interface PerformanceAnchor extends DialogueAnchor { after?: boolean }
 export interface PerformanceFold { sourceLine: number; targetLine: number; after?: boolean }
 export interface TextSourceRange { start: number; end: number }
 export interface TextFoldRange extends TextSourceRange { key: string; visibleHeading: number; visibleStart: number }
-export interface TextDocumentOptions { performances?: PerformanceFold[]; range?: TextSourceRange; choiceHints?: ChoiceHints }
+export interface TextDocumentOptions { performances?: PerformanceFold[]; range?: TextSourceRange; choiceHints?: ChoiceHints; project?: Project; commentMask?: string }
 interface ReferenceAnchor { text: string; at: number; start: number; end: number; keepNameEdits: boolean; heading?: TextHeadingKind }
 interface ProjectedLine { rawStart: number; start: number; hidden: boolean; performance?: boolean; spans: TextReferenceSpan[] }
 export interface TextDocument {
   folding?: { document: TextDocument; ranges: TextFoldRange[] };
   source: string;
+  project?: Project;
   text: string;
   sourceLines: number[];
   anchors: DialogueAnchor[];
@@ -87,14 +92,18 @@ export function textDocument(source: string, sourceMap: TextSourceLocation[] = [
     const included = (line: number) => line >= firstLine && line <= lastLine;
     const inner = textDocument(source.slice(start, end), sourceMap.filter(item => included(item.sourceLine)).map(item => ({ ...item, sourceLine: item.sourceLine - firstLine + 1 })), {
       choiceHints: options.choiceHints,
+      project: options.project,
+      commentMask: (options.commentMask ?? scanTextComments(source).masked).slice(start, end),
       performances: options.performances?.filter(fold => included(fold.sourceLine) && included(fold.targetLine)).map(fold => ({ ...fold, sourceLine: fold.sourceLine - firstLine + 1, targetLine: fold.targetLine - firstLine + 1 })),
     });
     return wrapRangeDocument(source, start, end, firstLine, inner);
   }
   const lines = source.split(/\r\n|\r|\n/), separators = [...source.matchAll(/\r\n|\r|\n/g)];
+  const activeLines = (options.commentMask ?? scanTextComments(source).masked).split(/\r\n|\r|\n/);
   let effectDefinition = false;
   const markerTypes: ('dialogue' | 'option' | 'node' | undefined)[] = [];
   const markerIds = lines.map((line, index) => {
+    if (line !== activeLines[index]) return undefined;
     if (/^\s*[@／/]?效果定义(?:\s*[:：]|\s)/.test(line)) effectDefinition = true;
     if (/^\s*[@／/]?效果结束\s*$/.test(line)) effectDefinition = false;
     if (effectDefinition) return undefined;
@@ -121,7 +130,7 @@ export function textDocument(source: string, sourceMap: TextSourceLocation[] = [
     starts.push(offset);
     sourceLines.push(visible.length + 1);
     const hidden = !!markerIds[index] || folds.has(index);
-    const spans = hidden ? [] : textReferenceSpans(line, options.choiceHints);
+    const spans = hidden ? [] : textReferenceSpans(activeLines[index], options.choiceHints, options.project);
     projection.push({ rawStart: rawOffset, start: offset, hidden, performance: folds.has(index) || undefined, spans });
     rawOffset += line.length + (separators[index]?.[0].length ?? 0);
     if (hidden) return;
@@ -157,12 +166,12 @@ export function textDocument(source: string, sourceMap: TextSourceLocation[] = [
     const targetLength = lines[target].length - projection[target].spans.reduce((count, span) => count + span.to - span.from, 0);
     if (markerTypes[index] === 'node') {
       let boundary = index + 1;
-      while (boundary < lines.length && markerTypes[boundary] !== 'node' && !/^\s*#{1,3}\s*(章节|小章节|段落)\s*(?:[（(].*?[）)]\s*)?[:：]/.test(lines[boundary])) boundary++;
+      while (boundary < lines.length && markerTypes[boundary] !== 'node' && !/^\s*#{1,3}\s*(章节|小章节|段落)\s*(?:[（(].*?[）)]\s*)?[:：]/.test(activeLines[boundary])) boundary++;
       nodeAnchors.push({ text: lines[index], start, end: starts[boundary] ?? text.length });
     } else anchors.push({ text: lines[index], start, end: Math.min(start + (markerIds[target] ? 0 : targetLength), text.length) });
     sourceLines[index] = Math.min(sourceLines[target], Math.max(1, visible.length));
   });
-  return { source, text, sourceLines, anchors, nodeAnchors, references, projection, performances };
+  return { source, text, sourceLines, anchors, nodeAnchors, references, projection, performances, ...(options.project ? { project: options.project } : {}) };
 }
 
 export function textDocumentContainsLine(document: TextDocument, sourceLine: number): boolean {
@@ -260,6 +269,7 @@ function plainTextDocumentEdit(document: TextDocument, edit: TextEdit) {
  * undefined so callers can fall back to the complete projection builder.
  */
 export function patchTextDocument(document: TextDocument, source: string, edit: TextEdit): TextDocument | undefined {
+  if (/[/*"'\\]/.test(edit.text + document.text.slice(edit.start, edit.end))) return;
   if (document.folding || document.source === source || /[\r\n【】]/.test(edit.text)) return;
   if (document.scope) {
     const { start, end, firstLine, inner } = document.scope;
@@ -319,15 +329,37 @@ export function refreshTextReferenceNames(project: Project, source: string): str
     if (node.kind === 'choice') for (const option of node.choices) names.set(option.id, option.text);
     if (node.kind === 'interaction') for (const hotspot of node.hotspots) names.set(hotspot.id, hotspot.name);
   }
-  return source.split('\n').map(line => {
-    for (const span of textReferenceSpans(line, choiceHints).reverse()) {
+  const lines = source.split('\n');
+  const activeLines = scanTextComments(source).masked.split('\n');
+  const speakers = new Map<number, string>();
+  let speakerId: string | undefined;
+  for (let index = lines.length - 1; index >= 0; index--) {
+    const line = activeLines[index].trim();
+    if (line.startsWith('#')) speakerId = undefined;
+    else if (line && !/^[@／/]/.test(line)) {
+      const value = line.split(/[：:]/)[0].trim(), id = value.match(/【([a-z][a-z0-9_]{0,63})】$/)?.[1];
+      speakerId = project.characters.find(character => id ? character.id === id : character.name === value)?.id;
+    }
+    if (speakerId) speakers.set(index, speakerId);
+  }
+  return lines.map((line, index) => {
+    for (const span of textReferenceSpans(activeLines[index], choiceHints, project).reverse()) {
       if (span.from !== span.nameTo) continue;
       const id = line.slice(span.from, span.to).match(/^【([^】]+)】$/)?.[1];
       const graph = id && /^\s*[@／/]\s*$/.test(line.slice(0, span.nameFrom)) ? projectGraphs(project).find(graph => graph.id === id) : undefined;
-      const presetCommand = /^\s*[@／/]\s*玩法(?:预设|结果|成功|失败|取消)\s*[:：]/.test(line);
+      const presetCommand = /^\s*[@／/]\s*(?:场景交互|玩法(?:预设|结果|成功|失败|取消))\s*[:：]/.test(line);
       const portKey = presetCommand && /^\s*[=＝]/.test(line.slice(span.to));
-      const presetReference = /^\s*[@／/]\s*玩法预设\s*[:：]\s*(?:预设\s*[=＝]\s*)?["']?$/.test(line.slice(0, span.nameFrom));
-      const name = graph ? blueprintCallName(graph) : id && !portKey ? (presetReference ? presetNames : names).get(id) : undefined;
+      let name: string | undefined;
+      if (span.actorResource) {
+        let value = span.actorResource.character;
+        try { value = argumentText(value); } catch { continue; }
+        const characterId = value.match(/【([a-z][a-z0-9_]{0,63})】$/)?.[1];
+        const character = value ? project.characters.find(character => characterId ? character.id === characterId : character.id === value || character.name === value)?.id : speakers.get(index);
+        if (character) {
+          const resources = span.actorResource.kind === 'preset' ? characterDisplayPresets(project, character) : span.actorResource.kind === 'framing' ? characterFramingPresets(project, character) : characterActorMotions(project, character);
+          name = resources.find(resource => resource.id === id)?.name;
+        }
+      } else name = graph ? blueprintCallName(graph) : id && !portKey ? (span.preset ? presetNames : names).get(id) : undefined;
       if (name) {
         const quote = line[span.nameFrom - 1];
         if (quote !== '"' && quote !== "'" && /^\s*[@／/]\s*选项\s*[:：]/.test(line)) {
@@ -336,7 +368,7 @@ export function refreshTextReferenceNames(project: Project, source: string): str
         }
         // A renamed transition owner/port may introduce commas or newlines.
         // Quote its whole reference instead of changing the argument count.
-        if (quote !== '"' && quote !== "'" && (presetCommand || /^\s*[@／/]\s*连线过渡\s*[:：]/.test(line)) && /[\r\n"'\\，,;；=＝：:\[\]{}]/.test(name)) {
+        if (quote !== '"' && quote !== "'" && (span.actorResource || span.storyTarget || presetCommand || /^\s*[@／/]\s*连线过渡\s*[:：]/.test(line)) && /[\r\n"'\\，,;；=＝：:\[\]{}]/.test(name)) {
           line = line.slice(0, span.nameFrom) + JSON.stringify(name + line.slice(span.from, span.to)) + line.slice(span.to);
           continue;
         }
@@ -466,7 +498,7 @@ export function applyTextDocumentEdit(document: TextDocument, edit: TextEdit, se
       candidate += entry.text; offset = entry.at - start;
     }
     candidate += line.slice(offset);
-    const spans = textReferenceSpans(candidate);
+    const spans = textReferenceSpans(candidate, undefined, document.project);
     for (const range of ranges) if (spans.some(span => span.from === range.from && span.to === range.to)) insertions.push(range.entry);
   }
   const retainedLine = (anchor: DialogueAnchor): number | undefined => {

@@ -13,6 +13,7 @@ import { particleRegionBounds } from '../core/particle-region-drag';
 import type { AssetUrl } from './StageEditor';
 import { GlyphParticlesPreview } from './GlyphParticlesPreview';
 import { ParticleEmissionGuide, useParticleRegionDrag, type ParticleRegionEditing } from './ParticleEmissionGuide';
+import { useTimedGif } from './useTimedGif';
 
 export interface VisualEditing {
   canSelect?: (rootId: string, instanceId: string) => boolean;
@@ -35,17 +36,18 @@ export function VisualEditingSurface({ children }: { children: ReactNode }) {
   const layers = useMemo(() => ({ visual, particle }), [visual, particle]);
   return <VisualGuideContext.Provider value={layers}>{children}<svg className="visual-editing-surface" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', overflow: 'visible', pointerEvents: 'none', zIndex: 10000 }}><g ref={setVisual} /><g ref={setParticle} /></svg></VisualGuideContext.Provider>;
 }
-type VisualPreviewProps = { object: VisualObject; elapsed: number; project: Project; assetUrl: AssetUrl; editing?: VisualEditing; playing?: boolean; rootId?: string; skipEnter?: boolean; mediaAdvance?: number };
+type VisualPreviewProps = { object: VisualObject; elapsed: number; project: Project; assetUrl: AssetUrl; editing?: VisualEditing; playing?: boolean; rootId?: string; skipEnter?: boolean; mediaAdvance?: number; timedImage?: boolean };
 export function VisualObjectPreview({ frame, ...props }: VisualPreviewProps & { frame?: import('../core/preview-visuals').PreviewVisual }) {
   const blend = frame?.blend;
-  const elapsed = props.playing && isStaticVisualLeaf(props.object) ? 0 : props.elapsed;
-  if (!blend) return <BaseVisualObjectPreview {...props} elapsed={elapsed} skipEnter={frame?.skipEnter ?? props.skipEnter} />;
+  const timedImage = useMemo(() => props.object.content === 'image' && /\.gif$/i.test(props.project.assets.find(asset => asset.id === props.object.assetId)?.path ?? ''), [props.object.content, props.object.assetId, props.project.assets]);
+  const elapsed = props.playing && !timedImage && isStaticVisualLeaf(props.object) ? 0 : props.elapsed;
+  if (!blend) return <BaseVisualObjectPreview {...props} timedImage={timedImage} elapsed={elapsed} skipEnter={frame?.skipEnter ?? props.skipEnter} />;
   const progress = Math.min(1, blend.elapsed / blend.rule.duration), split = blend.rule.mode === 'fade' && !blend.exiting;
   const incoming = split ? Math.max(0, progress * 2 - 1) : progress, outgoing = split ? Math.max(0, 1 - progress * 2) : 1 - progress;
   const position = { position: 'absolute' as const, inset: 0, pointerEvents: 'none' as const };
   return <div data-visual-transition={props.object.instanceId} style={{ ...position, isolation: 'isolate', zIndex: props.object.layer }}>
     <div style={{ ...position, opacity: outgoing, mixBlendMode: blend.rule.mode === 'dissolve' ? 'plus-lighter' : undefined, transform: blend.rule.mode === 'move' ? `translateX(${progress * 15}%)` : undefined }}><VisualObjectPreview {...props} object={blend.previous.object} elapsed={blend.previous.elapsed} mediaAdvance={(props.mediaAdvance ?? 0) + blend.elapsed} frame={blend.previous} editing={undefined} /></div>
-    {!blend.exiting && <div style={{ ...position, opacity: incoming, mixBlendMode: blend.rule.mode === 'dissolve' ? 'plus-lighter' : undefined, transform: blend.rule.mode === 'move' ? `translateX(${(progress - 1) * 15}%)` : undefined }}><BaseVisualObjectPreview {...props} elapsed={elapsed} skipEnter /></div>}
+    {!blend.exiting && <div style={{ ...position, opacity: incoming, mixBlendMode: blend.rule.mode === 'dissolve' ? 'plus-lighter' : undefined, transform: blend.rule.mode === 'move' ? `translateX(${(progress - 1) * 15}%)` : undefined }}><BaseVisualObjectPreview {...props} timedImage={timedImage} elapsed={elapsed} skipEnter /></div>}
   </div>;
 }
 /** A timeline text clip's words on the same animator as dialogue, clocked by the clip. */
@@ -56,7 +58,7 @@ function ClipText({ motion, text, elapsed, clipEnd, playerCps }: { motion: TextM
   return <StyledText style={motion} text={text} plan={plan} scale={1} reveal={elapsed} exit={exitAt !== undefined && elapsed >= exitAt ? elapsed - exitAt : undefined} />;
 }
 
-const BaseVisualObjectPreview = memo(function BaseVisualObjectPreview({ object, elapsed, project, assetUrl, editing, playing = false, rootId = object.instanceId, skipEnter = false, mediaAdvance = 0 }: VisualPreviewProps) {
+const BaseVisualObjectPreview = memo(function BaseVisualObjectPreview({ object, elapsed, project, assetUrl, editing, playing = false, rootId = object.instanceId, skipEnter = false, mediaAdvance = 0, timedImage = false }: VisualPreviewProps) {
   const sampledPose = visualPose(object, elapsed);
   const visible = editing?.visible?.(rootId, object.instanceId) !== false;
   const selected = editing?.selected(rootId, object.instanceId);
@@ -217,8 +219,9 @@ const BaseVisualObjectPreview = memo(function BaseVisualObjectPreview({ object, 
       {object.content === 'group' && <foreignObject x={-object.width * project.width / 2} y={-object.height * project.height / 2} width={object.width * project.width} height={object.height * project.height}>
         <div style={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden', isolation: 'isolate' }}>{(object.children ?? []).filter(child => elapsed >= (child.startAt ?? 0) && (child.persistent || elapsed < (child.startAt ?? 0) + child.duration)).map(child => <VisualObjectPreview key={child.instanceId} object={child} elapsed={elapsed - (child.startAt ?? 0)} project={childProject} assetUrl={assetUrl} editing={editing} playing={playing} rootId={rootId} />)}</div>
       </foreignObject>}
-      {object.content === 'image' && !hasRipple && <image href={mediaSource} x={-object.width * project.width / 2} y={-object.height * project.height / 2} width={object.width * project.width} height={object.height * project.height} preserveAspectRatio={object.imageFit === 'contain' ? imageAlignment + ' meet' : object.imageFit === 'cover' ? imageAlignment + ' slice' : 'none'} style={{ overflow: 'hidden' }} />}
-      {object.content === 'image' && hasRipple && <foreignObject x={-object.width * project.width / 2} y={-object.height * project.height / 2} width={object.width * project.width} height={object.height * project.height}><ChapterRipple source={mediaSource ?? ''} seconds={elapsed} playing={playing} strength={visualCurve(object, 'rippleStrength', elapsed, object.ripple?.strength ?? .01)} speed={visualCurve(object, 'rippleSpeed', elapsed, object.ripple?.speed ?? 1)} fit={object.imageFit ?? 'stretch'} fitBeforeRipple alignY={object.imageAlign === 'top' ? 0 : object.imageAlign === 'bottom' ? 1 : .5} /></foreignObject>}
+      {timedImage && <TimedImage key={mediaSource} source={mediaSource} elapsed={elapsed} playing={playing} ripple={hasRipple} object={object} bounds={bounds} />}
+      {object.content === 'image' && !timedImage && !hasRipple && <image href={mediaSource} {...bounds} preserveAspectRatio={object.imageFit === 'contain' ? imageAlignment + ' meet' : object.imageFit === 'cover' ? imageAlignment + ' slice' : 'none'} style={{ overflow: 'hidden' }} />}
+      {object.content === 'image' && !timedImage && hasRipple && <foreignObject {...bounds}><ChapterRipple source={mediaSource ?? ''} seconds={elapsed} playing={playing} strength={visualCurve(object, 'rippleStrength', elapsed, object.ripple?.strength ?? .01)} speed={visualCurve(object, 'rippleSpeed', elapsed, object.ripple?.speed ?? 1)} fit={object.imageFit ?? 'stretch'} fitBeforeRipple alignY={object.imageAlign === 'top' ? 0 : object.imageAlign === 'bottom' ? 1 : .5} /></foreignObject>}
       {object.content === 'video' && <foreignObject x={-object.width * project.width / 2} y={-object.height * project.height / 2} width={object.width * project.width} height={object.height * project.height} style={{ overflow: 'hidden' }}><video ref={videoRef} loop={object.loop ?? false} src={mediaSource} preload="auto" playsInline controls={false} style={{ width: '100%', height: '100%', objectFit: object.imageFit === 'contain' ? 'contain' : object.imageFit === 'cover' ? 'cover' : 'fill', pointerEvents: 'none' }} /></foreignObject>}
       {object.content === 'text' && <foreignObject x={-object.width * project.width / 2} y={-object.height * project.height / 2} width={object.width * project.width} height={object.height * project.height}>
         {fontSource && <style>{`@font-face { font-family: ${JSON.stringify(fontFamily)}; src: url(${JSON.stringify(fontSource)}); }`}</style>}
@@ -230,3 +233,11 @@ const BaseVisualObjectPreview = memo(function BaseVisualObjectPreview({ object, 
   </svg>{portalGuides && createPortal(<g transform={guideMatrix}><g transform={poseTransform}>{selectionRect}{!portalEmission && emissionGuide}{transformHandles}</g></g>, portalGuides)}
     {portalEmission && createPortal(<g transform={guideMatrix}><g transform={poseTransform}>{emissionGuide}</g></g>, portalEmission)}</>;
 });
+
+function TimedImage({ object, source, elapsed, playing, ripple, bounds }: { object: VisualObject; source?: string; elapsed: number; playing: boolean; ripple: boolean; bounds: { x: number; y: number; width: number; height: number } }) {
+  const gif = useTimedGif(source, elapsed, ripple, playing), align = object.imageAlign === 'top' ? 0 : object.imageAlign === 'bottom' ? 1 : .5;
+  if (gif.error) return <text textAnchor="middle" fill="#fff" role="alert">{gif.error}</text>;
+  return <foreignObject {...bounds} data-gif-frame={gif.frame?.index}>
+    {ripple ? gif.frame?.url && <ChapterRipple source={gif.frame.url} seconds={elapsed} playing={playing} strength={visualCurve(object, 'rippleStrength', elapsed, object.ripple?.strength ?? .01)} speed={visualCurve(object, 'rippleSpeed', elapsed, object.ripple?.speed ?? 1)} fit={object.imageFit ?? 'stretch'} fitBeforeRipple alignY={align} /> : <canvas ref={gif.canvas} style={{ display: 'block', width: '100%', height: '100%', objectFit: object.imageFit === 'contain' || object.imageFit === 'cover' ? object.imageFit : 'fill', objectPosition: `50% ${align * 100}%` }} />}
+  </foreignObject>;
+}

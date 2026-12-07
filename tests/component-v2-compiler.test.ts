@@ -179,8 +179,8 @@ test('stage pilot screens and close restoration exist only for projects with sta
   assert.ok(screens.includes('if minigame_id in vn_minigame_stage_object_mounts:\n        use vn_minigame_stage_objects(minigame_id)'));
   assert.ok(screens.includes('timer 0.001 action Function(vn_stage_object_prepare, minigame_id)'));
   assert.ok(screens.includes('timer 0.05 repeat True action Function(vn_stage_object_tick, minigame_id)'));
-  assert.ok(screens.includes('hover_sound=vn_ui_page_sound_path(vn_minigames.get(minigame_id, {}).get("uiPageId"), "hoverSound", vn_ui_hover_sound)'));
-  assert.ok(screens.includes('activate_sound=vn_ui_page_sound_path(vn_minigames.get(minigame_id, {}).get("uiPageId"), "clickSound", style.button.activate_sound)'));
+  assert.ok(screens.includes('hover_sound=vn_ui_hover_sound'));
+  assert.ok(screens.includes('activate_sound=style.button.activate_sound'));
   assert.equal(screens.includes('vn_ui_hover_sound()'), false);
   const host = screens.split('screen vn_minigame_custom(minigame_id, title="", prompt=""):')[1].split('\nscreen ')[0];
   assert.ok(host.indexOf('use vn_minigame_stage_objects(minigame_id)') < host.indexOf('use vn_custom_page_stage_page('));

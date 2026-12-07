@@ -12,7 +12,8 @@ import { mutateProject } from '../src/core/project-mutation';
 import { behaviorScriptPins, compileBehaviorScript } from '../src/core/behavior-script';
 import { previewUiLogic } from '../src/core/ui-logic-preview';
 import { addUiObjectPageMedia, insertUiObject } from '../src/core/ui-objects';
-import { dialogueIndicatorSetting, pageAudioSetting } from '../src/core/ui-page-media';
+import { dialogueIndicatorSetting } from '../src/core/ui-page-media';
+import { addUiAudioSource } from '../src/core/ui-audio-source';
 import { createUiPrefab, instantiateUiPrefab } from '../src/core/ui-prefab';
 
 function fixture() {
@@ -203,12 +204,13 @@ test('existing automatic parameter-link graphs keep working and remain editable 
 });
 
 function scriptedControls() {
-  const project = createProject('旧版脚本挂载复制'), graph = createBlueprintGraph('function', '设置标题');
+  const project = createProject('组件实例复制'), graph = createBlueprintGraph('function', '设置标题');
   const source = 'function caption(target: component, value: string): void { setText(target, value); }';
-  graph.nodes = []; graph.links = []; graph.script = { language: 'vns-ts', version: 1, source }; Object.assign(graph, behaviorScriptPins(compileBehaviorScript(source)));
-  project.blueprints = [graph]; project.schemaVersion = 11;
+  graph.nodes = []; graph.links = []; graph.script = { language: 'vns-ts', version: 2, source }; Object.assign(graph, behaviorScriptPins(compileBehaviorScript(source, { version: 2 })));
+  graph.componentDefinition = { version: 2, fields: { target: { type: 'component', targetKind: 'text' } }, capabilities: { objects: [{ fieldId: 'target', access: 'write' }] } };
+  project.blueprints = [graph]; project.schemaVersion = 23;
   const button: UiComponent = { id: 'script_button', kind: 'button', page: 'custom', text: '更新', x: 0, y: 0, width: .2, height: .1,
-    scriptBehaviors: [{ id: 'caption_behavior', graphId: graph.id, event: 'click', inputs: { target: { source: 'component', componentId: 'script_label' }, value: { source: 'constant', value: 'script_label' } } }] };
+    scriptBehaviors: [{ id: 'caption_behavior', graphId: graph.id, definition: true, version: 2, event: 'click', inputs: { target: { source: 'component', componentId: 'script_label' }, value: { source: 'constant', value: 'script_label' } } }] };
   const label: UiComponent = { id: 'script_label', kind: 'text', page: 'custom', text: '原文字', x: .3, y: 0, width: .2, height: .1 };
   project.ui.customPages = [{ id: 'source', name: '来源', modal: true, components: [button, label] }, { id: 'target', name: '目标', modal: true, components: [] }];
   return { project, graph, button, label };
@@ -232,9 +234,9 @@ test('ordinary control copies remap attached behaviors and component arguments w
 
 test('ordinary behavior cuts keep identities and cross-page missing or incoming targets reject atomically', () => {
   const { project, button, label } = scriptedControls(), before = structuredClone(project);
-  assert.throws(() => pasteUiSelection(project, captureUiSelection(project, 'source', [button.id]), 'target'), /旧版脚本挂载.*一并选择/);
+  assert.throws(() => pasteUiSelection(project, captureUiSelection(project, 'source', [button.id]), 'target'), /组件.*一并选择/);
   assert.deepEqual(project, before);
-  assert.throws(() => pasteUiSelection(project, captureUiSelection(project, 'source', [label.id], { cut: true }), 'target'), /旧版脚本挂载.*还在使用/);
+  assert.throws(() => pasteUiSelection(project, captureUiSelection(project, 'source', [label.id], { cut: true }), 'target'), /组件.*还在使用/);
   assert.deepEqual(project, before);
   pasteUiSelection(project, captureUiSelection(project, 'source', [button.id, label.id], { cut: true }), 'target');
   const moved = project.ui.customPages[1].components.find(component => component.id === button.id)!;
@@ -250,56 +252,54 @@ test('copying an object with page music to another page preserves the settings b
   ];
   project.assets = [{ id: 'page_music', kind: 'audio', name: '页面曲', path: 'assets/page.ogg' }];
   const root = insertUiObject(project, 'source', undefined, { name: '音乐对象' });
-  const media = addUiObjectPageMedia(project, 'source', root.id, 'audio');
-  Object.assign(media.pageAudio!, { assetId: 'page_music', volume: .6, fadeOut: .7, onClose: 'stop' });
+  const media = addUiAudioSource(project, 'source', root.id);
+  Object.assign(media.audioSource!, { assetId: 'page_music', volume: .6, fadeOut: .7 });
   const clipboard = captureUiSelection(project, 'source', [root.id]);
-  const before = structuredClone(project);
-  assert.throws(() => pasteUiSelection(project, clipboard, 'source'), /同一页面只能有一个页面音乐组件/);
-  assert.deepEqual(project, before);
+  const [samePageCopy] = pasteUiSelection(project, clipboard, 'source');
+  assert.notEqual(samePageCopy, root.id);
   const [copyId] = pasteUiSelection(project, clipboard, 'target');
   const copy = project.ui.customPages[1].components.find(component => component.objectId === copyId)!;
   assert.notEqual(copy.id, media.id);
-  assert.deepEqual(pageAudioSetting(project, 'target'), { componentId: copy.id, setting: media.pageAudio });
-  const after = structuredClone(project);
-  assert.throws(() => pasteUiSelection(project, clipboard, 'target'), /同一页面只能有一个页面音乐组件/);
-  assert.deepEqual(project, after);
+  assert.deepEqual(copy.audioSource, media.audioSource);
+  const [another] = pasteUiSelection(project, clipboard, 'target');
+  assert.notEqual(another, copyId);
   assert.deepEqual(pasteUiSelection(project, captureUiSelection(project, 'source', [root.id], { cut: true }), 'source'), [root.id]);
-  assert.equal(pageAudioSetting(project, 'source')?.componentId, media.id);
+  assert.ok(project.ui.customPages[0].components.some(component => component.id === media.id));
   projectSchema.parse(project);
 });
 
 test('pasting audio into the base scheme also checks the affected derived schemes', () => {
   const project = createProject('继承方案音乐');
   const main = insertUiObject(project, 'ui:main', undefined, { name: '主菜单音乐' });
-  addUiObjectPageMedia(project, 'ui:main', main.id, 'audio');
+  addUiAudioSource(project, 'ui:main', main.id);
   project.ui.instances = [{ id: 'child_scheme', name: '派生方案', components: [] }];
   project.ui.activeInstanceId = 'child_scheme';
   const options = insertUiObject(project, 'ui:preferences', undefined, { name: '设置音乐' });
-  addUiObjectPageMedia(project, 'ui:preferences', options.id, 'audio');
+  const local = addUiAudioSource(project, 'ui:preferences', options.id);
   project.ui.activeInstanceId = undefined;
   const clipboard = captureUiSelection(project, 'ui:main', [main.id]);
-  const before = structuredClone(project);
-  assert.throws(() => pasteUiSelection(project, clipboard, 'ui:preferences'), /派生方案.*同一页面只能有一个页面音乐组件/);
-  assert.deepEqual(project, before);
+  const [copied] = pasteUiSelection(project, clipboard, 'ui:preferences');
+  assert.ok(project.ui.components.some(component => component.objectId === copied && component.audioSource));
+  assert.ok(project.ui.instances[0].components.some(component => component.id === local.id));
 });
 
 test('duplicating a prefab instance with a page music component is atomic and works on a free page', () => {
   const project = createProject('复制页面音乐实例'), pageId = 'ui:main';
   const source = insertUiObject(project, pageId, undefined, { name: '音乐对象' });
-  addUiObjectPageMedia(project, pageId, source.id, 'audio');
+  addUiAudioSource(project, pageId, source.id);
   const prefab = createUiPrefab(project, pageId, [source.id], '音乐预制体');
   const root = instantiateUiPrefab(project, prefab.id, 'ui:preferences', {});
   const clipboard = captureUiSelection(project, 'ui:preferences', [root], { detach: false });
   assert.equal(clipboard.prefabInstances?.length, 1);
+  const [samePageCopy] = pasteUiSelection(project, clipboard, 'ui:preferences');
+  assert.notEqual(samePageCopy, root);
   const before = structuredClone(project);
-  assert.throws(() => pasteUiSelection(project, clipboard, 'ui:preferences'), /同一页面只能有一个页面音乐组件/);
-  assert.deepEqual(project, before);
   const next = mutateProject(project, draft => { pasteUiSelection(draft, clipboard, 'ui:save'); });
   assert.deepEqual(project, before);
   const copy = next.ui.prefabInstances!.find(instance => instance.pageId === 'ui:save')!;
   assert.notEqual(copy.rootId, root);
-  const audio = next.ui.components.find(component => component.objectId === copy.rootId && component.pageAudio)!;
-  assert.equal(pageAudioSetting(next, 'ui:save')?.componentId, audio.id);
+  const audio = next.ui.components.find(component => component.objectId === copy.rootId && component.audioSource)!;
+  assert.ok(audio?.audioSource);
 });
 
 function indicatorClipboardFixture() {
@@ -338,15 +338,16 @@ test('pasting a cue and its text into a different scheme remaps both routes, whi
   projectSchema.parse(project);
 });
 
-test('a missing text selection or a non-dialogue destination rejects without modifying either page', () => {
+test('a missing text selection rejects atomically while a complete dialogue group can move to another page', () => {
   const { project, pageId, words, cueOwner } = indicatorClipboardFixture();
   const cueOnly = captureUiSelection(project, pageId, [cueOwner.id]);
   const withWords = captureUiSelection(project, pageId, [cueOwner.id, words.id]);
   const movingWords = captureUiSelection(project, pageId, [words.id], { cut: true });
   const before = structuredClone(project);
   assert.throws(() => pasteUiSelection(project, movingWords, 'ui:main'), /对白继续提示.*还在使用所选文字组件/);
-  assert.throws(() => pasteUiSelection(project, withWords, 'ui:main'), /对白继续提示只能用于对话页面/);
   assert.deepEqual(project, before);
+  const inserted = pasteUiSelection(project, withWords, 'ui:main');
+  assert.ok(inserted.length > 0);
   project.ui.activeInstanceId = 'target_scheme';
   const switched = structuredClone(project);
   assert.throws(() => pasteUiSelection(project, cueOnly, pageId), /请一并选择该文字的所属对象/);

@@ -4,7 +4,7 @@ import { createProject, effectiveUiTheme, type Project } from '../../src/core/mo
 import { isTimelineResource, projectGraphs } from '../../src/core/project-resources';
 import { uiPageMediaComponents } from '../../src/core/ui-page-media';
 import { historyTemplateAssets } from '../../src/core/template-history';
-import { templateFlowFontId, templateVoiceArtworkAssetIds } from '../../src/core/template-repairs';
+import { templateFlowFontId, templateVoiceArtworkAssetIds } from '../../src/core/template-style-data';
 
 export interface AihongExtensionPlan {
   kind: 'interface' | 'performance';
@@ -26,9 +26,8 @@ function planInterface(project: Project, metadata: ExtensionMetadata): AihongExt
   const pages = shareablePages(project);
   if (!pages.length) throw new Error('源工程没有可分享的页面，请明确选择包含《哀鸿》界面的普通工程。');
   const theme = effectiveUiTheme(project.ui);
-  const migratedMusic = !theme.menuMusicId && pages.some(page => page.slot === 'main') && uiPageMediaComponents(project, 'ui:main').some(component => component.pageAudio);
   const migratedIndicator = !theme.continueIndicatorId && pages.some(page => page.slot === 'say') && uiPageMediaComponents(project, 'ui:say').some(component => component.dialogueIndicator);
-  const themes = extensionThemeSlots.filter(slot => (slot !== 'menuMusic' || !migratedMusic) && (slot !== 'continueIndicator' || !migratedIndicator));
+  const themes = extensionThemeSlots.filter(slot => slot !== 'continueIndicator' || !migratedIndicator);
   const selection = { pages: pages.map(page => page.slot), blueprints: [], themes, flowStyles: shareableFlowStyles(project).map(style => style.id) };
   return checkedPlan({ kind: 'interface', selection, metadata }, project);
 }
@@ -41,7 +40,7 @@ function checkedPlan(plan: Omit<AihongExtensionPlan, 'draft'>, project: Project)
 
 export function planAihongExtensions(project: Project, options: AihongExtensionMetadata = {}, interfaceOnly = false): AihongExtensionPlan[] {
   const common = { author: options.author ?? '本机制作', license: localLicense };
-  const main = planInterface(project, { ...common, version: options.version ?? '1.0.1', id: 'local.aihong-interface', name: '哀鸿·界面', description: '源工程中可分享的页面、页面交互、基础主题和节点外观预设。页面分别采用，示例剧情留在源工程。' });
+  const main = planInterface(project, { ...common, version: options.version ?? '1.0.2', id: 'local.aihong-interface', name: '哀鸿·界面', description: '源工程中可分享的页面、页面交互、基础主题和节点外观预设。页面分别采用，示例剧情留在源工程。' });
   if (interfaceOnly) return [main];
   const offered = new Set(shareableBlueprints(project).map(graph => graph.id));
   const performances = projectGraphs(project).filter(graph => offered.has(graph.id) && (graph.kind === 'effect' || isTimelineResource(graph)));

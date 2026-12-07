@@ -1,38 +1,33 @@
-import type { UiComponent } from './model';
+import type { UiComponent, UiPageInterface } from './model';
 import { uiControllerPageInputs } from './ui-controller-page-ports';
+import { confirmationMessageParameterId } from './ui-dialog-contract';
 
-// Only an explicit controller route replaces a slot on the standard dialog.
-// Older projects can display additional bound controls alongside that dialog.
 export const confirmationSlot = {
   confirmation: 'messageBox:confirmation', confirmYes: 'messageBox:confirmYes', confirmNo: 'messageBox:confirmNo',
 } as const;
 
-export function confirmationMessageReceiver(component: UiComponent, pageId: string) {
+export function confirmationTextIsBound(component: UiComponent) {
+  return !!uiControllerPageInputs(component)?.text || !!component.propertyControls?.text;
+}
+
+export function confirmationMessageReceiver(component: UiComponent, pageId: string, definition?: UiPageInterface) {
   if (component.kind !== 'text') return false;
   const input = uiControllerPageInputs(component)?.text;
-  return pageId === 'ui:messageBox' && component.binding === 'confirmation' || input?.pageId === pageId && input.parameterId === 'message';
+  const base = component.propertyControls?.text?.stack?.base;
+  const messageId = confirmationMessageParameterId(definition);
+  return pageId === 'ui:messageBox' && component.binding === 'confirmation' || !!messageId && input?.pageId === pageId && input.parameterId === messageId
+    || !!messageId && base?.kind === 'pageInput' && base.pageId === pageId && base.parameterId === messageId
+    || base?.kind === 'content' && base.binding === 'confirmation';
 }
 
-export function confirmationWindowRoot(components: readonly UiComponent[], pageId: string): UiComponent | undefined {
-  const byId = new Map(components.map(component => [component.id, component]));
-  for (const window of components) {
-    if (!window.objectRoot || window.objectId || window.width <= 0 || window.height <= 0) continue;
-    for (const route of window.controller?.routes ?? []) {
-      if (!(route.kind === 'pageInput' && route.pageId === pageId && route.parameterId === 'message' && route.property === 'text')
-        && !(route.kind === 'text' && route.binding === 'confirmation')) continue;
-      const text = byId.get(route.targetId), owner = text && byId.get(text.objectId ?? text.parentId ?? '');
-      if (text?.kind === 'text' && owner && (owner.id === window.id || owner.parentId === window.id)) return window;
-    }
-  }
-}
-
-export function nativeConfirmationSlots(components: readonly UiComponent[]) {
-  const slots = { message: true, yes: true, no: true };
+export function nativeConfirmationSlots(components: readonly UiComponent[], definition?: UiPageInterface) {
+  const authored = !!definition?.confirmationAdapter;
+  const slots = { message: !authored || !!confirmationMessageParameterId(definition), yes: true, no: true };
   for (const component of components) {
     if (component.page !== 'messageBox') continue;
-    if (confirmationMessageReceiver(component, 'ui:messageBox') && (component.nativeSlot === confirmationSlot.confirmation || uiControllerPageInputs(component)?.text)) slots.message = false;
-    if (component.kind === 'button' && component.action === 'confirmYes' && component.nativeSlot === confirmationSlot.confirmYes) slots.yes = false;
-    if (component.kind === 'button' && component.action === 'confirmNo' && component.nativeSlot === confirmationSlot.confirmNo) slots.no = false;
+    if (confirmationMessageReceiver(component, 'ui:messageBox', definition) && (component.nativeSlot === confirmationSlot.confirmation || uiControllerPageInputs(component)?.text || component.propertyControls?.text?.stack)) slots.message = false;
+    if (component.kind === 'button' && (authored || component.action === 'confirmYes') && component.nativeSlot === confirmationSlot.confirmYes) slots.yes = false;
+    if (component.kind === 'button' && (authored || component.action === 'confirmNo') && component.nativeSlot === confirmationSlot.confirmNo) slots.no = false;
   }
   return slots;
 }

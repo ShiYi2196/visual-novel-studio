@@ -38,7 +38,7 @@ try {
   await expect(hint).toBeVisible();
   await expect(hint.getByRole('button', { name: '填写转场', exact: true })).toHaveCount(0);
   await expect(hint.getByRole('button', { name: '填写时长', exact: true })).toHaveCount(0);
-  for (const phase of ['入场', '离场', '表情切换']) {
+  for (const phase of ['入场', '更新', '离场']) {
     await expect(hint.getByRole('button', { name: '填写' + phase + '过渡', exact: true })).toBeVisible();
     await expect(hint.getByRole('button', { name: '填写' + phase + '秒数', exact: true })).toBeVisible();
   }

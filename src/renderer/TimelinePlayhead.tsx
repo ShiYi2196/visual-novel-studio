@@ -12,12 +12,13 @@ export type TimelineScrubCapture = TimelinePointerCapture & {
 
 const halfHit = 13;
 
-export function useTimelineScrub({ surface, capture, labelWidth, zoom, clock, offset = 0, extent, points, snapping, busy, onSeek }: {
+export function useTimelineScrub({ surface, capture, labelWidth, gutterWidth = labelWidth, zoom, clock, offset = 0, extent, points, snapping, busy, onSeek }: {
   surface: RefObject<HTMLDivElement | null>; capture: RefObject<TimelineScrubCapture | undefined>;
-  labelWidth: number; zoom: number; clock: TimelinePreviewClock; offset?: number; extent: () => number; points: readonly number[]; snapping: boolean;
+  labelWidth: number; gutterWidth?: number; zoom: number; clock: TimelinePreviewClock; offset?: number; extent: () => number; points: readonly number[]; snapping: boolean;
   busy: () => boolean; onSeek: (value: number) => void;
 }) {
   const handleRef = useRef<HTMLDivElement>(null);
+  const startRoom = labelWidth - gutterWidth;
   const localTime = () => Math.max(0, clock.getTime() - offset);
   const hoverSettings = useRef({ extent, busy }); hoverSettings.current = { extent, busy };
   const hoverRef = useCallback((line: HTMLDivElement | null) => {
@@ -28,7 +29,7 @@ export function useTimelineScrub({ surface, capture, labelWidth, zoom, clock, of
     const clear = () => { position = undefined; if (!line.hidden) line.hidden = true; };
     const refresh = () => {
       if (position === undefined) return;
-      const pixels = localTime() * zoom, start = labelWidth + pixels - Math.min(halfHit, pixels);
+      const pixels = localTime() * zoom, start = labelWidth + pixels - Math.min(halfHit, startRoom + pixels);
       const hidden = position >= start && position < start + halfHit * 2;
       if (line.hidden !== hidden) line.hidden = hidden;
     };
@@ -36,7 +37,7 @@ export function useTimelineScrub({ surface, capture, labelWidth, zoom, clock, of
       if (!event.isPrimary || event.pointerType === 'touch' || event.buttons || capture.current || hoverSettings.current.busy()) { clear(); return; }
       const origin = scroll.getBoundingClientRect().left + scroll.clientLeft;
       const offset = event.clientX - origin, next = Math.round(event.clientX * window.devicePixelRatio) / window.devicePixelRatio - origin + scroll.scrollLeft;
-      if (offset < labelWidth || offset >= scroll.clientWidth || next > labelWidth + Math.max(hoverSettings.current.extent(), localTime()) * zoom) { clear(); return; }
+      if (offset < gutterWidth || offset >= scroll.clientWidth || next < labelWidth || next > labelWidth + Math.max(hoverSettings.current.extent(), localTime()) * zoom) { clear(); return; }
       scrollAtMove = scroll.scrollLeft; topAtMove = scroll.scrollTop;
       if (position !== next) { position = next; line.style.transform = `translateX(${next}px)`; }
       refresh();
@@ -50,7 +51,7 @@ export function useTimelineScrub({ surface, capture, labelWidth, zoom, clock, of
     window.addEventListener('blur', clear, options);
     clear(); const unsubscribe = clock.subscribe(refresh);
     return () => { listeners.abort(); unsubscribe(); clear(); };
-  }, [capture, labelWidth, zoom, clock, offset]);
+  }, [capture, labelWidth, gutterWidth, startRoom, zoom, clock, offset]);
   const [viewport, setViewport] = useState<{ left: number; right: number }>();
   const cancel = () => {
     const active = capture.current;
@@ -59,7 +60,7 @@ export function useTimelineScrub({ surface, capture, labelWidth, zoom, clock, of
     releaseTimelinePointer(active);
   };
   const sync = (active: TimelineScrubCapture, element: HTMLElement) => {
-    const left = element.scrollLeft + labelWidth, right = element.scrollLeft + element.clientWidth;
+    const left = element.scrollLeft + gutterWidth, right = element.scrollLeft + element.clientWidth;
     setViewport(previous => previous?.left === left && previous.right === right ? previous : { left, right });
     const delta = active.x - active.startX + (element.scrollLeft - active.startScroll);
     const pixel = active.grabTime === undefined ? active.x - element.getBoundingClientRect().left - element.clientLeft + element.scrollLeft - labelWidth : active.grabTime * zoom + delta;
@@ -72,7 +73,7 @@ export function useTimelineScrub({ surface, capture, labelWidth, zoom, clock, of
     if (!active || !element) return;
     if (active.moved) {
       const pointer = active.x - element.getBoundingClientRect().left - element.clientLeft;
-      const delta = pointer > element.clientWidth - 26 ? Math.min(18, (pointer - element.clientWidth + 26) / 2) : pointer < labelWidth + 20 ? -Math.min(18, (labelWidth + 20 - pointer) / 2) : 0;
+      const delta = pointer > element.clientWidth - 26 ? Math.min(18, (pointer - element.clientWidth + 26) / 2) : pointer < gutterWidth + 20 ? -Math.min(18, (gutterWidth + 20 - pointer) / 2) : 0;
       if (delta) element.scrollLeft = Math.max(0, Math.min(active.maxScroll, element.scrollLeft + delta));
     }
     if (active.pending || active.lastScroll !== element.scrollLeft) sync(active, element);
@@ -93,7 +94,7 @@ export function useTimelineScrub({ surface, capture, labelWidth, zoom, clock, of
     onPointerDown: (event: PointerEvent<HTMLElement>) => {
       const element = surface.current;
       if (!element || capture.current || busy() || event.button !== 0 || !event.isPrimary) return;
-      if (event.clientX < element.getBoundingClientRect().left + element.clientLeft + labelWidth) return;
+      if (event.clientX < element.getBoundingClientRect().left + element.clientLeft + gutterWidth) return;
       const grab = event.target instanceof Node && handleRef.current?.contains(event.target);
       event.preventDefault(); event.stopPropagation();
       handleRef.current?.focus({ preventScroll: true });
@@ -119,10 +120,10 @@ export function useTimelineScrub({ surface, capture, labelWidth, zoom, clock, of
   const reveal = (value: number) => {
     const element = surface.current; if (!element) return;
     const x = labelWidth + value * zoom - element.scrollLeft;
-    if (x < labelWidth + 13) element.scrollLeft += x - labelWidth - 13;
+    if (x < gutterWidth + 13) element.scrollLeft += x - gutterWidth - 13;
     else if (x > element.clientWidth - 13) element.scrollLeft += x - element.clientWidth + 13;
   };
-  return { handleRef, hoverRef, viewport, events, cancel, reveal, busy: () => busy() || !!capture.current };
+  return { handleRef, hoverRef, viewport, events, cancel, reveal, startRoom, busy: () => busy() || !!capture.current };
 }
 
 export function TimelinePlayheadLine({ clock, offset = 0, labelWidth, zoom, className }: { clock: TimelinePreviewClock; offset?: number; labelWidth: number; zoom: number; className: string }) {
@@ -136,7 +137,7 @@ export function TimelinePlayhead({ controller, label, labelWidth, clock, offset 
 }) {
   const time = useTimelineValue(clock, value => Math.max(0, value - offset));
   const { viewport } = controller, pixels = time * zoom, position = labelWidth + pixels, code = formatScrubTime(time);
-  const anchor = Math.min(halfHit, pixels), capInset = Math.min(6, pixels);
+  const anchor = Math.min(halfHit, controller.startRoom + pixels), capInset = Math.min(6, controller.startRoom + pixels);
   const width = `(${code.length}ch + 12px)`;
   const hintLeft = viewport && `clamp(${viewport.left + 2}px, ${position < (viewport.left + viewport.right) / 2 ? `${position + 12}px` : `calc(${position - 12}px - ${width})`}, calc(${viewport.right - 2}px - ${width}))`;
   return <>

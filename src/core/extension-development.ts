@@ -19,6 +19,7 @@ export function developmentSettingsFromSource(source: ExtensionSource) {
   const components = source.manifest.provides.flatMap(item => item.kind === 'component' ? [item.id] : []);
   const animationPresets = source.manifest.provides.flatMap(item => item.kind === 'animationPreset' ? [item.id] : []);
   const clickPlans = source.manifest.provides.flatMap(item => item.kind === 'clickPlan' ? [item.id] : []);
+  const editorPages = source.manifest.provides.flatMap(item => item.kind === 'editorPage' ? [item.id] : []);
   const selection: ExtensionSelection = {
     pages: pages.map(item => item.slot),
     blueprints: source.manifest.provides.flatMap(item => item.kind === 'blueprint' ? [item.id] : []),
@@ -29,6 +30,7 @@ export function developmentSettingsFromSource(source: ExtensionSource) {
     ...(clickPlans.length ? { clickPlans } : {}),
     prefabs: source.manifest.provides.flatMap(item => item.kind === 'prefab' ? [item.id] : []),
     gamePresets: source.manifest.provides.flatMap(item => item.kind === 'gamePreset' ? [item.id] : []),
+    ...(editorPages.length ? { editorPages } : {}),
   };
   const { id, name, version, author, license, description } = source.manifest;
   const parsed = extensionDevelopmentSettingsSchema.safeParse({ format: 'vns-extension-development', formatVersion: 1, metadata: { id, name, version, author, license, description }, selection: normalizeExtensionSelection(source.project, selection) });

@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 18,
+  "schemaVersion": 23,
   "id": "pkg_1xv2iwo",
   "name": "行旅 · 对话与选项",
   "version": "1.0.0",
@@ -46,7 +46,7 @@
       ],
       "exposedOutputs": [],
       "componentDefinition": {
-        "version": 1,
+        "version": 2,
         "routes": {
           "speaker": {
             "kind": "text",
@@ -262,6 +262,7 @@
         "height": 0,
         "scriptBehaviors": [
           {
+            "version": 2,
             "id": "studio_ui_say_interaction",
             "graphId": "studio_dialogue_presentation",
             "event": "show",

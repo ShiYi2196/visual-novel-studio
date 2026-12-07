@@ -290,6 +290,7 @@ try {
       (globalThis as typeof globalThis & { finishResourceImport?: () => void }).finishResourceImport = () => resolve({ canceled: true, filePaths: [] });
     })) as typeof dialog.showOpenDialog;
   });
+  await windowPage().getByRole('button', { name: '导入', exact: true }).click();
   await windowPage().getByRole('button', { name: '导入素材', exact: true }).click();
   await expect.poll(() => app!.evaluate(() => typeof (globalThis as typeof globalThis & { finishResourceImport?: () => void }).finishResourceImport)).toBe('function');
   const refused = await app.evaluate(({ BrowserWindow }) => { const win = BrowserWindow.getAllWindows().find(entry => entry.webContents.getURL().endsWith('#content-browser'))!; win.close(); return !win.isDestroyed(); });

@@ -1,16 +1,18 @@
 import type { BlueprintGraph, Project } from './model';
 import { assetCategoryNames, inferAssetCategory } from './asset-library';
-import { contentKindNames, projectContent, type ContentItem } from './content-browser';
+import { contentKindNames, graphContentItem, projectContent, type ContentItem } from './content-browser';
 import { packageGraphKey, packagePageGraphs, type PackageGraphPreview } from './content-package-page-graphs';
 import { queryContent } from './content-query';
 import { extensionMediaPath, isExtensionMediaPath } from './extension-package';
 import { packagePathProblem, type InstalledExtension } from './extension-state';
-import { projectGraphs } from './project-resources';
+import { graphResourceKey, projectGraphs } from './project-resources';
 
 export type ContentSource = 'project' | 'packages';
 export interface PackageContentFolder { id: string; name: string; parentId?: string }
+type ContentPackageRecord = Pick<InstalledExtension, 'id' | 'name' | 'version' | 'manifest'>;
 export interface ContentPackage {
-  record: InstalledExtension;
+  record: ContentPackageRecord;
+  readOnly?: boolean;
   items: ContentItem[];
   folders: Map<string, PackageContentFolder>;
   locations: Map<string, string>;
@@ -24,9 +26,19 @@ export interface ContentPackage {
 export interface ContentPackageCatalog {
   items: ContentItem[];
   packages: ContentPackage[];
-  sources: Map<string, InstalledExtension[]>;
+  sources: Map<string, ContentPackageRecord[]>;
   projectItems: ContentItem[];
   graphPreviews: Map<string, PackageGraphPreview>;
+}
+
+export function contentResourceDestination(project: Project, catalog: ContentPackageCatalog, key: string): { key: string; source: ContentSource; folderId: string; packageId?: string } | undefined {
+  const origin = catalog.sources.get(key)?.[0];
+  const entry = origin && catalog.packages.find(item => item.record.id === origin.id);
+  const packageFolder = entry?.locations.get(key);
+  if (entry && packageFolder) return { key, source: 'packages', packageId: entry.record.id, folderId: packageFolder };
+  if (!catalog.projectItems.some(item => item.key === key)) return;
+  const folderId = project.contentBrowser?.assignments[key];
+  return { key, source: 'project', folderId: project.contentBrowser?.folders.find(folder => folder.id === folderId)?.id ?? '' };
 }
 
 export function packageFolderTrail(entry: ContentPackage | undefined, folderId?: string): PackageContentFolder[] {
@@ -87,7 +99,11 @@ export function contentPackageCatalog(project: Project, items = projectContent(p
       }
       packageItems.set(item.key, item);
     };
-    const liveGraph = (id: string) => byKey.get('blueprint:' + id) ?? byKey.get('timeline:' + id);
+    const liveGraph = (id: string) => {
+      const graph = graphs.get(id);
+      if (!graph) return;
+      return byKey.get(graphResourceKey(graph)) ?? (graph.kind === 'ui' ? { ...graphContentItem(graph), pageOwned: true as const } : undefined);
+    };
     for (const resource of record.resources) {
       if (resource.kind === 'asset') {
         const item = byKey.get('asset:' + resource.projectId);
@@ -100,6 +116,9 @@ export function contentPackageCatalog(project: Project, items = projectContent(p
       } else if (resource.kind === 'prefab') {
         const item = byKey.get('prefab:' + resource.projectId);
         if (item) add(item, ['控件预制体']);
+      } else if (resource.kind === 'editorPage') {
+        const item = byKey.get('editorPage:' + resource.projectId);
+        if (item) add(item, [contentKindNames.editorPage]);
       } else if (resource.kind === 'blueprint' && !pageGraphs.has(resource.projectId)) {
         const item = liveGraph(resource.projectId);
         if (item && !locations.has(item.key)) add(item, [graphTypeFolder(graphs.get(resource.projectId) ?? resource.baseline, item)]);
@@ -144,9 +163,14 @@ export function queryContentPackages(project: Project, items: ContentItem[], opt
   if (options.scope !== 'folder') return global;
   if (options.source === 'packages') {
     const entry = catalog.packages.find(item => item.record.id === options.packageId);
+    if (!options.packageId) {
+      const pageItems = [...new Map(catalog.packages.flatMap(pack => pack.items.filter(item => item.pageOwned).map(item => [item.key, item] as const))).values()];
+      const matching = queryContent(project, pageItems, { ...options, scope: 'all', searchText }).matching;
+      return { ...global, matching: [...global.matching, ...matching], visible: [], childFolders: [] };
+    }
     if (!entry) return { ...global, visible: [], childFolders: [] };
     const here = options.packageFolderId || undefined;
-    const matching = global.matching.filter(item => entry.locations.has(item.key));
+    const matching = queryContent(project, entry.items, { ...options, scope: 'all', searchText }).matching;
     const matchedFolders = new Set(matching.flatMap(item => packageItemFolders(entry, item.key).flatMap(id => packageFolderTrail(entry, id).map(folder => folder.id))));
     return { ...global, visible: here ? matching.filter(item => packageItemFolders(entry, item.key).includes(here)) : [],
       childFolders: [...entry.folders.values()].filter(folder => folder.parentId === here && (!normalized && !options.kinds.length || matchedFolders.has(folder.id))) };

@@ -9,13 +9,13 @@ import { adopt, control, expectCandidate, install, packageSource, pageProject } 
 const packageId = 'ui.full_look';
 function source(id = packageId, variant = false): ExtensionSource {
   const project = pageProject([control('caption', 'main', 'text', { text: '渡口' }), control('body', 'say', 'text', { text: '随包对白' })]);
-  project.assets = [{ id: 'song', name: '标题配乐', kind: 'audio', path: 'assets/title.ogg' }];
-  project.ui.menuMusicId = 'song'; project.ui.menuMusicFade = 0.5;
+  project.assets = [{ id: 'song', name: '对白标记', kind: 'image', path: 'assets/indicator.png' }];
+  project.ui.continueIndicatorId = 'song'; project.ui.continueIndicatorWidth = 42;
   if (variant) project.ui.instances = [{ id: 'night', name: '夜色', components: [control('body', 'say', 'text', { text: '夜色对白' })] }];
   return packageSource(id, '1.0.0', project, [
     { kind: 'page', id: 'page_main', name: '渡口标题', slot: 'main' },
     { kind: 'page', id: 'page_say', name: '渡口对白', slot: 'say' },
-    { kind: 'theme', id: 'title_music', name: '渡口配乐', slot: 'menuMusic' },
+    { kind: 'theme', id: 'title_music', name: '渡口图标', slot: 'continueIndicator' },
     ...(variant ? [{ kind: 'page' as const, id: 'page_night', name: '夜色对白', slot: 'say' as const, scheme: 'night' }] : []),
   ]);
 }
@@ -34,7 +34,7 @@ test('整套界面与配套主题在同一候选工程采用，保留剧情角�
   const plan = bundle(added), adopted = expectCandidate(plan);
   assert.equal(plan.changed, true); assert.deepEqual(added, snapshot);
   assert.deepEqual(adopted.ui.components.map(component => component.text), ['渡口', '随包对白']);
-  assert.equal(adopted.ui.menuMusicId, record(adopted).idMap.song);
+  assert.equal(adopted.ui.continueIndicatorId, record(adopted).idMap.song);
   assert.equal(adopted.extensions!.adoptions.length, 2);
   assert.deepEqual(adopted.nodes, project.nodes); assert.deepEqual(adopted.characters, project.characters);
   assert.match(plan.impacts.join(), /一起生效或一起取消/);
@@ -68,7 +68,7 @@ test('先单独采用并修改标题再整套采用对白时，不改变先前�
   assert.deepEqual(beforeBundle, snapshot);
   assert.deepEqual(adopted.ui.components.filter(component => component.page === 'main'), beforeBundle.ui.components.filter(component => component.page === 'main'));
   assert.deepEqual(adopted.extensions!.adoptions.find(adoption => adoption.slot === 'main'), beforeBundle.extensions!.adoptions.find(adoption => adoption.slot === 'main'));
-  assert.equal(adopted.ui.menuMusicId, beforeBundle.ui.menuMusicId);
+  assert.equal(adopted.ui.continueIndicatorId, beforeBundle.ui.continueIndicatorId);
   assert.equal(beforeBundle.extensions!.adoptions.length, 1); assert.equal(adopted.extensions!.adoptions.length, 2);
 });
 
@@ -107,10 +107,10 @@ test('切换另一套外观保留上一包的本地改稿和完整前工程，�
   assert.equal(resumed.ui.components.find(component => component.page === 'say')!.text, '我修改过的对白');
 });
 
-test('采用时后半项的原音乐素材缺失，已经计算的页面替换也不写回', () => {
-  const project = recipient(); project.assets = [{ id: 'old_song', name: '原音乐', kind: 'audio', path: 'assets/original.ogg' }]; project.ui.menuMusicId = 'old_song';
+test('采用时后半项的原图片缺失，已经计算的页面替换也不写回', () => {
+  const project = recipient(); project.assets = [{ id: 'old_song', name: '原图标', kind: 'image', path: 'assets/original.png' }]; project.ui.continueIndicatorId = 'old_song';
   const added = expectCandidate(install(project, source()));
   added.assets = added.assets.filter(asset => asset.id !== 'old_song');
   const snapshot = structuredClone(added), plan = bundle(added);
-  assert.equal(plan.canApply, false); assert.equal(plan.candidate, undefined); assert.match(plan.problems.join(), /采用前引用的音频/); assert.deepEqual(added, snapshot);
+  assert.equal(plan.canApply, false); assert.equal(plan.candidate, undefined); assert.match(plan.problems.join(), /采用前引用的图片/); assert.deepEqual(added, snapshot);
 });

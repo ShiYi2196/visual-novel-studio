@@ -37,8 +37,9 @@ function pageLineage(project: Project, schemeId: string): string[] {
   return result;
 }
 
-function inheritedPageContributes(project: Project, lineage: string[], index: number, slot: ExtensionPageSlot, content: ExtensionPageContent, sourceContent?: ExtensionPageContent): boolean {
+function inheritedPageContributes(project: Project, lineage: string[], index: number, slot: ExtensionPageSlot, current?: ExtensionPageContent, sourceContent?: ExtensionPageContent): boolean {
   if (index === 0) return true;
+  const content = current ?? visiblePage(project, lineage[0], slot);
   const inherited = visiblePage(project, lineage[index], slot);
   const identities = new Set(pageContentIdentities(content));
   if (pageContentIdentities(inherited).some(id => identities.has(id))) return true;
@@ -60,7 +61,7 @@ function inheritedPageContributes(project: Project, lineage: string[], index: nu
   return content.components.length === 0 && content.settings.layout !== 'custom' && !!(contract.inputs.length || contract.outputs.length);
 }
 
-function pageAddressOrigins(project: Project, schemeId: string, slot: ExtensionPageSlot, content: ExtensionPageContent): ExtensionOrigin[] {
+export function pageAddressOrigins(project: Project, schemeId: string, slot: ExtensionPageSlot, content?: ExtensionPageContent): ExtensionOrigin[] {
   const state = project.extensions;
   const lineage = pageLineage(project, schemeId);
   for (const [index, address] of lineage.entries()) {
@@ -138,7 +139,7 @@ export function retainResourceOrigins(project: Project, resource: PackageResourc
 }
 
 export function shippedExtensionOrigins(project: Project): ExtensionOrigin[] {
-  const shipped = new Set([...project.assets, ...projectGraphs(project), ...allUiComponents(project), ...project.ui.customPages, ...(project.gamePresets ?? []), ...(project.ui.flowStyles ?? []), ...(project.ui.animations ?? []), ...(project.ui.animationPresets ?? []), ...(project.ui.clickPlans ?? [])].map(item => item.id));
+  const shipped = new Set([...project.assets, ...projectGraphs(project), ...allUiComponents(project), ...project.ui.customPages, ...(project.gamePresets ?? []), ...(project.editorPages ?? []), ...(project.ui.flowStyles ?? []), ...(project.ui.animations ?? []), ...(project.ui.animationPresets ?? []), ...(project.ui.clickPlans ?? [])].map(item => item.id));
   for (const instance of project.ui.prefabInstances ?? []) if (shipped.has(instance.rootId)) shipped.add(instance.prefabId);
   const sources: ExtensionOrigin[] = [];
   for (const record of project.extensions?.installed ?? []) for (const resource of record.resources) {

@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import type { BlueprintFieldProps } from './BlueprintNodeFields';
 import type { BlueprintNode } from '../core/model';
-import { uiPages, uiPage } from '../core/ui-pages';
+import { uiPage } from '../core/ui-pages';
+import { uiAuthoringPages as uiPages } from '../core/ui-page-authoring-visibility';
 import { uiPageInterface, uiPageInterfaceKnown, uiPageLifecyclePhases, uiPageNodeContractId, uiPageNodePageId, uiPageNodePins, type UiPageLifecyclePhase } from '../core/ui-page-interface';
 import { blueprintPageOpeningOverrides, setBlueprintPageOpening } from '../core/ui-page-opening';
 import { UiPageOpeningFields } from './UiPageOpeningFields';
 import { confirmationPageOptions } from '../core/ui-confirmation';
+import { UiPageBlueprintLink } from './UiPageNavigation';
 
 function PageChoice({ project, graph, node, edit, contract = false }: BlueprintFieldProps & { contract?: boolean }) {
   const [pending, setPending] = useState<{ nodeId: string; value: string; count: number }>();
@@ -35,6 +37,7 @@ export function BlueprintPageFields({ project, graph, node, edit, surface = 'car
   if (node.type === 'confirmMessage') return <label className="blueprint-inline-field"><span>确认框页面</span><PageChoice project={project} graph={graph} node={node} edit={edit} /></label>;
   if (surface === 'card') return <small>{node.type === 'eventPage' ? uiPageLifecyclePhases[node.properties.phase as UiPageLifecyclePhase]?.name ?? '生命周期事件无效' : !uiPageInterfaceKnown(definition) ? '接口版本未知，请在页面接口面板恢复。' : '页面参数与实例生命周期共用；详细配置在“节点参数”。'}</small>;
   return <section className="blueprint-page-fields">
+    {['openDataDialog', 'showUiPage', 'finishDataDialog'].includes(node.type) && <UiPageBlueprintLink project={project} pageId={contractId} />}
     {(dynamic || node.type === 'eventPage') && <label className="blueprint-inline-field"><span>{dynamic ? '接口声明页' : '所属页面'}</span><PageChoice project={project} graph={graph} node={node} edit={edit} contract={dynamic} /></label>}
     {dynamic && <p className="blueprint-note">连线只决定实际页面；连接点类型来自此接口声明。运行时核对稳定参数标识和类型，不兼容就明确停止。</p>}
     {!uiPageInterfaceKnown(definition) && <p role="alert">接口版本无法识别，原连接点保留。请在页面“输入与结果”中明确恢复；不会静默重建接口。</p>}

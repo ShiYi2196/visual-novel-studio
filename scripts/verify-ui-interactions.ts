@@ -80,7 +80,7 @@ try {
   await page.screenshot({ path: path.join(output, '01-canvas.png') });
   checks.push('右键复制完整子树、删除与撤销，Ctrl+C/V/D、像素微调、锁定、置顶和解除父级均通过；输入框保留原生快捷键');
   phase = 'preview-window';
-  const windowPromise = app.waitForEvent('window'); await page.getByRole('button', { name: '预览窗口', exact: true }).click(); const preview = await windowPromise;
+  const windowPromise = app.waitForEvent('window'); await page.getByRole('button', { name: '测试当前界面', exact: true }).click(); const preview = await windowPromise;
   await expect(preview.getByLabel('画面缩放比例')).toBeVisible(); await preview.getByLabel('画面缩放比例').selectOption('100');
   await expect.poll(async () => (await preview.getByLabel('参数联动预演画面', { exact: true }).boundingBox())!.width).toBe(project.width);
   const previewScroll = preview.locator('.ui-logic-preview-frame'); assert.ok(await previewScroll.evaluate(e => e.scrollWidth > e.clientWidth));

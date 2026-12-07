@@ -17,7 +17,7 @@ export function createUiComponentStateRuntime(project: Project): string {
     }
     return [component.id, [...chain]];
   }));
-  const events = new Set(['eventButton', 'eventImage', 'eventVideo', 'eventSpine', 'eventValueChanged', 'eventTextCommitted']);
+  const events = new Set(['eventClick', 'eventButton', 'eventImage', 'eventVideo', 'eventSpine', 'eventValueChanged', 'eventTextCommitted']);
   const sources = Object.fromEntries(projectGraphs(project).flatMap(graph => {
     const entries = graph.nodes.flatMap(node => events.has(node.type) && typeof node.properties.componentId === 'string' ? [[node.id, node.properties.componentId]] : []);
     return entries.length ? [[graph.id, Object.fromEntries(entries)]] : [];
@@ -117,7 +117,7 @@ export function createUiComponentStateRuntime(project: Project): string {
     def vn_ui_component_state_change(component_id):
         if component_id in vn_ui_component_watched: vn_ui_component_observed[component_id] = bool(vn_ui_get(component_id, "active"))
         vn_ui_component_epochs[component_id] = vn_ui_component_epochs.get(component_id, 0) + 1
-        affected = vn_ui_component_descendants(component_id)
+${project.gameRuntime?.pageId ? '        vn_game_ui_root_activity_changed(component_id)\n' : ''}        affected = vn_ui_component_descendants(component_id)
         inactive = {identity for identity in affected if not vn_ui_component_active(identity)}
         if inactive:
             vn_ui_cancel_pointer(inactive | {target for owner in inactive for target in vn_ui_route_dependent_inputs.get(owner, ())})
@@ -130,7 +130,7 @@ export function createUiComponentStateRuntime(project: Project): string {
             vn_bp_async_prune()
             vn_audio_clip_tick()
             vn_ui_feedback_disable(inactive)
-        vn_ui_page_audio_components_changed(affected)
+        vn_audio_source_prune()
         renpy.retain_after_load()
 
     def vn_ui_component_observe(after_load=False):

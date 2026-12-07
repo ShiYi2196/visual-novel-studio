@@ -5,7 +5,8 @@ import { componentDefinitionV2, componentFieldForPin, componentInputDefault, com
 import { componentInputReferencesProblem, componentInputsProblem } from './component-v2-execution';
 import { componentIdentitySchema, componentValueSchema, type ComponentField, type ComponentValue } from './component-v2-schema';
 import { makeId, type BlueprintGraph, type Project, type UiComponent } from './model';
-import { requireProjectFormat, uiInteractionProjectFormat } from './project-format';
+import { pageCallableProjectFormat, requireProjectFormat, uiInteractionProjectFormat } from './project-format';
+import { uiActionCategorySchema } from './ui-interaction-stack-schema';
 import { cloneData, projectEditSnapshot } from './project-mutation';
 import { addProjectGraphs } from './project-resources';
 import { uiBehaviorDefinitionProblem } from './ui-behavior-definition';
@@ -155,10 +156,14 @@ export function createUiActionModule(project: Project, implementation: UiActionM
   return graph.id;
 }
 
-export function updateUiActionModule(project: Project, graphId: string, patch: Pick<NonNullable<BlueprintGraph['actionModule']>, 'eventId' | 'passOutputId'>): void {
+export function updateUiActionModule(project: Project, graphId: string, patch: Pick<NonNullable<BlueprintGraph['actionModule']>, 'eventId' | 'passOutputId' | 'category'>): void {
   const graph = project.blueprints.find(item => item.id === graphId);
   if (!isUiActionModule(graph)) throw new Error('动作模块已变化，请重新打开。');
   const next = cloneData(graph.actionModule);
+  if (Object.hasOwn(patch, 'category')) {
+    if (patch.category?.trim()) next.category = uiActionCategorySchema.parse(patch.category);
+    else delete next.category;
+  }
   for (const field of ['eventId', 'passOutputId'] as const) if (Object.hasOwn(patch, field)) {
     const value = patch[field];
     if (value === undefined) delete next[field];
@@ -171,7 +176,7 @@ export function updateUiActionModule(project: Project, graphId: string, patch: P
     delete output.defaultValue;
   }
   graph.actionModule = next;
-  requireProjectFormat(project, uiInteractionProjectFormat);
+  requireProjectFormat(project, next.category ? pageCallableProjectFormat : uiInteractionProjectFormat);
 }
 
 export function uiActionModuleOptions(project: Project) {
@@ -184,7 +189,7 @@ export function uiActionModuleOptions(project: Project) {
   }
   return project.blueprints.filter(isUiActionModule).map(graph => {
     const owners = sources.get(graph.id) ?? [], implementation = graph.script ? 'script' : 'blueprint';
-    return { id: graph.id, name: graph.name, description: graph.description?.trim() || '未填写动作模块说明。', group: owners.length ? 'extension' : 'local',
+    return { id: graph.id, name: graph.name, category: graph.actionModule.category ?? '自定义逻辑', description: graph.description?.trim() || '未填写动作模块说明。', group: owners.length ? 'extension' : 'local',
       detail: [implementation === 'script' ? '脚本实现' : '蓝图实现', ...owners.map(owner => owner.name)].join(' · '), keywords: [graph.id, ...owners.map(owner => owner.id)].join(' '), implementation, problem: uiActionModuleProblem(graph) } as const;
   });
 }

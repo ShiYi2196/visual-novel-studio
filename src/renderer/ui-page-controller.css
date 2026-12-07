@@ -27,6 +27,19 @@
   text-overflow: ellipsis;
 }
 
+.ui-wiring-dialog > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.ui-wiring-dialog > header h2 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
 .ui-page-controller-row-actions,
 .ui-page-controller-links > div {
   display: flex;

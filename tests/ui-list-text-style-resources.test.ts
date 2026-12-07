@@ -5,7 +5,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { createProject, editableUiComponent, effectiveUiComponents, projectSchema, type Diagnostic, type Project, type UiComponent } from '../src/core/model';
 import { projectDraftSchema } from '../src/core/project-draft-schema';
-import { applyUiDraft } from '../src/core/ui-draft';
 import { duplicateUiSubtree } from '../src/core/ui-hierarchy';
 import { createContentFolder, moveContent, removeContentSelection } from '../src/core/content-browser';
 import { projectForExport } from '../src/core/export-assets';
@@ -133,20 +132,6 @@ test('subtree copies and first inherited edits detach nested list styles while p
   assert.deepEqual(effectiveUiComponents({ ...project.ui, activeInstanceId: undefined })[0].list, before);
 });
 
-test('UI draft merging preserves independent part edits and external font metadata changes', () => {
-  const base = fixture(), current = structuredClone(base), value = structuredClone(base);
-  current.ui.components[0].list!.textStyles!.chapter!.fontSize = 44;
-  current.assets.find(asset => asset.id === 'font_base_caption')!.name = '已重命名的摘要字体';
-  value.ui.components[0].list!.textStyles!.caption!.textColor = '#f1e2d3';
-  delete value.ui.components[0].list!.textStyles!.navigation!.fontAssetId;
-  const merged = applyUiDraft(current, { base, value });
-  assert.equal(merged.ui.components[0].list!.textStyles!.chapter!.fontSize, 44);
-  assert.equal(merged.ui.components[0].list!.textStyles!.caption!.textColor, '#f1e2d3');
-  assert.equal(merged.ui.components[0].list!.textStyles!.navigation!.fontAssetId, undefined);
-  assert.equal(merged.ui.components[0].list!.pageFontAssetId, 'legacy_font');
-  assert.equal(merged.assets.find(asset => asset.id === 'font_base_caption')!.name, '已重命名的摘要字体');
-});
-
 test('save-as, folder relocation, reopen and crash-recovery drafts preserve list text fonts and style values', async t => {
   const parent = await fs.realpath(os.tmpdir()), directory = await fs.mkdtemp(path.join(parent, 'vns-list-text-'));
   t.after(async () => {
@@ -172,10 +157,10 @@ test('save-as, folder relocation, reopen and crash-recovery drafts preserve list
   draft.ui.customPages[0].components[0].list!.textStyles!.historyText!.fontSize = 39;
   draft.ui.instances![1].components[0].list!.textStyles!.caption!.align = 'left';
   await fs.utimes(file, new Date(0), new Date(0));
-  await autosaveProject(file, reopened.project, true, { uiDraft: draft, projectDirty: false });
+  await autosaveProject(file, draft);
   const recovered = await loadProject(file);
   assert.equal(recovered.recovered, true);
-  assert.deepEqual(recovered.project.ui, reopened.project.ui);
-  assert.deepEqual(recovered.uiDraft!.ui, draft.ui);
+  assert.deepEqual(recovered.recoveryUndo?.project.ui, reopened.project.ui);
+  assert.deepEqual(recovered.project.ui, draft.ui);
   assert.deepEqual(await fs.readFile(sourceFile), sourceBytes, 'save-as and recovery leave the source project intact');
 });

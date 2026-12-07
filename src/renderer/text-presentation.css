@@ -65,7 +65,6 @@
 .text-span-field > span:first-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .text-span-field > select, .text-span-field input[type="number"] { width: 100%; min-width: 0; height: 28px; padding: 3px 6px; }
 .text-span-color { display: flex; align-items: center; gap: 2px; height: 28px; }
-.text-span-color > input[type="color"] { width: 44px; height: 26px; padding: 1px; }
 .text-span-toggles { display: flex; gap: 4px; height: 28px; }
 .text-span-toggles > button { flex: 1; min-width: 0; padding: 0 6px; }
 .text-span-toggles > button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }

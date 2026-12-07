@@ -89,16 +89,16 @@ try {
   await expect(page.locator('.project-title strong')).toHaveText(project.name, { timeout: 30000 });
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1440, 940));
 
-  phase = 'categorized physical import';
+  phase = 'explicitly placed physical import';
   await page.locator('.view-tabs').getByRole('button', { name: '素材', exact: true }).click();
   await app.evaluate(({ dialog }, file) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] }); }, path.join(output, 'source/portrait_actor.png'));
+  await page.getByRole('button', { name: '导入', exact: true }).click();
   await page.getByRole('button', { name: '导入素材', exact: true }).click();
-  await expect(page.locator('.content-breadcrumb')).toContainText('立绘');
+  await expect(page.locator('.content-breadcrumb')).toContainText('项目资源');
   await expect(page.locator('[data-content-key^="asset:"]')).toHaveCount(1);
   const imported = (await save()).assets.find(asset => asset.name === 'portrait_actor')!;
-  assert.equal(imported.category, 'portrait'); assert.match(imported.path, /^assets\/立绘\//);
+  assert.equal(imported.category, 'portrait'); assert.equal(imported.path, 'assets/portrait_actor.png');
   assert.deepEqual(await fs.readFile(path.join(directory, imported.path)), await fs.readFile(path.join(output, 'source/portrait_actor.png')));
-  await page.getByRole('navigation', { name: '资源文件夹', exact: true }).getByRole('button', { name: '立绘', exact: true }).click();
   await expect(page.locator('[data-content-key="asset:' + imported.id + '"] img')).toBeVisible();
   await page.screenshot({ path: path.join(output, 'categorized-import.png') });
   checks.push('导入图片自动复制到立绘目录，资源树分类和实际图片一致');

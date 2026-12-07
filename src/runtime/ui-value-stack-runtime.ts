@@ -1,28 +1,44 @@
-import { gameData } from '../core/game-data';
+import { gameData, gameDataEntry } from '../core/game-data';
 import { uiValueSystemTypes } from '../core/ui-value-source-data';
 import { declaredUiComponents, type Project, type UiComponent } from '../core/model';
 import { projectGraphs } from '../core/project-resources';
 import { uiPages } from '../core/ui-pages';
-import { uiValueResourceTypes, uiValueRowFields } from '../core/ui-value-stack-schema';
+import { uiValueResourceTypes, uiValueRowFields, uiValueSourceAtoms, type UiValueStack } from '../core/ui-value-stack-schema';
 import { uiTransformFields } from '../core/ui-transform-value';
+import { isConfirmationPage } from '../core/ui-confirmation';
 import { pythonBlockLiteral, pythonLiteral } from './literals';
+import { usesAuthoredDialogInterface } from '../core/ui-dialog-contract';
+import { globalGameDataKeys } from '../core/game-data-keys';
 
 export function usesUiValueStackRuntime(project: Project): boolean {
-  return !!project.ui.clickPlans?.length || Object.values(project.ui.pageInterfaces ?? {}).some(definition => definition.dialogActions?.length)
+  return !!project.ui.clickPlans?.length || Object.values(project.ui.pageInterfaces ?? {}).some(definition => definition.dialogActions?.length || usesAuthoredDialogInterface(definition))
     || Object.values(project.ui.confirmation?.routes ?? {}).some(route => route?.inputs && Object.keys(route.inputs).length || route?.when)
-    || declaredUiComponents(project).some(component => Object.values(component.propertyControls ?? {}).some(control => control.stack))
+    || uiPageUsesValueStacks(declaredUiComponents(project))
     || projectGraphs(project).some(graph => graph.nodes.some(node => node.type === 'openDataDialog'));
 }
 
 export function uiPageUsesValueStacks(components: readonly UiComponent[]): boolean {
-  return components.some(component => Object.values(component.propertyControls ?? {}).some(control => control.stack));
+  return components.some(component => uiComponentUsesTransformStack(component) || Object.values(component.propertyControls ?? {}).some(control => control.stack));
+}
+
+export const uiComponentUsesTransformStack = (component: UiComponent): boolean => !!(component.objectRoot && component.transformInput?.stack);
+
+export function uiValueStackDependencies(project: Project, stack: UiValueStack) {
+  const atoms = uiValueSourceAtoms(stack.base);
+  const parameters = [...new Set(atoms.flatMap(atom => atom.kind === 'variable' ? [atom.variableId] : []))];
+  const preferences = atoms.flatMap(atom => atom.kind === 'preference' ? [[atom.key, atom.key === 'characterVolume' ? atom.characterId ?? '' : null]] : []);
+  const rowScoped = atoms.some(atom => atom.kind === 'row') || project.variables.some(variable => parameters.includes(variable.id) && variable.source && gameDataEntry(variable.source).list);
+  const ownerScoped = atoms.some(atom => atom.kind === 'pageInput' || atom.kind === 'pageState' || atom.kind === 'content' && atom.binding === 'confirmation');
+  return { parameters, preferences, rowScoped, ownerScoped };
 }
 
 export function createUiValueStackRuntime(project: Project): string {
   if (!usesUiValueStackRuntime(project)) return '';
+  const authored = Object.values(project.ui.pageInterfaces ?? {}).some(usesAuthoredDialogInterface);
   const components = declaredUiComponents(project);
   const resources = {
     asset: project.assets.map(asset => asset.id), scene: project.scenes.map(scene => scene.id), character: project.characters.map(character => character.id),
+    story: project.nodes.filter(node => node.kind === 'passage').map(node => node.id),
     ui: uiPages(project).map(page => page.id), component: components.map(component => component.id), object: components.filter(component => component.objectRoot).map(component => component.id), variable: project.variables.map(variable => variable.id),
   };
   const rowFields = gameData.filter(entry => (uiValueRowFields as readonly string[]).includes(entry.key));
@@ -31,6 +47,8 @@ export function createUiValueStackRuntime(project: Project): string {
     vn_ui_value_row_fields = ${pythonLiteral(Object.fromEntries(rowFields.map(entry => [entry.key, entry.type])))}
     vn_ui_value_system_fields = ${pythonLiteral(uiValueSystemTypes)}
     vn_ui_value_transform_fields = frozenset(${pythonLiteral(uiTransformFields)})
+    vn_ui_value_content_title = ${pythonLiteral(project.name)}
+    vn_ui_value_confirmation_pages = frozenset(${pythonLiteral(uiPages(project).filter(page => isConfirmationPage(project, page.id)).map(page => page.id))})
 
     class VnUiValueStackError(Exception):
         pass
@@ -127,6 +145,29 @@ export function createUiValueStackRuntime(project: Project): string {
             value = atom["value"]
             if vn_ui_value_stack_valid(None, value) or vn_ui_value_stack_valid("list", value): return value
             raise VnUiValueStackError("固定值不是受支持的纯数据。")
+        if kind == "content":
+            binding = atom.get("binding")
+            if binding == "title": return vn_ui_value_content_title
+            if binding == "tooltip":
+                content = context.get("content", {})
+                value = content["tooltip"] if "tooltip" in content else GetTooltip()
+                if value is None and "tooltip" not in content: value = ""
+                if not vn_ui_value_stack_valid("string", value): raise VnUiValueStackError("当前悬停提示的值与声明类型不符。")
+                return value
+            if binding == "confirmation":
+                owner = context.get("owner")
+                record = vn_ui_interface_records.get(owner) if owner else None
+                if not owner or not record or type(record.get("version")) is not int or record["version"] != 1 or owner in vn_ui_interface_recovery or not vn_ui_value_stack_owner_alive(owner):
+                    return ""
+                if not record.get("confirmation") and not record.get("dataDialog"):
+                    return ""
+                inputs = record.get("inputs", {})
+                session = (record.get("task") or {}).get("native") or {}
+${authored ? `                message_input = vn_ui_confirmation_message_input(record["page"])
+                value = inputs.get(message_input) if message_input in inputs else session.get("message", "")` : `                value = inputs.get("message") if "message" in inputs else session.get("message", "")`}
+                if not vn_ui_value_stack_valid("string", value): raise VnUiValueStackError("本次弹窗提示的值与声明类型不符。")
+                return value
+            raise VnUiValueStackError("不支持的动态文字来源。")
         if kind == "resource":
             identity = atom["id"]
             if identity not in vn_ui_value_resources.get(atom["resource"], ()):
@@ -153,6 +194,9 @@ export function createUiValueStackRuntime(project: Project): string {
             except Exception as problem: raise VnUiValueStackError(str(problem)) from None
             if not vn_ui_value_stack_valid(info["type"], value): raise VnUiValueStackError("来源玩家设置的值与声明类型不符。")
             return value
+        if kind == "gameData":
+            if atom.get("field") not in ${pythonLiteral(globalGameDataKeys)}: raise VnUiValueStackError("游戏数据字段不存在。")
+            return vn_game_data(atom["field"])
         if kind == "row" and atom.get("field") in vn_ui_value_row_fields:
             field = atom["field"]
             value = vn_ui_value_stack_row_read(context, field)
@@ -285,10 +329,12 @@ export function createUiValueStackRuntime(project: Project): string {
         task = vn_bp_task or {}
         if include_task and task.get("page") == page_id:
             return vn_ui_interface_key(task)
+        if page_id is not None and page_id == globals().get("vn_game_ui_page"):
+            return vn_game_ui_key if vn_bp_task_alive(vn_game_ui_task()) else False
         screen = renpy.current_screen()
         if screen is not None:
             name, scope = screen.screen_name[0], screen.scope
-            if name == "confirm" or name in vn_ui_native_page_screens.get(page_id, ()):
+            if name == "confirm" or name in vn_ui_native_page_screens.get(page_id, ()) or name in globals().get("vn_system_presenter_hosts", {}).get(page_id, ()):
                 token = scope.get("_vn_native_page_tokens", {}).get(page_id)
                 if token is not None: return ("native", page_id, token)
                 if name == "confirm": return False
@@ -303,7 +349,7 @@ export function createUiValueStackRuntime(project: Project): string {
     def vn_ui_value_stack_screen_get(page_id, session=None):
         import functools
         if session and session.get("token") is not None:
-            owner = ("native" if session.get("confirmation") else "page", page_id, session["token"])
+            owner = ("native" if session.get("confirmation") or session.get("systemRole") else "page", page_id, session["token"])
         else:
             owner = vn_ui_value_stack_owner(page_id, False)
         return functools.partial(vn_ui_get, owner=owner)

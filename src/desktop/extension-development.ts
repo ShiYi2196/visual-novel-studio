@@ -7,6 +7,7 @@ import { parseExtensionManifest, type ExtensionManifest } from '../core/extensio
 import { sameProjectValue } from '../core/project-history';
 import { ExtensionLibrary } from './extension-library';
 import { containedPath, PROJECT_FILENAME } from './project-store';
+import { preparePageAssetProject } from './ui-page-asset-store';
 
 const missing = (error: unknown) => (error as NodeJS.ErrnoException)?.code === 'ENOENT';
 const identity = (info: Stats) => `${info.dev}/${info.ino}`;
@@ -50,6 +51,7 @@ export async function createExtensionDevelopmentCopy(library: ExtensionLibrary, 
   const { project, files } = createExtensionDevelopmentProject(source, `dev_${randomUUID().replaceAll('-', '')}`);
   const projectText = JSON.stringify(project, null, 2) + '\n';
   if (Buffer.byteLength(projectText, 'utf8') > 32 * 1024 * 1024) throw new Error('补齐来源后的开发工程超过 32 MB，请让作者拆分内容后重新制作扩展。');
+  const storage = preparePageAssetProject(project, projectText);
   const owned: { file: string; directory: boolean; signature: string }[] = [];
   const assertParent = async () => {
     if (identity(await checkedDirectory(parent)) !== parentIdentity) throw new Error('创建期间保存位置已改变，请重新选择文件夹。');
@@ -76,7 +78,7 @@ export async function createExtensionDevelopmentCopy(library: ExtensionLibrary, 
   try {
     await ownDirectory(directory);
     const directories = new Set<string>();
-    for (const relative of files.values()) {
+    for (const relative of [...files.values(), ...storage.pages.map(page => page.entry.file)]) {
       const segments = relative.split('/').slice(0, -1);
       let target = directory;
       for (const segment of segments) {
@@ -95,7 +97,8 @@ export async function createExtensionDevelopmentCopy(library: ExtensionLibrary, 
     const settings = developmentSettingsFromSource(source);
     if (settings) await write(extensionDevelopmentSettingsFile, JSON.stringify(settings, null, 2) + '\n');
     const projectFile = path.join(directory, PROJECT_FILENAME);
-    await write(PROJECT_FILENAME, projectText);
+    for (const { entry, bytes } of storage.pages) await write(entry.file, bytes);
+    await write(PROJECT_FILENAME, storage.contents);
     await assertOwnedDirectories();
     for (const item of owned.filter(item => !item.directory)) {
       const info = await fs.lstat(item.file);

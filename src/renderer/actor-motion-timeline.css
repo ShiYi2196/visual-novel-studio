@@ -1,0 +1,66 @@
+.actor-motion-studio { container-type: inline-size; display: grid; gap: 10px; min-width: 0; --actor-motion-preview-height: clamp(180px, calc(100dvh - 650px), 300px); }
+.actor-motion-editing-area { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 10px; min-width: 0; }
+.actor-motion-editing-area[data-has-preview=false] { grid-template-columns: minmax(0, 1fr); }
+.actor-motion-view-panel, .actor-motion-pose-panel, .actor-motion-sequencer { min-width: 0; border: 1px solid var(--editor-border); border-radius: 6px; overflow: hidden; background: var(--editor-panel); }
+.actor-motion-view-panel { display: flex; flex-direction: column; }
+.actor-motion-view-tools, .actor-motion-pose-panel > header { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; padding: 7px 10px; background: var(--editor-toolbar); border-bottom: 1px solid var(--editor-border); font-size: 11px; }
+.actor-motion-view-tools strong { margin-right: auto; font-size: 12px; }
+.actor-motion-view-tools label { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+.actor-motion-view-tools label > span { color: var(--editor-muted); }
+.actor-motion-view-tools select { width: 90px; min-width: 0; max-width: 100%; padding: 3px 5px; font-size: 11px; }
+.actor-motion-stage-surround { flex: 1; display: grid; place-items: center; min-height: 0; background: var(--editor-background); }
+.actor-motion-studio .actor-motion-preview { position: relative; width: 100%; overflow: hidden; border-radius: 0; background-color: var(--editor-background); background-image: linear-gradient(color-mix(in srgb, var(--editor-border) 28%, transparent) 1px, transparent 1px), linear-gradient(90deg, color-mix(in srgb, var(--editor-border) 28%, transparent) 1px, transparent 1px); background-size: 32px 32px; }
+.actor-motion-studio .actor-motion-preview img { position: absolute; max-width: none; transform-origin: 50% 100%; pointer-events: auto; touch-action: none; cursor: grab; }
+.actor-motion-studio .actor-motion-preview img:active { cursor: grabbing; }
+.actor-motion-guide { position: absolute; inset-inline: 0; border-top: 1px dashed color-mix(in srgb, var(--editor-muted) 50%, transparent); pointer-events: none; }
+.actor-motion-empty-portrait { position: absolute; inset: 0; display: grid; place-items: center; color: var(--editor-muted); padding: 12px; font-size: 12px; }
+.actor-motion-view-caption, .actor-motion-timeline-help { display: flex; justify-content: space-between; gap: 6px 12px; flex-wrap: wrap; color: var(--editor-muted); font-size: 10px; padding: 6px 10px; border-top: 1px solid var(--editor-border); }
+.actor-motion-pose-panel > header { justify-content: space-between; }
+.actor-motion-pose-panel output { font-variant-numeric: tabular-nums; color: var(--editor-muted); }
+.actor-motion-values { display: grid; gap: 5px; padding: 8px; }
+.actor-motion-value { min-width: 0; display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: center; gap: 4px; }
+.actor-motion-value-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 5px; min-height: 26px; font-size: 11px; }
+.actor-motion-value-heading label > span { color: var(--editor-muted); margin-left: 2px; }
+.actor-motion-value-input .actor-motion-frame-mode { padding: 1px 2px; font-size: 10px; width: 50px; min-width: 0; border-color: transparent; background: transparent; }
+.actor-motion-value-input { display: flex; align-items: center; gap: 4px; }
+.actor-motion-value-input input { width: 0; flex: 1; min-width: 0; font-variant-numeric: tabular-nums; padding: 4px; font-size: 11px; }
+.actor-motion-value-input button.icon-button { width: 26px; height: 26px; flex: none; padding: 4px; color: var(--editor-muted); }
+.actor-motion-value-input button[aria-pressed=true] { color: var(--editor-text); background: var(--editor-selection); }
+.actor-motion-record-mode { border-top: 1px solid var(--editor-border); padding: 8px 10px; display: grid; gap: 5px; }
+.actor-motion-record-mode label { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px; }
+.actor-motion-record-mode select { width: 66px; min-width: 0; padding: 3px 5px; font-size: 11px; }
+.actor-motion-record-mode > span { color: var(--editor-muted); font-size: 10px; }
+.actor-motion-transport { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; padding: 6px 8px; border-bottom: 1px solid var(--editor-border); background: var(--editor-toolbar); }
+.actor-motion-play-buttons, .actor-motion-zoom { display: flex; align-items: center; gap: 2px; }
+.actor-motion-transport button.icon-button { height: 28px; width: 28px; padding: 5px; }
+.actor-motion-time { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-variant-numeric: tabular-nums; }
+.actor-motion-time input { width: 64px; min-width: 0; padding: 4px; font-size: 12px; text-align: right; }
+.actor-motion-time span { font-size: 11px; color: var(--editor-muted); }
+.actor-motion-zoom { margin-left: auto; }
+.actor-motion-zoom select { min-width: 0; width: 65px; padding: 4px; font-size: 11px; }
+.actor-motion-scroll { position: relative; overflow: auto; min-width: 0; max-width: 100%; height: auto; }
+.actor-motion-scroll > div { position: relative; }
+.actor-motion-ruler { position: relative; height: 28px; touch-action: none; cursor: ew-resize; border-bottom: 1px solid var(--editor-border); background: var(--editor-toolbar); }
+.actor-motion-lane { position: relative; height: 30px; border-bottom: 1px solid color-mix(in srgb, var(--editor-border) 55%, transparent); }
+.actor-motion-lane:nth-child(odd) { background: color-mix(in srgb, var(--editor-raised) 34%, transparent); }
+.actor-motion-track-title { position: sticky; z-index: 3; left: 0; display: flex; align-items: center; justify-content: space-between; gap: 4px; width: 150px; box-sizing: border-box; height: 100%; padding: 0 10px; border-right: 1px solid var(--editor-border); background: var(--editor-panel); font-size: 11px; cursor: default; }
+.actor-motion-lane .actor-motion-track-title { padding-left: 28px; }
+.actor-motion-object-row { position: relative; height: 36px; border-bottom: 1px solid var(--editor-border); }
+.actor-motion-object-title { position: sticky; left: 0; z-index: 3; width: 150px; height: 100%; }
+.actor-motion-object-clip { position: absolute; top: 7px; height: 22px; box-sizing: border-box; background: color-mix(in srgb, var(--editor-accent) 18%, var(--editor-panel)); border: 1px solid var(--editor-accent); border-radius: 3px; cursor: crosshair; }
+.actor-motion-object-clip .actor-motion-summary-key { position: absolute; top: -1px; transform: translateX(-50%); width: 14px; height: 22px; min-width: 0; padding: 0; border: 0; background: transparent; color: var(--editor-text); font-size: 11px; }
+.actor-motion-object-clip .actor-motion-summary-key:focus-visible { outline: 2px solid var(--editor-accent); }
+.actor-motion-ruler .actor-motion-track-title { color: var(--editor-muted); background: var(--editor-toolbar); }
+.actor-motion-track-title small { color: var(--editor-muted); font-size: 10px; font-variant-numeric: tabular-nums; }
+.actor-motion-lane .property-frame-timeline { margin: 0; height: 100%; }
+.actor-motion-lane .property-frame-shared .property-frame-track { height: 100%; }
+.actor-motion-lane .property-frame-shared .property-frame-marker { top: 50%; width: 16px; height: 22px; min-width: 0; padding: 0; margin: 0; transform: translate(-50%, -50%); font-size: 12px; line-height: 22px; color: var(--editor-text); background: transparent; }
+.actor-motion-lane .property-frame-marker[data-frame-mode=fixed] { text-decoration: underline; text-underline-offset: 3px; }
+.actor-motion-head { position: absolute; top: 0; bottom: 0; z-index: 2; border-left: 1px solid var(--editor-accent); pointer-events: none; }
+.actor-motion-head::before { content: ''; position: absolute; left: -4px; top: 0; width: 7px; height: 9px; background: var(--editor-accent); clip-path: polygon(0 0, 100% 0, 100% 65%, 50% 100%, 0 65%); }
+@container (max-width: 620px) {
+  .actor-motion-editing-area { grid-template-columns: minmax(0, 1fr); }
+  .actor-motion-values { grid-template-columns: repeat(auto-fit, minmax(min(115px, 100%), 1fr)); }
+  .actor-motion-record-mode { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+  .actor-motion-view-tools { gap: 5px 8px; }
+}

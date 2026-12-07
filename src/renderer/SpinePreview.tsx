@@ -1,31 +1,44 @@
 import { NumberInput } from './NumberInput';
-import { useContext, useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AssetPathContext } from './AssetPathContext';
 import type { GLTexture, SceneRenderer } from '@esotericsoftware/spine-webgl';
 import type { Asset, SpinePlayback } from '../core/model';
-import { uiSpineSpeedProblem, uiSpineSpeedRange, type UiSpineRequest, type UiSpineReport } from '../core/ui-spine';
+import { uiSpineSpeedProblem, uiSpineSpeedRange, uiSpineStatuses, type UiSpineRequest, type UiSpineReport, type UiSpineStatus } from '../core/ui-spine';
 import { spinePlacement } from '../core/spine';
 import { browserBridge } from './browserBridge';
 import { Field } from './components';
 import { useSpineSpeedInput } from './SpineSpeedInput';
 
 export interface UiSpineFeedback { request: UiSpineRequest; onReport: (report: UiSpineReport) => void }
+class SpinePreviewProblem extends Error {
+  constructor(readonly summary: string, readonly file: string, reason: unknown) {
+    super(reason instanceof Error ? reason.message : String(reason));
+  }
+}
 /** One real runtime per component. Skin/loop/placement changes never replace its
  * track. Only a new source, animation or explicit restart resets the pose. */
-export function SpinePreview({ asset, settings = {}, width = 640, height = 360, paused, restart = 0, feedback }: {
+export function SpinePreview({ asset, settings = {}, width = 640, height = 360, paused, restart = 0, feedback, onPreviewState }: {
   asset?: Asset; settings?: SpinePlayback; width?: number; height?: number; paused?: boolean; restart?: number; feedback?: UiSpineFeedback;
+  onPreviewState?: (state: UiSpineStatus) => void;
 }) {
   const resolvePath = useContext(AssetPathContext);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const current = useRef({ settings, paused, feedback, width, height }); current.current = { settings, paused, feedback, width, height };
-  const [error, setError] = useState('');
+  const current = useRef({ settings, paused, feedback, width, height, onPreviewState }); current.current = { settings, paused, feedback, width, height, onPreviewState };
+  const [error, setError] = useState<SpinePreviewProblem>();
   useEffect(() => {
     const element = canvas.current;
-    if (!element || !asset?.spine) return;
+    if (!element) return;
+    if (!asset?.spine) { setError(undefined); element.dataset.spineState = 'empty'; current.current.onPreviewState?.('empty'); return; }
     let cancelled = false, frame = 0, sample = 0, reportKey = '', reportStatus = '', lastReport = -Infinity;
+    const request = new AbortController();
     let renderer: SceneRenderer | undefined;
     const textures: GLTexture[] = [];
-    element.dataset.spineState = 'loading'; setError('');
+    let previewState: UiSpineStatus | undefined, failureSummary = '无法创建骨骼预览', failureFile = asset.path;
+    const publishState = (status: UiSpineStatus) => {
+      if (previewState === status) return;
+      previewState = status; element.dataset.spineState = status; current.current.onPreviewState?.(status);
+    };
+    publishState('loading'); setError(undefined);
     const url = resolvePath ?? ((relative: string) => (window.studio ?? browserBridge).assetUrl(relative));
     const report = (status: UiSpineReport['status'], position: number, duration: number, durationKnown: boolean, message = '', now = performance.now()) => {
       const owner = current.current.feedback, r = owner?.request;
@@ -40,8 +53,8 @@ export function SpinePreview({ asset, settings = {}, width = 640, height = 360, 
     };
     const fail = (reason: unknown) => {
       if (cancelled) return;
-      const message = reason instanceof Error ? reason.message : String(reason);
-      element.dataset.spineState = 'failed'; setError(message); report('failed', 0, 0, false, message);
+      const problem = reason instanceof SpinePreviewProblem ? reason : new SpinePreviewProblem(failureSummary, failureFile, reason);
+      publishState('failed'); setError(problem); report('failed', 0, 0, false, problem.message);
     };
     const load = async () => {
       const { AnimationState, AnimationStateData, AtlasAttachmentLoader, GLTexture, Physics, SceneRenderer, Skeleton, SkeletonJson, TextureAtlas } = await import('@esotericsoftware/spine-webgl');
@@ -49,22 +62,31 @@ export function SpinePreview({ asset, settings = {}, width = 640, height = 360, 
       const gl = element.getContext('webgl', { alpha: true, antialias: true, preserveDrawingBuffer: true });
       if (!gl) throw new Error('此设备未能创建动画预览，请检查显卡加速设置。');
       renderer = new SceneRenderer(element, gl, true);
-      const loadText = async (relative: string) => {
-        const response = await fetch(url(relative));
-        if (!response.ok) throw new Error('骨骼素材配套文件读取失败。');
-        return response.text();
+      const loadText = async (relative: string, summary: string) => {
+        try {
+          const response = await fetch(url(relative), { signal: request.signal });
+          if (!response.ok) throw new Error(`HTTP ${response.status} ${response.statusText}`);
+          return await response.text();
+        } catch (reason) { throw new SpinePreviewProblem(summary, relative, reason); }
       };
-      const [atlasText, json] = await Promise.all([loadText(asset.spine!.atlasPath), loadText(asset.path)]);
+      const [atlasText, json] = await Promise.all([loadText(asset.spine!.atlasPath, '无法读取骨骼图集'), loadText(asset.path, '无法读取骨骼数据')]);
       if (cancelled) return;
+      failureSummary = '无法解析骨骼图集'; failureFile = asset.spine!.atlasPath;
       const atlas = new TextureAtlas(atlasText);
       for (const page of atlas.pages) {
         const metadata = asset.spine!.pages.find(item => item.name === page.name);
-        if (!metadata) throw new Error('缺少图集图片：' + page.name);
-        const image = new window.Image(); image.crossOrigin = 'anonymous'; image.src = url(metadata.path); await image.decode();
+        if (!metadata) throw new SpinePreviewProblem('缺少图集图片', page.name, '缺少图集图片：' + page.name);
+        failureSummary = '无法加载图集图片'; failureFile = metadata.path;
+        const image = new window.Image(); image.crossOrigin = 'anonymous'; image.src = url(metadata.path);
+        const abort = () => image.removeAttribute('src');
+        request.signal.addEventListener('abort', abort, { once: true });
+        try { await image.decode(); } finally { request.signal.removeEventListener('abort', abort); }
         if (cancelled) return;
         const texture = new GLTexture(gl, image); textures.push(texture); page.setTexture(texture);
       }
+      failureSummary = '无法解析骨骼数据'; failureFile = asset.path;
       const data = new SkeletonJson(new AtlasAttachmentLoader(atlas)).readSkeletonData(JSON.parse(json));
+      failureSummary = '无法播放骨骼动画';
       const skeleton = new Skeleton(data), state = new AnimationState(new AnimationStateData(data));
       let source = '', activeSkin: string | undefined, last: number | undefined, completed = false, command = '', speedError = '';
       state.addListener({ complete: entry => { if (!entry.loop && entry === state.getCurrent(0)) completed = true; } });
@@ -83,7 +105,7 @@ export function SpinePreview({ asset, settings = {}, width = 640, height = 360, 
             if (speedError !== speedProblem) { speedError = speedProblem; fail(speedProblem); }
             frame = requestAnimationFrame(draw); return;
           }
-          if (speedError) { speedError = ''; setError(''); last = undefined; }
+          if (speedError) { speedError = ''; setError(undefined); last = undefined; }
           const nextSource = JSON.stringify([r?.pageInstance, r?.sourceSequence, animation]);
           if (source !== nextSource) {
             source = nextSource; state.clearTracks(); skeleton.setToSetupPose(); completed = false; activeSkin = undefined; last = undefined;
@@ -128,7 +150,7 @@ export function SpinePreview({ asset, settings = {}, width = 640, height = 360, 
           const duration = track ? track.animationEnd - track.animationStart : 0;
           const position = track ? completed && !loop ? duration : Math.min(duration, Math.max(0, track.getAnimationTime() - track.animationStart)) : 0;
           const status = !track ? 'ready' : completed && (!stopped || r?.status === 'completed') ? 'completed' : stopped ? 'paused' : 'playing';
-          element.dataset.spineState = status; element.dataset.spineTime = position.toFixed(6); element.dataset.spineAnimation = animation; element.dataset.spineSkin = skin;
+          publishState(status); element.dataset.spineTime = position.toFixed(6); element.dataset.spineAnimation = animation; element.dataset.spineSkin = skin;
           report(status, position, duration, true, '', now);
           frame = requestAnimationFrame(draw);
         } catch (reason) { fail(reason); }
@@ -136,9 +158,14 @@ export function SpinePreview({ asset, settings = {}, width = 640, height = 360, 
       frame = requestAnimationFrame(draw);
     };
     void load().catch(fail);
-    return () => { cancelled = true; cancelAnimationFrame(frame); textures.forEach(texture => texture.dispose()); renderer?.dispose(); };
+    return () => { cancelled = true; request.abort(); cancelAnimationFrame(frame); textures.forEach(texture => texture.dispose()); renderer?.dispose(); };
   }, [asset?.id, asset?.path, asset?.spine?.atlasPath, restart, feedback?.request.pageInstance, feedback?.request.sourceSequence, resolvePath]);
-  return <div className="spine-preview"><canvas ref={canvas} width={Math.max(1, width)} height={Math.max(1, height)} aria-label={asset ? asset.name + '实时预览' : '骨骼动画预览'} />{error && <span className="spine-preview-error" role="status">{error}</span>}{!asset?.spine && <span className="spine-preview-error">请选择骨骼动画素材</span>}</div>;
+  return <div className="spine-preview"><canvas ref={canvas} width={Math.max(1, width)} height={Math.max(1, height)} aria-label={asset ? asset.name + '实时预览' : '骨骼动画预览'} />
+    {asset?.spine && error && (onPreviewState ? <div className="spine-preview-error spine-asset-error"><div>
+      <div role="status"><strong>{error.summary} · {asset.name}</strong><code>{asset.externalFiles?.[error.file] ?? error.file}</code></div>
+      <details><summary>技术详情</summary><p>{error.message}</p></details>
+    </div></div> : <span className="spine-preview-error" role="status">{error.message}</span>)}
+    {!asset?.spine && <span className="spine-preview-error">{asset ? `缺少骨骼数据 · ${asset.name}（${asset.path}）` : '请选择骨骼动画素材'}</span>}</div>;
 }
 
 export function SpinePlaybackFields({ asset, value = {}, onChange, placement = true }: { asset?: Asset; value?: SpinePlayback; onChange: (settings: SpinePlayback) => void; placement?: boolean }) {
@@ -169,8 +196,23 @@ export function SpinePlaybackFields({ asset, value = {}, onChange, placement = t
 export function SpineAssetPreview({ asset }: { asset: Asset }) {
   const [settings, setSettings] = useState<SpinePlayback>({});
   const [restart, setRestart] = useState(0);
-  return <><div className="asset-spine-preview"><SpinePreview asset={asset} settings={settings} restart={restart} /></div>
-    <div className="spine-preview-controls"><button onClick={() => setSettings({ ...settings, autoplay: !(settings.autoplay ?? true) })}>{settings.autoplay === false ? '继续预览' : '暂停预览'}</button><button onClick={() => setRestart(value => value + 1)}>重新预览</button></div>
+  const [status, setStatus] = useState<UiSpineStatus>('loading');
+  const playing = status === 'playing', paused = status === 'paused';
+  const reload = () => { setStatus('loading'); setRestart(value => value + 1); };
+  return <><div className="asset-spine-preview"><SpinePreview asset={asset} settings={settings} restart={restart} onPreviewState={setStatus} /></div>
+    <div className="spine-preview-controls">{playing || paused ? <button type="button" onClick={() => setSettings({ ...settings, autoplay: paused, ...(paused && settings.speed === 0 && { speed: 1 }) })}>{paused ? '继续预览' : '暂停预览'}</button>
+      : status !== 'failed' && <span role="status">{status === 'loading' ? '正在加载骨骼动画…' : uiSpineStatuses[status]}</span>}
+      <button type="button" disabled={status === 'loading' || status === 'empty'} onClick={reload}>{status === 'failed' || status === 'loading' ? '重新加载' : '重新预览'}</button></div>
     <SpinePlaybackFields asset={asset} value={settings} onChange={setSettings} placement={false} />
   </>;
+}
+
+export function ResourceSpinePreview({ asset, url }: { asset: Asset; url?: string }) {
+  const inherited = useContext(AssetPathContext);
+  const resolvePath = useMemo(() => {
+    if (inherited || !url || !url.startsWith('studio-asset://project/')) return inherited;
+    const scope = new URL(url).search;
+    return (relative: string) => (window.studio ?? browserBridge).assetUrl(relative) + scope;
+  }, [inherited, url]);
+  return <AssetPathContext.Provider value={resolvePath}><div className="resource-spine-preview"><SpineAssetPreview asset={asset} /></div></AssetPathContext.Provider>;
 }

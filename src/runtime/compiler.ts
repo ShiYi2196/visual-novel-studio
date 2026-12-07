@@ -1,5 +1,5 @@
 import { uiGameOverEnabled } from '../core/ui-pages';
-import { dialogueIndicatorDefinition, pageAudioSetting } from '../core/ui-page-media';
+import { dialogueIndicatorDefinition } from '../core/ui-page-media';
 import { gamePresetCall } from '../core/game-presets';
 import { uiMenuShortcutScreen } from '../core/ui-availability';
 import { uiControlOptionEditExpression } from './ui-control-options-runtime';
@@ -10,11 +10,14 @@ import { createBlueprintPlaybackOrigins } from '../core/blueprint-playback-origi
 import { pythonBlockLiteral } from './literals';
 import { createUiPageInterfaceRuntime } from './ui-page-interface-runtime';
 import { uiPageNodeContractId, uiPageNodePageId, uiPageClosedOperationProblem } from '../core/ui-page-interface';
+import { uiBlueprintObjectInput } from '../core/ui-blueprint-object-reference';
 import { blueprintAsyncRuntime } from './blueprint-async-runtime';
+import { createUiBlueprintContinuationRuntime, uiBlueprintContinuationPlan } from './ui-blueprint-continuation';
 import { blueprintInteractionArguments, blueprintInteractionCall, blueprintInteractionOutputIds, blueprintInteractionSlot } from './blueprint-interaction';
 import { uiBehaviorIsRouteOnly } from '../core/ui-behavior-definition';
 import { blueprintUsages } from '../core/blueprint-usages';
 import { createBlueprintAsyncProgram } from './blueprint-async-program';
+import { createBlueprintUiObjectRuntime } from './blueprint-ui-object-runtime';
 import { blueprintTaskScope, blueprintTaskPageId, isBlueprintTaskLaunch } from '../core/blueprint-tasks';
 import { blueprintChoiceDefinition, blueprintChoicePinId } from '../core/blueprint-choice';
 import { blueprintChoiceRuntime } from './blueprint-choice-runtime';
@@ -26,6 +29,7 @@ import { blueprintFlowControlInitial, blueprintFlowControlPageId, blueprintFlowC
 import { createBlueprintStateRuntime } from './blueprint-state-runtime';
 import { blueprintStatePageId, blueprintStateScope, blueprintStateVariable } from '../core/blueprint-state';
 import { projectGraphs } from '../core/project-resources';
+import { actorShowRotationFormat } from '../core/project-format';
 import { timelinePlaybackLayout } from '../core/performance-timeline';
 import { performancePlayback } from '../core/standalone-performance';
 import { actionTiming } from '../core/performance-timing';
@@ -49,7 +53,6 @@ import { applyVisualInputs, visualInputFields } from '../core/visual-object';
 import { materializeVisualCompositions } from '../core/visual-composition';
 import { actorAnimationDuration, actorCurveProperties } from '../core/actor-animation';
 import { cameraAnimationDuration, cameraCurveProperties } from '../core/camera-animation';
-import { normalizeChapterCompositions } from '../core/chapter-composition';
 import { effectiveCharacter, effectiveScene, effectiveUiComponents, effectiveUiTheme, projectSchema, type BlueprintGraph, type BlueprintNode, type Condition, type Diagnostic, type Project, type StageAction, type VariableValue } from '../core/model';
 import { blueprintTransformFields } from '../core/blueprint-ui-transform';
 import type { BlueprintValue } from '../core/ui-transform-value';
@@ -72,12 +75,17 @@ import { blueprintInvocationDefaults, blueprintInvocationRuntime } from './bluep
 import { createUiRuntime } from './ui-runtime';
 import { createSpineRuntime } from './spine-runtime';
 import { createPreferencesRuntime } from './preferences-runtime';
+import { createGameRuntimeComponents } from './game-runtime-components';
 import { createParameterRuntime } from './parameter-runtime';
 import { createGameDataRuntime, tracksGameLine } from './game-data-runtime';
 import { createChapterRuntime } from './chapter-runtime';
 import { createGlyphParticlesRuntime } from './glyph-particles-runtime';
 import { createWindowRuntime } from './window-runtime';
 import { resolveShowAction } from '../core/character-presets';
+function actorPresetExpression(action: Extract<StageAction, { kind: 'show' }>) {
+  const position = pythonLiteral(action.presetId ?? '');
+  return action.framingId ? `(${position}, ${pythonLiteral(action.framingId)})` : position;
+}
 import { actorTag } from '../core/actor-instance';
 import { createStoryMenuRuntime } from './story-menu-runtime';
 import { voiceVisitKey } from '../core/story-menu';
@@ -85,10 +93,21 @@ import { conditionExpression, variableReference } from './expressions';
 import { exportSettings } from '../core/export-settings';
 import { createGameFlowRuntime } from './game-flow-runtime';
 import { storySaveAnchorRuntime } from './story-save-anchor-runtime';
+import { uiStoryPlaybackRuntime } from './ui-story-playback-runtime';
+import { createNewGameRuntime, storyEntryExpression } from './new-game-runtime';
+import { newGameNodeOptions } from '../core/new-game';
+import { storyEntryTransition } from '../core/story-entry';
+import { sceneOwnedClickPlan } from '../core/blueprint-interaction';
 import { flowEntry, gameFlowConnections } from '../core/game-flow-graph';
 import { gameFlowTransition } from '../core/game-flow-transitions';
 import { compiledDialogueText, effectiveTextStyle, textRuntimeLook } from '../core/text-presentation';
 import { lineMarks } from '../core/text-spans';
+import { orderedLineCues, linePerformanceDuration } from '../core/line-performance';
+import type { LineCueAction, LinePerformance } from '../core/model';
+import { linePerformanceRuntime } from './line-performance-runtime';
+import { compileLineStoryCue, lineStoryCueRuntime } from './line-story-cue';
+import { createStoryCallRuntime } from './story-call-runtime';
+import { storyCallScopeProblem } from '../core/story-call-scope';
 export { conditionExpression, variableReference } from './expressions';
 
 export interface CompileOptions {
@@ -97,15 +116,18 @@ export interface CompileOptions {
   preview?: { entryId?: string; variables?: Record<string, VariableValue>; flowStart?: 'launch' | 'title' };
 }
 
+interface StoryOrigin { nodeId: string; lineId?: string; sheetId?: string; cueId?: string }
+
 export interface CompileResult {
   files: Record<string, string>;
-  sourceMap: Record<string, { nodeId: string; lineId?: string }>;
+  sourceMap: Record<string, StoryOrigin>;
   diagnostics: Diagnostic[];
 }
 
 const nodeLabel = (id: string) => `vn_node_${id}`;
 const appearanceTransition = (mode: string, duration: string) => mode === 'fade' ? `Fade((${duration}) / 2.0, 0.0, (${duration}) / 2.0)` : mode === 'move' ? `MoveTransition(${duration})` : `Dissolve(${duration})`;
 const actorMotionArgument = (name: 'actor_motion' | 'exit_motion', value: unknown) => value === undefined || value === null || value === '' ? '' : `, ${name}=${pythonLiteral(value)}`;
+const actorRotationArgument = (value: string | number | undefined) => value === undefined ? '' : `, rotation=${value}`;
 function continueIndicator(project: Project): string {
   if (effectiveUiComponents(project.ui).some(component => component.page === 'say' && component.dialogueIndicator)) return '';
   const setting = dialogueIndicatorDefinition(project);
@@ -117,7 +139,8 @@ function continueIndicator(project: Project): string {
 }
 const lineLabel = (nodeId: string, lineId: string) => `vn_line_${nodeId}_${lineId}`;
 // Ren'Py names easein/easeout opposite to the editor's slow-start/slow-end curves.
-const atlEasing = (easing: string) => easing === 'easein' ? 'easeout' : easing === 'easeout' ? 'easein' : easing === 'outquad' ? 'warp (lambda t: 1 - (1 - t) ** 2)' : easing;
+const atlEasing = (easing: string) => easing === 'step' ? 'warp _warper.pause' : easing === 'easein' ? 'easeout' : easing === 'easeout' ? 'easein' : easing === 'outquad' ? 'warp (lambda t: 1 - (1 - t) ** 2)' : easing;
+const atlHold = (duration: number, easing: string) => duration === 0 && easing === 'step' ? 'linear 0' : `pause ${duration}`;
 const transformName = (action: StageAction) => {
   const data = JSON.stringify(action);
   let hash = 2166136261;
@@ -136,11 +159,14 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
     return result;
   }
   let project = parsed.data;
-  normalizeChapterCompositions(project);
   const playback = resolveUiControllerProject(project);
   project = playback.project;
   const hasDefaultActorMotions = project.characters.some(character => character.defaultActorMotions?.enter || character.defaultActorMotions?.exit);
   result.diagnostics = [...playback.diagnostics, ...validatePlaybackProject(project)];
+  for (const node of project.nodes) if (node.kind === 'call') {
+    const message = storyCallScopeProblem(project, node);
+    if (message) result.diagnostics.push({ severity: 'error', nodeId: node.id, message });
+  }
   for (const graph of projectGraphs(project).filter(uiBehaviorIsRouteOnly)) {
     for (const usage of blueprintUsages(project, graph.id, { includeMounts: false })) {
       const where = usage.location;
@@ -173,7 +199,7 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
   const mayFollowFlowTransition = createFlowTransitionLookahead(project);
   const assets = new Map(project.assets.map(asset => [asset.id, asset]));
   const statements: string[] = ['# Generated by Visual Novel Studio. Edit the project data, not this file.'];
-  const emit = (text: string, origin?: { nodeId: string; lineId?: string }) => {
+  const emit = (text: string, origin?: StoryOrigin) => {
     statements.push(text);
     if (origin) {
       result.sourceMap[`game/story.rpy:${statements.length}`] = { ...origin };
@@ -189,13 +215,26 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
     return registerMusicChannel(musicTrackChannel(action.track));
   };
   const callSites = new Map<string, number>();
+  const storyPlayback = uiStoryPlaybackRuntime(project);
+  const uiContinuation = createUiBlueprintContinuationRuntime(uiBlueprintContinuationPlan(project));
+  const scopedStoryRuntime = createStoryCallRuntime(project);
   const callSite = (id: string) => { const count = callSites.get(id) ?? 0; callSites.set(id, count + 1); return count ? `${id}_${count}` : id; };
+  const scheduledCues: { label: string; action: StageAction; origin: StoryOrigin }[] = [];
+  let needsLineScheduler = false, needsLineRoute = false;
   const queueTransition = (target: string | undefined, origin: { nodeId: string; lineId?: string }, port: string, indent = '    ') => {
     const node = storyNodes.get(origin.nodeId);
     const transition = node && storyTransition(node, port);
     if (target && transition !== undefined) emit(`${indent}$ vn_flow_transition_queue(${pythonLiteral(transition)}, ${pythonLiteral(origin.nodeId)}, ${pythonLiteral(port)})`, origin);
   };
-  const go = (target: string | undefined, origin: { nodeId: string; lineId?: string }, indent = '    ', port: string | null = 'next') => {
+  const checkStoryScope = (target: string | undefined, origin: { nodeId: string; lineId?: string }, indent = '    ') => {
+    if (scopedStoryRuntime) {
+      emit(`${indent}if vn_scoped_story_boundary(${pythonLiteral(target)}):`, origin);
+      emit(`${indent}    $ vn_scoped_story_return()`, origin);
+      emit(`${indent}    return`, origin);
+    }
+  };
+  const go = (target: string | undefined, origin: { nodeId: string; lineId?: string }, indent = '    ', port: string | null = 'next', scopeChecked = false) => {
+    if (!scopeChecked) checkStoryScope(target, origin, indent);
     if (port !== null) queueTransition(target, origin, port, indent);
     emit(`${indent}jump ${target ? nodeLabel(target) : 'vn_finish'}`, origin);
   };
@@ -230,12 +269,13 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
     const placement = action.characterId && action.expressionId ? resolveShowAction(project, action) : action;
     return `vn_actor_show_timing(${[
       pythonLiteral(action.characterId), pythonLiteral(action.instanceId ?? ''), pythonLiteral(action.expressionId), placement.x, placement.y, placement.scale, layerExpression ?? action.layer,
-      'False', pythonLiteral(action.characterId && action.expressionId ? '' : action.presetId ?? ''), pythonLiteral(action.lifetime ?? ''), pythonLiteral(action.transition), action.duration ?? (action.transition === 'fade' ? 1 : .5),
+      'False', action.characterId && action.expressionId ? pythonLiteral('') : actorPresetExpression(action), pythonLiteral(action.lifetime ?? ''), pythonLiteral(action.transition), action.duration ?? (action.transition === 'fade' ? 1 : .5),
       pythonLiteral(action.actorTransitions), pythonLiteral(action.actorMotion), pythonLiteral(action.actorExitMotion), pythonLiteral(action.moveOffsets), pythonLiteral(action.afterOffsets), afterOffsetDuration(action.afterOffsets),
-    ].join(', ')})`;
+    ].join(', ')}${actorRotationArgument(action.rotation)})`;
   };
-  const stage = (action: StageAction, origin: { nodeId: string; lineId?: string }, indent = '    ', layerExpression?: string) => {
+  const stage = (action: StageAction, origin: StoryOrigin, indent = '    ', layerExpression?: string) => {
     const write = (text: string) => emit(`${indent}${text}`, origin);
+    if (action.kind === 'storyCue') { if (action.command.operation === 'route') needsLineRoute = true; for (const statement of compileLineStoryCue(action, nodeLabel)) write(statement); return; }
     if (stageTargets.size && ['background', 'show', 'visual', 'chapter'].includes(action.kind)) write('$ vn_stage_display_page_write()');
     else if (stageTargets.size && ['hide', 'hideVisual', 'camera', 'shake', 'animate'].includes(action.kind)) write('$ vn_stage_display_page_continue()');
     if (!['show', 'hide', 'background', 'blueprint', 'effect', 'characterFeature'].includes(action.kind)) write('$ vn_actor_flush()');
@@ -268,7 +308,7 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
       case 'show': {
         if (!action.characterId || !action.expressionId) {
           const duration = action.duration ?? (action.transition === 'fade' ? 1 : .5);
-          write(`if vn_bp_show_speaker(${pythonLiteral(action.expressionId)}, ${action.x}, ${action.y}, ${action.scale}, ${layerExpression ?? action.layer}, preset_id=${pythonLiteral(action.presetId ?? '')}, instance_id=${pythonLiteral(action.instanceId ?? '')}, lifetime=${pythonLiteral(action.lifetime ?? '')}, move_duration=${action.transition === 'move' ? duration : 'None'}, offset_duration=${action.transition === 'none' ? 0 : duration}, move_offsets=${pythonLiteral(action.moveOffsets)}, after_offsets=${pythonLiteral(action.afterOffsets)}, transitions=${pythonLiteral(action.actorTransitions)}, wait=${pythonLiteral(action.wait !== false)}, transition_mode=${pythonLiteral(action.transition)}, transition_duration=${duration}, character_id=${pythonLiteral(action.characterId)}${actorMotionArgument('actor_motion', action.actorMotion)}${actorMotionArgument('exit_motion', action.actorExitMotion)}):`);
+          write(`if vn_bp_show_speaker(${pythonLiteral(action.expressionId)}, ${action.x}, ${action.y}, ${action.scale}, ${layerExpression ?? action.layer}, preset_id=${actorPresetExpression(action)}, instance_id=${pythonLiteral(action.instanceId ?? '')}, lifetime=${pythonLiteral(action.lifetime ?? '')}, move_duration=${action.transition === 'move' ? duration : 'None'}, offset_duration=${action.transition === 'none' ? 0 : duration}, move_offsets=${pythonLiteral(action.moveOffsets)}, after_offsets=${pythonLiteral(action.afterOffsets)}, transitions=${pythonLiteral(action.actorTransitions)}, wait=${pythonLiteral(action.wait !== false)}, transition_mode=${pythonLiteral(action.transition)}, transition_duration=${duration}, character_id=${pythonLiteral(action.characterId)}${actorMotionArgument('actor_motion', action.actorMotion)}${actorMotionArgument('exit_motion', action.actorExitMotion)}${actorRotationArgument(action.rotation)}):`);
           write('    if vn_bp_character_label(' + (action.characterId ? pythonLiteral(action.characterId) : 'vn_current_speaker') + '):');
           write(`        call expression vn_bp_character_label(${action.characterId ? pythonLiteral(action.characterId) : 'vn_current_speaker'}) from ${callSite('vn_show_current_character')}`);
           if (action.transition === 'move' && action.wait !== false && duration > 0) { write('    if not vn_actor_last_modern:'); flushTransition(origin, indent + '        '); pause(duration, origin, indent + '        '); }
@@ -286,10 +326,16 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
         write(`$ vn_actor_pending_exit.pop(${pythonLiteral(actorTag(action))}, None)`);
         const motion = (action.actorMotion ?? character.defaultActorMotions?.enter) || (action.actorExitMotion ?? character.defaultActorMotions?.exit);
         write(`if vn_actor_rules(${pythonLiteral(action.characterId)}, ${pythonLiteral(action.actorTransitions)}, ${pythonLiteral(action.transition)}, ${action.duration ?? (action.transition === 'fade' ? 1 : .5)}, ${pythonLiteral(action.lifetime ?? '')} or vn_actor_instances.get(${pythonLiteral(actorTag(action))}, {}).get("lifetime", "")${motion ? ', True' : ''}) is not None:`);
-        write(`    $ vn_bp_show(${pythonLiteral(action.characterId)}, ${pythonLiteral(action.expressionId)}, ${placement.x}, ${placement.y}, ${placement.scale}, ${layerExpression ?? action.layer}, instance_id=${pythonLiteral(action.instanceId ?? '')}, lifetime=${pythonLiteral(action.lifetime ?? '')}, move_offsets=${pythonLiteral(action.moveOffsets)}, after_offsets=${pythonLiteral(action.afterOffsets)}, transitions=${pythonLiteral(action.actorTransitions)}, wait=${pythonLiteral(action.wait !== false)}, transition_mode=${pythonLiteral(action.transition)}, transition_duration=${action.duration ?? (action.transition === 'fade' ? 1 : .5)}${actorMotionArgument('actor_motion', action.actorMotion)}${actorMotionArgument('exit_motion', action.actorExitMotion)})`);
+        write(`    $ vn_bp_show(${pythonLiteral(action.characterId)}, ${pythonLiteral(action.expressionId)}, ${placement.x}, ${placement.y}, ${placement.scale}, ${layerExpression ?? action.layer}, instance_id=${pythonLiteral(action.instanceId ?? '')}, lifetime=${pythonLiteral(action.lifetime ?? '')}, move_offsets=${pythonLiteral(action.moveOffsets)}, after_offsets=${pythonLiteral(action.afterOffsets)}, transitions=${pythonLiteral(action.actorTransitions)}, wait=${pythonLiteral(action.wait !== false)}, transition_mode=${pythonLiteral(action.transition)}, transition_duration=${action.duration ?? (action.transition === 'fade' ? 1 : .5)}${actorMotionArgument('actor_motion', action.actorMotion)}${actorMotionArgument('exit_motion', action.actorExitMotion)}${actorRotationArgument(action.rotation)})`);
         write('else:');
-        write(`    show vn_actor_${action.characterId} ${action.expressionId}${action.instanceId ? ` as ${actorTag(action)}` : ''} at ${action.transition === 'move' && (action.moveOffsets || action.afterOffsets) ? `vn_move_offsets(${pythonLiteral(actorTag(action))}, ${placement.x}, ${placement.y}, ${placement.scale}, ${action.duration ?? .5}, ${pythonLiteral(action.moveOffsets ?? {})}, ${pythonLiteral(action.afterOffsets ?? {})})` : action.transition === 'move' ? `vn_move_stage(${placement.x}, ${placement.y}, ${placement.scale}, ${action.duration ?? .5})` : (action.moveOffsets || action.afterOffsets) ? `vn_show_offsets(${placement.x}, ${placement.y}, ${placement.scale}, ${action.transition === 'none' ? 0 : action.duration ?? (action.transition === 'fade' ? 1 : .5)}, ${pythonLiteral(action.moveOffsets ?? {})}, ${pythonLiteral(action.afterOffsets ?? {})})` : `vn_stage(${placement.x}, ${placement.y}, ${placement.scale})`} zorder ${layerExpression ? '(' + layerExpression + ')' : action.layer}`);
-        write(`    $ vn_track_actor(${pythonLiteral(action.characterId)}, ${pythonLiteral(action.expressionId)}, ${layerExpression ?? action.layer}, ${pythonLiteral(action.instanceId ?? '')}, ${pythonLiteral(action.lifetime ?? '')})`);
+        const rotation = actorRotationArgument(action.rotation);
+        const legacyMotion = action.transition === 'move' && (action.moveOffsets || action.afterOffsets || rotation) ? `vn_move_offsets(${pythonLiteral(actorTag(action))}, ${placement.x}, ${placement.y}, ${placement.scale}, ${action.duration ?? .5}, ${pythonLiteral(action.moveOffsets ?? {})}, ${pythonLiteral(action.afterOffsets ?? {})}${rotation})` : action.transition === 'move' ? `vn_move_stage(${placement.x}, ${placement.y}, ${placement.scale}, ${action.duration ?? .5})` : (action.moveOffsets || action.afterOffsets) ? `vn_show_offsets(${placement.x}, ${placement.y}, ${placement.scale}, ${action.transition === 'none' ? 0 : action.duration ?? (action.transition === 'fade' ? 1 : .5)}, ${pythonLiteral(action.moveOffsets ?? {})}, ${pythonLiteral(action.afterOffsets ?? {})}${rotation})` : `vn_stage(${placement.x}, ${placement.y}, ${placement.scale}${rotation})`;
+        if (character.nonSpeakerAppearance && character.nonSpeakerAppearance.mode !== 'none') {
+          const tag = pythonLiteral(actorTag(action)), characterId = pythonLiteral(action.characterId), expressionId = pythonLiteral(action.expressionId);
+          write(`    $ vn_actor_line_expressions[${tag}] = ${characterId}`);
+          write(`    $ renpy.show(${pythonLiteral(`vn_actor_${action.characterId} ${action.expressionId}`)}, tag=${tag}, what=vn_actor_live_image(${tag}, ${characterId}, ${expressionId}), at_list=[${legacyMotion}], zorder=int(${layerExpression ?? action.layer}))`);
+        } else write(`    show vn_actor_${action.characterId} ${action.expressionId}${action.instanceId ? ` as ${actorTag(action)}` : ''} at ${legacyMotion} zorder ${layerExpression ? '(' + layerExpression + ')' : action.layer}`);
+        write(`    $ vn_track_actor(${pythonLiteral(action.characterId)}, ${pythonLiteral(action.expressionId)}, ${layerExpression ?? action.layer}, ${pythonLiteral(action.instanceId ?? '')}, ${pythonLiteral(action.lifetime ?? '')}${rotation ? `, x=${placement.x}, y=${placement.y}, scale=${placement.scale}${rotation}` : ''})`);
         write(`$ vn_unlock(${pythonLiteral(expression.assetId)})`);
         if (character.blueprintId) {
           if (hasV2ComponentGraphs) write('$ ' + componentFunction(character.blueprintId));
@@ -299,15 +345,23 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
       }
       case 'hide': write(`$ vn_bp_hide(${pythonLiteral(action.characterId)}, ${pythonLiteral(action.instanceId ?? '')}, ${pythonLiteral({ mode: action.transition, duration: action.duration ?? (action.transition === 'fade' ? 1 : .5) })}, ${pythonLiteral(action.wait !== false)}${actorMotionArgument('actor_motion', action.actorMotion)})`); break;
       case 'audioClip': write(`$ vn_audio_clip_play(${pythonLiteral(action)})`); if (action.wait) pause(action.duration, origin, indent); break;
-      case 'music': write(`play ${trackChannel(action)} ${assetPath(action.assetId)} ${action.loop ? 'loop' : 'noloop'} fadein ${action.fade}`); break;
-      case 'sound': write(`play sound ${assetPath(action.assetId)}`); break;
+      case 'music': write(`$ vn_audio_story_play(${pythonLiteral(trackChannel(action))}, ${assetPath(action.assetId)}, ${pythonLiteral(action.loop)}, ${action.fade})`); break;
+      case 'sound': write(`$ vn_audio_play("sound", ${assetPath(action.assetId)}, owner=("story", "sound"), restart=True)`); break;
       case 'unlock': write(`$ vn_unlock(${pythonLiteral(action.assetId)})`); break;
-      case 'stopMusic': write(`stop ${trackChannel(action)} fadeout ${action.fade}`); break;
+      case 'stopMusic': write(`$ vn_audio_stop(${pythonLiteral(trackChannel(action))}, ${action.fade})`); break;
       case 'musicVolume': write(`$ vn_bgm_set_volume(${action.volume}, ${action.fade}, ${pythonLiteral(trackChannel(action))})`); break;
       case 'pause': flushTransition(origin, indent); pause(action.seconds, origin, indent); break;
       case 'hideInterface': write('$ vn_set_interface_visible(False)'); break;
       case 'showInterface': write('$ vn_set_interface_visible(True)'); break;
       case 'startDialogue': flushTransition(origin, indent); write('$ vn_start_dialogue()'); break;
+      case 'lineText': write('$ vn_start_line_text()'); break;
+      case 'lineVoice': write('$ vn_start_line_voice()'); break;
+      case 'linePerformance': compileLinePerformance(action, origin, indent); break;
+      case 'playActorMotion': {
+        write(`$ vn_play_actor_motion(${pythonLiteral(action.characterId)}, ${pythonLiteral(action.instanceId ?? '')}, ${pythonLiteral(action.motion)}, ${pythonLiteral(action.wait)})`);
+        if (action.wait) write('$ vn_actor_flush()');
+        break;
+      }
       case 'animate': {
         write('$ vn_flow_transition_flush()');
         const transform = transformName(action);
@@ -377,6 +431,48 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
     }
   };
 
+  const compileLinePerformance = (sheet: LinePerformance, origin: StoryOrigin, indent = '    ') => {
+    needsLineScheduler = true;
+    const cues = orderedLineCues(sheet);
+    const duration = linePerformanceDuration(project, sheet);
+    emit(`${indent}$ vn_line_performance_begin()`, origin);
+    const compileCue = (cue: ReturnType<typeof orderedLineCues>[number], cueAction: LineCueAction) => {
+      // The runtime resolves this as one absolute deadline from the sheet's
+      // begin clock. A previous cue may block or a same-time cue may run
+      // first; neither is allowed to restart a relative timer.
+      if (cue.at > 0) {
+        emit(`${indent}if not vn_line_performance_interrupted:`, origin);
+        emit(`${indent}    $ vn_line_performance_interrupted = vn_line_performance_wait(${cue.at}, ${sheet.waitForEnd ? 'True' : 'False'})`, origin);
+      }
+      emit(`${indent}if not vn_line_performance_interrupted:`, origin);
+      if (cueAction.kind === 'lineText') emit(`${indent}    $ vn_start_line_text()`, origin);
+      else if (cueAction.kind === 'lineVoice') emit(`${indent}    $ vn_start_line_voice()`, origin);
+      else stage(cueAction, origin, indent + '    ');
+    };
+    for (const cue of cues) {
+      const expanded = expandStageAction(project, cue.action);
+      for (const action of expanded) compileCue(cue, action as LineCueAction);
+    }
+    if (sheet.waitForEnd && duration > 0) {
+      emit(`${indent}if not vn_line_performance_interrupted:`, origin);
+      emit(`${indent}    $ vn_line_performance_interrupted = vn_line_performance_wait(${duration}, True)`, origin);
+    }
+    emit(`${indent}$ vn_line_performance_end()`, origin);
+  };
+
+  const registerLinePerformance = (sheet: LinePerformance, origin: StoryOrigin, indent: string) => {
+    needsLineScheduler = true;
+    const cues = orderedLineCues(sheet).flatMap(cue => expandStageAction(project, cue.action).filter(action => action.kind !== 'linePerformance').map(action => {
+      const order = scheduledCues.length;
+      const label = `vn_line_cue_${origin.nodeId}_${origin.lineId}_${sheet.id}_${cue.id}_${order}`;
+      scheduledCues.push({ label, action, origin: { ...origin, sheetId: sheet.id, cueId: cue.id } });
+      return [cue.at, order, label, sheet.waitForEnd];
+    }));
+    const hold = sheet.waitForEnd ? linePerformanceDuration(project, sheet) : null;
+    emit(`${indent}$ vn_line_cue_register(${pythonLiteral(cues)}, ${pythonLiteral(hold)})`, origin);
+    if (sheet.waitForEnd) emit(`${indent}call vn_line_cue_pump(vn_line_cue_hold, False) from ${callSite('vn_line_cue_hold_' + origin.nodeId + '_' + origin.lineId)}`, origin);
+  };
+
   for (const variable of project.variables) if (!variable.source) emit(`default ${variableReference(project, variable.id)} = ${pythonLiteral(variable.initial)}`);
   emit('default persistent.vn_unlocks = []');
   emit('default vn_current_node = None');
@@ -417,13 +513,14 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
     emit(`image vn_background_${asset.id} = Transform(${assetPath(asset.id)}, xysize=(${project.width}, ${project.height}), fit="cover")`);
   }
   emit('');
-  emit('transform vn_stage(x, y, scale):');
+  emit('transform vn_stage(x, y, scale, rotation=0):');
   emit('    xpos float(x)');
   emit('    ypos float(y)');
   emit('    xanchor 0.5');
   emit('    yanchor 1.0');
   emit('    rotate_pad False transform_anchor True');
   emit('    zoom scale');
+  emit('    rotate float(rotation)');
   emit('');
   const transforms = new Set<string>();
   emit('transform vn_move_stage(x, y, scale, duration):');
@@ -447,7 +544,8 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
       const action = node.type === 'savedAction' ? savedBlueprintAction(node) : node.type === 'sceneAction' ? textCommandAction(project, String(node.properties.command ?? '')) : undefined;
       return action ? [action] : [];
     })),
-  ].flatMap(action => expandStageAction(project, action));
+  ].flatMap(action => expandStageAction(project, action)).flatMap(action => action.kind === 'linePerformance'
+    ? action.cues.flatMap(cue => expandStageAction(project, cue.action)).filter(cue => cue.kind !== 'linePerformance') : [action]);
   for (const action of allActions) {
     const transform = transformName(action);
     if (transforms.has(transform)) continue;
@@ -464,7 +562,7 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
         emit('    parallel:');
         for (const frame of action.keyframes) {
           const values = actorCurveProperties.filter(key => !action.curves?.[key]?.length).map(key => `${properties[key]} ${key === 'x' || key === 'y' ? Number(frame[key]).toFixed(6) : frame[key]}`).join(' ');
-          emit(values ? `        ${atlEasing(frame.easing)} ${frame.duration} ${values}` : `        pause ${frame.duration}`);
+          emit(values ? `        ${atlEasing(frame.easing)} ${frame.duration} ${values}` : `        ${atlHold(frame.duration, frame.easing)}`);
         }
         const baseDuration = action.keyframes.reduce((sum, frame) => sum + frame.duration, 0);
         if (baseDuration < duration) emit(`        pause ${duration - baseDuration}`);
@@ -489,7 +587,7 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
         const units = { x: project.width, y: project.height, zoom: 1, rotation: 1 }, duration = cameraAnimationDuration(action);
         emit('    parallel:');
         const values = cameraCurveProperties.filter(key => !action.curves?.[key]?.length).map(key => `${properties[key]} ${action[key] * units[key]}`).join(' ');
-        emit(values ? `        ${atlEasing(action.easing)} ${action.duration} ${values}` : `        pause ${action.duration}`);
+        emit(values ? `        ${atlEasing(action.easing)} ${action.duration} ${values}` : `        ${atlHold(action.duration, action.easing)}`);
         if (action.duration < duration) emit(`        pause ${duration - action.duration}`);
         for (const key of cameraCurveProperties) {
           const frames = [...(action.curves?.[key] ?? [])].sort((a, b) => a.at - b.at); if (!frames.length) continue;
@@ -529,7 +627,7 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
   // Page-show and lifecycle callbacks are scoped to their page instance.
   emit('    vn_running_blueprint_events = {}');
   emit('    def vn_ui_blueprint_audio_collect(before):');
-  emit('        channels = {renpy.audio.audio.get_channel(name).name for name in ["music", "sound", "ambient"] + vn_bgm_extra_channels}');
+  emit('        channels = {renpy.audio.audio.get_channel(name).name for name in set(["music", "sound", "ambient"] + vn_bgm_extra_channels) | vn_audio_channels}');
   emit('        return {key: value for key, value in renpy.game.context().music.items() if key in channels and value is not before.get(key)}');
   emit('');
   emit('    def vn_ui_blueprint_audio_restore(parents, changes):');
@@ -543,17 +641,20 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
   emit('                if original is None: continue');
   emit('                track_owned = previous.last_changed == original[0]');
   emit('                volume_owned = previous.secondary_volume_time == original[1]');
-  emit('                pause_owned = previous.pause == original[2]');
+  emit('                pause_owned = getattr(previous, "vn_audio_pause_revision", None) == original[2]');
   emit('                pan_owned = previous.pan_time == original[3]');
   emit('                if not track_owned and not volume_owned and not pause_owned and not pan_owned: continue');
   emit('                restored = source.copy() if track_owned else previous.copy()');
   emit('                if not volume_owned:');
   emit('                    restored.secondary_volume = previous.secondary_volume');
   emit('                    restored.secondary_volume_time = previous.secondary_volume_time');
+  emit('                    restored.vn_audio_track_fade = getattr(previous, "vn_audio_track_fade", None)');
   emit('                elif not track_owned:');
   emit('                    restored.secondary_volume = source.secondary_volume');
   emit('                    restored.secondary_volume_time = source.secondary_volume_time');
+  emit('                    restored.vn_audio_track_fade = getattr(source, "vn_audio_track_fade", None)');
   emit('                restored.pause = source.pause if pause_owned else previous.pause');
+  emit('                restored.vn_audio_pause_revision = getattr(source if pause_owned else previous, "vn_audio_pause_revision", None)');
   emit('                if not pan_owned:');
   emit('                    restored.pan = previous.pan');
   emit('                    restored.pan_time = previous.pan_time');
@@ -562,9 +663,11 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
   emit('                    restored.pan_time = source.pan_time');
   emit('                updated[key] = restored');
   emit('            context.music = updated');
+  emit('        vn_audio_retain_all()');
   emit('');
   emit('    def vn_run_blueprint(blueprint_id, event_id=None, event_values=None, page_id=None, lifecycle_context=None, show=False, button_id=None, component_instance=None, component_inputs=None, page_task=None):');
   emit('        label = str(blueprint_id) + ("__" + str(event_id) if event_id else "")');
+  if (uiContinuation) emit('        if page_task is None and button_id and component_instance is None and not lifecycle_context: page_task = vn_ui_blueprint_bound_task(page_id)');
   emit('        if page_task is None and lifecycle_context and lifecycle_context.get("phase") != "closed": page_task = lifecycle_context.get("snapshot", {}).get("task")');
   emit('        if component_instance is not None and (not vn_bp_task or vn_bp_task.get("page") != page_id): return');
   emit('        if component_instance is not None: task = dict(vn_bp_task, componentInstance=component_instance, componentGraph=blueprint_id)');
@@ -572,26 +675,45 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
   emit('            task = vn_bp_page_event_task(page_id, page_task)');
   emit('            if task is None: return');
   emit('        else: task = dict(page=None, pageToken=None, minigame=None, flow=None) if (lifecycle_context or {}).get("phase") == "closed" else vn_bp_task_create(page_id)');
-  emit('        if not task.get("stageObject"): task = vn_ui_component_event_task(task, blueprint_id, event_id, button_id)');
+  emit(`        if not task.get("stageObject")${project.gameRuntime ? ' and not task.get("gameRuntime")' : ''}: task = vn_ui_component_event_task(task, blueprint_id, event_id, button_id)`);
   emit('        scoped_component = component_instance is not None and task.get("page") is not None');
   emit('        owner_key = (lifecycle_context or {}).get("key") or (vn_ui_interface_key(task) if page_task is not None or scoped_component else None)');
   emit('        key = (label, task.get("page"), task.get("pageToken"), task.get("minigame"), (task.get("flow") or {}).get("token"), (lifecycle_context or {}).get("phase") or ("show" if show else None), owner_key, button_id, component_instance)');
-  emit('        previous_owner = vn_running_blueprint_events.get(key[:6] + (None,) + key[7:]) if scoped_component else None');
-  emit('        if previous_owner and vn_ui_interface_key(previous_owner) == owner_key and vn_bp_task_alive(previous_owner): return');
-  emit('        if key in vn_running_blueprint_events and vn_bp_task_alive(vn_running_blueprint_events[key]) or not vn_bp_task_alive(task):');
+  const runningEvents = uiContinuation ? 'running_events' : 'vn_running_blueprint_events';
+  if (uiContinuation) {
+    emit('        running_events = dict(vn_running_blueprint_events)');
+    emit('        running_events.update(vn_ui_blueprint_running())');
+  }
+  emit(`        previous_owner = ${runningEvents}.get(key[:6] + (None,) + key[7:]) if scoped_component else None`);
+  emit(`        if previous_owner and vn_ui_interface_key(previous_owner) == owner_key and vn_bp_task_alive(previous_owner):${uiContinuation ? ' vn_ui_blueprint_capture(False);' : ''} return`);
+  emit(`        if key in ${runningEvents} and vn_bp_task_alive(${runningEvents}[key]) or not vn_bp_task_alive(task):`);
+  if (uiContinuation) emit('            vn_ui_blueprint_capture(False)');
   emit('            return');
-  emit('        if component_instance is None and not lifecycle_context and not show and vn_running_blueprint_events:');
+  emit(`        if component_instance is None and not lifecycle_context and not show and ${runningEvents}:`);
   emit('            waiting = vn_ui_waiting_button_callbacks(task) if button_id else ()');
-  emit('            for other, owner in vn_running_blueprint_events.items():');
+  emit(`            for other, owner in ${runningEvents}.items():`);
   emit('                if other[0] != label or other[5] is not None or owner.get("componentInstance") is not None or not vn_bp_task_alive(owner):');
   emit('                    continue');
   emit('                if page_task is not None and (not owner.get("page") or vn_ui_interface_key(owner) != owner_key): continue');
   emit('                if not button_id or not owner.get("buttonId") or owner["buttonId"] == button_id or other in waiting:');
+  if (uiContinuation) emit('                    vn_ui_blueprint_capture(False)');
   emit('                    return');
   emit('        if button_id:');
   emit('            task.update(buttonId=button_id, buttonEvent=key)');
+  if (uiContinuation) {
+    emit('        if button_id and component_instance is None and not lifecycle_context and not show:');
+    emit('            if vn_ui_blueprint_start(blueprint_id, event_id, component_inputs, event_values, task, key): return');
+  }
+  if (storyPlayback) {
+    emit('        if blueprint_id in vn_story_graphs and not vn_story_context_problem():');
+    emit('            if not any(job.get("key") == key for job in vn_story_jobs.values()):');
+    emit('                arguments = {"vn_bp_in_" + blueprint_id + "_" + pin: value for pin, value in (component_inputs or {}).items()}');
+    emit('                vn_story_enqueue(dict(label=label, key=key, task=task, lifecycle=lifecycle_context, values=event_values or {}, arguments=arguments))');
+    emit('            return');
+  }
+  if (uiContinuation) emit('        if button_id and component_instance is None and not lifecycle_context and not show: vn_ui_blueprint_boundary(blueprint_id, event_id)');
   emit('        focus = vn_ui_focus_snapshot()');
-  emit('        parents = [(context, {key: (value.last_changed, value.secondary_volume_time, value.pause, value.pan_time) for key, value in context.music.items()}) for context in renpy.game.contexts]');
+  emit('        parents = [(context, {key: (value.last_changed, value.secondary_volume_time, getattr(value, "vn_audio_pause_revision", None), value.pan_time) for key, value in context.music.items()}) for context in renpy.game.contexts]');
   emit('        audio_changes = {}');
   if (stageTargets.size) emit('        stage_changes = {}');
   if (stageObjectViews) emit('        stage_view_changes = {}');
@@ -613,6 +735,7 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
   if (stageObjectViews) emit('        vn_stage_object_view_return(stage_view_changes, task)');
   emit('        vn_ui_blueprint_audio_restore(parents, audio_changes)');
   emit('        renpy.restart_interaction()');
+  if (storyPlayback) emit('        if task.get("storyRefused"): renpy.notify(task["storyRefused"])');
   emit('        if vn_bp_task_alive(task):');
   emit('            vn_ui_restore_focus(focus)');
   emit('        return vn_ui_native_dispatch_navigation() if (lifecycle_context or {}).get("phase") != "closed" else None');
@@ -649,6 +772,8 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
   emit('    return');
   emit('');
   for (const line of createBlueprintRuntime(project).split('\n')) emit(line);
+  if (storyPlayback) for (const line of storyPlayback.split('\n')) emit(line);
+  for (const line of createNewGameRuntime(project).split('\n')) emit(line);
   for (const line of createBehaviorScriptRuntime(project).split('\n')) emit(line);
   for (const line of componentV2Defaults.split('\n')) emit(line);
   for (const line of createComponentV2Runtime(project).split('\n')) emit(line);
@@ -661,6 +786,7 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
   for (const line of blueprintTaskRuntime.split('\n')) emit(line);
   for (const line of blueprintInvocationRuntime.split('\n')) emit(line);
   for (const line of blueprintAsyncRuntime.split('\n')) emit(line);
+  if (uiContinuation) for (const line of uiContinuation.split('\n')) emit(line);
   for (const line of createBlueprintStateRuntime(project).split('\n')) emit(line);
   for (const line of createUiPageInterfaceRuntime(project).split('\n')) emit(line);
   for (const line of blueprintFlowControlRuntime.split('\n')) emit(line);
@@ -696,6 +822,8 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
     result.files['game/98-blueprint-debug.rpy'] = blueprintDebugRuntime;
   }
   const hasComponentGraphs = blueprintGraphs.some(graph => graph.componentDefinition && !graph.script && !uiBehaviorIsRouteOnly(graph));
+  const uiObjectRuntime = createBlueprintUiObjectRuntime(project, blueprintGraphs);
+  if (uiObjectRuntime) result.files['game/01-vn-blueprint-ui-object.rpy'] = uiObjectRuntime;
   const hasUiPresets = usesUiAnimationPresets(project);
   const hasV2ComponentGraphs = blueprintGraphs.some(graph => componentDefinitionV2(graph));
   const componentVariableRead = (identity: string) => hasV2ComponentGraphs
@@ -705,9 +833,10 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
     ? `vn_component_guard_function(${pythonLiteral(identity)})`
     : pythonLiteral(identity);
   const observeInput = (graph: BlueprintGraph, node: BlueprintNode, pin: string, expression: string, source?: { node: string; pin: string }) => {
-    const value = pin !== 'componentId' ? expression : hasV2ComponentGraphs
-      ? `vn_component_guard_object(${expression}, ${pythonLiteral(node.type.startsWith('get') ? 'read' : 'write')})`
-      : hasComponentGraphs ? `vn_script_bound_component(${expression})` : expression;
+    const target = uiObjectRuntime && source && pin === 'componentId' ? `vn_bp_ui_object_target(${expression}${node.type === 'getUiDefault' || node.type === 'playUiAnimationPreset' ? '' : ', True'})` : expression;
+    const value = pin !== 'componentId' ? target : hasV2ComponentGraphs
+      ? `vn_component_guard_object(${target}, ${pythonLiteral(node.type.startsWith('get') ? 'read' : 'write')})`
+      : hasComponentGraphs ? `vn_script_bound_component(${target})` : target;
     return debug ? 'vn_bp_debug_value(' + [pythonLiteral(graph.id), pythonLiteral(node.id), pythonLiteral(pin), value, ...(source ? [pythonLiteral(source.node), pythonLiteral(source.pin)] : [])].join(', ') + ')' : value;
   };
   const nextBlueprint = (graph: BlueprintGraph, node: BlueprintNode, pinId?: string) => {
@@ -736,6 +865,11 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
       case 'getComponentState': return `vn_component_state_get(${pythonLiteral(source.properties.stateId)})`;
       case 'getComponentEventValue': return `vn_component_event_value(${pythonLiteral(source.properties.key)}, ${pythonLiteral(source.pins.find(pin => pin.id === 'value')?.defaultValue)})`;
       case 'getComponentVariable': return `vn_component_variable_get(${pythonLiteral(source.properties.fieldId)})`;
+      case 'getUiObject': return `vn_bp_ui_object(${pythonLiteral(graph.id)}, ${pythonLiteral(source.properties.pageId)}, ${pythonLiteral(source.properties.objectId)})`;
+      case 'getUiObjectComponent': {
+        const object = uiBlueprintObjectInput(graph, source, 'object')?.type === 'getUiObject' ? blueprintDataExpression(graph, source, 'object', nextVisited) : undefined;
+        return `vn_bp_ui_object_component(${pythonLiteral(graph.id)}, ${pythonLiteral(source.properties.pageId)}, ${object ?? 'None'}, ${pythonLiteral(source.properties.memberId)}, ${pythonLiteral(source.properties.memberKind)})`;
+      }
       case 'getStageObject': return `vn_stage_object_get(${pythonLiteral(source.properties.stageObjectId)}, vn_bp_task)`;
       case 'getCurrentStageObject': return 'vn_stage_object_current(vn_bp_task)';
       case 'getStageObjectProperty': return `vn_stage_object_read(${blueprintDataExpression(graph, source, 'object', nextVisited) ?? 'None'}, ${pythonLiteral(source.properties.property ?? 'x')}, vn_bp_task)`;
@@ -748,6 +882,7 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
         return `vn_bp_make_ui_transform({${fields.join(', ')}})`;
       }
       case 'getPageInput': case 'getPageOutput': return `vn_ui_interface_get(${blueprintDataExpression(graph, source, 'pageId', nextVisited) ?? pythonLiteral(uiPageNodePageId(graph, source))}, ${pythonLiteral(source.type === 'getPageInput' ? 'inputs' : 'outputs')}, ${pythonLiteral(source.properties.parameterId)}, ${pythonLiteral(source.pins.find(pin => pin.id === 'value')?.dataType)})`;
+      case 'getGameData': return `vn_game_data(${pythonLiteral(source.properties.field)})`;
       case 'getVariable': {
         const variable = blueprintStateVariable(project, graph, source), scope = blueprintStateScope(project, source);
         if (!variable) return undefined;
@@ -821,7 +956,7 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
       case 'getUiDefault': return `vn_ui_default(${blueprintDataExpression(graph, source, 'componentId', nextVisited) ?? 'None'}, ${pythonLiteral(source.properties.property ?? 'visible')})`;
       case 'getUiControlOption': return 'vn_ui_control_option(' + [blueprintDataExpression(graph, source, 'componentId', nextVisited) ?? pythonLiteral(''), blueprintDataExpression(graph, source, 'index', nextVisited) ?? '0', pythonLiteral(source.properties.valueType ?? 'string'), pythonLiteral(source.properties.optionsVersion ?? 1)].join(', ') + ')[' + pythonLiteral(incoming.fromPinId) + ']';
       case 'getUiProperty': return `vn_ui_get(${blueprintDataExpression(graph, source, 'componentId', nextVisited) ?? 'None'}, ${pythonLiteral(source.properties.property ?? 'visible')})`;
-      case 'getPlayerPreference': return `vn_preference_get(${pythonLiteral(source.properties.preference)}, ${blueprintDataExpression(graph, source, 'characterId', nextVisited) ?? 'None'})`;
+      case 'getPlayerPreference': return `${project.gameRuntime ? 'vn_game_blueprint_preference_get' : 'vn_preference_get'}(${pythonLiteral(source.properties.preference)}, ${blueprintDataExpression(graph, source, 'characterId', nextVisited) ?? 'None'})`;
       case 'getMinigameValue': return `vn_minigame_get(${pythonLiteral(source.properties.key ?? 'value')}, ${pythonLiteral(source.properties.defaultValue)})`;
       default: return undefined;
     } })();
@@ -844,7 +979,9 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
     const nextExec = (pinId?: string) => nextBlueprint(graph, node, pinId);
     const emitNext = (target: ReturnType<typeof nextBlueprint>, seen: Set<string>, nested: string): void => { if (target) { if (debug) emit(nested + '$ vn_bp_debug_record("branch", ' + pythonLiteral(graph.id) + ', ' + pythonLiteral(node.id) + ', pinId=' + pythonLiteral(target.fromPin) + ')', origin); emitBlueprintNode(graph, target.node, seen, nested, target.pin); } };
     const layer = typeof node.properties.__timelineLayerOffset === 'number' ? `vn_bp_layer_base_${graph.id} + ${node.properties.__timelineLayerOffset}` : undefined;
-    const value = (pinId: string, fallback?: BlueprintValue) => pinId === 'layer' && layer ? layer : blueprintDataExpression(graph, node, pinId) ?? observeInput(graph, node, pinId, pythonLiteral(fallback));
+    const scalarValue = (pinId: string, fallback?: BlueprintValue) => pinId === 'layer' && layer ? layer : blueprintDataExpression(graph, node, pinId) ?? observeInput(graph, node, pinId, pythonLiteral(fallback));
+    const value = (pinId: string, fallback?: BlueprintValue) => node.type === 'showCharacter' && pinId === 'presetId' && (blueprintInputValue(node, 'framingId') || graph.links.some(link => link.toNodeId === node.id && link.toPinId === 'framingId')) ? `(${scalarValue(pinId, fallback)}, ${scalarValue('framingId', '')})` : scalarValue(pinId, fallback);
+    const rotation = node.type === 'showCharacter' && (blueprintInputValue(node, 'rotation') || graph.links.some(link => link.toNodeId === node.id && link.toPinId === 'rotation')) ? actorRotationArgument(value('rotation', 0)) : '';
     const write = (text: string) => emit(`${indent}${text}`, origin);
     const captureLocal = (name: string, value: string, nested = '') => {
       write(`${nested}$ ${name} = ${value}`);
@@ -905,10 +1042,11 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
       const showSeconds = node.type === 'showCharacter' && actorNode ? `vn_actor_show_timing(${[
         value('characterId', ''), value('instanceId', ''), value('expressionId', ''), value('x', .5), value('y', 1), value('scale', 1), value('layer', 10), value('useDefaultFraming', false), value('presetId', ''), value('lifetime', ''),
         pythonLiteral(node.properties.transition ?? 'none'), value('duration', node.properties.transition === 'fade' ? 1 : .5), pythonLiteral(node.properties.actorTransitions ?? ''), pythonLiteral(node.properties.actorMotion), pythonLiteral(node.properties.actorExitMotion), pythonLiteral(moveOffsets), pythonLiteral(afterOffsets), afterOffsetDuration(afterOffsets),
-      ].join(', ')})` : actorAction?.kind === 'show' ? actorShowTiming(actorAction, layer) : undefined;
+      ].join(', ')}${rotation})` : actorAction?.kind === 'show' ? actorShowTiming(actorAction, layer) : undefined;
       const hideSeconds = node.type === 'hideCharacter' && actorNode ? `vn_actor_hide_timing(${value('characterId')}, ${value('instanceId', '')}, ${pythonLiteral(node.properties.actorMotion)}, ${appearanceSeconds})`
         : actorAction?.kind === 'hide' ? `vn_actor_hide_timing(${pythonLiteral(actorAction.characterId)}, ${pythonLiteral(actorAction.instanceId ?? '')}, ${pythonLiteral(actorAction.actorMotion)}, ${actionTiming(actorAction).duration})` : undefined;
-      const seconds = showSeconds ?? hideSeconds ?? (appearance ? appearanceSeconds
+      const clipSeconds = saved?.kind === 'playActorMotion' ? `vn_actor_clip_seconds(${pythonLiteral(saved.characterId)}, ${pythonLiteral(saved.instanceId ?? '')}, ${pythonLiteral(saved.motion)})` : undefined;
+      const seconds = showSeconds ?? hideSeconds ?? clipSeconds ?? (appearance ? appearanceSeconds
         : node.type === 'showChapter' ? value('duration', 4.2) : node.type === 'camera' ? value('duration', .5) : node.type === 'shake' ? value('duration', .6)
         : ['playMusic', 'stopMusic'].includes(node.type) ? value('fade', .3) : node.type === 'setMusicVolume' ? value('fade', 0)
         : saved?.kind === 'audioClip' ? `vn_audio_clip_inputs(${pythonLiteral(saved)}, {${audioClipFields(saved).map(field => `${pythonLiteral(field.key)}: ${value('clip_' + field.key, field.value)}`).join(', ')}})["duration"]` : saved?.kind === 'visual' ? `${visualData}["duration"]` : saved?.kind === 'animate' ? String(actorAnimationDuration(saved)) : saved?.kind === 'camera' ? String(cameraAnimationDuration(saved)) : undefined);
@@ -1009,7 +1147,7 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
       appearance();
     } else if (node.type === 'showCharacter') {
       const character = node.type === 'showCharacter' ? `(${value('characterId', '')} or vn_current_speaker)` : 'vn_current_speaker';
-      write(`if vn_bp_show_speaker(${value('expressionId', '')}, ${value('x', 0.5)}, ${value('y', 1)}, ${value('scale', 1)}, ${value('layer', 10)}, ${value('hideOthers', false)}, ${value('useDefaultFraming', false)}, ${value('presetId', '')}, ${value('instanceId', '')}, ${value('lifetime', '')}${node.properties.transition === 'move' ? ', move_duration=' + value('duration', .5) + (nodeMoveOffsets(node) ? ', move_offsets=' + pythonLiteral(nodeMoveOffsets(node)) : '') : (nodeMoveOffsets(node) || nodeAfterOffsets(node)) ? ', offset_duration=' + (node.properties.transition === 'none' ? '0' : value('duration', node.properties.transition === 'fade' ? 1 : .5)) + ', move_offsets=' + pythonLiteral(nodeMoveOffsets(node) ?? {}) : ''}${nodeAfterOffsets(node) ? ', after_offsets=' + pythonLiteral(nodeAfterOffsets(node)) : ''}, transitions=${pythonLiteral(node.properties.actorTransitions ?? "")}, wait=${value("wait", true)}, transition_mode=${pythonLiteral(node.properties.transition ?? "none")}, transition_duration=${value("duration", node.properties.transition === "fade" ? 1 : .5)}, character_id=${node.type === 'showCharacter' ? value('characterId', '') : 'None'}${actorMotionArgument('actor_motion', node.properties.actorMotion)}${actorMotionArgument('exit_motion', node.properties.actorExitMotion)}):`);
+      write(`if vn_bp_show_speaker(${value('expressionId', '')}, ${value('x', 0.5)}, ${value('y', 1)}, ${value('scale', 1)}, ${value('layer', 10)}, ${value('hideOthers', false)}, ${value('useDefaultFraming', false)}, ${value('presetId', '')}, ${value('instanceId', '')}, ${value('lifetime', '')}${node.properties.transition === 'move' ? ', move_duration=' + value('duration', .5) + (nodeMoveOffsets(node) ? ', move_offsets=' + pythonLiteral(nodeMoveOffsets(node)) : '') : (nodeMoveOffsets(node) || nodeAfterOffsets(node)) ? ', offset_duration=' + (node.properties.transition === 'none' ? '0' : value('duration', node.properties.transition === 'fade' ? 1 : .5)) + ', move_offsets=' + pythonLiteral(nodeMoveOffsets(node) ?? {}) : ''}${nodeAfterOffsets(node) ? ', after_offsets=' + pythonLiteral(nodeAfterOffsets(node)) : ''}, transitions=${pythonLiteral(node.properties.actorTransitions ?? "")}, wait=${value("wait", true)}, transition_mode=${pythonLiteral(node.properties.transition ?? "none")}, transition_duration=${value("duration", node.properties.transition === "fade" ? 1 : .5)}, character_id=${node.type === 'showCharacter' ? value('characterId', '') : 'None'}${actorMotionArgument('actor_motion', node.properties.actorMotion)}${actorMotionArgument('exit_motion', node.properties.actorExitMotion)}${rotation}):`);
       write(`    if vn_bp_character_label(${character}):`);
       write(`        call expression vn_bp_character_label(${character}) from ${callSite(`vn_bp_speaker_${node.id}`)}`);
       checkpoint('    ');
@@ -1058,21 +1196,56 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
     } else if (node.type === 'hideCharacter') {
       write(`$ vn_bp_hide(${value('characterId')}, ${value('instanceId', '')}, {"mode": ${pythonLiteral(node.properties.transition ?? 'none')}, "duration": ${value('duration', node.properties.transition === 'fade' ? 1 : .5)}}, ${value('wait', true)}${actorMotionArgument('actor_motion', node.properties.actorMotion)})`);
       appearance();
+    } else if (['playAudio', 'pauseAudio', 'stopAudio'].includes(node.type)) {
+      const operation = node.type === 'playAudio' ? 'play' : node.type === 'pauseAudio' ? 'pause' : 'stop';
+      write(`$ vn_audio_source_control(${value('componentId')}, ${pythonLiteral(operation)}, ${value(operation === 'play' ? 'restart' : 'paused', false)}, ${node.type === 'playAudio' ? value('assetId', '') : 'None'})`);
     } else if (node.type === 'playMusic') {
       // An empty music parameter means "no track": keep whatever is playing.
       extendedMusic ||= usesExtendedMusicNode(node);
       write(`if ${value('assetId')}:`);
-      write(`    $ renpy.music.play(vn_bp_asset(${value('assetId')}, "audio"), channel=${pythonLiteral(registerMusicChannel(blueprintMusicChannel(node)))}, loop=${value('loop', true)}, fadein=vn_bp_number(${value('fade', 0.3)}, 0, None, "音乐淡入秒数"))`);
+      write(`    $ vn_audio_story_play(${pythonLiteral(registerMusicChannel(blueprintMusicChannel(node)))}, vn_bp_asset(${value('assetId')}, "audio"), ${value('loop', true)}, vn_bp_number(${value('fade', 0.3)}, 0, None, "音乐淡入秒数"))`);
     } else if (node.type === 'playSound') {
       write(`if ${value('assetId')}:`);
-      write(`    $ renpy.music.play(vn_bp_asset(${value('assetId')}, "audio"), channel=${pythonLiteral(node.properties.channel ?? 'sound')}, loop=${value('loop', false)})`);
+      write(`    $ vn_audio_play(${pythonLiteral(node.properties.channel ?? 'sound')}, vn_bp_asset(${value('assetId')}, "audio"), loop=${value('loop', false)}, owner=("story", ${pythonLiteral(node.properties.channel ?? 'sound')}), restart=True)`);
     } else if (node.type === 'stopMusic') {
       extendedMusic ||= usesExtendedMusicNode(node);
-      write(`$ renpy.music.stop(channel=${pythonLiteral(registerMusicChannel(blueprintMusicChannel(node)))}, fadeout=vn_bp_number(${value('fade', 0.3)}, 0, None, "声音淡出秒数"))`);
+      write(`$ vn_audio_stop(${pythonLiteral(registerMusicChannel(blueprintMusicChannel(node)))}, vn_bp_number(${value('fade', 0.3)}, 0, None, "声音淡出秒数"))`);
     } else if (node.type === 'setMusicVolume') {
       extendedMusic = true;
       write(`$ vn_bgm_set_volume(vn_bp_number(${value('volume', 1)}, 0, 1, "背景音乐音量"), vn_bp_number(${value('fade', 0)}, 0, None, "音量渐变秒数"), ${pythonLiteral(registerMusicChannel(blueprintMusicChannel(node)))})`);
+    } else if (node.type === 'startGame') {
+      const settings = newGameNodeOptions(node), initializer = projectGraphs(project).find(graph => graph.id === settings.graphId);
+      const inputs = '{' + (initializer?.exposedInputs ?? []).map(pin => `${pythonLiteral(pin.id)}: ${value('arg_' + pin.id, pin.defaultValue)}`).join(', ') + '}';
+      write(`$ vn_start_new_game(dict(graphId=${pythonLiteral(settings.graphId)}, inputs=${inputs}, target=${pythonLiteral(settings.target)}, transition=${pythonLiteral(settings.transition)}, resetParameters=${pythonLiteral(settings.resetParameters !== false)}))`);
+      write('$ vn_bp_leave_frame()');
+      write('return');
+      return;
+    } else if (node.type === 'playStory') {
+      const target = storyEntryExpression(node, value), mode = pythonLiteral(node.properties.mode ?? 'call');
+      if (node.properties.targetKind !== undefined && node.properties.mode === 'jump') {
+        write('if main_menu:');
+        write(`    $ vn_start_new_game(dict(nodeId=${target}, dialoguePageId=${pythonLiteral(node.properties.dialoguePageId)}, transition=${pythonLiteral(storyEntryTransition(node.properties))}))`);
+        write('    $ vn_bp_leave_frame()');
+        write('    return');
+      }
+      write('if vn_story_context_problem():');
+      write('    $ vn_story_refuse(vn_story_context_problem())');
+      write('    $ vn_bp_leave_frame()');
+      write('    return');
+      let resolved = target;
+      if (graph.links.some(link => link.toNodeId === node.id && link.toPinId === 'nodeId')) {
+        const slot = pythonLiteral(node.id + '_story_target');
+        write(`$ vn_bp_capture_local(${slot}, ${target})`);
+        resolved = `vn_bp_local(${slot})`;
+        write(`if vn_story_target_problem(${resolved}, ${mode}):`);
+        write(`    $ vn_story_refuse(vn_story_target_problem(${resolved}, ${mode}))`);
+        write('    $ vn_bp_leave_frame()');
+        write('    return');
+      }
+      write(`call vn_story_play(${resolved}, ${pythonLiteral(node.properties.dialoguePageId)}, ${mode}, ${pythonLiteral(node.properties.targetKind !== undefined)}, ${pythonLiteral(storyEntryTransition(node.properties))}) from ${callSite('vn_bp_story_' + graph.id + '_' + node.id)}`);
+      if (node.properties.mode === 'jump') return;
     } else if (node.type === 'switchScene') {
+      write('$ vn_new_game_initializing = False');
       write('if vn_pending_scene_transition is None and not vn_flow_transition_source_preserved():');
       write('    with None');
       write(`$ vn_pending_scene_transition = {"mode": ${pythonLiteral(node.properties.mode ?? 'none')}, "duration": vn_bp_number(${value('duration', 0.5)}, 0, None, "转场秒数"), "color": ${pythonLiteral(node.properties.color ?? '#000000')}, "toSceneId": ${value('sceneId')}}`);
@@ -1088,7 +1261,7 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
       write('$ vn_flow_transition_flush()');
       write(`call expression vn_bp_menu_label(${value('screen', 'pause_menu')}) from ${callSite(`vn_bp_menu_call_${node.id}`)}`);
     } else if (node.type === 'openDataDialog' || node.type === 'runClickPlan' || node.type === 'finishDataDialog') {
-      const args = blueprintInteractionArguments(graph, node, id => blueprintDataExpression(graph, node, id)), call = blueprintInteractionCall(node, args);
+      const args = blueprintInteractionArguments(graph, node, id => blueprintDataExpression(graph, node, id)), call = blueprintInteractionCall(node, args, sceneOwnedClickPlan(project, graph, node) ? graph.uiPageId : undefined);
       const slot = (id: string) => blueprintInteractionSlot(node.id, id);
       if (node.type === 'finishDataDialog') write('$ ' + call);
       else {
@@ -1165,7 +1338,7 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
       write(`        if renpy.is_skipping():`);
       write(`            $ vn_ui_finish_animation(vn_bp_animation_${node.id})`);
       write(`        else:`);
-      write(`            $ renpy.pause(0.016, hard=True)`);
+      write(`            $ renpy.pause(0.016, hard=True, modal=False)`);
       write(`            $ vn_ui_animation_tick()`);
     } else if (node.type === 'stopUiAnimationPlayback') {
       write(`$ vn_ui_stop_playback(${pythonLiteral(node.properties.animationId ?? '')}, ${value('finish', false)})`);
@@ -1340,10 +1513,16 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
   }
   // Load resumes the saved statement; ordinary player rollback remains greedy.
   emit('default _greedy_rollback = False');
+  if (scopedStoryRuntime) for (const row of scopedStoryRuntime.split('\n')) emit(row);
   emit('label start:');
+  emit('    $ _vn_new_game_request = vn_new_game_take_request()');
+  emit('    $ vn_new_game_initializing = True');
+  if (scopedStoryRuntime) emit('    $ vn_scoped_story_frames = ()');
+  if (storyPlayback) { emit('    $ vn_story_jobs = {}'); emit('    $ vn_story_hidden_pages = ()'); emit('    $ vn_story_dialogue_page = None'); emit('    $ vn_story_call_depth = None'); }
   emit('    $ vn_flow_start_game()');
   emit('    $ vn_bp_async_clear()');
   emit('    $ vn_ui_clear_pages()');
+  emit('    $ vn_audio_source_reset()');
   emit('    stop music fadeout 0');
   const newGameMusicResetIndex = statements.length - 1;
   emit('    $ vn_performance_reset()');
@@ -1356,14 +1535,25 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
   // Reset only this game's variables, before setup graphs and test overrides;
   // loading a save resumes its statement and never passes through this label.
   for (const variable of project.variables.filter(variable => !variable.persistent && !variable.source)) emit(`    $ ${variableReference(project, variable.id)} = ${pythonLiteral(variable.initial)}`);
+  emit('    if _vn_new_game_request and not _vn_new_game_request.get("resetParameters", True):');
+  emit('        $ vn_parameter_set_many(_vn_new_game_request.get("carried", {}))');
   // Game data has no stored value; a test override of one is left out rather than assigned.
   for (const [id, value] of Object.entries(options.preview?.variables ?? {})) if (!project.variables.find(variable => variable.id === id)?.source) emit(`    $ ${variableReference(project, id)} = ${pythonLiteral(value)}`);
+  if (project.gameRuntime) emit('    $ vn_game_restore_settings()');
+  emit('    if _vn_new_game_request and _vn_new_game_request.get("graphId"):');
+  emit('        call vn_new_game_initialize(_vn_new_game_request) from vn_new_game_initialized');
   if (project.gameFlow?.beforeNewGame.length || gameFlowConnections(project)[flowEntry.beforeNewGame] && gameFlowTransition(project, flowEntry.beforeNewGame) !== undefined) {
-    emit('    call vn_game_flow_before_new_game from vn_game_flow_new_game_entry');
-    emit('    if _return == "title":');
-    emit('        $ vn_ui_clear_pages()');
-    emit('        $ renpy.full_restart()');
+    emit('    else:');
+    emit('        call vn_game_flow_before_new_game from vn_game_flow_new_game_entry');
+    emit('        if _return == "title":');
+    emit('            $ vn_ui_clear_pages()');
+    emit('            $ renpy.full_restart()');
   }
+  emit('    $ vn_new_game_initializing = False');
+  emit('    if _vn_new_game_request:');
+  emit('        $ vn_story_entry_transition(_vn_new_game_request.get("transition"))');
+  if (storyPlayback) emit('        $ vn_story_dialogue_page = _vn_new_game_request.get("dialoguePageId")');
+  emit('        jump expression "vn_node_" + _vn_new_game_request["nodeId"]');
   emit(`    jump ${nodeLabel(options.preview?.entryId ?? project.entryId)}`);
   emit('');
 
@@ -1372,6 +1562,7 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
   for (const node of project.nodes) {
     const origin = { nodeId: node.id };
     emit(`label ${nodeLabel(node.id)}:`, origin);
+    checkStoryScope(node.id, origin);
     emit(`    $ vn_current_node = ${pythonLiteral(node.id)}`, origin);
     emit(`    $ vn_mark_story_visit(${pythonLiteral(node.id)})`, origin);
     emit('    $ vn_current_line = None', origin);
@@ -1403,16 +1594,48 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
           // The line's text look (font, colour, speed, effects, placement) rides with its dialogue data.
           const look = line.silent ? undefined : textRuntimeLook(project, effectiveTextStyle(project, line), line.text, lineMarks(line));
           const words = line.silent ? '' : compiledDialogueText(project, line);
+          const expanded = line.actions.flatMap(action => expandStageAction(project, action));
+          const sheets = expanded.filter((action): action is LinePerformance => action.kind === 'linePerformance');
+          const scheduled = !line.silent && sheets.length > 0;
+          const ownsChannel = (kind: 'lineText' | 'lineVoice') => sheets.some(sheet => sheet.cues.some(cue => expandStageAction(project, cue.action).some(action => action.kind === kind)));
+          const timedText = scheduled && ownsChannel('lineText'), timedVoice = scheduled && ownsChannel('lineVoice');
           const voiceLog = voiceAsset ? { id: voiceVisitKey(node.id, line.id), assetId: voiceAsset.id, filename: voiceAsset.path.replaceAll('\\', '/'), speakerId: line.speakerId ?? '' } : null;
-          emit(`    $ vn_line_dialogue = ${pythonLiteral(line.silent ? null : { speaker: line.speakerId ?? '', text: words, voice: line.voiceId ?? '', voiceLog, ...(look ? { presentation: look } : {}), ...(noteGameLine ? { plain: line.text } : {}) })}`, lineOrigin);
+          emit(`    $ vn_line_dialogue = ${pythonLiteral(line.silent ? null : { speaker: line.speakerId ?? '', text: words, voice: line.voiceId ?? '', voiceLog, ...(timedText ? { timedText } : {}), ...(timedVoice ? { timedVoice } : {}), ...(look ? { presentation: look } : {}), ...(noteGameLine ? { plain: line.text } : {}) })}`, lineOrigin);
+          emit('    $ vn_line_voice_started = False', lineOrigin);
           // A performance without words hides the dialogue box, so no line is current during it.
           if (noteGameLine && line.silent) emit('    $ vn_game_line = None', lineOrigin);
-          line.actions.forEach(action => stage(action, lineOrigin));
+          emit(`    $ vn_apply_non_speaker_states(${pythonLiteral(line.speakerId)})`, lineOrigin);
+          if (scheduled) {
+            emit('    $ vn_line_cue_begin()', lineOrigin);
+            if (hasV2ComponentGraphs) emit('    $ vn_component_dialogue_prepare()', lineOrigin);
+            for (const action of expanded) {
+              emit('    if not vn_line_performance_interrupted:', lineOrigin);
+              if (action.kind === 'linePerformance') {
+                registerLinePerformance(action, lineOrigin, '        ');
+                continue;
+              }
+              emit(`        call vn_line_cue_pump(vn_stage_clock(), False) from ${callSite('vn_line_cue_sync_' + node.id + '_' + line.id)}`, lineOrigin);
+              if (action.kind === 'pause') {
+                flushTransition(lineOrigin, '        ');
+                emit(`        call vn_line_cue_pump(vn_stage_clock() + ${action.seconds}, False) from ${callSite('vn_line_cue_pause_' + node.id + '_' + line.id)}`, lineOrigin);
+              } else stage(action, lineOrigin, '        ');
+            }
+          } else line.actions.forEach(action => stage(action, lineOrigin));
           flushTransition(lineOrigin);
+          if (scheduled) {
+            emit('    if not vn_line_performance_interrupted:', lineOrigin);
+            emit('        $ vn_start_dialogue()', lineOrigin);
+            emit(`        call vn_line_cue_pump(None, True) from ${callSite('vn_line_cue_finish_' + node.id + '_' + line.id)}`, lineOrigin);
+          }
           if (line.voiceId) {
-            emit('    if not vn_line_dialogue or vn_line_dialogue.get("started") is None:', lineOrigin);
-            emit(`        $ vn_unlock(${pythonLiteral(line.voiceId)})`, lineOrigin);
-            emit(`        voice ${assetPath(line.voiceId)}`, lineOrigin);
+            if (line.silent) {
+              emit(`    $ vn_unlock(${pythonLiteral(line.voiceId)})`, lineOrigin);
+              emit(`    voice ${assetPath(line.voiceId)}`, lineOrigin);
+            } else if (!scheduled) {
+              emit('    if not vn_line_voice_started:', lineOrigin);
+              emit(`        $ vn_unlock(${pythonLiteral(line.voiceId)})`, lineOrigin);
+              emit(`        voice ${assetPath(line.voiceId)}`, lineOrigin);
+            }
           }
           if (!line.silent) {
             emit(`    $ vn_current_voice_log = ${pythonLiteral(voiceLog)}`, lineOrigin);
@@ -1424,12 +1647,20 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
             // the retained UI values. A soft boundary adds no player back step.
             // From here the say screen shows this line's own words and look.
             emit('    $ vn_showing_retained = False', lineOrigin);
-            if (hasV2ComponentGraphs) emit('    $ vn_component_dialogue_prepare()', lineOrigin);
+            if (hasV2ComponentGraphs && !scheduled) emit('    $ vn_component_dialogue_prepare()', lineOrigin);
             emit('    $ renpy.checkpoint(hard=False)', lineOrigin);
-            emit(`    ${line.speakerId ? `vn_character_${line.speakerId} ` : ''}${pythonLiteral(words)} id vn_say_${node.id}_${line.id}`, lineOrigin);
-            emit('    $ vn_keep_dialogue()', lineOrigin);
+            if (scheduled) {
+              emit('    if vn_line_performance_interrupted:', lineOrigin);
+              emit('        $ vn_line_cue_record_advance()', lineOrigin);
+              emit('    else:', lineOrigin);
+            }
+            const sayIndent = scheduled ? '        ' : '    ';
+            emit(`${sayIndent}${line.speakerId ? `vn_character_${line.speakerId} ` : ''}${pythonLiteral(words)} id vn_say_${node.id}_${line.id}`, lineOrigin);
+            emit(`${sayIndent}$ vn_keep_dialogue()`, lineOrigin);
+            if (scheduled) emit('    $ vn_line_cue_reset()', lineOrigin);
             emit('    $ vn_current_voice_log = None', lineOrigin);
             emit('    $ vn_line_dialogue = None', lineOrigin);
+            emit('    $ vn_line_voice_started = False', lineOrigin);
             if (look?.exit) emit('    $ vn_text_play_exit()', lineOrigin);
             emit('    $ vn_finish_line_actors()', lineOrigin);
             emit('    $ vn_finish_line_visuals()', lineOrigin);
@@ -1482,6 +1713,7 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
         break;
       }
       case 'jump':
+        checkStoryScope(node.target, origin);
         queueTransition(node.target, origin, 'target');
         if (node.sceneTransition) {
           emit('    if vn_pending_scene_transition is None and not vn_flow_transition_source_preserved():', origin);
@@ -1489,14 +1721,17 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
           emit(`    $ vn_pending_scene_transition = ${pythonLiteral(node.sceneTransition)}`, origin);
           emit('    $ vn_current_scene = None', origin);
         }
-        go(node.target, origin, '    ', null);
+        go(node.target, origin, '    ', null, true);
         break;
       case 'call':
         queueTransition(node.target, origin, 'target');
+        if (scopedStoryRuntime) emit(`    $ vn_scoped_story_enter(${pythonLiteral(node.id)})`, origin);
         emit(`    call ${nodeLabel(node.target!)} from vn_return_${node.id}`, origin);
         go(node.next, origin);
         break;
-      case 'return': emit('    return', origin); break;
+      case 'return':
+        if (scopedStoryRuntime) emit('    $ vn_scoped_story_return()', origin);
+        emit('    return', origin); break;
       case 'end':
         emit('    jump vn_end_return', origin);
         break;
@@ -1592,9 +1827,21 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
     }
     emit('');
   }
+  // Scheduled line cues are callable labels so they run in the same story
+  // context as ordinary stage actions.  Keeping the labels next to the story
+  // output also preserves cue-level source origins for runtime diagnostics.
+  for (const cue of scheduledCues) {
+    emit(`label ${cue.label}:`, cue.origin);
+    stage(cue.action, cue.origin, '    ');
+    emit('    return', cue.origin);
+    emit('');
+  }
   emit('label vn_finish:');
   emit('    jump vn_end_return');
   emit('label vn_end_return:');
+  if (storyPlayback) { emit('    if vn_story_return_at_end():'); emit('        return'); }
+  if (scopedStoryRuntime) emit('    $ vn_scoped_story_frames = ()');
+  if (storyPlayback) { emit('    $ vn_story_jobs = {}'); emit('    $ vn_story_hidden_pages = ()'); emit('    $ vn_story_dialogue_page = None'); }
   emit('    $ vn_flow_transition_prepare_finish()');
   emit('    $ vn_flow_transition_finish()');
   emit('    $ vn_performance_reset(keep_terminal=True)');
@@ -1605,11 +1852,11 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
   emit('');
 
   if (extendedMusic || musicChannels.size) statements[newGameMusicResetIndex] = '    $ vn_bgm_reset(stop_main=True)';
+  if (needsLineScheduler || needsLineRoute) for (const line of linePerformanceRuntime.split('\n')) emit(line);
+  if (needsLineRoute) for (const line of lineStoryCueRuntime.split('\n')) emit(line);
   result.files['game/story.rpy'] = statements.join('\n');
   result.files['game/00-vn-story-save-anchors.rpy'] = storySaveAnchorRuntime;
   const theme = effectiveUiTheme(project.ui);
-  const titleAudio = pageAudioSetting(project, 'ui:main');
-  const menuMusic = project.assets.find(asset => asset.id === titleAudio?.setting.assetId && asset.kind === 'audio');
   result.files['game/options.rpy'] = [
     '# Generated project settings.',
     'init -2 python:',
@@ -1632,8 +1879,6 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
     // The SDK starts config.main_menu_music before before_main_menu. Our title
     // host owns that boundary so an opening never inherits the title's music.
     'define config.main_menu_music = None',
-    `define vn_main_menu_music = ${pythonLiteral(menuMusic?.path.replaceAll('\\', '/'))}`,
-    `define vn_main_menu_music_fadein = ${titleAudio?.setting.fadeIn ?? 0.3}`,
     `define _game_menu_screen = ${pythonLiteral(uiMenuShortcutScreen(theme) ?? null)}`,
     'define config.window = "auto"',
     'define config.window_auto_hide = []',
@@ -1666,6 +1911,7 @@ export function compileProject(input: Project, options: CompileOptions = {}): Co
   result.files['game/00-vn-ui.rpy'] = createUiRuntime(project, !!stageTargets.size);
   result.files['game/00-vn-dialogue.rpy'] = earlyDialogueRuntime;
   result.files['game/00-vn-preferences.rpy'] = createPreferencesRuntime(project);
+  if (project.gameRuntime) result.files['game/00-vn-game-runtime.rpy'] = createGameRuntimeComponents(project);
   result.files['game/00-vn-parameters.rpy'] = createParameterRuntime(project);
   const gameDataRuntime = createGameDataRuntime(project);
   if (gameDataRuntime) result.files['game/00-vn-game-data.rpy'] = gameDataRuntime;

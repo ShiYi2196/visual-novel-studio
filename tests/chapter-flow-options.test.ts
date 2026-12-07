@@ -40,7 +40,10 @@ test('plain chapters appear once; internal operations and the ending stay hidden
 });
 
 test('invalid heading parameters produce actionable errors; BGM Chinese alias has identical explicit semantics', () => {
-  for (const options of ['流程图=也许', '显示名称=12', '未知=是']) assert.equal(applyTextScript(createProject(), `#章节(${options}): 一\n旁白：正文`).issues.length, 1);
+  for (const options of ['流程图=也许', '显示名称=12', '类型=主线,类型=支线']) assert.equal(applyTextScript(createProject(), `#章节(${options}): 一\n旁白：正文`).issues.length, 1);
+  const custom = applyTextScript(createProject(), '#章节(新参数=是): 一\n旁白：正文');
+  assert.deepEqual(custom.issues, []);
+  assert.equal(custom.project.chapters[0].headingParameters?.新参数, true);
   const p = createProject(); p.assets.push({ id: 'bgm', name: '音乐', kind: 'audio', path: 'bgm.ogg' });
   assert.deepEqual(textCommandAction(p, '@背景音乐：音乐'), textCommandAction(p, '@背景音乐：音乐'));
 });

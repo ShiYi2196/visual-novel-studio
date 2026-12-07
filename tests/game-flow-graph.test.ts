@@ -10,7 +10,6 @@ import { flowInsertPosition, gameFlowCanvasEdges, gameFlowCanvasNodes } from '..
 import { compileProject } from '../src/runtime/compiler';
 import { mutateProject } from '../src/core/project-mutation';
 import { applyTextScript, projectToText } from '../src/core/text-script';
-import { applyUiDraft } from '../src/core/ui-draft';
 
 function fixture() {
   const p = createProject();
@@ -92,27 +91,6 @@ test('insert splices the selected wire, delete reconnects it, and source-end rec
   connectGameFlowNodes(p, flowNodeIds.launch, b, a);
   assert.equal(gameFlowConnections(p)[a], undefined);
   assert.equal(gameFlowConnections(p)[flowNodeIds.launch], b);
-});
-
-test('saved wires and layout survive schema roundtrip, UI draft merge and text synchronization', () => {
-  const { p, a, b } = fixture();
-  const edited = mutateProject(p, draft => {
-    connectGameFlowNodes(draft, a, flowNodeIds.title);
-    connectGameFlowNodes(draft, b, a);
-    connectGameFlowNodes(draft, flowNodeIds.launch, b);
-    draft.gameFlow!.positions = { [a]: { x: -450, y: 320 }, [flowNodeIds.title]: { x: 500, y: -220 } };
-  });
-  const concurrent = mutateProject(p, draft => { draft.version = '2.0.0'; });
-  const merged = applyUiDraft(concurrent, { base: p, value: edited });
-  assert.equal(merged.version, '2.0.0');
-  const loaded = projectSchema.parse(JSON.parse(JSON.stringify(merged)));
-  const text = applyTextScript(loaded, projectToText(loaded));
-  assert.deepEqual(text.issues, []);
-  assert.deepEqual(text.project.gameFlow, loaded.gameFlow);
-  assert.deepEqual(gameFlowCanvasNodes(text.project, p.scenes[0].id).find(n => n.id === a)?.position, { x: -450, y: 320 });
-  assert.notDeepEqual(p.gameFlow?.connections, edited.gameFlow?.connections);
-  assert.equal(p.gameFlow?.positions, undefined);
-  assert.equal(gameFlowSchema.safeParse({ ...loaded.gameFlow, positions: { [a]: { x: Infinity, y: 0 } } }).success, false);
 });
 
 test('game content belongs to the top-level view independently of the active scene', () => {

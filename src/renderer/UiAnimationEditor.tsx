@@ -1,111 +1,215 @@
-import { uiPageTheme } from '../core/ui-page-settings';
-import { resolveUiHierarchy } from '../core/ui-hierarchy';
-import { confirmationPageInterface, isConfirmationPage } from '../core/ui-confirmation';
-import { resolveUiDesignControllerPage, uiDesignPageSnapshot } from '../core/ui-design-page-preview';
-import { cloneData } from "../core/project-mutation";
-import type { UiAnimationFocus } from './ui-animation-editor-focus';
-import { aiSelectedUiAnimation } from '../core/ai-selection';
-import type { UiAnimationSelection } from '../core/ai-selection';
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { Pause, Play, Plus, Trash2 } from 'lucide-react';
-import { makeId, type Project, type UiAnimationClip, type UiAnimationKey } from '../core/model';
-import { addUiAnimationTrack, applyUiAnimationTrackSnapshot, sampleUiAnimationTrack, uiAnimationClipProblems, uiAnimationInitial, uiClipComponents } from '../core/ui-animation-clips';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
+import { CircleDot, DiamondPlus, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { isDraft, original } from 'immer';
+import type { Project, UiAnimationClip } from '../core/model';
+import { aiSelectedUiAnimation, type UiAnimationSelection } from '../core/ai-selection';
+import { addUiAnimationTrack, uiAnimationClipProblems, uiAnimationInitial, uiClipComponents } from '../core/ui-animation-clips';
 import { uiAnimationEasings, uiAnimationPropertyNames, type UiAnimationProperty } from '../core/ui-animation';
-import { uiPropertyApplies } from '../core/ui';
-import { UiDock } from './UiDock';
-import { UiFontFaces } from './UiAppearance';
-import { UiComponentContent, uiComponentPreviewStyle } from './UiComponentVisual';
-import { uiConfirmationSamples } from './UiOverlayReference';
+import { animationEditTime, duplicateUiMotionKey, editUiMotionKey, prepareUiMotionSampler, recordUiPageKey, type UiMotionKey } from '../core/ui-animation-timeline';
+import { uiPagePoseFields } from '../core/ui-animation-page-pose';
+import { uiProperties, uiPropertyValueProblem } from '../core/ui-properties';
+import { cloneData } from '../core/project-mutation';
+import { sameProjectValue } from '../core/project-history';
+import { scopedReferenceUses } from '../core/project-references';
 import { componentName } from './UiNames';
 import { NumberInput } from './NumberInput';
-import type { Commit } from './editor';
+import { useUiAnimationClock, UiAnimationMonitor } from './UiAnimationClock';
+import { UiMotionTimeline, type MotionTimelineTrack } from './UiMotionTimeline';
+import { useUiMotionPageContent } from './UiMotionComponentContent';
+import { UiMotionPageCanvas } from './UiMotionPageCanvas';
+import { UiDesignerMotionParts, useUiDesignerMotionSlots } from './UiDesignerMotionSlots';
+import { UiMotionDragPreviewProvider } from './UiMotionDragPreview';
+import { UiMotionPoseFields } from './UiMotionPoseFields';
+import { useUiPagePoseAuthoring } from './useUiPagePoseAuthoring';
+import { NumericEditContext } from './NumericEditContext';
+import type { UiAnimationFocus } from './ui-animation-editor-focus';
 import type { AssetUrl } from './StageEditor';
+import type { Commit } from './editor';
 
-export function UiAnimationEditor({focus,project,clip,commit,assetUrl,onBack,onActiveAnimation,selectedComponentId,onComponentSelect}:{focus?:UiAnimationFocus;project:Project;clip:UiAnimationClip;commit:Commit;assetUrl:AssetUrl;onBack:()=>void;onActiveAnimation?:(selection?:UiAnimationSelection)=>void;selectedComponentId?:string;onComponentSelect:(id?:string)=>void}) {
- const editor=useRef<HTMLDivElement>(null);
- const {pageId,uiInstanceId}=clip;
- const components=useMemo(()=>uiClipComponents(project,{pageId,uiInstanceId}),[project,pageId,uiInstanceId]),component=components.find(c=>c.id===selectedComponentId)??components[0];
- const confirmationPreview=useMemo(()=>{
-  if(!isConfirmationPage(project,pageId))return;
-  const initial=confirmationPageInterface(project,pageId).inputs.find(input=>input.id==='message'&&input.dataType==='string')?.defaultValue;
-  const message=typeof initial==='string'&&initial.trim()?initial:uiConfirmationSamples.short.text;
-  const projected=resolveUiDesignControllerPage(project,components,pageId);
-  return {bindings:{confirmation:message},components:projected.components.map(item=>uiDesignPageSnapshot(project,item,{message}).component)};
- },[project,components,pageId]);
- const [trackId,setTrackId]=useState<string>(),[keyId,setKeyId]=useState<string>(),[property,setProperty]=useState<UiAnimationProperty>('opacity');
- const [time,setTime]=useState(0),[playing,setPlaying]=useState(false),[notice,setNotice]=useState('');
- const [width,setWidth]=useState(640),frame=useRef<HTMLDivElement>(null);
- const [dragTime,setDragTime]=useState<number>();
- const drag=useRef<{keyId:string;trackId:string;startX:number;time:number;width:number;value:number}|undefined>(undefined);
- const track=clip.tracks.find(t=>t.id===trackId),key=track?.keys.find(k=>k.id===keyId);
- const targetName=(id:string)=>{const c=components.find(c=>c.id===id);return c?componentName(c):'缺失控件';};
- const playhead=Math.min(time,clip.duration),theme=uiPageTheme(project,clip.pageId),scale=width/project.width;
- const page=clip.pageId.slice(3) as keyof NonNullable<Project['ui']['pages']>;
- const settings=clip.pageId.startsWith('ui:')?theme.pages?.[page]:project.ui.customPages.find(p=>p.id===clip.pageId);
- const backgroundId=settings?.backgroundId??(['ui:main','ui:say','ui:choice'].includes(clip.pageId)?theme.menuBackgroundId:undefined);
- useEffect(()=>{if(!frame.current)return;const observer=new ResizeObserver(entries=>setWidth(Math.min(entries[0].contentRect.width,Math.max(80,entries[0].contentRect.height-32)*project.width/project.height)));observer.observe(frame.current);return()=>observer.disconnect();},[project.width,project.height]);
- useEffect(()=>{setPlaying(false);setDragTime(undefined);drag.current=undefined;},[project]);
- useEffect(()=>{if(!playing)return;let request=0,last=performance.now();const tick=(now:number)=>{const delta=(now-last)/1000;last=now;setTime(t=>{const next=Math.min(clip.duration,t+delta);if(next>=clip.duration)setPlaying(false);return next;});request=requestAnimationFrame(tick);};request=requestAnimationFrame(tick);return()=>cancelAnimationFrame(request);},[playing,clip.duration]);
- useEffect(()=>{onActiveAnimation?.({animationId:clip.id,trackId,keyId});},[clip.id,trackId,keyId,onActiveAnimation]);
- useEffect(()=>()=>onActiveAnimation?.(undefined),[onActiveAnimation]);
- useEffect(()=>{
-  if(!focus?.active()||focus.animationId!==clip.id)return;
-  const selected=aiSelectedUiAnimation(project,focus);
-  if(!selected||selected.selectionUnavailable){focus.finish({status:'failed',message:'动画选择已失效，请重新读取当前工程。'});return;}
-  setPlaying(false);setTrackId(focus.trackId);setKeyId(focus.keyId);setTime(selected.key?.time??0);
- },[focus,clip,project]);
- useEffect(()=>{
-  if(!focus?.active()||focus.animationId!==clip.id||trackId!==focus.trackId||keyId!==focus.keyId||playing||time!==(key?.time??0))return;
-  const selected=aiSelectedUiAnimation(project,focus);if(!selected||selected.selectionUnavailable)return;
-  const request=requestAnimationFrame(()=>{
-   if(!focus.active())return;
-   const selector=keyId?'[data-animation-key="'+CSS.escape(keyId)+'"]':trackId?'[data-animation-track="'+CSS.escape(trackId)+'"]':undefined;
-   const element=selector?editor.current?.querySelector(selector):editor.current;
-   if(!element)return;element.scrollIntoView({block:'nearest',inline:'nearest'});
-   focus.finish({status:'completed',message:'已定位控件动画：'+focus.label});
-  });return()=>cancelAnimationFrame(request);
- },[focus,clip.id,trackId,keyId,time,key,playing,project]);
- useEffect(()=>{
-  if(!focus||focus.animationId!==clip.id)return;
-  return()=>{if(focus.active())focus.finish({status:'cancelled',message:'已离开动画编辑器，定位已取消。'});};
- },[focus,clip.id]);
- const update=(label:string,edit:(target:UiAnimationClip)=>void)=>{
-  const next=cloneData(clip);edit(next);const errors=uiAnimationClipProblems(project,next);
-  if(errors.length){setNotice(errors.join(' ')+' 修改未应用。');return false;}
-  setNotice('');commit(label,draft=>{const index=draft.ui.animations?.findIndex(a=>a.id===clip.id)??-1;if(index>=0)draft.ui.animations![index]=next;});return true;
- };
- const selectKey=(nextTrack:string,next:UiAnimationKey)=>{setPlaying(false);setTrackId(nextTrack);setKeyId(next.id);setTime(next.time);};
- const editKey=(patch:Partial<UiAnimationKey>)=>{if(!track||!key)return;update('修改动画关键帧',a=>{Object.assign(a.tracks.find(t=>t.id===track.id)!.keys.find(k=>k.id===key.id)!,patch);});};
- const addTrack=()=>{if(!component)return;let id='';if(update('添加控件动画轨道',a=>{id=addUiAnimationTrack(a,component,uiPropertyApplies(component,property)?property:'opacity').id;})){setTrackId(id);setKeyId(undefined);}};
- const addKey=()=>{if(!track)return;const at=Math.round(playhead*1000)/1000,existing=track.keys.find(k=>Math.abs(k.time-at)<1e-6);if(existing){selectKey(track.id,existing);return;}
-  const source=components.find(c=>c.id===track.componentId);if(!source)return;
-  const next:UiAnimationKey={id:makeId('ui_key'),time:at,value:sampleUiAnimationTrack(track,at,uiAnimationInitial(source,track.property)),easing:'linear'};
-  if(update('添加动画关键帧',a=>a.tracks.find(t=>t.id===track.id)!.keys.push(next)))selectKey(track.id,next);
- };
- const hierarchy=<div className="ui-animation-library"><p>选择控件与属性，为它添加关键帧轨道。</p>{components.map(c=><button key={c.id} className={component?.id===c.id?'active':''} aria-pressed={component?.id===c.id} data-animation-component={c.id} onClick={()=>onComponentSelect(c.id)}>{componentName(c)}</button>)}<label>动画属性<select aria-label="添加轨道属性" value={component&&uiPropertyApplies(component,property)?property:'opacity'} onChange={e=>setProperty(e.target.value as UiAnimationProperty)}>{Object.entries(uiAnimationPropertyNames).filter(([p])=>!component||uiPropertyApplies(component,p as UiAnimationProperty)).map(([p,n])=><option key={p} value={p}>{n}</option>)}</select></label><button className="small-button" disabled={!component||clip.tracks.length>=128} onClick={addTrack}><Plus size={14}/>添加属性轨道</button></div>;
- const canvas=<div className="ui-animation-preview-scroll" ref={frame}><div className="ui-animation-preview" aria-label="控件动画画布" style={{width,margin:'0 auto',aspectRatio:`${project.width}/${project.height}`,background:settings?.background??theme.background,color:theme.textColor}}>
-  {backgroundId&&<img className="stage-background" src={assetUrl(backgroundId)} alt="界面背景"/>}
-  {resolveUiHierarchy((confirmationPreview?.components??components).map(original=>{const c=cloneData(original);for(const t of clip.tracks.filter(t=>t.componentId===c.id))applyUiAnimationTrackSnapshot(c,t,playhead,original);return c;}),{viewport:project,design:true}).filter(row=>row.visible).map(({component:c,geometry})=>{
-    return <div key={c.id} className={'ui-animation-component ui-logic-component kind-'+c.kind+(component?.id===c.id?' selected':'')} data-animation-preview={c.id} style={uiComponentPreviewStyle(project,c,scale,'idle',c,geometry)} onClick={()=>onComponentSelect(c.id)} title={componentName(c)}><UiComponentContent project={project} component={c} assetUrl={assetUrl} scale={scale} bindings={confirmationPreview?.bindings}/></div>;
-  })}</div><small>控件关键帧预览 · 点击画布控件可选择；此处不触发按钮事件。</small></div>;
- const timeline=<div className="ui-animation-timeline"><div className="ui-animation-transport"><button className="small-button" disabled={!clip.duration||!clip.tracks.length} aria-label={playing?'暂停动画预览':'播放动画预览'} onClick={()=>{if(!playing&&playhead>=clip.duration)setTime(0);setPlaying(p=>!p);}}>{playing?<Pause size={14}/>:<Play size={14}/>}</button><button className="text-button" onClick={()=>{setPlaying(false);setTime(0);}}>回到起点</button><label>播放头<NumberInput aria-label="动画播放头秒数" value={playhead} step={.01} onChange={e=>{setPlaying(false);setTime(Math.max(0,Math.min(clip.duration,e.target.valueAsNumber)));}}/> 秒</label><button className="small-button" disabled={!track||track.keys.length>=1024} onClick={addKey}><Plus size={13}/>在播放头添加关键帧</button></div>
-  <div className="ui-animation-ruler"><span>控件 / 属性</span><input aria-label="动画时间标尺" type="range" min={0} max={clip.duration||1} step={.001} value={playhead} onChange={e=>{setPlaying(false);setTime(Number(e.target.value));}}/></div>
-  <div className="ui-animation-ruler"><span>秒</span><div className="ui-animation-time-labels">{Array.from({length:6},(_,i)=><span key={i} style={{left:`${i*20}%`}}>{Number((clip.duration*i/5).toFixed(2))}</span>)}</div></div>
-  {!clip.tracks.length&&<p className="ui-animation-empty">从左侧添加属性轨道，再在播放头位置添加关键帧。</p>}
-  {clip.tracks.map(t=><div key={t.id} className={'ui-animation-track'+(track?.id===t.id?' selected':'')} data-animation-track={t.id}><button className="ui-animation-track-label" onClick={()=>{setTrackId(t.id);setKeyId(undefined);onComponentSelect(t.componentId);}}>{targetName(t.componentId)}<small>{uiAnimationPropertyNames[t.property]}</small></button><div className="ui-animation-lane" onClick={e=>{const b=e.currentTarget.getBoundingClientRect();setPlaying(false);setTime(Math.max(0,Math.min(clip.duration,(e.clientX-b.left)/b.width*clip.duration)));if(trackId!==t.id)setKeyId(undefined);setTrackId(t.id);}}><i className="ui-animation-playhead" style={{left:`${playhead/(clip.duration||1)*100}%`}}/>
-   {t.keys.map(k=><button key={k.id} className={'ui-animation-key'+(key?.id===k.id?' selected':'')} aria-label={`${targetName(t.componentId)} · ${uiAnimationPropertyNames[t.property]} · ${k.time} 秒关键帧`} data-animation-key={k.id} title={`${k.time} 秒 · ${k.value}`} style={{left:`${(drag.current?.keyId===k.id?dragTime??k.time:k.time)/(clip.duration||1)*100}%`}}
-    onClick={e=>{e.stopPropagation();if(e.detail===0)selectKey(t.id,k);}}
-    onPointerDown={e=>{if(e.button!==0)return;e.stopPropagation();selectKey(t.id,k);onComponentSelect(t.componentId);const b=e.currentTarget.parentElement!.getBoundingClientRect();drag.current={keyId:k.id,trackId:t.id,startX:e.clientX,time:k.time,width:b.width,value:k.time};e.currentTarget.setPointerCapture(e.pointerId);}}
-    onPointerMove={e=>{const d=drag.current;if(!d||d.keyId!==k.id)return;d.value=Math.round(Math.max(0,Math.min(clip.duration,d.time+(e.clientX-d.startX)/d.width*clip.duration))*1000)/1000;setDragTime(d.value);setTime(d.value);}}
-    onPointerUp={e=>{const d=drag.current;if(!d||d.keyId!==k.id)return;e.currentTarget.releasePointerCapture(e.pointerId);drag.current=undefined;setDragTime(undefined);if(d.value!==d.time)update('移动动画关键帧',a=>{a.tracks.find(t=>t.id===d.trackId)!.keys.find(k=>k.id===d.keyId)!.time=d.value;});}}
-    onPointerCancel={()=>{drag.current=undefined;setDragTime(undefined);}}
-    onKeyDown={e=>{if(!['ArrowLeft','ArrowRight'].includes(e.key))return;e.preventDefault();const at=Math.max(0,Math.min(clip.duration,k.time+(e.key==='ArrowRight'?1:-1)*(e.shiftKey ? .1 : .01)));if(update('移动动画关键帧',a=>{a.tracks.find(r=>r.id===t.id)!.keys.find(r=>r.id===k.id)!.time=Number(at.toFixed(3));}))setTime(at);}}>◆</button>)}
-  </div></div>)}
- </div>;
- const inspector=<div className="ui-animation-inspector"><label>动画名称<input aria-label="界面动画名称" value={clip.name} maxLength={120} onChange={e=>{if(e.target.value.trim())update('重命名界面动画',a=>{a.name=e.target.value;});}}/></label><label>总时长（秒）<NumberInput aria-label="界面动画总时长" value={clip.duration} step={.1} onChange={e=>update('修改界面动画时长',a=>{a.duration=e.target.valueAsNumber;})}/></label><small>缩短时长前，请先移动或删除超出范围的关键帧。</small>
-  {key?<Fragment key={key.id}><h3>关键帧</h3><label>时间（秒）<NumberInput aria-label="关键帧时间" value={key.time} step={.01} onChange={e=>editKey({time:e.target.valueAsNumber})}/></label><label>{uiAnimationPropertyNames[track!.property]}<NumberInput aria-label="关键帧数值" value={key.value} step={.01} onChange={e=>editKey({value:e.target.valueAsNumber})}/></label><label>到达此帧的缓动<select aria-label="关键帧缓动" value={key.easing} onChange={e=>editKey({easing:e.target.value as UiAnimationKey['easing']})}>{Object.entries(uiAnimationEasings).map(([id,n])=><option key={id} value={id}>{n}</option>)}</select></label><button className="small-button" disabled={track!.keys.length<=1} onClick={()=>{if(update('删除动画关键帧',a=>{const t=a.tracks.find(t=>t.id===track!.id)!;t.keys=t.keys.filter(k=>k.id!==key.id);}))setKeyId(undefined);}}><Trash2 size={13}/>删除关键帧</button></Fragment>:<p>选择菱形关键帧，编辑它的时间与数值。可拖动关键帧，或用方向键微调。</p>}
-  {track&&<button className="text-button" onClick={()=>{if(update('删除动画轨道',a=>{a.tracks=a.tracks.filter(t=>t.id!==track.id);})){setTrackId(undefined);setKeyId(undefined);}}}>删除所选轨道</button>}
-  <hr/><small>动画从首帧开始，末帧后保持至总时长；首帧晚于 0 秒时，从播放时的控件值过渡。</small><button className="text-button" onClick={()=>{commit('删除界面动画',draft=>{draft.ui.animations=draft.ui.animations?.filter(a=>a.id!==clip.id);});onBack();}}>删除此动画</button><small>删除后，引用此动画的节点会提示引用缺失。</small>
- </div>;
- return <div ref={editor} className="ui-animation-editor"><UiFontFaces project={project} assetUrl={assetUrl}/><div className="workspace-toolbar"><button className="small-button" onClick={onBack}>返回事件图</button><strong>控件动画 · {clip.name}</strong><span>{clip.tracks.length} 条属性轨道</span></div>{notice&&<div className="ui-event-notice" role="status">{notice}<button aria-label="关闭动画提示" onClick={()=>setNotice('')}>×</button></div>}<UiDock defaultTop={60} storageKey="vns-ui-animation-dock-v1" label="控件动画面板布局" labels={{hierarchy:'控件',canvas:'动画预览',settings:'关键帧轨道',inspector:'详细信息'}} panels={{hierarchy,canvas,settings:timeline,inspector}}/></div>;
+type PageTrackSelection = UiAnimationSelection & { componentId?: string };
+type PageKeyActions = Pick<ComponentProps<typeof UiMotionTimeline>, 'edit' | 'duplicate' | 'remove'>;
+
+export function UiAnimationEditor({ focus, project, clip, commit, assetUrl, onBack, disabled = false, onActiveAnimation, selectedComponentId, onComponentSelect }: { focus?: UiAnimationFocus; project: Project; clip: UiAnimationClip; commit: Commit; assetUrl: AssetUrl; onBack(): void; disabled?: boolean; onActiveAnimation?(selection?: UiAnimationSelection): void; selectedComponentId?: string; onComponentSelect(id?: string): void }) {
+  const slots = useUiDesignerMotionSlots(), player = useUiAnimationClock(clip.duration, clip);
+  const components = useMemo(() => uiClipComponents(project, clip), [project, clip.pageId, clip.uiInstanceId]);
+  const byId = useMemo(() => new Map(components.map(component => [component.id, component])), [components]);
+  const component = byId.get(selectedComponentId ?? '');
+  const selectedOwner = component?.objectId ? byId.get(component.objectId) : component;
+  const [selection, setSelection] = useState<PageTrackSelection>(), [property, setProperty] = useState<UiAnimationProperty>('opacity'), [notice, setNotice] = useState('');
+  const page = useUiMotionPageContent(project, clip.pageId, clip.uiInstanceId, components);
+  const fields = useMemo(() => {
+    const list = uiPagePoseFields(page.pageProject, clip, components, component?.id, page.components);
+    return disabled ? list.map(field => ({ ...field, blocked: field.blocked ?? '当前为只读状态。' })) : list;
+  }, [page, clip, components, component, disabled]);
+  const scoped = selection?.animationId === clip.id && selection.componentId === component?.id ? selection : undefined;
+  const track = component && (scoped ? clip.tracks.find(row => row.id === scoped.trackId && (row.componentId === component.id || fields.some(field => field.track?.id === row.id))) : clip.tracks.find(row => row.componentId === component.id));
+  const key = track?.keys.find(item => item.id === scoped?.keyId), trackId = track?.id, keyId = key?.id;
+  useLayoutEffect(() => {
+    setSelection(previous => previous?.animationId === clip.id && previous.componentId === component?.id && previous.trackId === trackId && previous.keyId === keyId ? previous : { animationId: clip.id, componentId: component?.id, trackId, keyId });
+  }, [clip.id, component?.id, trackId, keyId]);
+  const editContext = useMemo(() => ({ project, clip, selectedComponentId, disabled }), [project, clip, selectedComponentId, disabled]);
+  const activeContext = useRef<typeof editContext | undefined>(undefined);
+  useLayoutEffect(() => { activeContext.current = editContext; return () => { activeContext.current = undefined; }; }, [editContext]);
+  const canEdit = () => !disabled && activeContext.current === editContext;
+  const guardedCommit: Commit = (label, edit, options) => {
+    if (!canEdit()) return false;
+    let applied = false;
+    const result = commit(label, draft => {
+      const current = draft.ui.animations?.find(item => item.id === clip.id);
+      if (!canEdit() || !current || !sameProjectValue(isDraft(current) ? original(current) : current, clip)) throw new Error('此动画已更改，请重新选择后编辑。');
+      edit(draft); applied = true;
+    }, options);
+    return applied ? result : false;
+  };
+  const selectForComponent = (componentId?: string, trackId?: string, keyId?: string) => setSelection({ animationId: clip.id, componentId, trackId, keyId });
+  const pose = useUiPagePoseAuthoring(project, clip, component, fields, player, guardedCommit, (row, frame) => selectForComponent(component?.id, row, frame), setNotice);
+  useLayoutEffect(() => { if (disabled) pose.clear(); }, [disabled, pose.clear]);
+  const baseRows = useMemo<MotionTimelineTrack[]>(() => clip.tracks.map(item => { const target = page.snapshots.get(item.componentId)?.component, owner = (target?.objectId && byId.get(target.objectId)) || target, definition = uiProperties[item.property];
+    const sample = prepareUiMotionSampler(item.keys, target ? uiAnimationInitial(target, item.property) : 0);
+    return { ...item, group: owner?.id ?? item.componentId, owner: owner ? componentName(owner) : '缺失控件', label: (target && owner?.id !== target.id ? componentName(target) + ' · ' : '') + uiAnimationPropertyNames[item.property], sample, min: definition.min, max: definition.max }; }), [page, byId, clip.tracks]);
+  const rows = useMemo(() => !pose.values ? baseRows : baseRows.map(row => {
+    const field = fields.find(item => item.track?.id === row.id), staged = field && pose.values?.[field.property];
+    return staged === undefined ? row : { ...row, sample: () => staged };
+  }), [baseRows, fields, pose.values]);
+  const targetField = fields.find(field => field.property === property) ?? fields.find(field => field.property === 'opacity') ?? fields[0];
+  const canEditTrack = (id: string) => {
+    if (!canEdit() || !component) return false;
+    const field = fields.find(item => item.track?.id === id);
+    return !!field && !field.blocked;
+  };
+  const selectedField = track && fields.find(field => field.track?.id === track.id);
+  const trackReadOnly = disabled || !!track && (!selectedField || !!selectedField.blocked);
+  const objectSelection = useRef({ selectedComponentId, onComponentSelect });
+  useLayoutEffect(() => { objectSelection.current = { selectedComponentId, onComponentSelect }; }, [selectedComponentId, onComponentSelect]);
+  useEffect(() => { onActiveAnimation?.({ animationId: clip.id, trackId, keyId }); }, [onActiveAnimation, clip.id, trackId, keyId]);
+  useEffect(() => () => onActiveAnimation?.(undefined), [onActiveAnimation]);
+  const timelineMount = slots?.timeline;
+  useEffect(() => {
+    if (!focus?.active() || focus.animationId !== clip.id || !timelineMount) return;
+    const selected = aiSelectedUiAnimation(project, focus);
+    const target = selected?.componentId ? byId.get(selected.componentId) : undefined;
+    if (!selected || selected.selectionUnavailable || selected.componentId && !target) { focus.finish({ status: 'failed', message: '动画选择已失效，请重新读取当前工程。' }); return; }
+    const tree = objectSelection.current;
+    setSelection({ animationId: clip.id, componentId: target?.id ?? tree.selectedComponentId, trackId: focus.trackId, keyId: focus.keyId });
+    if (target && tree.selectedComponentId !== target.id) tree.onComponentSelect(target.id);
+    player.seek(selected.key?.time ?? 0);
+    const row = focus.trackId && `[data-animation-track="${CSS.escape(focus.trackId)}"].selected`;
+    const selector = row ? row + (focus.keyId ? ` [data-animation-key="${CSS.escape(focus.keyId)}"][aria-pressed="true"]` : '') : '[data-ui-motion-timeline="page"]';
+    let request: number;
+    const locate = () => {
+      if (!focus.active()) return;
+      const element = timelineMount.querySelector(selector);
+      if (element) { element.scrollIntoView({ block: 'nearest', inline: 'nearest' }); focus.finish({ status: 'completed', message: '已定位控件动画：' + focus.label }); return; }
+      if (target) timelineMount.querySelector<HTMLButtonElement>(`[data-motion-group="${CSS.escape(target.objectId ?? target.id)}"] .ui-motion-group-heading button[aria-expanded="false"]`)?.click();
+      request = requestAnimationFrame(locate);
+    };
+    request = requestAnimationFrame(locate);
+    return () => cancelAnimationFrame(request);
+  }, [focus, project, clip.id, player.seek, timelineMount, byId]);
+  const mountedFocus = useRef<UiAnimationFocus | undefined>(undefined);
+  useEffect(() => {
+    if (!focus || focus.animationId !== clip.id) return;
+    mountedFocus.current = focus;
+    return () => {
+      mountedFocus.current = undefined;
+      queueMicrotask(() => { if (mountedFocus.current !== focus && focus.active()) focus.finish({ status: 'cancelled', message: '已离开动画编辑器，定位已取消。' }); });
+    };
+  }, [focus, clip.id]);
+  const update = (label: string, change: (next: UiAnimationClip) => void, separate = false) => {
+    if (!canEdit()) return false;
+    try {
+      const next = cloneData(clip); change(next); const errors = uiAnimationClipProblems(project, next); if (errors.length) throw new Error(errors.join(' '));
+      if (guardedCommit(label, draft => { const clips = draft.ui.animations!; clips[clips.findIndex(item => item.id === clip.id)] = next; }, { separate }) === false) throw new Error('修改未提交。');
+      player.pause(); setNotice(''); return true;
+    } catch (error) { setNotice(error instanceof Error ? error.message : String(error)); return false; }
+  };
+  const select = (id: string, nextKey?: string) => {
+    const row = clip.tracks.find(item => item.id === id); if (!row || !byId.has(row.componentId)) return;
+    setProperty(row.property); selectForComponent(row.componentId, id, nextKey);
+    if (component?.id !== row.componentId) { pose.clear(); onComponentSelect(row.componentId); }
+  };
+  const selectObject = (id: string) => { if (!byId.has(id)) return; player.pause(); if (component?.id !== id) { pose.clear(); onComponentSelect(id); } };
+  const record = (id: string, at: number, value?: number) => {
+    const target = clip.tracks.find(item => item.id === id), owner = target && page.snapshots.get(target.componentId)?.component; if (!target || !owner || !canEditTrack(id)) return false;
+    const field = fields.find(item => item.track?.id === id);
+    if (field && at === animationEditTime(player.clock.getTime(), clip.duration, target.keys)) {
+      if (value !== undefined) { pose.onValue(field.property, value); return true; }
+      return pose.onKey(field.property);
+    }
+    const existing = target.keys.find(item => item.time === at);
+    if (existing && (value === undefined || existing.value === value)) { selectForComponent(component?.id, id, existing.id); player.seek(existing.time); return true; }
+    let nextKey = '', position = at;
+    if (!update('在播放头记录动画关键帧', next => { const key = recordUiPageKey(next.tracks.find(item => item.id === id)!, at, next.duration, uiAnimationInitial(owner, target.property), value); nextKey = key.id; position = key.time; }, !target.keys.some(item => item.time === at))) return false;
+    selectForComponent(component?.id, id, nextKey); player.seek(position); return true;
+  };
+  const edit = (id: string, keyId: string, patch: Partial<UiMotionKey>) => {
+    if (!canEditTrack(id)) return false;
+    if (patch.value !== undefined) { const row = clip.tracks.find(item => item.id === id), problem = row && uiPropertyValueProblem(project, row.property, patch.value); if (problem) { setNotice(problem); return false; } }
+    if (!update('修改动画关键帧', next => { const keys = next.tracks.find(item => item.id === id)!.keys; editUiMotionKey(keys, keys.find(item => item.id === keyId)!, patch, next.duration); }, patch.time !== undefined || patch.easing !== undefined)) return false;
+    selectForComponent(component?.id, id, keyId); if (patch.time !== undefined) player.seek(patch.time); return true;
+  };
+  const duplicate = (id: string, keyId: string) => {
+    if (!canEditTrack(id)) return false;
+    let copyId = '', at = 0;
+    if (!update('复制动画关键帧', next => { const keys = next.tracks.find(item => item.id === id)!.keys, copy = duplicateUiMotionKey(keys, keys.findIndex(item => item.id === keyId), next.duration); copyId = copy.id; at = copy.time; }, true)) return false;
+    selectForComponent(component?.id, id, copyId); player.seek(at); return true;
+  };
+  const remove = (id: string, keyId: string) => {
+    const row = clip.tracks.find(item => item.id === id);
+    if (!canEditTrack(id) || !row || row.keys.length < 2 || !row.keys.some(item => item.id === keyId)) return false;
+    if (!update('删除动画关键帧', next => { const row = next.tracks.find(item => item.id === id)!; row.keys = row.keys.filter(item => item.id !== keyId); }, true)) return false;
+    selectForComponent(component?.id, id); return true;
+  };
+  const keyActions = useRef<(PageKeyActions & { project: Project; clip: UiAnimationClip; trackId?: string; keyId?: string }) | undefined>(undefined);
+  useLayoutEffect(() => {
+    keyActions.current = { project, clip, trackId, keyId, edit, remove, duplicate };
+    return () => { keyActions.current = undefined; };
+  });
+  const actionsForKey = (row: string, frame: string) => {
+    const live = keyActions.current;
+    if (disabled || live?.project !== project || live.clip !== clip) return;
+    if (canEdit() || live.trackId === row && live.keyId === frame) return live;
+  };
+  const add = () => {
+    if (!canEdit() || !component || !targetField || targetField.blocked) return;
+    if (targetField.track) { selectForComponent(component.id, targetField.track.id); return; }
+    let created = '';
+    if (update('添加控件动画轨道', next => { created = addUiAnimationTrack(next, page.snapshots.get(targetField.target.id)?.component ?? targetField.target, targetField.property).id; }, true)) selectForComponent(component.id, created);
+  };
+  const deleteClip = () => {
+    if (!canEdit()) return;
+    try {
+      if (guardedCommit('删除界面动画', draft => {
+        const references = scopedReferenceUses(isDraft(draft) ? original(draft)! : draft, { kind: 'uiAnimation', id: clip.id }).filter(ref => !(ref.path[0] === 'extensions' && ref.path[1] === 'credits'));
+        if (references.length) throw new Error(`「${clip.name}」仍有 ${references.length} 处引用，请先解除引用。`);
+        draft.ui.animations = draft.ui.animations!.filter(item => item.id !== clip.id);
+      }, { separate: true }) === false) throw new Error('动画未删除。');
+      onBack();
+    } catch (error) { setNotice(error instanceof Error ? error.message : String(error)); }
+  };
+  const writablePose = fields.some(field => !field.blocked);
+  const tools = <>{notice && <div className="ui-event-notice" role="status">{notice}<button type="button" aria-label="关闭动画提示" onClick={() => setNotice('')}>×</button></div>}
+    <div className="ui-motion-library ui-animation-library"><label>动画属性<select aria-label="添加轨道属性" disabled={!fields.length} value={targetField?.property ?? ''} onChange={event => setProperty(event.target.value as UiAnimationProperty)}>
+      {fields.map(field => <option key={field.property} value={field.property}>{uiAnimationPropertyNames[field.property]}</option>)}</select></label>
+      <button type="button" className="small-button" disabled={!targetField || !!targetField.blocked || !targetField.track && clip.tracks.length >= 128} onClick={add}><Plus size={13}/>添加属性轨道</button></div></>;
+  const inspector = <div className="ui-motion-inspector ui-animation-inspector" data-page-animation={clip.id}>
+    {component ? <UiMotionPoseFields key={`${component.id}:${disabled}`} player={player} selection={componentName(component)} owner={component.objectId && byId.has(component.objectId) ? componentName(byId.get(component.objectId)!) : undefined} fields={fields} trackCount={clip.tracks.length} values={pose.values} controls={pose.controls} onValue={(property, value) => { if (canEdit()) pose.onValue(property, value); }} onKey={property => { if (canEdit()) pose.onKey(property); }}/>
+      : <p className="ui-motion-empty">未选择对象</p>}
+    <label>动画名称<input aria-label="界面动画名称" value={clip.name} disabled={disabled} maxLength={120} onChange={event => { const name = event.currentTarget.value; if (name.trim()) update('重命名界面动画', next => { next.name = name; }); }}/></label>
+    <label>总时长（秒）<NumberInput key={String(disabled)} aria-label="界面动画总时长" data-project-history="true" undoWithProject disabled={disabled} value={clip.duration} min={0} step={.1} onChange={event => update('修改界面动画时长', next => { next.duration = event.target.valueAsNumber; })}/></label>
+    {track && key && <fieldset key={`${key.id}:${trackReadOnly}`} disabled={trackReadOnly}><legend>关键帧</legend>
+      <label>时间（秒）<NumberInput aria-label="关键帧时间" data-project-history="true" undoWithProject disabled={trackReadOnly} value={key.time} step={.01} min={0} max={clip.duration} onChange={event => edit(track.id, key.id, { time: event.target.valueAsNumber })}/></label>
+      <label>{uiAnimationPropertyNames[track.property]}<NumberInput aria-label="关键帧数值" data-project-history="true" undoWithProject disabled={trackReadOnly} value={key.value} step={.01} min={uiProperties[track.property].min} max={uiProperties[track.property].max} onChange={event => edit(track.id, key.id, { value: event.target.valueAsNumber })}/></label>
+      <label>到达此帧<select aria-label="到达此帧的缓动" value={key.easing} onChange={event => edit(track.id, key.id, { easing: event.target.value as UiMotionKey['easing'] })}>{Object.entries(uiAnimationEasings).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
+      <button type="button" className="text-button" disabled={track.keys.length <= 1} onClick={() => remove(track.id, key.id)}>删除关键帧</button></fieldset>}
+    {track && <button type="button" className="text-button" disabled={trackReadOnly} onClick={() => { if (canEditTrack(track.id) && update('删除动画轨道', next => { next.tracks = next.tracks.filter(item => item.id !== track.id); }, true)) selectForComponent(component?.id); }}>删除所选轨道</button>}
+    <button type="button" className="text-button" disabled={disabled} onClick={deleteClip}><Trash2 size={13}/>删除此动画</button></div>;
+  const canvas = <UiAnimationMonitor player={player} width={project.width} height={project.height} onNotice={setNotice}>
+    <div className="ui-motion-authoring-tools"><button type="button" className="small-button ui-pose-auto" aria-label="自动关键帧" aria-pressed={pose.auto} disabled={!writablePose} title={pose.auto ? '松手或确认数值后自动记录变化的属性' : '保留临时姿态，点菱形记录'} onClick={pose.toggle}><CircleDot size={14}/>自动关键帧</button>
+      {!pose.auto && <><button type="button" className="small-button" aria-label="记录当前姿态" disabled={!writablePose || !pose.values} onClick={() => { if (canEdit()) pose.onApply(); }}><DiamondPlus size={14}/>记录当前姿态</button><button type="button" className="icon-button" disabled={!pose.values} aria-label="丢弃临时姿态" title="丢弃临时姿态" onClick={pose.clear}><RotateCcw size={14}/></button></>}</div>
+    <UiMotionPageCanvas project={project} clip={pose.canvas.clip} clock={player.clock} components={components} prepared={page} assetUrl={assetUrl} selected={pose.targetId} onSelect={selectObject} editing={{ enabled: writablePose, properties: fields.filter(field => !field.blocked && field.target.id === pose.targetId).map(field => field.property), pose: pose.canvas.pose, onPose: (id, values, time) => { if (canEdit()) pose.onCanvas(id, values, time); }, onPause: player.pause }}/>
+  </UiAnimationMonitor>;
+  const timeline = <NumericEditContext.Provider value={pose.controls}><UiMotionTimeline scope="page" player={player} tracks={rows} selectedTrack={trackId} selectedKey={keyId} selectedOwner={selectedOwner?.id} ownerName={selectedOwner && componentName(selectedOwner)} readOnly={trackReadOnly} select={select} record={record}
+    edit={(id, frame, patch) => actionsForKey(id, frame)?.edit(id, frame, patch) ?? false} remove={(id, frame) => actionsForKey(id, frame)?.remove(id, frame) ?? false} duplicate={(id, frame) => actionsForKey(id, frame)?.duplicate(id, frame) ?? false}/></NumericEditContext.Provider>;
+  return <UiMotionDragPreviewProvider><UiDesignerMotionParts tools={tools} canvas={canvas} timeline={timeline} inspector={inspector}/></UiMotionDragPreviewProvider>;
 }

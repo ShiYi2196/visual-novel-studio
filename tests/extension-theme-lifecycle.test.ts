@@ -6,18 +6,18 @@ import { readThemeSetting } from '../src/core/extension-theme';
 import { themeAssetUse } from '../src/core/extension-theme-lifecycle';
 import { adopt, expectCandidate, install, packageSource, restore } from './helpers/extension-packages';
 
-const packageId = 'ui.ferry', music = 'theme_menu_music', icon = 'theme_continue_indicator';
-function source(version = '1.0.0', fade = 0, id = packageId, musicFile = 'theme.ogg', includeIcon = true) {
+const packageId = 'ui.ferry', music = 'theme_picture', icon = 'theme_height';
+function source(version = '1.0.0', fade = 30, id = packageId, musicFile = 'theme.png', includeIcon = true) {
   const project = createProject();
-  project.assets = [{ id: 'track', name: '渡口曲', kind: 'audio', path: 'assets/' + musicFile }, { id: 'prompt', name: '船票', kind: 'image', path: 'assets/ticket.png', width: 26, height: 32 }];
-  Object.assign(project.ui, { menuMusicId: 'track', menuMusicFade: fade, continueIndicatorId: 'prompt', continueIndicatorWidth: 45 });
-  return packageSource(id, version, project, [{ kind: 'theme', id: music, name: '渡口曲', slot: 'menuMusic' }, ...(includeIcon ? [{ kind: 'theme' as const, id: icon, name: '船票', slot: 'continueIndicator' as const }] : [])]);
+  project.assets = [{ id: 'track', name: '渡口图标', kind: 'image', path: 'assets/' + musicFile }];
+  Object.assign(project.ui, { continueIndicatorId: 'track', continueIndicatorWidth: fade, dialogueHeight: .45 });
+  return packageSource(id, version, project, [{ kind: 'theme', id: music, name: '渡口图标', slot: 'continueIndicator' }, ...(includeIcon ? [{ kind: 'theme' as const, id: icon, name: '对白高度', slot: 'dialogueHeight' as const }] : [])]);
 }
 function recipient() {
   const work = createProject();
-  work.assets = [{ id: 'old_track', kind: 'audio', name: '旧主题曲', path: 'assets/old.ogg' }, { id: 'other_track', kind: 'audio', name: '方案曲', path: 'assets/other.ogg' }];
-  Object.assign(work.ui, { menuShortcutPage: 'pause', disabledPages: ['staff'], menuMusicId: 'old_track', menuMusicFade: 0.6, activeInstanceId: 'night',
-    instances: [{ id: 'night', name: '夜', parameters: { menuMusicId: 'other_track' }, components: [] }], dialogueHeight: 0.31 });
+  work.assets = [{ id: 'old_track', kind: 'image', name: '旧图标', path: 'assets/old.png' }, { id: 'other_track', kind: 'image', name: '方案图标', path: 'assets/other.png' }];
+  Object.assign(work.ui, { menuShortcutPage: 'pause', disabledPages: ['staff'], continueIndicatorId: 'old_track', continueIndicatorWidth: 26, activeInstanceId: 'night',
+    instances: [{ id: 'night', name: '夜', parameters: { continueIndicatorId: 'other_track' }, components: [] }], dialogueHeight: 0.31 });
   work.variables.push({ id: 'unlock', name: '结局解锁', type: 'boolean', initial: true, persistent: true });
   return work;
 }
@@ -28,73 +28,73 @@ test('安装不改 UI；两项采用互不覆盖，恢复精确保留字段缺�
   const work = recipient(), added = expectCandidate(install(work, source()));
   assert.deepEqual(added.ui, work.ui);
   const ids = record(added).idMap, one = adopt(added, packageId, music), both = adopt(one, packageId, icon);
-  assert.deepEqual(one.ui, { ...work.ui, menuMusicId: ids.track, menuMusicFade: 0 });
-  assert.deepEqual(both.ui, { ...one.ui, continueIndicatorId: ids.prompt, continueIndicatorWidth: 45 });
-  assert.match(planExtension(added, { kind: 'adopt', packageId, resourceId: music }).impacts.join(), /当前界面方案指定了自己的标题音乐素材/);
-  assert.equal(effectiveUiTheme(both.ui).menuMusicId, 'other_track');
+  assert.deepEqual(one.ui, { ...work.ui, continueIndicatorId: ids.track, continueIndicatorWidth: 30 });
+  assert.deepEqual(both.ui, { ...one.ui, dialogueHeight: .45 });
+  assert.match(planExtension(added, { kind: 'adopt', packageId, resourceId: music }).impacts.join(), /当前界面方案指定了自己的/);
+  assert.equal(effectiveUiTheme(both.ui).continueIndicatorId, 'other_track');
   assert.equal(planExtension(both, { kind: 'adopt', packageId, resourceId: music }).changed, false);
   assert.equal(planExtension(both, { kind: 'remove', packageId }).canApply, false);
   const onlyIcon = restore(both, packageId, music);
-  assert.deepEqual(onlyIcon.ui, { ...work.ui, continueIndicatorId: ids.prompt, continueIndicatorWidth: 45 });
+  assert.deepEqual(onlyIcon.ui, { ...work.ui, dialogueHeight: .45 });
   const previous = restore(onlyIcon, packageId, icon);
   assert.deepEqual(previous, added);
   const { schemaVersion, ...remainder } = expectCandidate(planExtension(previous, { kind: 'remove', packageId }));
   assert.deepEqual({ ...remainder, schemaVersion: work.schemaVersion }, work);
-  assert.equal(schemaVersion, 7);
+  assert.equal(schemaVersion, 8);
 });
 
 test('切换同一项时先恢复最初的基础主题，上一扩展的本地改稿可以再次采用', () => {
   const first = installedWork(), secondId = 'ui.mountain', both = expectCandidate(install(first, source('1.0.0', 0.9, secondId)));
   const own = adopt(adopt(both, packageId, music), packageId, icon);
-  own.ui.menuMusicFade = 1.1;
+  own.ui.continueIndicatorWidth = 1.1;
   const swapped = adopt(own, secondId, music);
-  assert.equal(swapped.ui.menuMusicId, record(swapped, secondId).idMap.track);
-  assert.equal(swapped.ui.menuMusicFade, 0.9);
+  assert.equal(swapped.ui.continueIndicatorId, record(swapped, secondId).idMap.track);
+  assert.equal(swapped.ui.continueIndicatorWidth, 0.9);
   assert.deepEqual(planExtension(swapped, { kind: 'restore', packageId, resourceId: music }).canApply, false);
   const original = restore(swapped, secondId, music);
-  assert.deepEqual(readThemeSetting(original.ui, 'menuMusic'), { assetId: 'old_track', value: 0.6 });
-  assert.deepEqual(readThemeSetting(original.ui, 'continueIndicator'), readThemeSetting(own.ui, 'continueIndicator'));
+  assert.deepEqual(readThemeSetting(original.ui, 'continueIndicator'), { assetId: 'old_track', value: 26 });
+  assert.deepEqual(readThemeSetting(original.ui, 'dialogueHeight'), readThemeSetting(own.ui, 'dialogueHeight'));
   const returned = adopt(original, packageId, music);
-  assert.equal(returned.ui.menuMusicFade, 1.1);
+  assert.equal(returned.ui.continueIndicatorWidth, 1.1);
 });
 
 test('已采用的干净设置随新版更新；手改值默认保留，明确替换后仍可恢复最初值', () => {
   const taken = adopt(installedWork(), packageId, music), update = source('2.0.0', 1.5);
   const clean = expectCandidate(install(taken, update));
-  assert.equal(clean.ui.menuMusicFade, 1.5); assert.deepEqual(restore(clean, packageId, music).ui, recipient().ui);
-  taken.ui.menuMusicFade = 0.8;
+  assert.equal(clean.ui.continueIndicatorWidth, 1.5); assert.deepEqual(restore(clean, packageId, music).ui, recipient().ui);
+  taken.ui.continueIndicatorWidth = 0.8;
   assert.ok(extensionResourceModified(taken, packageId, music));
   const saved = expectCandidate(install(taken, update));
-  assert.equal(saved.ui.menuMusicFade, 0.8);
+  assert.equal(saved.ui.continueIndicatorWidth, 0.8);
   assert.equal(record(saved).resources.find(resource => resource.id === music)?.baselineVersion, '1.0.0');
   const chosen = expectCandidate(install(saved, update, { useIncoming: [music] }));
-  assert.equal(chosen.ui.menuMusicFade, 1.5); assert.equal(extensionResourceModified(chosen, packageId, music), false);
+  assert.equal(chosen.ui.continueIndicatorWidth, 1.5); assert.equal(extensionResourceModified(chosen, packageId, music), false);
   assert.deepEqual(restore(chosen, packageId, music).ui, recipient().ui);
 });
 
 test('新版撤掉已采用项、覆盖本地改稿素材或删除还原依赖时拒绝，不改作品', () => {
   const work = adopt(installedWork(), packageId, icon), before = structuredClone(work);
-  const dropped = install(work, source('2.0.0', 0, packageId, 'theme.ogg', false));
+  const dropped = install(work, source('2.0.0', 30, packageId, 'theme.png', false));
   assert.equal(dropped.canApply, false); assert.match(dropped.problems.join(), /仍在采用/); assert.deepEqual(work, before);
-  const edited = adopt(work, packageId, music); edited.ui.menuMusicFade = 2;
-  const mediaUpdate = source('2.0.0', 1, packageId, 'other.ogg');
+  const edited = adopt(work, packageId, music); edited.ui.continueIndicatorWidth = 2;
+  const mediaUpdate = source('2.0.0', 1, packageId, 'other.png');
   const refused = install(edited, mediaUpdate); assert.equal(refused.canApply, false); assert.match(refused.problems.join(), /需保留/);
-  assert.equal(expectCandidate(install(edited, mediaUpdate, { useIncoming: [music] })).ui.menuMusicFade, 1);
+  assert.equal(expectCandidate(install(edited, mediaUpdate, { useIncoming: [music] })).ui.continueIndicatorWidth, 1);
   assert.match(themeAssetUse(edited, 'old_track') ?? '', /采用前/);
   assert.match(themeAssetUse(edited, record(edited).idMap.track) ?? '', /提供的设置/);
   const broken = structuredClone(edited); broken.assets = broken.assets.filter(asset => asset.id !== 'old_track');
   const invalidRestore = planExtension(broken, { kind: 'restore', packageId, resourceId: music });
-  assert.equal(invalidRestore.canApply, false); assert.match(invalidRestore.problems.join(), /采用前.*音频/);
+  assert.equal(invalidRestore.canApply, false); assert.match(invalidRestore.problems.join(), /采用前.*图片/);
 });
 
-test('基础主题可显式改为无音乐，解除关联保留当前采用的值，不把未采用项写入作品', () => {
+test('基础主题可显式改为无图标，解除关联保留当前采用的值，不把未采用项写入作品', () => {
   const taken = adopt(installedWork(), packageId, music);
-  delete taken.ui.menuMusicId; delete taken.ui.menuMusicFade;
+  delete taken.ui.continueIndicatorId; delete taken.ui.continueIndicatorWidth;
   const inactive = restore(taken, packageId, music);
   assert.ok(extensionResourceModified(inactive, packageId, music));
   assert.match(planExtension(inactive, { kind: 'detach', packageId }).problems.join(), /未采用的本地修改/);
   const back = adopt(inactive, packageId, music);
-  assert.deepEqual(readThemeSetting(back.ui, 'menuMusic'), {});
+  assert.deepEqual(readThemeSetting(back.ui, 'continueIndicator'), {});
   const independent = expectCandidate(planExtension(back, { kind: 'detach', packageId }));
   assert.deepEqual(independent.ui, back.ui); assert.deepEqual(independent.assets, back.assets);
   assert.equal(independent.extensions!.installed.length, 0);
@@ -102,9 +102,9 @@ test('基础主题可显式改为无音乐，解除关联保留当前采用的�
 
 test('另一个扩展的还原快照引用素材时，不能用新版同编号的文件悄悄替换', () => {
   const added = installedWork(), otherId = 'ui.alpine';
-  added.ui.menuMusicId = record(added).idMap.track;
+  added.ui.continueIndicatorId = record(added).idMap.track;
   const other = adopt(expectCandidate(install(added, source('1.0.0', 0.9, otherId))), otherId, music);
-  const updated = install(other, source('2.0.0', 1, packageId, 'other.ogg'), { useIncoming: [music] });
+  const updated = install(other, source('2.0.0', 1, packageId, 'other.png'), { useIncoming: [music] });
   assert.equal(updated.canApply, false); assert.match(updated.problems.join(), /还原记录/);
   const removal = planExtension(other, { kind: 'remove', packageId });
   assert.equal(removal.canApply, false); assert.match(removal.problems.join(), /引用/);

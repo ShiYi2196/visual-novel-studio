@@ -1,0 +1,11 @@
+.timeline-object-heading { display: flex; align-items: stretch; min-width: 0; height: 100%; background: var(--editor-raised); border-right: 1px solid var(--editor-border); box-sizing: border-box; }
+.timeline-object-heading[data-selected=true] { background: var(--editor-selection); color: var(--editor-selection-text); }
+.timeline-object-heading > button { min-width: 0; padding: 0; border: 0; border-radius: 0; background: transparent; color: inherit; height: 100%; }
+.timeline-object-heading > .timeline-object-disclosure { flex: 0 0 22px; display: grid; place-items: center; }
+.timeline-object-heading > .timeline-object-disclosure:disabled { opacity: .25; }
+.timeline-object-heading > .timeline-object-select { flex: 1; display: flex; align-items: center; justify-content: flex-start; gap: 5px; padding-right: 7px; overflow: hidden; font-size: 11px; }
+.timeline-object-select > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.timeline-object-select > svg { flex: none; }
+.timeline-object-select > small { margin-left: auto; font-size: 10px; font-variant-numeric: tabular-nums; }
+.timeline-object-heading > button:hover:not(:disabled) { background: color-mix(in srgb, var(--editor-text) 8%, transparent); }
+.timeline-object-heading > button:focus-visible { outline: 2px solid var(--editor-accent); outline-offset: -2px; }

@@ -1,5 +1,7 @@
 import { editorPluginCancelKeySchema, extensionWindowActionSchema, extensionWindowContextSchema, extensionWindowResultSchema, type ExtensionWindowContext, type ExtensionWindowResult } from '../core/extension-window';
-import { BrowserWindow, ipcMain, screen, type IpcMainInvokeEvent, type Rectangle } from 'electron';
+import { BrowserWindow, screen, type IpcMainInvokeEvent, type Rectangle } from 'electron';
+import { desktopIpc as ipcMain } from './desktop-ipc';
+import { desktopWindows, secureDesktopWindow } from './desktop-window-security';
 import path from 'node:path';
 import { z } from 'zod';
 import { ExtensionWindowActions } from './extension-window-actions';
@@ -31,12 +33,14 @@ export class ExtensionWindowController {
   }
 
   private requireEditor(event: Pick<IpcMainInvokeEvent, 'sender' | 'senderFrame'>) {
+    desktopWindows.assert(event, ['editor']);
     const editor = this.options.editor();
     if (!editor || editor.isDestroyed() || event.sender !== editor.webContents || event.senderFrame !== event.sender.mainFrame) throw new Error('此操作需要从主编辑器发起。');
     return editor;
   }
 
   private requireExtension(event: Pick<IpcMainInvokeEvent, 'sender' | 'senderFrame'>) {
+    desktopWindows.assert(event, ['extensions']);
     const extension = this.window;
     if (!extension || extension.isDestroyed() || event.sender !== extension.webContents || event.senderFrame !== event.sender.mainFrame) throw new Error('此操作需要从扩展窗口发起。');
     return extension;
@@ -132,7 +136,7 @@ export class ExtensionWindowController {
     this.contextRead = false;
     this.initialNavigation = packageId === undefined ? undefined : { packageId };
     extension.setMenuBarVisibility(false);
-    extension.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    secureDesktopWindow(extension, 'extensions', this.options);
     extension.on('close', event => {
       this.rememberBounds(extension);
       if (this.busy || this.actions.pendingId) {

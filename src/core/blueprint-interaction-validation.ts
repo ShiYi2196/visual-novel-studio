@@ -1,4 +1,4 @@
-import { interactionBlueprintPins, interactionBlueprintProject } from './blueprint-interaction';
+import { interactionBlueprintPins, interactionBlueprintProject, sceneOwnedClickPlan } from './blueprint-interaction';
 import { blueprintStaticInput, unknownBlueprintValue, type StaticValueContext } from './blueprint-static-values';
 import { declaredUiComponents, type BlueprintGraph, type BlueprintNode, type Project } from './model';
 import { uiClickPlanProblems } from './ui-click-steps-validation';
@@ -14,7 +14,7 @@ export function interactionBlueprintProblems(original: Project, graph: Blueprint
   const problems: string[] = [], pageId = uiPageNodePageId(graph, node);
   const plan = node.type === 'runClickPlan' ? project.ui.clickPlans?.find(item => item.id === node.properties.planId) : undefined;
   if (node.type === 'runClickPlan') {
-    if (!plan?.reusable) return ['请选择存在且已公开的步骤预设。'];
+    if (!plan || !plan.reusable && !sceneOwnedClickPlan(project, graph, node)) return ['请选择存在且已公开的步骤预设。'];
     if (graph.componentDefinition?.version === 2) problems.push('受限组件不能通过步骤预设间接启动未声明的操作；请由按钮或页面事件调用预设。');
     const problem = uiClickPlanProblems(project, plan, { pageId: graph.uiPageId })[0];
     if (problem) problems.push(`步骤预设「${plan.name}」：${problem.message}`);
@@ -35,6 +35,7 @@ export function interactionBlueprintProblems(original: Project, graph: Blueprint
     if (type === 'asset') return project.assets.some(asset => asset.id === value);
     if (type === 'character') return project.characters.some(character => character.id === value);
     if (type === 'scene') return project.scenes.some(scene => scene.id === value);
+    if (type === 'story') return project.nodes.some(node => node.kind === 'passage' && node.id === value);
     if (type === 'variable') return project.variables.some(variable => variable.id === value);
     if (type === 'object' || type === 'component') {
       const peers = graph.uiPageId ? uiPageComponents(project, graph.uiPageId) : declaredUiComponents(project);

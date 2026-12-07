@@ -39,7 +39,9 @@ try {
   await expect(page.locator('.text-stage-background')).toHaveAttribute('alt', `背景：${project.assets.find(asset => asset.id === 'ai_story_banquet')!.name}`);
   checks.push('合流段落继承庭院路线背景，不受排在后面的章节分支污染，并显示示例路径说明');
   await page.screenshot({ path: path.join(output, '01-merge.png') });
-  await page.getByText('预览路径与选择历史', { exact: true }).click();
+  const routePicker = page.getByRole('button', { name: '预览分支', exact: true });
+  await routePicker.click();
+  await expect(page.getByRole('dialog', { name: '预览分支', exact: true })).toBeVisible();
   const routeChoice = page.getByLabel('预览分支 1：menu', { exact: true });
   await routeChoice.selectOption('right');
   await expect(page.locator('.text-preview-note').filter({ hasText: '所选示例路径' })).toContainText('章节路线');
@@ -61,6 +63,7 @@ try {
   await page.locator('#node-disconnected .dialogue-input').focus();
   await expect(page.locator('.text-preview-note').filter({ hasText: '未找到' })).toBeVisible();
   await expect(page.locator('.text-stage-background')).toHaveCount(0);
+  await expect(routePicker).toHaveCount(0);
   checks.push('不连通段落清除继承背景并显示路径缺失说明');
   await page.screenshot({ path: path.join(output, '02-disconnected.png') });
   assert.deepEqual(errors, []);

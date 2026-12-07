@@ -4,7 +4,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, type ElectronApplication, type Locator, type Page } from '@playwright/test';
-import { createProject, projectSchema, type BlueprintNode, type BlueprintValue, type Project, type VariableValue } from '../src/core/model';
+import { createProject, projectSchema, type BlueprintNode, type BlueprintValue, type Project, type UiPageParameter, type VariableValue } from '../src/core/model';
 import { isUiTransform, uiTransformFieldNames, uiTransformFields } from '../src/core/ui-transform-value';
 import { blueprintNodeDefaults, createBlueprintGraph, synchronizeBlueprintSignatures, type BlueprintDataType } from '../src/core/blueprint';
 import { BLUEPRINT_MEMBER_MIME, type BlueprintMemberReference } from '../src/core/blueprint-member-access';
@@ -26,7 +26,8 @@ const artifactRoot = path.resolve(process.env.VNS_ARTIFACT_ROOT ?? 'artifacts/ev
 const output = path.join(artifactRoot, 'member-authoring-' + new Date().toISOString().replaceAll(':', '-') + '-' + randomUUID().slice(0, 8));
 const projectFile = path.join(output, 'fixture/project.vns.json'), profile = path.join(output, 'profile');
 const hash = (value: Buffer) => createHash('sha256').update(value).digest('hex');
-const typeNames: Record<Exclude<BlueprintDataType, 'exec'>, string> = { boolean: '开关', number: '数值', string: '文字', asset: '素材引用', scene: '场景引用', character: '角色引用', ui: '页面引用', component: '控件引用', uiTransform: '界面变换', list: '列表', stageObject: '舞台对象引用', any: '任意值' };
+type PublicMemberType = Exclude<BlueprintDataType, 'exec' | 'uiObject'>;
+const typeNames: Record<PublicMemberType, string> = { boolean: '开关', number: '数值', string: '文字', asset: '素材引用', scene: '场景引用', story: '剧情位置', character: '角色引用', ui: '页面引用', component: '控件引用', uiTransform: '界面变换', list: '列表', stageObject: '舞台对象引用', any: '任意值' };
 
 function fixture() {
   const project = createProject('蓝图成员创建与整行拖放验收'); project.id = 'blueprint_member_authoring_acceptance';
@@ -160,13 +161,14 @@ async function unfold(panel: Locator) {
   const toggle = panel.locator(':scope > .ui-library-heading .ui-library-toggle');
   if (await toggle.count() && await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
 }
-async function chooseType(label: string, type: Exclude<BlueprintDataType, 'exec'>, owner: Locator) {
+async function chooseType(label: string, type: PublicMemberType, owner: Locator) {
   const trigger = owner.getByRole('combobox', { name: label, exact: true }); await trigger.click();
   const options = page!.getByRole('listbox', { name: label + '选项', exact: true }); await expect(options).toBeVisible();
+  await expect(options.getByRole('option', { name: '界面对象引用', exact: true })).toHaveCount(0);
   await options.getByRole('option', { name: typeNames[type], exact: true }).click(); await expect(options).toBeHidden();
   await expect(trigger).toContainText(typeNames[type]);
 }
-async function enterValue(owner: Locator, label: string, type: Exclude<BlueprintDataType, 'exec'>, value: BlueprintValue) {
+async function enterValue(owner: Locator, label: string, type: PublicMemberType, value: BlueprintValue) {
   if (type === 'uiTransform') {
     assert.ok(isUiTransform(value));
     const card = owner.locator('[data-ui-transform-input]').filter({ has: page!.getByLabel(label, { exact: true }) }), summary = card.locator('summary');
@@ -194,7 +196,7 @@ async function createVariable(name: string, type: 'boolean' | 'number' | 'string
   const row = owner.locator('[data-state-variable-id]').filter({ has: page!.getByRole('button', { name: '编辑变量 ' + name, exact: true }) }); await expect(row).toHaveCount(1);
   const id = await row.getAttribute('data-state-variable-id'); assert.ok(id); return id;
 }
-async function createInterface(direction: 'input' | 'output', name: string, type: Exclude<BlueprintDataType, 'exec'>, value: BlueprintValue) {
+async function createInterface(direction: 'input' | 'output', name: string, type: PublicMemberType, value: BlueprintValue) {
   await openTab('输入与输出'); const owner = direction === 'input' ? inputPanel() : outputPanel(), prefix = direction === 'input' ? '输入参数' : '输出结果', short = direction === 'input' ? '输入' : '输出';
   await owner.getByRole('button', { name: '添加' + short, exact: true }).click(); const form = owner.getByRole('form', { name: '创建' + prefix, exact: true });
   await form.getByRole('textbox', { name: '新' + prefix + '名称', exact: true }).fill(name); await chooseType('新' + prefix + '类型', type, form);
@@ -215,7 +217,7 @@ async function createInterface(direction: 'input' | 'output', name: string, type
   const row = owner.locator('[data-interface-pin-id]').filter({ has: page!.getByRole('button', { name: '编辑' + prefix + ' ' + name, exact: true }) });
   const id = await row.getAttribute('data-interface-pin-id'); assert.ok(id); return id;
 }
-async function createPageParameter(direction: 'inputs' | 'outputs', name: string, type: Exclude<BlueprintDataType, 'exec' | 'any'>, value: BlueprintValue) {
+async function createPageParameter(direction: 'inputs' | 'outputs', name: string, type: UiPageParameter['dataType'], value: BlueprintValue) {
   await unfold(pageInterface()); const owner = pageDirection(direction); await owner.getByRole('button', { name: '新增', exact: true }).click();
   const form = pageDetails().getByRole('form', { name: '创建页面参数', exact: true }); await form.getByRole('textbox', { name: '页面参数名称', exact: true }).fill(name);
   await chooseType('页面参数类型', type, form); await enterValue(form, '页面参数默认值', type, value); await form.getByRole('button', { name: '创建参数', exact: true }).click(); await expect(form).toHaveCount(0);

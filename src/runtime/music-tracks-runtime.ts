@@ -9,9 +9,11 @@ init python:
     for _vn_bgm_channel in vn_bgm_extra_channels:
         renpy.music.register_channel(_vn_bgm_channel, mixer="music", loop=True, stop_on_mute=False, synchro_start=False)
 
+init 1 python:
+    vn_audio_channels.update(vn_bgm_extra_channels)
+
     def vn_bgm_set_volume(volume, delay, channel):
-        renpy.audio.audio.get_channel(channel).copy_context()
-        renpy.music.set_volume(volume, delay=delay, channel=channel)
+        vn_audio_set_volume(channel, volume, delay)
 
     def vn_bgm_reset(stop_main=False):
         if stop_main:
@@ -28,6 +30,6 @@ init python:
 
     def vn_bgm_pause(state=True):
         for channel in ["music"] + vn_bgm_extra_channels:
-            renpy.music.set_pause(state if isinstance(state, bool) else state[channel], channel=channel)
+            vn_audio_pause(channel, state if isinstance(state, bool) else state[channel])
 `;
 }

@@ -1,0 +1,8 @@
+.ui-dock .performance-dock-content[hidden] { display: none; }
+.ui-dock .ui-dock-inspector-toggle { display: inline-grid; place-items: center; flex: none; width: 26px; height: 26px; min-height: 26px; padding: 3px; margin-left: auto; border: 0; background: transparent; color: var(--editor-muted); border-radius: 4px; cursor: pointer; }
+.ui-dock .ui-dock-inspector-toggle:hover { background: var(--editor-raised); color: var(--editor-text); }
+.ui-dock .ui-dock-inspector-toggle:focus-visible { outline: 2px solid var(--editor-accent); outline-offset: -2px; }
+.ui-dock [data-dock-inspector-collapsed="true"] > .performance-dock-title { box-sizing: border-box; min-height: 32px; padding: 2px 3px; border-bottom: 0; flex-wrap: nowrap; }
+.ui-dock [data-dock-inspector-collapsed="true"]:is(.dock-left, .dock-right) > .performance-dock-title { height: 100%; flex-direction: column-reverse; justify-content: flex-end; gap: 12px; }
+.ui-dock [data-dock-inspector-collapsed="true"]:is(.dock-left, .dock-right) > .performance-dock-title > strong { writing-mode: vertical-rl; letter-spacing: 3px; color: var(--editor-muted); }
+.ui-dock [data-dock-inspector-collapsed="true"]:is(.dock-left, .dock-right) .ui-dock-inspector-toggle { margin-left: 0; }

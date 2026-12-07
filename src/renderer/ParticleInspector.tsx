@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { SharedColorInput } from './SharedColorPicker';
 import { Aperture, Scan, ScanEye, SprayCan, Type, Wind } from 'lucide-react';
 import type { Project, VisualObject } from '../core/model';
 import { editedParticleNumber, particleEmissionRect, particleNumberSpecs, particleNumberValid, particleNumberValue, particleRegionKeys, particleSource, particleVariableBlockReason, withParticleSource, type ParticleNumberKey, type ParticleSource } from '../core/particle-authoring';
@@ -98,7 +99,7 @@ export function ParticleInspector({ project, object, onChange, controlled, regio
     </ParticleModule>
     <ParticleModule id="appearance" title="外观" icon={Aperture} summary={glyph ? `大小 ×${short(glyph.sizeScale)}` : curves?.size ? '大小由曲线控制' : `${short(emitter!.size)} → ${short(emitter!.endSize)} px`}>
       <div className="compact-parameter-grid">
-      <TimelineVariableField label="粒子颜色" fieldKey="color" variableAction={variableAction}><input type="color" aria-label="粒子颜色" value={object.color} disabled={isControlled('color') || colorChannels.length === 3} onChange={event => bind('color', event.target.value, () => onChange({ ...object, color: event.target.value }))} /></TimelineVariableField>{readonly('color')}
+      <TimelineVariableField label="粒子颜色" fieldKey="color" variableAction={variableAction}><SharedColorInput label="粒子颜色" hexLabel="粒子颜色" value={object.color} allowAlpha={false} revision={`${project.id}/${object.instanceId}`} disabled={isControlled('color') || colorChannels.length === 3} onChange={color => bind('color', color, () => onChange({ ...object, color }))} /></TimelineVariableField>{readonly('color')}
       {colorChannels.length > 0 && <small className="particle-source-note">{colorChannels.join('、')}通道由寿命曲线控制。</small>}
       {glyph ? numberField('glyphSizeScale') : <><div className="particle-fields compact-parameter-wide">{numberField('particleSize')}{numberField('particleEndSize')}</div>
         {curves?.size && <small className="particle-source-note">大小由寿命曲线控制。</small>}</>}

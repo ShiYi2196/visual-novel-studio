@@ -27,7 +27,7 @@ export function createBehaviorScriptRuntime(project: Project): string {
     return entries.size ? [[pageId, Object.fromEntries([...entries].map(([key, group]) => [key, group.map(({ host, behavior, graph, source, eventId, entryNodeId, scriptFunction, intervalSeconds, message }) => {
       if (!defaults.has(graph.id)) defaults.set(graph.id, inputDefaults(graph));
       if (behavior.definition && (behavior.event === 'textCommitted' || behavior.event === 'valueChanged')) inputPages.set(source.id, pageId);
-      return { host: host.id, id: behavior.id, graphId: graph.id, inputs: behavior.inputs, ...(componentDefinitionV2(graph) ? { version: 2, source: source.id, event: behavior.event, eventId, entryNodeId, scriptFunction, intervalSeconds, message } : {}), ...(behavior.enabled === false ? { enabled: false } : {}), ...(behavior.definition ? { definition: true } : {}) };
+      return { host: host.id, id: behavior.id, graphId: graph.id, inputs: behavior.inputs, version: 2, source: source.id, event: behavior.event, eventId, entryNodeId, scriptFunction, intervalSeconds, message, ...(behavior.enabled === false ? { enabled: false } : {}), definition: true };
     })]))]] : [];
   }));
   const repeated = [...pages.values()].flatMap(peers => peers.some(component => component.repeat) ? peers.filter(component => uiRepeatRow(peers, component)).map(component => component.id) : []);
@@ -83,6 +83,7 @@ ${createBehaviorScriptInterpreter().split('\n').map(line => line ? '    ' + line
 
     def vn_script_component(component_id):
         vn_ui_lifecycle_require_operation("setUiProperty")
+        if "VnBlueprintUiTarget" in globals() and isinstance(component_id, VnBlueprintUiTarget): component_id = vn_bp_ui_object_target(component_id, True)
         if component_id in vn_script_repeated_components:
             raise Exception("脚本函数不能访问按数据重复的记录行；记录内容请使用属性的数据来源。")
         if component_id not in vn_ui_defaults:
@@ -219,30 +220,7 @@ ${createBehaviorScriptInterpreter().split('\n').map(line => line ? '    ' + line
             payload = payload or {}
             for behavior in group:
                 if not vn_bp_task_alive(source_task): return
-                if behavior.get("version") == 2:
-                    vn_component_dispatch_binding(source_task, behavior, payload)
-                    continue
-                host, graph_id = behavior["host"], behavior["graphId"]
-                if not behavior.get("enabled", True): continue
-                vn_bp_task = vn_ui_component_bind_task(source_task, host)
-                if not vn_bp_task_alive(vn_bp_task): continue
-                arguments = dict(vn_script_binding_defaults[graph_id])
-                for parameter, source in behavior["inputs"].items():
-                    kind = source.get("source")
-                    if kind == "constant": value = source["value"]
-                    elif kind == "component": value = source["componentId"]
-                    elif kind == "self": value = host
-                    elif kind == "parameter":
-                        if source["parameterId"] not in vn_script_readable_parameters: raise Exception("脚本函数不能读取记录行变量或已删除的变量。")
-                        value = vn_parameter_get(source["parameterId"])
-                    elif kind in ("value", "previous"): value = payload.get(kind)
-                    else: continue
-                    arguments[parameter] = value
-                if graph_id in vn_script_programs:
-                    vn_script_execute(graph_id, arguments, (host, behavior["id"]) if behavior.get("definition") else None)
-                else:
-                    vn_run_blueprint(graph_id, page_id=page_id, component_instance=(host, behavior["id"]), component_inputs=arguments)
-                source_task["steps"] = event_task["steps"] = vn_bp_task.get("steps", 0)
+                vn_component_dispatch_binding(source_task, behavior, payload)
         finally:
             vn_bp_task = previous
 

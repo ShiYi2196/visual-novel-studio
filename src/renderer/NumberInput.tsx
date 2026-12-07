@@ -148,6 +148,7 @@ export function NumberInput({ value, onChange, onBlur, onFocus, onKeyDown, type 
     return true;
   };
   return <input {...props} ref={input} type="number" step={step} value={draft} onFocus={event => { focused.current = true; focusedValue.current = String(value ?? ''); numericEdit?.begin(); onFocus?.(event); }} onKeyDown={event => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) { onKeyDown?.(event); return; }
     if (undoWithProject && historyShortcut(event.nativeEvent)) {
       const field = event.currentTarget;
       if (reconcileDraft(field)) {

@@ -201,7 +201,14 @@ test('asset filters/previews and visual color/numeric special limits keep their 
   const visual = createFloatingText('文字');
   const color = fixture('string', '#ffffff'); consumer(color, 'savedAction', 'object_textEffects_outlineColor').properties.action = JSON.stringify(visual);
   const selected = api.BlueprintParameterValue({ ...color, value: '#ffffff', onChange: () => undefined, assetUrl });
-  assert.ok(isValidElement<Record<string, any>>(selected)); assert.equal(selected.type, 'input'); assert.equal(selected.props.type, 'color');
+  assert.ok(isValidElement<Record<string, any>>(selected));
+  assert.equal(typeof selected.type, 'function');
+  assert.equal((selected.type as { name: string }).name, 'SharedColorInput');
+  assert.equal(selected.props.value, '#ffffff');
+  assert.equal(selected.props.allowAlpha, false);
+  const colorMarkup = renderToStaticMarkup(selected);
+  assert.match(colorMarkup, /aria-haspopup="dialog"/);
+  assert.doesNotMatch(colorMarkup, /type="color"/);
   const opacity = fixture('number', 0); consumer(opacity, 'savedAction', 'object_textEffects_outlineOpacity').properties.action = JSON.stringify(visual);
   const numeric = one(api.BlueprintParameterValue({ ...opacity, value: 0, onChange: () => undefined, assetUrl }), isNumeric);
   assert.equal(numeric.props.min, 0); assert.equal(numeric.props.max, 1); assert.equal(numeric.props.step, .05); assert.equal(numeric.props.value, '0');

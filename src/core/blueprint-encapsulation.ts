@@ -1,6 +1,7 @@
 import { blueprintNumericCatalog, isBlueprintNumericType } from './blueprint-numeric';
 import { isBlueprintFlowControl } from './blueprint-flow-control';
 import { blueprintStateScope } from './blueprint-state';
+import { isUiObjectBlueprintNode } from './blueprint-ui-object-nodes';
 import { cloneData } from './project-mutation';
 import { blueprintGraphSchema, makeId, maxBlueprintInputs, maxBlueprintOutputs, type BlueprintGraph, type BlueprintLink, type BlueprintNode, type BlueprintPin, type Project, type BlueprintValue } from './model';
 import { blueprintInputValue, blueprintNodeDefaults, blueprintOutputLabel, blueprintPinsCompatible, callablePins, createBlueprintGraph, defaultBlueprintValue, synchronizeBlueprintNodeValuePins } from './blueprint';
@@ -47,11 +48,13 @@ export function inspectBlueprintEncapsulation(project: Project, graphId: string,
   if (!selected.size) return fail('先选择需要封装的执行节点及其数据节点。');
   if ([...selected].some(id => !nodes.has(id))) return fail('部分所选节点已变化或删除，请重新选择。');
   const picked = graph.nodes.filter(n => selected.has(n.id));
+  const pageReference = picked.find(node => isUiObjectBlueprintNode(node.type));
+  if (pageReference) return fail('界面对象和实挂组件引用依赖本页实例，请将获取节点留在事件图，使用组件输入传给复用流程。', pageReference.id);
   const event = picked.find(n => events.has(n.type));
   if (event) return fail('事件入口属于原图或页面。请保留入口，只选择它后面的执行片段。', event.id);
   const control = picked.find(node => isBlueprintFlowControl(node.type) || ['throttle', 'startTask', 'debounce'].includes(node.type));
   if (control) return fail('状态型节点依赖本次调用或页面实例的原有身份，请留在封装边界之外；可以单独封装它后面的执行片段。', control.id);
-  const scoped = picked.find(n => ['getInput', 'setOutput', 'return', 'switchScene', 'finishMinigame'].includes(n.type) || ['getVariable', 'setVariable'].includes(n.type) && blueprintStateScope(project, n) === 'call');
+  const scoped = picked.find(n => ['getInput', 'setOutput', 'return', 'switchScene', 'finishMinigame', 'startGame'].includes(n.type) || n.type === 'playStory' && n.properties.mode === 'jump' || ['getVariable', 'setVariable'].includes(n.type) && blueprintStateScope(project, n) === 'call');
   if (scoped) return fail('“' + scoped.name + '”依赖原图接口或直接结束当前流程，请留在封装边界之外。', scoped.id);
   const executable = (n: BlueprintNode) => n.pins.some(p => p.direction === 'input' && p.dataType === 'exec');
   if (!picked.some(executable)) return fail('只含数据节点的选择不能变成执行型用户节点，请一并选择使用这些值的执行节点。');

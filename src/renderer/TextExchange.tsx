@@ -5,6 +5,7 @@ import type { Project } from '../core/model';
 import { currentScriptText } from '../core/script-text';
 import type { StudioBridge } from '../core/bridge';
 import { applyTextScript, projectToText } from '../core/text-script';
+import { preserveTextComments } from '../core/text-comments';
 import { currentTextProject, dialogueRows, exportText, previewDialogueRevision, type ImportedText, type TextExportMode } from '../core/text-exchange';
 import './text-exchange.css';
 
@@ -21,7 +22,7 @@ export function TextExchange({ project, imported, bridge, onClose, onApply, onNo
       const current = currentTextProject(project), parsed = applyTextScript(current, imported.text, imported.name);
       const issues = parsed.issues.filter(issue => issue.severity === 'error');
       if (issues.length) throw new Error(issues.slice(0, 8).map(issue => `第 ${issue.sourceLine} 行：${issue.message}`).join('\n'));
-      parsed.project.scriptText = currentScriptText(projectToText(parsed.project), imported.name);
+      parsed.project.scriptText = currentScriptText(preserveTextComments(imported.text, projectToText(parsed.project)), imported.name);
       return { replacement: parsed.project };
     } catch (error) { return { error: error instanceof Error ? error.message : String(error) }; }
   }, [project, imported, importMode, allowOrder, exportMode]);

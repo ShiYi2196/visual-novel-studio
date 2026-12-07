@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createProject, effectiveUiComponents, projectSchema, uiComponentLimit, type UiComponent } from '../src/core/model';
 import { mutateProject } from '../src/core/project-mutation';
-import { uiControllerPageInputs } from '../src/core/ui-controller-page-ports';
 import { resolveUiControllerPage } from '../src/core/ui-controller-routes';
 import { uiControllerRouteLimit, type UiController } from '../src/core/ui-controller-schema';
 import { confirmationSlot, nativeConfirmationSlots } from '../src/core/ui-native-confirmation';
@@ -120,7 +119,7 @@ test('a descendant retaining its own primary dialogue blocks an unsafe inherited
   assert.equal(project.schemaVersion, 1);
 });
 
-test('confirmation layout creates a routed message, retains an existing button and fills in the missing action', () => {
+test('confirmation layout creates direct message and actions while retaining an existing button', () => {
   const project = createProject();
   const oldButton = component('existing_confirm', 'messageBox', 'button', { action: 'confirmYes', text: '继续', nativeSlot: confirmationSlot.confirmYes });
   project.ui.components.push(oldButton);
@@ -129,13 +128,11 @@ test('confirmation layout creates a routed message, retains an existing button a
   assert.equal(project.ui.components[0], oldButton);
   assert.equal(project.ui.pages?.messageBox?.layout, 'custom');
   assert.equal(project.ui.components.filter(item => item.action === 'confirmYes').length, 1);
-  const action = project.ui.components.flatMap(item => item.controller?.routes ?? []).find(route => route.kind === 'action' && route.action === 'confirmNo');
-  assert.ok(action);
-  const cancel = project.ui.components.find(item => item.id === action.targetId);
+  const cancel = project.ui.components.find(item => item.action === 'confirmNo');
   assert.ok(cancel?.objectId && cancel.skin?.hideText);
-  assert.equal(cancel.action, undefined);
+  assert.equal(cancel.action, 'confirmNo');
   assert.equal(cancel.text, '');
-  assert.equal(cancel.nativeSlot, undefined);
+  assert.equal(cancel.nativeSlot, confirmationSlot.confirmNo);
   const cancelParts = project.ui.components.filter(item => item.objectId === cancel.objectId);
   assert.ok(cancelParts.some(item => item.kind === 'text' && item.text === '取消'));
   assert.ok(cancelParts.some(item => item.kind === 'image'));
@@ -147,11 +144,11 @@ test('confirmation layout creates a routed message, retains an existing button a
   assert.equal(project.ui.components.find(item => item.id === result.textId)?.binding, undefined);
   const projected = resolveUiControllerPage(project, effectiveUiComponents(project.ui), 'ui:messageBox');
   assert.deepEqual(projected.problems, []);
-  assert.equal(uiControllerPageInputs(projected.components.find(item => item.id === result.textId))?.text?.parameterId, 'message');
+  assert.deepEqual(projected.components.find(item => item.id === result.textId)?.propertyControls?.text?.stack?.base, { kind: 'pageInput', pageId: 'ui:messageBox', parameterId: 'message' });
   assert.equal(project.ui.components.find(item => item.id === cancel.objectId)?.parentId, result.windowRootId);
   assert.equal(projected.components.find(item => item.id === cancel.id)?.action, 'confirmNo');
   assert.deepEqual(nativeConfirmationSlots(projected.components), { message: false, yes: false, no: false });
-  assert.equal(projectSchema.parse(project).schemaVersion, 22);
+  assert.equal(projectSchema.parse(project).schemaVersion, 25);
 });
 
 test('confirmation layout preserves an existing routed button without moving its controller', () => {
@@ -163,17 +160,16 @@ test('confirmation layout preserves an existing routed button without moving its
   const result = createUiConfirmationLayout(project);
   assert.equal(project.ui.components[0], button);
   assert.equal(project.ui.components.some(item => item.action === 'confirmNo'), false);
-  assert.equal(project.ui.components.some(item => item.action === 'confirmYes'), false);
-  const [owner, window] = project.ui.components.filter(item => item.controller);
+  assert.equal(project.ui.components.some(item => item.action === 'confirmYes'), true);
+  const [owner] = project.ui.components.filter(item => item.controller);
   assert.deepEqual(owner.controller!.routes, [existingRoute]);
-  assert.equal(window.id, result.windowRootId);
-  const confirm = window.controller!.routes.find(route => route.kind === 'action' && route.action === 'confirmYes');
+  assert.equal(project.ui.components.find(item => item.id === result.windowRootId)?.controller, undefined);
+  const confirm = project.ui.components.find(item => item.action === 'confirmYes');
   assert.ok(confirm);
-  assert.deepEqual(window.controller!.routes, [{ kind: 'pageInput', pageId: 'ui:messageBox', parameterId: 'message', property: 'text', targetId: result.textId }, confirm]);
   const projected = resolveUiControllerPage(project, project.ui.components, 'ui:messageBox');
   assert.deepEqual(projected.problems, []);
   assert.deepEqual(projected.components.filter(item => item.action === 'confirmNo').map(item => item.id), [button.id]);
-  assert.deepEqual(projected.components.filter(item => item.action === 'confirmYes').map(item => item.id), [confirm.targetId]);
+  assert.deepEqual(projected.components.filter(item => item.action === 'confirmYes').map(item => item.id), [confirm.id]);
   assert.deepEqual(nativeConfirmationSlots(projected.components), { message: false, yes: false, no: false });
 });
 
@@ -185,20 +181,18 @@ test('confirmation layout consumes a legacy reservation without moving other slo
   const reserved = project.ui.components.find(item => item.id === owner.id);
   const window = project.ui.components.find(item => item.id === windowRootId);
   assert.deepEqual(reserved?.controller?.openSlots, [reservedTooltip]);
-  assert.deepEqual(reserved?.controller?.routes, [{ kind: 'pageInput', pageId: 'ui:messageBox', parameterId: 'message', property: 'text', targetId: textId }]);
-  assert.equal(window?.controller?.routes.length, 2);
-  assert.ok(window?.controller?.routes.every(route => route.kind === 'action'));
+  assert.deepEqual(reserved?.controller?.routes, []);
+  assert.equal(window?.controller, undefined);
+  assert.deepEqual(project.ui.components.find(item => item.id === textId)?.propertyControls?.text?.stack?.base, { kind: 'pageInput', pageId: 'ui:messageBox', parameterId: 'message' });
 });
 
 test('a fresh confirmation layout routes all three receivers once and suppresses all built-in slots after reopening', () => {
   const project = createProject();
   const first = createUiConfirmationLayout(project), saved = projectSchema.parse(project);
   const routes = saved.ui.components.flatMap(item => item.controller?.routes ?? []);
-  assert.equal(routes.length, 3);
-  assert.equal(saved.ui.components.find(item => item.controller)?.id, first.windowRootId);
-  assert.equal(saved.ui.components.some(item => item.binding || item.action), false);
-  assert.deepEqual(routes.filter(route => route.kind === 'action').map(route => route.action).sort(), ['confirmNo', 'confirmYes']);
-  assert.ok(routes.every(route => saved.ui.components.some(item => item.objectId && item.id === route.targetId)));
+  assert.equal(routes.length, 0);
+  assert.equal(saved.ui.components.some(item => item.controller || item.binding), false);
+  assert.deepEqual(saved.ui.components.flatMap(item => item.action ? [item.action] : []).sort(), ['confirmNo', 'confirmYes']);
   assert.deepEqual(createUiConfirmationLayout(saved), first);
   const view = resolveUiControllerPage(saved, saved.ui.components, 'ui:messageBox');
   assert.deepEqual(view.problems, []);
@@ -212,6 +206,20 @@ test('an old confirmation message does not materialize buttons or alter the old 
   const before = structuredClone(project);
   assert.deepEqual(createUiConfirmationLayout(project), { objectId: legacy.id, textId: legacy.id });
   assert.deepEqual(project, before);
+});
+
+test('new title text reads current project name locally and refuses inherited competing titles atomically', () => {
+  const project = createProject('作品名称');
+  const created = materializeUiNativeText(project, 'title', placement);
+  assert.deepEqual(materializeUiNativeText(project, 'title', placement), created);
+  assert.equal(project.ui.components.some(item => item.controller), false);
+  assert.deepEqual(project.ui.components.find(item => item.id === created.textId)?.propertyControls?.text?.stack?.base, { kind: 'content', binding: 'title' });
+  assert.equal(projectSchema.parse(project).schemaVersion, 42);
+  const inherited = createProject();
+  inherited.ui.instances = [{ id: 'variant', name: '自己的标题', components: [component('title', 'main', 'text', { binding: 'title' })] }];
+  const before = structuredClone(inherited);
+  assert.throws(() => materializeUiNativeText(inherited, 'title', placement), /保留方案/);
+  assert.deepEqual(inherited, before);
 });
 
 test('confirmation capacity, invalid system action and descendant template conflicts leave the project unchanged', () => {

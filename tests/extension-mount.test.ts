@@ -6,6 +6,7 @@ import { createProject, assetFiles, type Project } from '../src/core/model';
 import { extensionDevelopmentSettingsFile, type ExtensionMountPreview } from '../src/core/extension-mount';
 import { extensionResourceModified, planExtension } from '../src/core/extensions';
 import { type ExtensionMetadata } from '../src/core/extension-authoring';
+import { createUiEventGraph } from '../src/core/ui-logic';
 import { extensionMediaPath } from '../src/core/extension-package';
 import { collectReferences, projectIdentities, projectShape, referenceContext, rewriteReferences } from '../src/core/project-references';
 import { ExtensionDevelopmentMounts, readExtensionDevelopmentSettings, saveExtensionDevelopmentSettings } from '../src/desktop/extension-mount';
@@ -13,6 +14,7 @@ import { createExtensionDevelopmentCopy } from '../src/desktop/extension-develop
 import { exportExtension } from '../src/desktop/extension-export';
 import { ExtensionLibrary, readExtensionFolder, verifyProjectExtensionMedia } from '../src/desktop/extension-library';
 import { assetSourcePath, loadProject, PROJECT_FILENAME, saveProject } from '../src/desktop/project-store';
+import { resourceAssetStorageVersion } from '../src/desktop/resource-asset-store';
 import { adopt, control, expectCandidate, install, pageProject, sayControls, sha256 } from './helpers/extension-packages';
 
 const metadata: ExtensionMetadata = { id: 'author.mount', name: '试装开发包', version: '1.0.0', author: '测试作者', license: '测试许可' };
@@ -67,7 +69,7 @@ async function fixture(context: TestContext) {
     assert.match(path.basename(actual), /^run-/);
     await fs.rm(actual, { recursive: true });
   });
-  const writeDeveloper = () => fs.writeFile(copy.projectFile, JSON.stringify(developer, null, 2) + '\n');
+  const writeDeveloper = () => saveProject(copy.projectFile, developer);
   const preview = (project = work) => mounts.preview(receiver, project, metadata.id, library, 'development', copy.projectFile);
   const confirm = async (project: Project, previewed: ExtensionMountPreview, useIncoming?: string[]) => {
     const prepared = await mounts.prepare(receiver, project, { packageId: metadata.id, token: previewed.token }, library);
@@ -95,6 +97,40 @@ test('开发副本附制作配置；检查和取消预览不写工程、配置�
   assert.deepEqual(await fs.readFile(setup.receiver), before);
   await assert.rejects(fs.stat(setup.configFile), { code: 'ENOENT' });
   await assert.rejects(fs.stat(setup.snapshotRoot), { code: 'ENOENT' });
+});
+
+test('分文件开发源的页面和事件图完整进入便携快照；只改正文而不动索引也不能确认旧预览', async context => {
+  const setup = await fixture(context), graph = createUiEventGraph(setup.developer, 'ui:say', '开发事件');
+  setup.developer.ui.components.find(component => component.id === 'note')!.text = '分文件正文';
+  await setup.writeDeveloper();
+  const bytes = await fs.readFile(setup.copy.projectFile), index = JSON.parse(bytes.toString('utf8'));
+  assert.equal(index.pageBlueprintStorageVersion, resourceAssetStorageVersion); assert.ok(!bytes.toString('utf8').includes('分文件正文'));
+  const entry = index.pageBlueprints.pages.find((item: { id: string }) => item.id === 'ui:say'); assert.ok(entry);
+  const preview = await setup.preview(), request = { packageId: metadata.id, token: preview.token };
+  assert.equal(preview.source.project.ui.components.find(component => component.id === 'note')?.text, '分文件正文');
+  assert.deepEqual(preview.source.project.blueprints.find(item => item.id === graph.id)?.nodes, graph.nodes);
+  const prepared = await setup.mounts.prepare(setup.receiver, setup.work, request, setup.library);
+  const snapshot = await setup.mounts.snapshotDirectory(preview.fingerprint);
+  const raw = JSON.parse(await fs.readFile(path.join(snapshot, PROJECT_FILENAME), 'utf8'));
+  assert.equal(raw.pageBlueprintStorageVersion, undefined); assert.deepEqual((await readExtensionFolder(snapshot)).project, prepared.source.project);
+  const before = await fs.readFile(setup.receiver);
+  await fs.appendFile(path.join(setup.copy.directory, entry.file), '\n');
+  assert.deepEqual(await fs.readFile(setup.copy.projectFile), bytes);
+  await assert.rejects(prepared.assertCurrent(), /界面蓝图/);
+  await assert.rejects(setup.preview(), /界面蓝图/);
+  assert.deepEqual(await fs.readFile(setup.receiver), before); assert.deepEqual((await readExtensionFolder(snapshot)).project, prepared.source.project);
+});
+
+test('发行包即便重新计算了清单摘要，也不会把只有工作工程索引的目录当作完整扩展安装', async context => {
+  const setup = await fixture(context), output = path.join(setup.directory, 'index-only');
+  await fs.mkdir(output);
+  const indexBytes = await fs.readFile(setup.copy.projectFile); assert.equal(JSON.parse(indexBytes.toString('utf8')).pageBlueprintStorageVersion, 1);
+  await fs.writeFile(path.join(output, PROJECT_FILENAME), indexBytes);
+  const manifestFile = path.join(output, 'extension.vns.json'); await fs.writeFile(manifestFile, JSON.stringify({ ...setup.release.manifest, project: sha256(indexBytes) }));
+  await assert.rejects(readExtensionFolder(output), /便携工程.*重新导出/);
+  const fresh = new ExtensionLibrary(path.join(setup.directory, 'empty-library'), path.join(setup.directory, 'empty-bundled'));
+  await assert.rejects(fresh.add(manifestFile), /便携工程.*重新导出/);
+  assert.deepEqual(await fresh.list(), []);
 });
 
 test('同版本开发快照更新页面并记录发行来源；作品没有本机路径', async context => {

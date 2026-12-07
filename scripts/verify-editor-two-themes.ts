@@ -11,6 +11,7 @@ import { colorContrast, editorThemes, type EditorTheme } from '../src/renderer/e
 import { closeAuthorUiElectron, type AuthorUiProcess } from './lib/author-ui-desktop-fixture';
 import { checkEngineComponentScriptEditor } from './lib/engine-component-script-editor';
 import { installedExecutable, launchDesktopFixture } from './lib/desktop-fixture';
+import { expectWorkbenchSaved, saveWorkbenchProject, workbenchSaveState } from './lib/ui-design-controls';
 import { openUiPreviewWindow } from './lib/ui-preview-window';
 import { cleanVerificationDirectories } from './lib/verification-cleanup';
 
@@ -266,7 +267,7 @@ try {
       await page.keyboard.press('Escape');
       await expect(inspector().locator('.ui-component-add-menu:popover-open')).toHaveCount(0);
       await componentSwitches(false);
-      await expect(button(page, '保存界面')).toBeDisabled();
+      await expectWorkbenchSaved(page);
       samples.push({ theme: id, windowWidth: width, ...bounds, switches, menu, nameContrast: ratio });
     }
     evidence.narrow = samples;
@@ -289,7 +290,7 @@ try {
     }
     assert.notEqual(chrome[0], chrome[1]); evidence.previewChrome = chrome;
     await button(preview, '关闭预览').click(); await expect.poll(() => preview.isClosed()).toBe(true);
-    await expect(page.locator('.dirty-dot')).toHaveCount(0);
+    await expectWorkbenchSaved(page);
     assert.equal(await fs.readFile(file, 'utf8'), originalProject);
   });
   await check('脚本高亮、行号和长行错误定位在深浅两套配色中清晰可见', async () => {
@@ -297,7 +298,7 @@ try {
     await page.locator('.performance-empty').getByRole('button', { name: '新建蓝图', exact: true }).click();
     await page.getByLabel('新建组件或脚本', { exact: true }).selectOption('script');
     await checkEngineComponentScriptEditor(page, capture);
-    await button(page, '保存工程').click(); await expect(page.locator('.dirty-dot')).toHaveCount(0);
+    await expect(workbenchSaveState(page)).toHaveAttribute('data-unsaved', 'true'); await saveWorkbenchProject(page);
     await preferencesUnchanged();
     await fs.copyFile(file, path.join(output, 'saved-project.json'));
   });

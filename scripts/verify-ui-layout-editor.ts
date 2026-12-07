@@ -12,6 +12,7 @@ import { resolveUiLayout, uiTransformPoint, type UiLayoutGeometry } from '../src
 import { applyUiPropertySnapshot, uiProperties, type UiProperty } from '../src/core/ui-properties';
 import { launchDesktopFixture } from './lib/desktop-fixture';
 import { fitBlueprintCanvas } from './lib/blueprint-canvas';
+import { saveWorkbenchProject } from './lib/ui-design-controls';
 import { openUiPreviewWindow, showUiPreviewTestData } from './lib/ui-preview-window';
 import { cleanVerificationDirectories } from './lib/verification-cleanup';
 
@@ -25,9 +26,7 @@ const read = async () => projectSchema.parse(JSON.parse(await fs.readFile(projec
 const inspector = () => page.locator('.blueprint-properties');
 const card = (id: string) => page.locator('.react-flow__node[data-id="' + id + '"]');
 async function save() {
-  const uiSave = page.getByRole('button', { name: '保存界面', exact: true });
-  if (await uiSave.isVisible() && await uiSave.isEnabled()) await uiSave.click();
-  await page.getByRole('button', { name: '保存工程', exact: true }).click(); await expect(page.locator('.dirty-dot')).toHaveCount(0);
+  await saveWorkbenchProject(page);
   return read();
 }
 async function launch(devUrl: string) {

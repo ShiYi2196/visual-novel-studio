@@ -7,7 +7,6 @@ import { createUiEventGraph, ensureUiClickEvent, uiClickHandlers } from '../src/
 import { previewUiLogic } from '../src/core/ui-logic-preview';
 import { compileProject } from '../src/runtime/compiler';
 import { mutateProject } from '../src/core/project-mutation';
-import { applyUiDraft } from '../src/core/ui-draft';
 import { projectToText, applyTextScript } from '../src/core/text-script';
 import { defaultPageParts } from '../scripts/lib/default-page-parts';
 
@@ -42,7 +41,7 @@ test('new pages own only their internal events, while external calls expose resu
   assert.equal(closeInput.skin?.hideText, true);
   assert.deepEqual(page.components.filter(item => item.objectId === closeObject.id).map(item => item.kind).sort(), ['button', 'image', 'text']);
   assert.equal(events.nodes.find(node => node.type === 'eventClick')?.properties.componentId, closeInput.id);
-  assert.equal(p.schemaVersion, 17);
+  assert.equal(p.schemaVersion, 32);
   const call = createPageCall(p, page.id, true, false);
   assert.equal(call.uiPageId, undefined);
   assert.deepEqual(call.exposedOutputs.map(pin => pin.id), ['result', 'reason']);
@@ -113,26 +112,6 @@ test('button connection edits the selected derived scheme and usage navigation r
   assert.throws(() => connectPageToButton(p, page.id, 'ui:main', button.id, 'append', true, undefined, 'child'), /已经接入/);
 });
 
-test('story and flow connections survive text synchronization, draft merge and page renaming with stable IDs', () => {
-  const { p, page } = fixture(), passage = p.nodes.find(n => n.kind === 'passage')!;
-  const edited = mutateProject(p, draft => {
-    connectPageToStory(draft, page.id, passage.id, passage.lines[0].id);
-    addGameFlowStep(draft, 'beforeTitle', { kind: 'page', pageId: page.id, completion: 'auto', duration: .2 });
-    draft.ui.customPages[0].name = '新名称';
-  });
-  const concurrent = mutateProject(p, draft => { draft.version = '2.0.0'; });
-  const merged = applyUiDraft(concurrent, { base: p, value: edited });
-  assert.equal(merged.version, '2.0.0'); assert.equal(gameFlowSteps(merged, 'beforeTitle')[0].kind, 'page');
-  const parsed = applyTextScript(merged, projectToText(merged));
-  assert.deepEqual(parsed.issues, []); assert.equal(parsed.project.gameFlow?.beforeTitle.steps[0].id, merged.gameFlow?.beforeTitle.steps[0].id);
-  assert.equal(uiPageUsages(parsed.project, page.id).filter(u => u.phase || u.storyNodeId).length, 2);
-  assert.equal(p.gameFlow, undefined); assert.equal(p.ui.customPages[0].name, '说明页面');
-  const compiled = compileProject(parsed.project, { preview: { flowStart: 'launch' } });
-  assert.deepEqual(compiled.diagnostics.filter(d => d.severity === 'error'), []);
-  assert.match(compiled.files['game/01-vn-game-flow.rpy'], /label before_main_menu:/);
-  assert.match(compiled.files['game/01-vn-game-flow.rpy'], /vn_flow_preview = True/);
-});
-
 test('flow errors retain the exact phase and step for problem navigation', () => {
   const { p } = fixture();
   const step = addGameFlowStep(p, 'beforeNewGame', { kind: 'page', pageId: 'missing' });
@@ -181,7 +160,11 @@ test('preview variable overrides are applied after new-game reset and before set
   const compiled = compileProject(p, { preview: { variables: { score: 42, setting: '测试值' } } });
   assert.deepEqual(compiled.diagnostics.filter(d => d.severity === 'error'), []);
   const start = compiled.files['game/story.rpy'].split('label start:\n')[1].split('\n\n')[0];
-  assert.match(start, /\$ vn_var_score = 7\n    \$ vn_var_score = 42\n    \$ persistent.vn_var_setting = "测试值"\n    call vn_game_flow_before_new_game/);
+  const reset = start.indexOf('$ vn_var_score = 7'), carry = start.indexOf('$ vn_parameter_set_many('), override = start.indexOf('$ vn_var_score = 42');
+  assert.ok(reset >= 0 && carry > reset && override > carry);
+  assert.match(start, /if _vn_new_game_request and not _vn_new_game_request.get\("resetParameters", True\):/);
+  assert.match(start, /\$ vn_var_score = 42\n    \$ persistent.vn_var_setting = "测试值"/);
+  assert.ok(start.indexOf('$ persistent.vn_var_setting = "测试值"') < start.indexOf('call vn_game_flow_before_new_game'));
   assert.match(compiled.files['game/options.rpy'], /_preview"/);
 });
 

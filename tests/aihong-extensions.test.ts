@@ -13,13 +13,16 @@ import { planExtension } from '../src/core/extensions';
 import { extensionThemeSlots, readThemeSetting } from '../src/core/extension-theme';
 import { assetFiles, createProject, type Asset, type Project } from '../src/core/model';
 import { isTimelineResource, projectGraphs, setProjectGraphs } from '../src/core/project-resources';
-import { dialogueIndicatorSetting, pageAudioSetting, pageSoundSetting } from '../src/core/ui-page-media';
+import { dialogueIndicatorSetting } from '../src/core/ui-page-media';
+import { configureSampleBackgroundMusic, samplePageAudio } from '../scripts/lib/sample-audio-source';
 import { historyTemplateAssets } from '../src/core/template-history';
-import { templateFlowFontId } from '../src/core/template-repairs';
+import { templateFlowFontId } from '../src/core/template-style-data';
 import { templateVoiceCollectionComponents } from '../src/core/template-voice-collection';
 import { ExtensionLibrary, readExtensionFolder, verifyProjectExtensionMedia } from '../src/desktop/extension-library';
 import { TemplateLibrary } from '../src/desktop/template-library';
-import { parseProject, PROJECT_FILENAME } from '../src/desktop/project-store';
+import { autosaveProject, containedPath, parseProject, PROJECT_FILENAME, saveProject } from '../src/desktop/project-store';
+import { readPublishedProjectSource } from '../src/desktop/published-project-source';
+import { resourceAssetStorageVersion } from '../src/desktop/resource-asset-store';
 import { control, expectCandidate, graphOf, loadProjectFile, pageProject, sha256 } from './helpers/extension-packages';
 
 const imageBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/jqkAAAAASUVORK5CYII=', 'base64');
@@ -42,7 +45,7 @@ function sourceProject(): Project {
     { id: 'font', name: '字体', kind: 'font', path: 'assets/font.ttf' },
     { id: 'portrait', name: '示例立绘', kind: 'image', path: 'assets/portrait.png' },
   ];
-  Object.assign(project.ui, { menuMusicId: 'menu_music', menuMusicFade: .3, continueIndicatorId: 'arrow', continueIndicatorWidth: 42, dialogueHeight: .394, dialogueOpacity: 1,
+  Object.assign(project.ui, { continueIndicatorId: 'arrow', continueIndicatorWidth: 42, dialogueHeight: .394, dialogueOpacity: 1,
     flowStyles: [{ id: 'source_frame', name: '源节点外观', style: { fontAssetId: 'font', fontSize: 32 }, skin: { idle: 'frame', fit: 'stretch' } }] });
   project.characters = [{ id: 'sample_actor', name: '示例角色', color: '#ffffff', expressions: [{ id: 'sample_expression', name: '平静', assetId: 'portrait' }] }];
   project.variables = [{ id: 'sample_progress', name: '示例剧情进度', type: 'number', initial: 4, persistent: true }];
@@ -60,6 +63,7 @@ function sourceProject(): Project {
     { id: 'main_click', type: 'eventClick', properties: { componentId: 'start_button' } }, { id: 'main_call', type: 'callFunction', properties: { graphId: 'shared' } },
   ], [['main_click', 'exec', 'main_call', 'exec_in']], { kind: 'ui' });
   events.uiPageId = 'ui:main'; events.uiInstanceId = 'base';
+  configureSampleBackgroundMusic(project, 'ui:main', 'menu_music', .3);
   return project;
 }
 
@@ -92,6 +96,20 @@ async function writeSource(parent: string, project = sourceProject(), skip: stri
   const file = path.join(root, PROJECT_FILENAME), bytes = Buffer.from(JSON.stringify(project, null, 2) + '\n');
   await fs.writeFile(file, bytes);
   return { root, file, bytes, project };
+}
+
+const publishedCaption = '正式发布标题';
+
+async function writePageAssetSource(directory: string) {
+  const project = sourceProject();
+  project.resourceSettings!.syncFolders = false;
+  project.ui.components.push(control('shipping_caption', 'main', 'text', { text: publishedCaption }));
+  const source = await writeSource(directory, project), saved = await saveProject(source.file, project);
+  const index = await fs.readFile(source.file), manifest = JSON.parse(index.toString('utf8'));
+  assert.equal(manifest.pageBlueprintStorageVersion, resourceAssetStorageVersion);
+  const entry = manifest.pageBlueprints.pages.find((page: { id: string }) => page.id === 'ui:main');
+  assert.ok(entry && typeof entry.file === 'string');
+  return { source, saved: saved.project, index, mainFile: containedPath(source.root, entry.file) };
 }
 
 test('本机制包必须明确给出源工程和新输出目录，不猜内置资源目录', () => {
@@ -154,8 +172,8 @@ test('没有可用来源、缺少演出、主题不完整或已有输出时都�
   const without = structuredClone(source.project);
   setProjectGraphs(without, projectGraphs(without).filter(graph => graph.kind !== 'effect' && !isTimelineResource(graph)));
   assert.throws(() => planAihongExtensions(without), /没有可复用的演出/);
-  delete without.ui.menuMusicId;
-  assert.throws(() => planAihongExtensions({ ...source.project, ui: without.ui }), /未设置标题音乐/);
+  delete without.ui.continueIndicatorId;
+  assert.throws(() => planAihongExtensions({ ...source.project, ui: without.ui }), /对白继续图标/);
   await assert.rejects(createAihongExtensions({ source: source.file, output: path.join(source.root, 'out') }), /不能位于源工程内/);
   assert.deepEqual(await fs.readdir(directory), ['out', 'source']);
   assert.deepEqual(await fs.readFile(source.file), source.bytes);
@@ -168,7 +186,7 @@ test('两包和兼容工程作为交付物一起完成，能从现有扩展库�
   assert.deepEqual(result.packages.map(item => path.basename(item.directory)), ['local.aihong-interface-1.2.0', 'local.aihong-performance-1.2.0']);
   assert.deepEqual((await fs.readdir(output)).sort(), ['compatibility', 'local.aihong-interface-1.2.0', 'local.aihong-performance-1.2.0']);
   assert.ok(result.compatibilityDirectory);
-  const compatibility = parseProject(JSON.parse(await fs.readFile(path.join(result.compatibilityDirectory, PROJECT_FILENAME), 'utf8'))).project;
+  const compatibility = parseProject((await readPublishedProjectSource(path.join(result.compatibilityDirectory, PROJECT_FILENAME))).value).project;
   assert.deepEqual(compatibility.assets.map(asset => asset.id), aihongCompatibilityAssetIds);
   for (const asset of compatibility.assets) for (const file of assetFiles(asset)) assert.ok((await fs.stat(path.join(result.compatibilityDirectory, file))).isFile());
   assert.equal(existsSync(path.join(result.compatibilityDirectory, 'extension.vns.json')), false);
@@ -176,6 +194,8 @@ test('两包和兼容工程作为交付物一起完成，能从现有扩展库�
   for (const item of result.packages) {
     const sourcePackage = await readExtensionFolder(item.directory);
     if (item.kind === 'interface') {
+      assert.ok(sourcePackage.manifest.provides.filter(resource => ['page', 'theme', 'flowStyle', 'prefab', 'animationPreset'].includes(resource.kind)).every(resource => resource.name.startsWith('哀鸿')));
+      assert.ok(sourcePackage.project.ui.flowStyles?.every(style => style.name.startsWith('哀鸿')));
       assert.ok(sourcePackage.project.ui.components.length > 0 && sourcePackage.project.ui.components.every(component => component.objectRoot || component.objectId));
       assert.ok(sourcePackage.project.ui.components.some(component => component.objectRoot && component.controller));
     }
@@ -193,6 +213,40 @@ test('两包和兼容工程作为交付物一起完成，能从现有扩展库�
   }
   assert.deepEqual(await fs.readFile(source.file), source.bytes);
   assert.equal((await fs.readdir(directory)).some(name => name.startsWith('.vns-aihong-extensions-')), false);
+});
+
+test('按页保存的来源仅使用已发布界面，忽略恢复稿，扩展仍是自包含单文件', async context => {
+  const directory = await workspace(context), { source, saved, index, mainFile } = await writePageAssetSource(directory);
+  const recoveryCaption = '最近恢复标题', draft = structuredClone(saved);
+  draft.ui.components.find(part => part.id === 'shipping_caption')!.text = recoveryCaption;
+  await autosaveProject(source.file, draft);
+  const sidecar = await fs.readFile(source.file + '.autosave'), pageBytes = await fs.readFile(mainFile);
+  const result = await createAihongExtensions({ source: source.root, output: path.join(directory, 'output'), interfaceOnly: true });
+  const folder = result.packages[0].directory, raw = JSON.parse(await fs.readFile(path.join(folder, PROJECT_FILENAME), 'utf8'));
+  assert.equal(Object.hasOwn(raw, 'pageBlueprints'), false);
+  await assert.rejects(fs.stat(path.join(folder, '界面蓝图')), { code: 'ENOENT' });
+  const exported = parseProject(raw).project;
+  assert.ok(exported.ui.components.some(part => part.page === 'main' && part.text === publishedCaption));
+  assert.equal(exported.ui.components.some(part => part.text === recoveryCaption), false);
+  assert.deepEqual((await readExtensionFolder(folder)).project, exported);
+  assert.deepEqual(await fs.readFile(source.file), index); assert.deepEqual(await fs.readFile(mainFile), pageBytes);
+  assert.deepEqual(await fs.readFile(source.file + '.previous'), source.bytes); assert.deepEqual(await fs.readFile(source.file + '.autosave'), sidecar);
+});
+
+test('主索引不变但制包期间页面被等长改写时，拒绝发布且不回退至可用的旧备份', async context => {
+  const directory = await workspace(context), { source, index, mainFile } = await writePageAssetSource(directory);
+  const original = await fs.readFile(mainFile, 'utf8'), modified = original.replace(publishedCaption, '磁盘变动标题');
+  assert.notEqual(modified, original); assert.equal(Buffer.byteLength(modified), Buffer.byteLength(original));
+  const rename = fs.rename; let changed = false;
+  context.mock.method(fs, 'rename', async (from: Parameters<typeof fs.rename>[0], to: Parameters<typeof fs.rename>[1]) => {
+    const result = await rename(from, to);
+    if (!changed && path.basename(String(to)).startsWith('local.aihong-interface-')) { changed = true; await fs.writeFile(mainFile, modified); }
+    return result;
+  });
+  await assert.rejects(createAihongExtensions({ source: source.file, output: path.join(directory, 'output'), interfaceOnly: true }), /制作期间源工程发生变化.*ui:main/);
+  assert.ok(changed); assert.deepEqual(await fs.readdir(directory), ['source']);
+  assert.deepEqual(await fs.readFile(source.file), index); assert.equal(await fs.readFile(mainFile, 'utf8'), modified);
+  assert.deepEqual(await fs.readFile(source.file + '.previous'), source.bytes);
 });
 
 test('第二个包缺失素材时，第一个完整包也不在输出位置留下半成品', async context => {
@@ -269,10 +323,9 @@ test('本机哀鸿源资料的页面媒体随页迁出，章节自含而不带�
     assert.ok(built.project.nodes.every(node => !source.nodes.some(original => original.id === node.id)));
     if (plan.kind === 'interface') {
       for (const slot of extensionThemeSlots) assert.deepEqual(readThemeSetting(built.project.ui, slot), readThemeSetting(source.ui, slot));
-      assert.equal(pageAudioSetting(built.project, 'ui:main')?.setting.assetId, 'ai_presentation_music_main');
+      assert.equal(samplePageAudio(built.project)?.assetId, 'ai_presentation_music_main');
       assert.equal(dialogueIndicatorSetting(built.project).assetId, 'ai_ui_a65aecfa7ef99968');
-      assert.deepEqual(built.project.ui.components.find(component => component.page === 'main' && component.pageSound)?.pageSound, { version: 1, hoverSoundId: null, clickSoundId: null });
-      assert.deepEqual(pageSoundSetting(built.project, 'ui:main'), { hoverSoundId: undefined, clickSoundId: undefined });
+      assert.ok(built.project.ui.components.filter(component => component.page === 'main' && component.kind === 'button').every(component => component.hoverSoundId === null && component.clickSoundId === null));
     } else assert.ok(projectGraphs(built.project).some(graph => graph.timelineComponent || graph.timeline));
   }
   assert.deepEqual(source, before);

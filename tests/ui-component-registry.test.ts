@@ -76,14 +76,15 @@ test('page palettes and cross-page paste follow the same system component contra
   const { project } = fixture();
   const history = createUiComponent(project, 'history', 'historyList', 'history');
   assert.ok(uiPaletteKinds('history').includes('historyList'));
-  assert.equal(uiPaletteKinds('main').includes('historyList'), false);
+  assert.equal(uiPaletteKinds('main').includes('historyList'), true);
   assert.equal(uiNativePageKinds.history, 'historyList');
   const before = structuredClone(history);
-  assert.throws(() => prepareUiComponentsForPaste([history], 'main'), /历史记录|历史/);
+  assert.equal(prepareUiComponentsForPaste([history], 'main')[0].kind, 'historyList');
   assert.deepEqual(history, before);
   const variable = createUiComponent(project, 'main', 'preference', 'input', [], { preference: undefined, parameterId: 'amount' });
   assert.deepEqual(uiComponentPageProblems(variable), []);
-  assert.deepEqual(uiComponentPageProblems({ ...variable, parameterId: undefined }).map(problem => problem.path), ['page']);
+  assert.deepEqual(uiComponentPageProblems({ ...variable, parameterId: undefined }), []);
+  assert.equal(uiComponentSchema.safeParse({ ...variable, parameterId: undefined }).success, false);
 });
 
 test('component contracts expose applicable properties and typed read/write references', () => {

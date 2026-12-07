@@ -1,4 +1,5 @@
 import { promises as fs } from 'node:fs';
+import { samplePageAudio } from './lib/sample-audio-source';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { planExtension } from '../src/core/extensions';
@@ -184,9 +185,10 @@ async function main(): Promise<void> {
       await applyHungryLambInterface(project, load);
       const gallery = project.ui.components.find(part => part.id === 'hl_gallery_items');
       const opening = project.nodes.find(part => part.id === 'opening');
-      if (!gallery?.list || opening?.kind !== 'passage' || !project.ui.menuMusicId) throw new Error('本机样品缺少画像鉴赏、开场段落或标题音乐。');
+      const titleMusic = samplePageAudio(project)?.assetId;
+      if (!gallery?.list || opening?.kind !== 'passage' || !titleMusic) throw new Error('本机样品缺少画像鉴赏、开场段落或标题音乐。');
       gallery.list.assetIds = [imported.forest.id, imported.camp.id];
-      opening.lines[0].actions.push({ kind: 'music', assetId: project.ui.menuMusicId, loop: true, fade: .5 });
+      opening.lines[0].actions.push({ kind: 'music', assetId: titleMusic, loop: true, fade: .5 });
       if (await fs.realpath(workingDirectory) !== workingDirectory) throw new Error('本轮裁图工作目录已改变，停止生成。');
       await fs.rm(workingDirectory, { recursive: true });
     } else {

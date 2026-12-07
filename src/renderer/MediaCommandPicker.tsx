@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { SharedColorInput } from './SharedColorPicker';
 import { X } from 'lucide-react';
 import { VisualTransitionField, VisualTransitionsEditor } from './VisualTransitionsEditor';
 import { makeId, type VisualTransitions, type ActorTransitionRule, type Project, type TextMotion } from '../core/model';
@@ -35,7 +36,7 @@ export function MediaCommandPicker({ project, content, assetUrl, onInsert, onCan
       <p className="text-command-hint">相同 ID 替换同一对象；不同 ID 可同时显示。{content === 'text' ? '每次新增文字会自动分配不同 ID。' : '隐藏时填写显示指令中的对象 ID。'}</p>
       {content === 'hide' && <><VisualTransitionField label="离场过渡" value={exitTransition} inherit onChange={setExitTransition} /><label className="check-field"><input type="checkbox" aria-label="等待离场过渡" checked={hideWait} onChange={event => setHideWait(event.target.checked)} />等待离场结束</label></>}
       {content !== 'hide' && <>
-        {content === 'image' ? <><ImageTransformFields value={transform} onChange={setTransform} /><label className="text-command-field">显示范围<select aria-label="图片显示范围" value={lifetime} onChange={event => { const value = event.target.value as MediaLifetime; setLifetime(value); setDuration(value === 'duration' ? duration || 3 : 0); }}>{Object.entries(mediaLifetimeNames).map(([key, name]) => <option key={key} value={key}>{name}</option>)}</select></label></> : <><div className="text-command-inline">{numeric('横向位置 %', x, setX)}{numeric('纵向位置 %', y, setY)}</div><div className="text-command-inline">{numeric('宽度 %', width, value => { if (value > 0) setWidth(value); })}{numeric('高度 %', height, value => { if (value > 0) setHeight(value); })}</div></>}
+        {content === 'image' ? <><ImageTransformFields value={transform} onChange={setTransform} /><label className="text-command-field">显示范围<select aria-label="图片显示范围" value={lifetime} onChange={event => { const value = event.target.value as MediaLifetime; setLifetime(value); setDuration(value === 'duration' ? duration || 3 : 0); }}>{Object.entries(mediaLifetimeNames).map(([key, name]) => <option key={key} value={key}>{name}</option>)}</select></label></> : <details className="text-command-transform"><summary>变换 · 位置 {x}%、{y}% · 大小 {width}% × {height}%</summary><div className="text-command-inline">{numeric('横向位置 %', x, setX)}{numeric('纵向位置 %', y, setY)}</div><div className="text-command-inline">{numeric('宽度 %', width, value => { if (value > 0) setWidth(value); })}{numeric('高度 %', height, value => { if (value > 0) setHeight(value); })}</div></details>}
         <div className="text-command-inline">{(content !== 'image' || lifetime === 'duration') && numeric('显示时长（秒）', duration, setDuration, 0)}{numeric('图层', layer, setLayer)}</div>
         <p className="text-command-hint">{content === 'image' ? '默认仅本句：推进台词后隐藏。持续显示保留到隐藏对象或切换背景。' : '位置按对象中心计算；时长 0 持续显示，直到隐藏对象或切换背景。视频默认完整播放一次。'}</p>
         <label className="check-field"><input type="checkbox" aria-label="等待显示结束" checked={wait && duration > 0} disabled={duration === 0} onChange={event => setWait(event.target.checked)} />等待显示结束后继续台词</label>
@@ -43,7 +44,7 @@ export function MediaCommandPicker({ project, content, assetUrl, onInsert, onCan
         {content === 'video' && <><label className="check-field"><input type="checkbox" aria-label="循环视频" checked={loop} onChange={event => setLoop(event.target.checked)} />循环播放</label>{numeric('视频音量 %', volume, setVolume, 0, 100)}</>}
         {content === 'text' && <>
           <UiAssetSelect project={project} assetUrl={assetUrl} kind="font" label="文字字体" value={fontAssetId} empty="默认字体" onChange={setFontAssetId} />
-          {numeric('文字字号', fontSize, value => setFontSize(Math.round(value)), 1)}<label className="text-command-field">文字颜色<input aria-label="文字颜色" type="color" value={color} onChange={event => setColor(event.target.value)} /></label>
+          {numeric('文字字号', fontSize, value => setFontSize(Math.round(value)), 1)}<div className="text-command-field">文字颜色<SharedColorInput label="文字颜色" hexLabel="文字颜色" value={color} allowAlpha={false} onChange={setColor} /></div>
           <TextMotionFields motion={textMotion} onChange={setTextMotion} />
         </>}
       </>}

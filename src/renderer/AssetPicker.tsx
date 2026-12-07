@@ -1,32 +1,24 @@
 import { immutableAuthoringIndex } from './authoring-index';
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useId } from 'react';
+import { lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useId } from 'react';
 import { AssetImportContext } from './AssetImportContext';
 import { createPortal } from 'react-dom';
-import { Image, Music2, Film, Type, Bone, Search, X, Check, Folder, Play, Square, FileCode2 } from 'lucide-react';
+import { Image, Music2, Film, Type, Bone, Search, X, Check, Folder, Play, Square, FileCode2, Crop, Scissors } from 'lucide-react';
 import type { Asset, AssetCategory, Project } from '../core/model';
 import { assetCategories, assetCategoryNames, categoryAcceptsKind, groupedAssets } from '../core/asset-library';
 import type { AssetUrl } from './StageEditor';
 import { completionScore } from '../core/text-completion';
 import './asset-picker-extensions.css';
+import './asset-detail-preview.css';
+import { isAssetAudioPreviewOwner, ownAssetAudioPreview, releaseAssetAudioPreview, stopAssetAudioPreview } from './asset-audio-preview-owner';
+export { stopAssetAudioPreview } from './asset-audio-preview-owner';
+
+const ResourceSpinePreview = lazy(() => import('./SpinePreview').then(module => ({ default: module.ResourceSpinePreview })));
+const AssetImageEditor = lazy(() => import('./AssetImageEditor').then(module => ({ default: module.AssetImageEditor })));
+const AssetAudioEditor = lazy(() => import('./AssetAudioEditor').then(module => ({ default: module.AssetAudioEditor })));
 
 const kindNames = { image: '图片', audio: '音频', video: '视频', font: '字体', spine: '骨骼', script: '脚本', all: '资源' };
 const ASSET_PAGE_SIZE = 80;
 const categoryCache = new WeakMap<Project, Map<string, AssetCategory>>();
-let assetPreviewAudio: HTMLAudioElement | undefined;
-
-/** Asset auditions share one owner, independently of game and timeline playback. */
-export function stopAssetAudioPreview() {
-  const audio = assetPreviewAudio;
-  assetPreviewAudio = undefined;
-  if (!audio) return;
-  audio.pause();
-  if (audio.readyState > 0) audio.currentTime = 0;
-}
-
-function ownAssetAudioPreview(audio: HTMLAudioElement) {
-  if (assetPreviewAudio !== audio) stopAssetAudioPreview();
-  assetPreviewAudio = audio;
-}
 
 export function AssetAudioPreview({ assetId, src, label, compact = false, disabled = false }: {
   assetId: string; src?: string; label: string; compact?: boolean; disabled?: boolean;
@@ -43,7 +35,7 @@ export function AssetAudioPreview({ assetId, src, label, compact = false, disabl
     setPlaying(false); setFailed(false);
     return () => {
       request.current += 1;
-      if (assetPreviewAudio === audio) assetPreviewAudio = undefined;
+      releaseAssetAudioPreview(audio);
       audio.pause(); audio.removeAttribute('src'); audio.load();
     };
   }, [src, assetId]);
@@ -51,7 +43,7 @@ export function AssetAudioPreview({ assetId, src, label, compact = false, disabl
     if (!disabled) return;
     request.current += 1;
     const audio = player.current;
-    if (audio) { if (assetPreviewAudio === audio) assetPreviewAudio = undefined; audio.pause(); }
+    if (audio) { releaseAssetAudioPreview(audio); audio.pause(); }
     setPlaying(false);
   }, [disabled]);
   const toggle = () => {
@@ -61,8 +53,8 @@ export function AssetAudioPreview({ assetId, src, label, compact = false, disabl
     if (!audio.paused) { audio.pause(); if (audio.readyState > 0) audio.currentTime = 0; return; }
     setFailed(false); ownAssetAudioPreview(audio);
     void audio.play().catch(error => {
-      if (error?.name === 'AbortError' || request.current !== currentRequest || player.current !== audio || audio.getAttribute('src') !== src || assetPreviewAudio !== audio) return;
-      if (assetPreviewAudio === audio) assetPreviewAudio = undefined;
+      if (error?.name === 'AbortError' || request.current !== currentRequest || player.current !== audio || audio.getAttribute('src') !== src || !isAssetAudioPreviewOwner(audio)) return;
+      releaseAssetAudioPreview(audio);
       setPlaying(false); setFailed(true);
     });
   };
@@ -73,9 +65,9 @@ export function AssetAudioPreview({ assetId, src, label, compact = false, disabl
         if (disabled) { audio.pause(); return; }
         if (audio.paused) return;
         ownAssetAudioPreview(audio); setPlaying(true); setFailed(false);
-      }} onPause={event => { if (assetPreviewAudio === event.currentTarget) assetPreviewAudio = undefined; setPlaying(false); }}
-      onEnded={event => { if (assetPreviewAudio === event.currentTarget) assetPreviewAudio = undefined; setPlaying(false); }}
-      onError={event => { if (assetPreviewAudio === event.currentTarget) assetPreviewAudio = undefined; setPlaying(false); setFailed(true); }} />
+      }} onPause={event => { releaseAssetAudioPreview(event.currentTarget); setPlaying(false); }}
+      onEnded={event => { releaseAssetAudioPreview(event.currentTarget); setPlaying(false); }}
+      onError={event => { releaseAssetAudioPreview(event.currentTarget); setPlaying(false); setFailed(true); }} />
     {compact && <button type="button" className="ui-sound-audition" aria-label={playing ? `停止${label}` : label} title={!src ? '音频文件不可用' : playing ? '停止试听' : '试听当前音效'} aria-pressed={playing} disabled={disabled || !src} onClick={toggle}>
       {playing ? <Square size={13} aria-hidden="true" /> : <Play size={13} aria-hidden="true" />}
     </button>}
@@ -106,18 +98,35 @@ function assetAnchorIsVisible(anchor: HTMLElement) {
   return right > left && bottom > top;
 }
 
-export function ResourcePreviewDialog({ asset, assetUrl, onClose }: { asset: Asset; assetUrl: AssetUrl; onClose: () => void }) {
+type PreviewDialogProps = { asset: Asset; assetUrl: AssetUrl; onClose: () => void };
+export function ResourcePreviewDialog(props: PreviewDialogProps) {
+  return <ResourcePreviewSession key={`${props.asset.id}:${props.assetUrl(props.asset.id)}`} {...props} />;
+}
+
+function ResourcePreviewSession({ asset, assetUrl, onClose }: PreviewDialogProps) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [editing, setEditing] = useState(false), [saved, setSaved] = useState(''), [saving, setSaving] = useState(false);
+  const url = assetUrl(asset.id);
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
     if (asset.kind === 'audio') stopAssetAudioPreview();
     dialog.current?.showModal();
     return () => previous?.focus({ preventScroll: true });
   }, []);
-  return createPortal(<dialog ref={dialog} className="asset-picker-dialog resource-preview-dialog" aria-label={`资源详情 ${asset.name}`} onCancel={event => { event.preventDefault(); onClose(); }} onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
-    <header><div><strong>{asset.name}</strong><span>{asset.category ? assetCategoryNames[asset.category] : kindNames[asset.kind]}{asset.width && asset.height ? ` · ${asset.width} × ${asset.height}` : ''}</span></div><button className="icon-button" aria-label="关闭资源预览" onClick={onClose}><X size={18} /></button></header>
-    <div className="resource-preview-media"><AssetPicture asset={asset} assetUrl={assetUrl} detail /></div>
-    <footer><code>{asset.sourcePath ?? asset.path}</code><button type="button" onClick={onClose}>关闭</button></footer>
+  const cancel = () => { if (!saving) { if (editing) setEditing(false); else onClose(); } };
+  return createPortal(<dialog ref={dialog} className="asset-picker-dialog resource-preview-dialog" aria-label={`资源详情 ${asset.name}`} onCancel={event => { event.preventDefault(); cancel(); }} onClick={event => {
+    if (event.target !== event.currentTarget) return;
+    const bounds = event.currentTarget.getBoundingClientRect();
+    if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) cancel();
+  }}>
+    <header><div><strong>{asset.name}</strong><span>{asset.category ? assetCategoryNames[asset.category] : kindNames[asset.kind]}{asset.width && asset.height ? ` · ${asset.width} × ${asset.height}` : ''}</span></div><button className="icon-button" aria-label="关闭资源预览" disabled={saving} onClick={onClose}><X size={18} /></button></header>
+    <Suspense fallback={<div className="resource-preview-media" role="status">正在加载预览…</div>}>
+      {editing && url ? asset.kind === 'audio' ? <AssetAudioEditor key={url} url={url} name={asset.name} onBusy={setSaving} onCancel={() => setEditing(false)} onSaved={file => { setSaved(file); setEditing(false); }} /> : <AssetImageEditor key={url} url={url} name={asset.name} onBusy={setSaving} onCancel={() => setEditing(false)} onSaved={file => { setSaved(file); setEditing(false); }} />
+        : asset.kind === 'spine' ? <ResourceSpinePreview key={asset.id} asset={asset} url={url} />
+        : <div className="resource-preview-media"><AssetPicture asset={asset} assetUrl={assetUrl} detail /></div>}
+    </Suspense>
+    {saved && !editing && <p className="asset-copy-saved" role="status">副本已另存为 {saved}。可通过资源管理器的「导入」添加到作品。</p>}
+    {!editing && <footer><code>{asset.sourcePath ?? asset.path}</code>{asset.kind === 'image' && url && <button type="button" className="asset-crop-open" onClick={() => { setEditing(true); setSaved(''); }}><Crop size={15} />裁剪与旋转</button>}{asset.kind === 'audio' && url && <button type="button" className="asset-crop-open" onClick={() => { stopAssetAudioPreview(); setEditing(true); setSaved(''); }}><Scissors size={15} />剪辑与调音</button>}<button type="button" onClick={onClose}>关闭</button></footer>}
   </dialog>, document.body);
 }
 
@@ -288,7 +297,7 @@ export function UiAssetSelect({ project, kind, value, onChange, assetUrl, label,
       {importError && <p role="alert" className="export-errors">{importError}</p>}
       <footer>{allowImport && importAsset && kind !== 'spine' && (!allowedIds || importExtensions) && <button type="button" disabled={importing || disabled} title={project.resourceSettings?.importMode === 'reference' ? '按项目设置引用原文件' : '按项目设置复制进素材文件夹'} onClick={async () => {
         setImporting(true); setImportError('');
-        try { const extensions = importExtensions ?? ({ image: ['png', 'jpg', 'jpeg', 'webp', 'avif'], audio: ['ogg', 'opus', 'wav', 'mp3', 'flac'], video: ['webm', 'mp4', 'ogv'], font: ['ttf', 'otf'], script: ['rpy'], all: undefined }[kind]); const asset = await importAsset({ single: true, extensions, category: category === 'all' ? undefined : category }); if (asset) setImportedSelection(asset.id); }
+        try { const extensions = importExtensions ?? ({ image: ['png', 'jpg', 'jpeg', 'webp', 'avif', 'gif'], audio: ['ogg', 'opus', 'wav', 'mp3', 'flac'], video: ['webm', 'mp4', 'ogv'], font: ['ttf', 'otf'], script: ['rpy'], all: undefined }[kind]); const asset = await importAsset({ single: true, extensions, category: category === 'all' ? undefined : category }); if (asset) setImportedSelection(asset.id); }
         catch (error) { setImportError(error instanceof Error ? error.message : String(error)); }
         finally { setImporting(false); }
       }}><Folder size={15} />{importing ? '正在导入…' : '选择项目外素材'}</button>}<span className="spacer" /><button type="button" disabled={importing} onClick={close}>取消</button><button type="button" className="primary" disabled={disabled || importing || (inspectedPreset ? !onPresetChange : !!candidate && !inspected || !candidate && !allowEmpty)} onClick={() => inspectedPreset ? choosePreset() : choose(candidate)}>{inspectedPreset ? `使用${inspectedPreset.label}` : !candidate && !allowEmpty ? '请选择素材' : '使用' + (inspected ? '所选资源' : empty)}</button></footer>

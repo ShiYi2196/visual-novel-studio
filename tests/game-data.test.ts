@@ -174,7 +174,7 @@ test('a property can follow game data, but not write it or be constrained by it'
   assert.equal(project.variables.length, 0);
 
   const speaker = addGameDataParameter(project, 'speaker');
-  assert.deepEqual(uiPropertyGameDataOffers(project, control, 'text').map(entry => entry.key), ['hasSpeaker', 'dialogue', 'chapter', 'scene', 'skipping', 'autoForward']);
+  assert.deepEqual(uiPropertyGameDataOffers(project, control, 'text').map(entry => entry.key), ['speaker', 'hasSpeaker', 'dialogue', 'chapter', 'scene', 'skipping', 'autoForward']);
   assert.deepEqual(uiPropertyControlCandidates(project, control, 'text').map(variable => variable.id), [speaker]);
   assert.deepEqual(uiPropertyControlCandidates(project, control, 'align'), []);
   assert.equal(uiPropertyControlSourceProblem(project, control, 'text', { mode: 'follow', parameterId: speaker }), undefined);

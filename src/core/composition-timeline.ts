@@ -1,5 +1,5 @@
 import { cloneData } from "./project-mutation";
-import { actionSchema, makeId, type BlueprintGraph, type BlueprintNode, type Project, type VariableValue, type VisualObject } from './model';
+import { actionSchema, makeId, type BlueprintGraph, type BlueprintNode, type Project, type VariableValue, type VisualObject, type VisualVariableMode } from './model';
 import { rawSavedBlueprintAction } from './blueprint-authoring';
 import { arrangePerformanceTimeline, performanceTimeline, timelineNodeActions, type TimelineClip } from './performance-timeline';
 import { defaultParticleEmissionRect, editedParticleNumber, particleEmissionRect, particleNumberSettings, particleNumberSpecs, particleNumberValid, particleRegionKeys, particleSource, particleVariableBlockReason, type ParticleEmissionRect, type ParticleRegionAxis } from './particle-authoring';
@@ -7,7 +7,8 @@ import { assertParticleFieldValue, assertTimelineParticleDefault } from './parti
 import { renewVisualIdentities, visualInstancePath } from './visual-selection';
 import { visualAtPath, visualValue } from './visual-parameters';
 import { visualEffectVariableBlockReason } from './visual-effect-variables';
-import { retimeVisualObject, retireVisualPoseField, setVisualPropertiesAt, toggleVisualKeyframe, updateVisualNodeObject, visualFrameValue, visualInputFields, visualPropertyAnimated, visualTransformNames, visualTransformProperties, type VisualClipPatch, type VisualCurveProperty, type VisualTransformProperty } from './visual-object';
+import { convertLegacyVisualCurve, retimeVisualObject, retireVisualPoseField, setVisualPropertiesAt, setVisualVariableMode, toggleVisualKeyframe, updateVisualNodeObject, visualFrameValue, visualInputFields, visualInputPoseKey, visualPropertyAnimated, visualTransformNames, visualTransformProperties, visualVariableModeAtPath, type VisualClipPatch, type VisualCurveProperty, type VisualTransformProperty } from './visual-object';
+import { visualEffectValueCurveForField } from './visual-effect-variables';
 
 export interface CompositionObjectView {
   node: BlueprintNode;
@@ -119,8 +120,9 @@ function poseBindings(graph: BlueprintGraph, view: CompositionObjectView) {
 function preparePoseAnimation(bindings: ReturnType<typeof poseBindings>, view: CompositionObjectView, object: VisualObject, key: VisualCurveProperty) {
   if (!Object.hasOwn(visualTransformNames, key)) return;
   const pose = key as VisualTransformProperty, binding = bindings.get(pose);
-  if (binding?.link || binding?.publicPath) throw new Error(`${visualTransformNames[pose]}由变量或蓝图连线控制，请先解除关联再设置关键帧。`);
-  if (binding) retireVisualPoseField(object, pose, visualFrameValue(view.action.keyframes[0], pose));
+  const mode = visualVariableModeAtPath(object, ['keyframes', 0, pose]);
+  if ((binding?.link || binding?.publicPath) && !mode) throw new Error(`${visualTransformNames[pose]}由变量或蓝图连线控制，请选择叠加或固定模式，或解除关联。`);
+  if (binding && !mode) retireVisualPoseField(object, pose, visualFrameValue(view.action.keyframes[0], pose));
 }
 
 export function compositionParticleSourceImpact(graph: BlueprintGraph, view: CompositionObjectView, next: VisualObject): { blocked?: string; warning?: string } {
@@ -173,7 +175,7 @@ function preserveEffectBindings(graph: BlueprintGraph, view: CompositionObjectVi
   for (const field of fields) {
     const binding = resolve(field.path);
     if (!binding.pinId || !(binding.link || binding.publicPath || Object.hasOwn(view.node.properties, binding.pinId))) continue;
-    if ((field.path[0] === 'dissolve' || field.path[0] === 'ripple') && visualEffectVariableBlockReason(next, field.key)) throw new Error(`「${field.name}」已由变量或蓝图控制，不能同时启用独立曲线。`);
+    if ((field.path[0] === 'dissolve' || field.path[0] === 'ripple') && visualEffectVariableBlockReason(next, field.key) && !visualVariableModeAtPath(view.object, field.path)) throw new Error(`「${field.name}」已由变量或蓝图控制，不能同时启用独立曲线。`);
     const value = visualValue(next, field.path), previous = visualValue(view.action, field.path);
     if (value === previous && field.path[0] !== 'textMotion') continue;
     available ??= new Set(visualInputFields(next).map(item => item.key));
@@ -226,9 +228,16 @@ export function editCompositionEffects(project: Project, graph: BlueprintGraph, 
   }
   if (posesChanged) {
     object.keyframes = cloneData(object.keyframes);
-    for (const [key] of bindings) if (object.variableFields?.includes('pose_' + key)) for (const frame of object.keyframes) {
+    for (const [key] of bindings) if (object.variableFields?.includes('pose_' + key)) for (const [index, frame] of object.keyframes.entries()) {
       const original = view.object.keyframes[0][key];
-      if (original === undefined) delete frame[key]; else frame[key] = original;
+      const mode = visualVariableModeAtPath(view.object, ['keyframes', 0, key]);
+      const oldFrame = view.object.keyframes[index];
+      const resolvedFrame = view.action.keyframes[index];
+      if (mode && frame[key] !== undefined && frame[key] !== resolvedFrame?.[key]) {
+        const adjustment = visualFrameValue(view.action.keyframes[0], key) - visualFrameValue(view.object.keyframes[0], key);
+        frame[key] = mode === 'add' ? frame[key]! - adjustment : oldFrame?.[key] ?? original ?? 1;
+      } else if (mode && oldFrame?.[key] !== undefined) frame[key] = oldFrame[key];
+      else if (original === undefined) delete frame[key]; else frame[key] = original;
     }
   }
   updateVisualNodeObject(view.node, object);
@@ -265,6 +274,24 @@ export function setCompositionField(project: Project, graph: BlueprintGraph, nod
   const before = performanceTimeline(project, graph);
   writeField(graph, compositionObject(project, graph, nodeId, instanceId, before.clips.find(clip => clip.nodeId === nodeId)), tail, value);
   preserveClipPositions(project, graph, before);
+}
+
+/** Choose how a numeric timeline input participates in its authored track. */
+export function setCompositionVariableMode(project: Project, graph: BlueprintGraph, nodeId: string, instanceId: string, tail: (string | number)[], mode: VisualVariableMode | undefined) {
+  const view = compositionObject(project, graph, nodeId, instanceId), field = visualInputFields(view.object).find(item => JSON.stringify(item.path) === JSON.stringify(tail));
+  if (insideCompositionResource(view)) throw new Error('请在组合资源中设置此属性。');
+  if (!field || field.type !== 'number') throw new Error('只有数值属性支持叠加或固定模式。');
+  const binding = compositionFieldBinding(graph, view, tail);
+  if (!binding.link && !binding.publicPath && !view.object.variableFields?.includes(field.key)) throw new Error('请先把此属性设为时间轴变量或组合变量。');
+  const object = cloneData(view.object);
+  const pose = visualInputPoseKey(tail);
+  if (mode === undefined && pose && visualPropertyAnimated(object, pose)) throw new Error(`${visualTransformNames[pose]}已有关键帧，不能清除变量模式。`);
+  if (mode && !visualVariableModeAtPath(object, tail)) {
+    const curve = pose ?? visualEffectValueCurveForField(field.key);
+    if (curve) convertLegacyVisualCurve(object, curve);
+  }
+  setVisualVariableMode(object, tail, mode);
+  updateVisualNodeObject(view.node, object);
 }
 
 export function setCompositionParticleRegion(project: Project, graph: BlueprintGraph, nodeId: string, instanceId: string, patch: Partial<ParticleEmissionRect>) {
@@ -362,6 +389,11 @@ export function setCompositionPose(project: Project, graph: BlueprintGraph, node
     const value = patch[key]!;
     if (!Number.isFinite(value)) throw new Error('属性值必须是有限数值。');
     const binding = bindings.get(key);
+    if (visualVariableModeAtPath(object, ['keyframes', 0, key])) {
+      if (outside) throw new Error('请把播放头移到片段的可见区间内。');
+      setVisualPropertiesAt(object, local, { [key]: value }, view.action);
+      continue;
+    }
     if (binding?.computed) throw new Error('此属性由蓝图计算，请在组件连线中修改。');
     if (binding?.pinId && (binding.link || binding.publicPath || Object.hasOwn(view.node.properties, binding.pinId))) { forwarded.push([key, value]); continue; }
     if (visualPropertyAnimated(object, key)) setVisualPropertiesAt(object, local, { [key]: value });
@@ -378,7 +410,7 @@ export function toggleCompositionKeyframe(project: Project, graph: BlueprintGrap
   preparePoseAnimation(poseBindings(graph, view), view, object, key);
   // A non-retimed duration override may extend past the authored duration.
   object.duration = view.action.duration / view.scale;
-  toggleVisualKeyframe(object, (time - view.at) / view.scale, key);
+  toggleVisualKeyframe(object, (time - view.at) / view.scale, key, view.action, time - view.at);
   object.duration = duration;
   updateVisualNodeObject(view.node, object);
 }

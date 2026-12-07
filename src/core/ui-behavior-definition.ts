@@ -1,13 +1,14 @@
 import type { BlueprintGraph, Project, UiComponent } from './model';
 import { behaviorScriptProblem } from './behavior-script';
 import { uiBehaviorTargetKinds } from './behavior-script-schema';
-import { componentV2ProjectFormat, requireProjectFormat, uiBehaviorProjectFormat, uiContentMatches } from './project-format';
+import { componentV2ProjectFormat, requireProjectFormat, uiContentMatches } from './project-format';
 import { isTimelineResource } from './project-resources';
 import { uiControllerSlotSourceSchema } from './ui-controller-schema';
 import { componentDefinitionV2, componentFieldForPin, componentV2DefinitionProblem } from './component-v2-contract';
+import { componentBlueprintPins } from './component-v2-blueprint';
 
 export { uiBehaviorTargetKinds };
-export type UiBehaviorTargetKind = typeof uiBehaviorTargetKinds[number];
+export { uiBehaviorTargetMatches, withUiBehaviorAuthoredTargetKind, type UiBehaviorTargetKind } from './ui-behavior-target';
 
 export function uiBehaviorIsRouteOnly(graph: BlueprintGraph): boolean {
   return !graph.script && !graph.native && !!Object.keys(graph.componentDefinition?.routes ?? {}).length
@@ -35,6 +36,7 @@ function implementationProblem(graph: BlueprintGraph): string | undefined {
 
 export function uiBehaviorDefinitionProblem(graph: BlueprintGraph): string | undefined {
   if (!graph.componentDefinition) return;
+  if (!componentDefinitionV2(graph)) return '组件定义格式已停用，请重新创建组件。';
   const problem = implementationProblem(graph);
   if (problem) return problem;
   for (const id of Object.keys(graph.componentDefinition.targets ?? {})) {
@@ -48,27 +50,11 @@ export function uiBehaviorDefinitionProblem(graph: BlueprintGraph): string | und
 }
 
 export function isUiBehaviorDefinition(graph: BlueprintGraph | undefined): boolean {
-  return !!graph?.componentDefinition && !graph.actionModule && graph.kind === 'function' && !graph.native && !graph.uiPageId && !graph.uiInstanceId && !isTimelineResource(graph);
+  return !!graph && !!componentDefinitionV2(graph) && !graph.actionModule && graph.kind === 'function' && !graph.native && !graph.uiPageId && !graph.uiInstanceId && !isTimelineResource(graph);
 }
 
 export function uiBehaviorDefinitions(project: Project): BlueprintGraph[] {
   return project.blueprints.filter(graph => isUiBehaviorDefinition(graph) && !uiBehaviorDefinitionProblem(graph));
-}
-
-const authoredTargetKind = Symbol('authoredTargetKind');
-type ProjectedTarget = UiComponent & { [authoredTargetKind]?: UiComponent['kind'] };
-
-export function withUiBehaviorAuthoredTargetKind(component: UiComponent, original: UiComponent): UiComponent {
-  if (component.kind === original.kind) return component;
-  const projected: ProjectedTarget = { ...component, [authoredTargetKind]: (original as ProjectedTarget)[authoredTargetKind] ?? original.kind };
-  return projected;
-}
-
-export function uiBehaviorTargetMatches(component: UiComponent, kind?: UiBehaviorTargetKind): boolean {
-  if (!kind) return true;
-  const authoredKind = (component as ProjectedTarget)[authoredTargetKind] ?? component.kind;
-  if (kind === 'stageDisplay') return !!component.objectId && !component.objectRoot && authoredKind === 'panel' && !!component.stageDisplay;
-  return !component.objectRoot && !component.stageDisplay && authoredKind === kind;
 }
 
 export function setUiBehaviorDefinition(project: Project, graphId: string, enabled: boolean): void {
@@ -77,8 +63,13 @@ export function setUiBehaviorDefinition(project: Project, graphId: string, enabl
   if (enabled) {
     const issue = implementationProblem(graph);
     if (issue) throw new Error(issue);
-    graph.componentDefinition ??= { version: 1 };
-    requireProjectFormat(project, graph.componentDefinition.version === 2 ? componentV2ProjectFormat : uiBehaviorProjectFormat);
+    if (!graph.componentDefinition) {
+      if (graph.script && graph.script.version !== 2) throw new Error('普通脚本函数不能直接挂载，请新建组件（脚本实现）。');
+      const entry = graph.nodes.find(node => node.type === 'event');
+      graph.componentDefinition = { version: 2, ...(entry ? { events: [{ id: 'show', event: 'show', entryNodeId: entry.id }] } : {}) };
+      if (entry) entry.pins = componentBlueprintPins(project, graph, entry) ?? entry.pins;
+    }
+    requireProjectFormat(project, componentV2ProjectFormat);
   } else if (graph.componentDefinition) {
     if (graph.actionModule) throw new Error('按钮动作模块使用此组件定义，不能取消。');
     if (uiContentMatches(project, host => !!host.scriptBehaviors?.some(instance => instance.definition && instance.graphId === graphId))

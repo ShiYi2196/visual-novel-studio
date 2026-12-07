@@ -33,7 +33,7 @@ try {
  await expect(preview.locator('.ui-preview-test-data')).not.toHaveAttribute('open');
  await expect(preview.locator('.project-title, .generic-blueprint-workspace')).toHaveCount(0);
  assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), 2);
- await expect(editor.getByRole('button', { name: '预览窗口', exact: true })).toHaveAttribute('aria-pressed', 'true');
+ await expect(editor.getByRole('button', { name: '测试当前界面', exact: true })).toHaveAttribute('aria-pressed', 'true');
  await editor.getByLabel('界面编辑模式').getByRole('button', { name: '事件图', exact: true }).click();
  await editor.screenshot({ path: path.join(output, 'blueprint.png') });
  await preview.screenshot({ path: path.join(output, 'preview.png') });
@@ -74,7 +74,7 @@ try {
  await expect.poll(() => audio.evaluate((a: HTMLAudioElement) => !a.paused)).toBe(true);
  const savedSize = await app.evaluate(({ BrowserWindow, screen }) => { const window = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().endsWith('#ui-preview'))!, area = screen.getDisplayMatching(window.getBounds()).workArea, [width, height] = window.getSize(); return [Math.min(width, area.width), Math.min(height, area.height)]; });
  await button('关闭预览').click(); await expect.poll(() => app.windows().length).toBe(1);
- await expect(editor.getByRole('button', { name: '预览窗口', exact: true })).toHaveAttribute('aria-pressed', 'false');
+ await expect(editor.getByRole('button', { name: '测试当前界面', exact: true })).toHaveAttribute('aria-pressed', 'false');
  preview = await openUiPreviewWindow(app, editor); await expect(preview.getByLabel('当前预演页面')).toHaveText('标题');
  const restored = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(w => w.webContents.getURL().endsWith('#ui-preview'))!.getSize());
  // Windows rounds frame sizes between physical pixels and logical pixels at display scaling;

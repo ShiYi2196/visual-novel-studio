@@ -13,6 +13,7 @@ export function unifiedImageFixture() {
   const owner = insertUiObjectRecipe(project, 'ui:main', 'button', { name: '统一图像按钮', text: '开始游戏', action: 'start', x: .25, y: .25, width: .5, height: .25,
     style: { background: '#28644f', hoverBackground: '#3a8170', pressedBackground: '#a04c40', disabledBackground: '#555555', borderWidth: 4, borderColor: '#f8e7b0', radius: 24 } });
   const image = project.ui.components.find(component => component.objectId === owner.id && component.kind === 'image')!;
+  delete image.imageMode;
   const click = project.ui.components.find(component => component.objectId === owner.id && component.kind === 'button')!;
   const caption = project.ui.components.find(component => component.objectId === owner.id && component.kind === 'text')!;
   return { project, owner, image, click, caption, passage, picture: uiImageFixturePng() };

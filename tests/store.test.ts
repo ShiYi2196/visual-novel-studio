@@ -3,11 +3,13 @@ import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { readSavedProjectSource } from '../scripts/lib/saved-project-data';
 import { createProject } from '../src/core/model';
 import { createBlueprintGraph } from '../src/core/blueprint';
 import { applyTextScript, projectToText } from '../src/core/text-script';
 import { editTextDocument, refreshTextReferenceNames, textDocument, textEdit } from '../src/core/text-document';
 import { atomicWrite, autosaveProject, containedPath, loadProject, parseProject, saveProject, UnsupportedProjectFormatError } from '../src/desktop/project-store';
+import { pageBlueprintDiskFormat } from '../src/desktop/ui-page-asset-store';
 import { validateProject } from '../src/core/validate';
 import { assetCategoryNames } from '../src/core/asset-library';
 
@@ -58,6 +60,51 @@ test('saved project preserves IDs, content, and graph links after reopening', as
   assert.deepEqual(contentBrowser!.folders.map(folder => folder.category), Object.keys(assetCategoryNames));
   assert.equal(project.contentBrowser, undefined);
   for (const name of Object.values(assetCategoryNames)) assert.ok((await fs.stat(path.join(dir, 'assets', name))).isDirectory());
+});
+
+test('旧单文件只读打开；普通保存后主文件、上次发布和自动恢复各自保留正确的界面', async context => {
+  const targetRoot = path.resolve(process.env.VNS_TEST_TEMP_ROOT ?? os.tmpdir());
+  await fs.mkdir(targetRoot, { recursive: true });
+  const parent = await fs.realpath(targetRoot);
+  const directory = await fs.mkdtemp(path.join(parent, 'vns-page-roundtrip-'));
+  context.after(async () => {
+    assert.equal(await fs.realpath(directory), path.join(parent, path.basename(directory)));
+    await fs.rm(directory, { recursive: true });
+  });
+  const file = path.join(directory, 'project.vns.json'), source = createProject('旧版航海志');
+  source.ui.components = [
+    { id: 'say_first', kind: 'text', page: 'say', text: '昨日航向', x: .1, y: .3, width: .6, height: .1 },
+    { id: 'title', kind: 'text', page: 'main', text: '海图', x: .1, y: .3, width: .6, height: .1 },
+    { id: 'say_last', kind: 'text', page: 'say', text: '港口', x: .1, y: .5, width: .6, height: .1 },
+  ];
+  source.ui.customPages.push({ id: 'captains_log', name: '船长日志', modal: false, components: [] });
+  const legacy = Buffer.from(JSON.stringify(source, null, '\t').replaceAll('\n', '\r\n') + '\r\n');
+  await fs.writeFile(file, legacy, { flag: 'wx' });
+  const opened = await loadProject(file), original = await readSavedProjectSource(file);
+  assert.deepEqual(original.bytes, legacy); assert.equal(original.externalPages, false);
+  assert.deepEqual(opened.project.ui, source.ui); assert.equal(opened.project.schemaVersion, source.schemaVersion);
+  await assert.rejects(fs.stat(path.join(directory, '界面蓝图')), { code: 'ENOENT' });
+  const first = await saveProject(file, opened.project, undefined, undefined, opened.diskRevision);
+  const published = await readSavedProjectSource(file), firstIndex = JSON.parse(published.bytes.toString('utf8'));
+  assert.equal(firstIndex.schemaVersion, pageBlueprintDiskFormat); assert.equal(firstIndex.pageBlueprints.contentVersion, source.schemaVersion);
+  assert.deepEqual(parseProject(published.value).project, first.project); assert.deepEqual(first.project.ui, source.ui);
+  assert.deepEqual(await fs.readFile(file + '.previous'), legacy);
+  const edit = structuredClone(first.project); edit.ui.components[0].text = '今天的航向';
+  const second = await saveProject(file, edit, undefined, undefined, first.diskRevision);
+  const previous = await readSavedProjectSource(file + '.previous');
+  assert.deepEqual(previous.bytes, published.bytes); assert.deepEqual(parseProject(previous.value).project, first.project);
+  const pending = structuredClone(second.project); pending.ui.components[0].text = '仅在恢复稿的航向';
+  await autosaveProject(file, pending);
+  const sidecar = await fs.readFile(file + '.autosave'), saved = await readSavedProjectSource(file);
+  assert.deepEqual(parseProject(saved.value).project, second.project); assert.deepEqual(second.project.ui, edit.ui);
+  assert.deepEqual(await fs.readFile(file + '.autosave'), sidecar); assert.deepEqual(await fs.readFile(file + '.previous'), published.bytes);
+  const entry = JSON.parse(saved.bytes.toString('utf8')).pageBlueprints.pages.find((item: { id: string }) => item.id === 'ui:say');
+  assert.ok(entry && typeof entry.file === 'string');
+  const pageFile = containedPath(directory, entry.file);
+  await fs.writeFile(pageFile, '{}');
+  await assert.rejects(readSavedProjectSource(file), /ui:say/);
+  assert.deepEqual(await fs.readFile(file), saved.bytes); assert.deepEqual(await fs.readFile(file + '.autosave'), sidecar);
+  assert.deepEqual(parseProject((await readSavedProjectSource(file + '.previous')).value).project, first.project);
 });
 
 test('editing unrelated dialogue preserves spaced blueprint calls through apply, save and reopen', async t => {
@@ -174,13 +221,10 @@ test('corrupt recovery never replaces a valid project; previous version recovers
   assert.equal((await loadProject(file)).project.name, '第一版');
 });
 
-test('migrates the supported old format and rejects future schemas', () => {
+test('rejects retired and future schemas without migrating data', () => {
   const project = createProject();
-  const { name, ...rest } = project;
-  const migrated = parseProject({ ...rest, schemaVersion: 0, title: name });
-  assert.equal(migrated.migrated, true);
-  assert.deepEqual(migrated.project, project);
-  assert.throws(() => parseProject({ ...project, schemaVersion: 99 }), /不兼容/);
+  assert.throws(() => parseProject({ ...createProject(), schemaVersion: 0 }), UnsupportedProjectFormatError);
+  assert.throws(() => parseProject({ ...project, schemaVersion: 99 }), UnsupportedProjectFormatError);
 });
 
 test('paths stay inside the project across Windows and POSIX separators', () => {
@@ -228,22 +272,4 @@ test('a newer same-project unsupported autosave is protected, while old/unrelate
   assert.equal(await fs.readFile(file, 'utf8'), bytes); assert.equal(await fs.readFile(file + '.autosave', 'utf8'), JSON.stringify(newer));
   await fs.writeFile(file + '.autosave', JSON.stringify({ ...newer, savedAt: 0 })); assert.equal((await loadProject(file)).project.id, original.id);
   await fs.writeFile(file + '.autosave', JSON.stringify({ ...newer, project: { ...newer.project, id: 'unrelated_project' } })); assert.equal((await loadProject(file)).project.id, original.id);
-});
-
-test('migration preserves the selected raw recovery source and keeps later distinct pre-migration versions', async t => {
-  const parent = await fs.realpath(os.tmpdir()), dir = await fs.mkdtemp(path.join(parent, 'vns-migration-origin-'));
-  t.after(async () => { const real = await fs.realpath(dir); assert.equal(path.dirname(real), parent); await fs.rm(real, { recursive: true, force: true }); });
-  const file = path.join(dir, 'project.vns.json'), project = createProject('历史来源');
-  const legacy = (title: string) => { const { name: _name, ...rest } = project; return { ...rest, schemaVersion: 0, title }; };
-  const first = JSON.stringify(legacy('第一次迁移')); await fs.writeFile(file, first); await loadProject(file);
-  assert.equal(await fs.readFile(file + '.before-migration', 'utf8'), first);
-  const second = JSON.stringify(legacy('后续迁移')); await fs.writeFile(file, second); await loadProject(file);
-  const copies = (await fs.readdir(dir)).filter(name => name.startsWith('project.vns.json.before-migration'));
-  assert.equal(copies.length, 2); assert.deepEqual(new Set(await Promise.all(copies.map(name => fs.readFile(path.join(dir, name), 'utf8')))), new Set([first, second]));
-  await fs.writeFile(file, JSON.stringify(project)); const autosave = JSON.stringify({ savedAt: Date.now() + 60000, project: legacy('从旧自动保存迁移') });
-  await fs.writeFile(file + '.autosave', autosave); assert.equal((await loadProject(file)).project.name, '从旧自动保存迁移');
-  assert.equal(await fs.readFile(file + '.autosave.before-migration', 'utf8'), autosave);
-  await fs.unlink(file + '.autosave'); await fs.writeFile(file, '{broken'); const previous = JSON.stringify(legacy('从旧备份迁移')); await fs.writeFile(file + '.previous', previous);
-  assert.equal((await loadProject(file)).project.name, '从旧备份迁移'); assert.equal(await fs.readFile(file + '.previous.before-migration', 'utf8'), previous);
-  assert.equal(await fs.readFile(file, 'utf8'), '{broken');
 });

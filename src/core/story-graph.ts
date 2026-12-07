@@ -40,7 +40,7 @@ export function storyPortLabel(node: StoryNode, port: string): string {
   if (node.kind === 'interaction') {
     const hotspot = node.hotspots.find(item => item.id === port); if (hotspot) return hotspot.name || '互动区域';
   }
-  if (node.kind === 'call') return port === 'target' ? '调用' : '返回后继续';
+  if (node.kind === 'call') return port === 'target' ? '剧本调用' : '返回后继续';
   return ({ yes: '满足', no: '不满足', success: '成功', failure: '失败', cancel: '取消', timeout: '超时', target: '前往', next: '继续', returnTitle: '返回标题', returnCall: '返回调用处' } as Record<string, string>)[port] ?? port;
 }
 

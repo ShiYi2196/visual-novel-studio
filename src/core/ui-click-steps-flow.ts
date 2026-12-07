@@ -1,4 +1,5 @@
 import { projectGraphs } from './project-resources';
+import { resolveStoryEntry } from './story-entry';
 import { effectiveUiTheme, type Project, type UiComponent } from './model';
 import { uiActionModuleEntry, uiActionModuleProblem } from './ui-action-module';
 import { uiActionAvailable } from './ui-availability';
@@ -8,12 +9,15 @@ import { dataDialogTransferProblem } from './ui-interaction-transfer';
 import type { UiFlowRoute, UiFlowRoutePath, UiFlowRouteStep, UiFlowTarget } from './ui-page-flow';
 import { uiActionPages } from './ui-page-catalog';
 import { uiPageOpeningPresets } from './ui-page-opening';
+import { uiStoryPlaybackProblems, uiStoryPlaybackTarget } from './ui-story-playback-target';
+import type { NewGameOptions } from './new-game-schema';
 
 type AnalyzeGraph = (graphId: string, nodeId: string | undefined, trigger: UiFlowRouteStep) => { routes: UiFlowRoute[]; analysis: { limited: boolean } };
 const maxPaths = 4, maxSteps = 32, maxVisits = 2048;
 
-export function uiFlowActionTarget(action: UiComponent['action']): UiFlowTarget | undefined {
+export function uiFlowActionTarget(action: UiComponent['action'], newGame?: NewGameOptions): UiFlowTarget | undefined {
   if (!action) return;
+  if (action === 'start' && newGame && (newGame.target || newGame.graphId)) return { kind: 'system', action, newGame: { target: newGame.target, graphId: newGame.graphId } };
   if (action === 'start' || action === 'mainMenu' || action === 'quit' || action === 'return') return { kind: 'system', action };
   const page = uiActionPages[action];
   if (page) return { kind: 'page', pageId: 'ui:' + page, ...(action === 'save' || action === 'load' ? { saveMode: action } : {}) };
@@ -62,7 +66,7 @@ export function projectUiClickPlanFlow(project: Project, pageId: string | undefi
         if (step.kind === 'condition') {
           const stack = step.condition;
           const literal = stack.base.kind === 'literal' && typeof stack.base.value === 'boolean' && !stack.modifiers?.some(item => item.enabled !== false) ? stack.base.value : undefined;
-          if (branches.length && depth === 0) {
+          if (branches.length && depth < 16) {
             for (const branch of branches) if (literal === undefined || literal === branch.value) {
               next.push(...walk(branch.steps, [conditional(branch.value ? '条件满足时' : '条件不满足时')], active, depth + 1));
             }
@@ -72,7 +76,7 @@ export function projectUiClickPlanFlow(project: Project, pageId: string | undefi
           if (dataDialogTransferProblem(project, step.pageId)) { limited = true; continue; }
           add({ target: { kind: 'page', pageId: step.pageId }, label, opening: uiPageOpeningPresets.dialog.value }, path);
           const actions = uiClickDialogActions(project, step.pageId);
-          if (branches.length && depth === 0) {
+          if (branches.length && depth < 16) {
             for (const branch of branches) {
               const result = actions.find(action => action.id === branch.value);
               if (result) next.push(...walk(branch.steps, [conditional(`弹窗正常关闭并选择「${result.label}」时`)], active, depth + 1));
@@ -82,6 +86,14 @@ export function projectUiClickPlanFlow(project: Project, pageId: string | undefi
             const result = uiClickDialogPassOption(project, step.pageId, step.passActionId);
             if (result) next.push(conditional(`弹窗完成并返回放行结果「${result.label}」后继续`));
           }
+        } else if (step.kind === 'sequence') {
+          next.push(...walk(step.steps, [path], active, depth + 1));
+        } else if (step.kind === 'playStory') {
+          if (uiStoryPlaybackProblems(project, step).length) { limited = true; continue; }
+          const nodeId = step.entry ? resolveStoryEntry(project, step.entry).node?.id : uiStoryPlaybackTarget(project, step.nodeId ?? (step.target?.base.kind === 'resource' ? step.target.base.id : undefined))?.id;
+          if (nodeId) add({ target: { kind: 'story', nodeId, mode: step.mode }, label }, path);
+          else limited = true;
+          if (step.mode === 'call') next.push(append(path, ...(!nodeId ? [{ kind: 'dynamic' as const, label: '运行时读取剧情位置' }] : []), { kind: 'wait', label: '剧情返回且原页面仍有效时继续' }));
         } else if (step.kind === 'plan') {
           const target = findUiClickPlan(project.ui, step.planId);
           if (!target?.reusable || active.has(target.id) || active.size >= 32) { limited = true; continue; }
@@ -89,7 +101,7 @@ export function projectUiClickPlanFlow(project: Project, pageId: string | undefi
         } else if (step.kind === 'builtin' || step.kind === 'finishDialog') {
           if (step.kind === 'builtin' && !uiActionAvailable(theme, step.action)) { limited = true; continue; }
           if (step.kind === 'finishDialog' && pageId && (dataDialogTransferProblem(project, pageId) || !uiClickDialogActions(project, pageId).some(action => action.id === step.actionId))) { limited = true; continue; }
-          const target = step.kind === 'builtin' ? uiFlowActionTarget(step.action) : { kind: 'system' as const, action: 'return' as const };
+          const target = step.kind === 'builtin' ? uiFlowActionTarget(step.action, step.newGame) : { kind: 'system' as const, action: 'return' as const };
           if (target) add({ target, label }, path);
           if (step.kind === 'builtin' && step.action === 'start') continue;
           next.push(target ? conditional(step.kind === 'finishDialog' ? '关闭请求未中断原页面时才可能继续' : '原按钮所在页面仍有效时继续') : path);

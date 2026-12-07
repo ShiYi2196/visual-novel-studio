@@ -37,7 +37,7 @@ test('native confirmation preserves unclaimed slots and dispatches the actual co
   assert.match(host, /id "vn_confirm_no"/);
   assert.match(host, /modal True[\s\S]*use vn_components_messageBox\(message, yes_action, no_action\)[\s\S]*key "game_menu" action no_action/);
   assert.match(screen(source, 'vn_components_messageBox_component_prompt'), /use vn_confirmation_text\(vn_ui_bound_display\("prompt", _\(message\)\)/);
-  assert.match(screen(source, 'vn_components_messageBox_component_yes_button'), /action [^\n]+\byes_action\b/);
+  assert.match(screen(source, 'vn_components_messageBox_component_yes_button'), /VnUiContextAction\("ui:messageBox", "confirmYes", _vn_context\)/);
   assert.equal(createScreens(projectUiControllersForPlayback(project)), source);
   assert.deepEqual(project, before);
 
@@ -46,7 +46,7 @@ test('native confirmation preserves unclaimed slots and dispatches the actual co
   assert.doesNotMatch(completeHost, /\bframe:|vn_confirm_(?:yes|no)/);
   assert.match(completeHost, /add Solid\("#000000aa"\)/);
   assert.match(completeHost, /key "game_menu" action no_action/);
-  assert.match(screen(complete, 'vn_components_messageBox_component_no_button'), /action [^\n]+\bno_action\b/);
+  assert.match(screen(complete, 'vn_components_messageBox_component_no_button'), /VnUiContextAction\("ui:messageBox", "confirmNo", _vn_context\)/);
 });
 
 test('legacy confirmation supplements and invalid controller routes do not replace native slots', () => {
@@ -78,7 +78,7 @@ test('chapter and choice views replace native duplicates, while the keyboard kee
   assert.match(choice, /use vn_components_choice\(items\)/);
   assert.match(screen(source, 'vn_components_choice_component_choice_area'), /use vn_choice_items\(items,/);
   assert.equal(screen(source, 'input').match(/\binput id "input"/g)?.length, 1);
-  assert.match(screen(source, 'vn_components_keyboard_component_keyboard_area'), /use vn_context_component\("keyboard",[^\n]+native_input=True/);
+  assert.match(screen(source, 'vn_components_keyboard_component_keyboard_area'), /use vn_context_component\("keyboard",[^\n]+native_input=\(_vn_context\["role"\] == "keyboard"\)/);
   const native = createScreens(createProject());
   assert.match(screen(native, 'vn_chapter_title'), /text title size/);
   assert.match(screen(native, 'choice'), /vn_native_choice_/);
@@ -95,7 +95,7 @@ test('title and preference routes replace individual native controls without hid
   const source = createScreens(project), main = screen(source, 'main_menu'), preferences = screen(source, 'preferences');
   assert.doesNotMatch(main, /id "vn_main_start"/);
   assert.match(main, /id "vn_main_load"/);
-  assert.match(screen(source, 'vn_components_main_component_start_button'), /action [^\n]+\bStart\(\)/);
+  assert.match(screen(source, 'vn_components_main_component_start_button'), /action [^\n]+\bVnStartGame\(\)/);
   assert.doesNotMatch(preferences, /VnPreferenceValue\("musicVolume"\)/);
   assert.match(preferences, /VnPreferenceValue\("soundVolume"\)/);
   assert.match(screen(source, 'vn_components_preferences_component_volume_slider'), /use vn_preference_slider\("musicVolume",/);

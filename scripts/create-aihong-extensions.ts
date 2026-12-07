@@ -8,7 +8,7 @@ export const aihongExtensionHelp = `从明确指定的普通源工程制作两�
 用法：
   corepack pnpm extensions:aihong --source "源工程目录或 project.vns.json" --output "尚不存在的输出目录" [--interface-only] [--version <版本号>] [--author "本机制作"] [--compatibility]
 
-默认界面包版本 1.0.1，章节演出包版本 1.0.0；--version 可显式指定两个包的版本。源工程不会被改写。
+默认界面包版本 1.0.2，章节演出包版本 1.0.0；--version 可显式指定两个包的版本。源工程不会被改写。
 
 --source、--output 必须明确填写；输出目录的上级文件夹须已存在。
 源工程只读，示例剧情留在源工程；输出不覆盖已有目录。

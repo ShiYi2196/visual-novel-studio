@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { editorSelectPlacement, filterEditorSelectOptions, hasSearchableSelectChoices, indexEditorSelectOptions, moveEditorSelectOption, type EditorSelectOption } from '../src/renderer/editor-select-options';
+import { editorSelectActiveRow, editorSelectPlacement, editorSelectRows, filterEditorSelectOptions, hasSearchableSelectChoices, indexEditorSelectOptions, moveEditorSelectOption, type EditorSelectOption } from '../src/renderer/editor-select-options';
 
 test('only nine usable choices open a search; short lists do no work and long lists stop at the threshold', () => {
   assert.equal(hasSearchableSelectChoices(Array(8), () => { throw Error('short list was inspected'); }), false);
@@ -68,4 +68,49 @@ test('descriptions reserve space without allowing the panel outside a narrow vie
     assert.ok(placed.left >= 6 && placed.left + placed.width <= 274);
     assert.ok(top >= 6 && top + placed.maxHeight <= height - 6);
   }
+});
+
+test('可折叠树保留未分组项、同名分类身份、重复值及禁用状态', () => {
+  const options = indexEditorSelectOptions([
+    { index: 0, label: '未选择', value: '', group: '', disabled: false },
+    { index: 2, label: '同名', value: 'same', group: '角色', groupKey: 'role-a', disabled: false },
+    { index: 4, label: '同名', value: 'same', group: '角色', groupKey: 'role-a', disabled: true },
+    { index: 7, label: '同名', value: 'same', group: '角色', groupKey: 'role-b', disabled: false },
+    { index: 8, label: '末项', value: 'end', group: '', disabled: false },
+  ]);
+  const rows = editorSelectRows(options, key => key !== 'role-a');
+  assert.deepEqual(rows.map(row => row.key), ['option:0', 'role-a', 'role-b', 'option:7', 'option:8']);
+  assert.deepEqual(rows.filter(row => row.kind === 'group').map(row => [row.count, row.expanded]), [[2, false], [1, true]]);
+  assert.equal(rows[3].kind === 'option' && rows[3].row, options[3]);
+  const expanded = editorSelectRows(options, () => true);
+  assert.equal(expanded[3].disabled, true);
+  assert.equal(moveEditorSelectOption(expanded, 2, 1), 4);
+});
+
+test('搜索默认选首个可用选项，收起已选分类时定位其标题而非其他功能', () => {
+  const options: EditorSelectOption[] = [
+    { index: 4, label: '禁用', value: 'off', group: '第一组', groupKey: 'first', disabled: true },
+    { index: 7, label: '允许', value: 'on', group: '第一组', groupKey: 'first', disabled: false },
+    { index: 8, label: '已选', value: 'selected', group: '第二组', groupKey: 'second', disabled: false },
+  ];
+  const rows = editorSelectRows(options, () => true);
+  assert.equal(editorSelectActiveRow(rows), 2);
+  assert.equal(editorSelectActiveRow(rows, options[2]), 4);
+  assert.equal(editorSelectActiveRow(rows, 'first'), 0);
+  const folded = editorSelectRows(options, key => key !== 'second');
+  assert.equal(editorSelectActiveRow(folded, options[2]), 3);
+  assert.equal(editorSelectActiveRow(editorSelectRows(options, () => false)), 0);
+  assert.equal(editorSelectActiveRow([], options[2]), -1);
+});
+
+test('大量分组选项折叠和重新搜索不改原始索引或候选数量', () => {
+  const options = indexEditorSelectOptions(Array.from({ length: 1500 }, (_, index) => ({ index, value: 'value-' + index, label: '条目' + index, group: '组' + Math.floor(index / 100), groupKey: 'group-' + Math.floor(index / 100), disabled: false })));
+  const collapsed = editorSelectRows(options, () => false);
+  assert.equal(collapsed.length, 15);
+  assert.equal(collapsed.reduce((sum, row) => sum + (row.kind === 'group' ? row.count : 0), 0), 1500);
+  const matches = filterEditorSelectOptions(options, '条目1499');
+  const rows = editorSelectRows(matches, () => true);
+  assert.equal(rows.length, 2);
+  assert.equal(rows[1].kind === 'option' && rows[1].row, options[1499]);
+  assert.equal(editorSelectActiveRow(rows), 1);
 });

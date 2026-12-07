@@ -1,11 +1,12 @@
 import type { Project, UiComponent, VariableValue } from './model';
 import { uiControllerPageInputs, uiControllerPageInputValue } from './ui-controller-page-ports';
 import { applyUiPropertySnapshot, uiPropertyDefault, type UiProperty } from './ui-properties';
-import { uiPropertyControlDesignSnapshot, type UiPropertyControlSnapshot } from './ui-property-control-snapshot';
+import { uiPropertyControlDesignSnapshot, uiPropertyControlSnapshot, type UiPropertyControlSnapshot } from './ui-property-control-snapshot';
 import { cloneData } from './project-mutation';
 import { isUiStageDisplayActive, withUiStageDisplayActive } from './ui-stage-display';
 import { resolveUiControllerPage } from './ui-controller-routes';
 import { uiPropertyControlInitial, uiPropertyControlProblem } from './ui-property-control';
+import { uiValueSourceDesignContext, type UiValueSourceContext } from './ui-value-source';
 
 export function resolveUiDesignControllerPage(project: Project, components: readonly UiComponent[], pageId?: string) {
   return resolveUiControllerPage(project, components, pageId, { active: component => {
@@ -16,7 +17,7 @@ export function resolveUiDesignControllerPage(project: Project, components: read
   } });
 }
 
-export function uiDesignPageSnapshot(project: Project, component: UiComponent, sampleInputs: Readonly<Record<string, VariableValue>> = {}): UiPropertyControlSnapshot {
+export function uiDesignPageSnapshot(project: Project, component: UiComponent, sampleInputs: Readonly<Record<string, VariableValue>> = {}, content?: UiValueSourceContext['content']): UiPropertyControlSnapshot {
   const inputs = uiControllerPageInputs(component);
   const values: UiPropertyControlSnapshot['values'] = {};
   let preview = component;
@@ -34,6 +35,8 @@ export function uiDesignPageSnapshot(project: Project, component: UiComponent, s
       applyUiPropertySnapshot(preview, property as UiProperty, value);
     }
   }
-  const snapshot = uiPropertyControlDesignSnapshot(project, preview);
+  const context = uiValueSourceDesignContext(project, { component, content });
+  if (context.page) context.page.inputs = { ...context.page.inputs, ...sampleInputs };
+  const snapshot = content || Object.keys(sampleInputs).length ? uiPropertyControlSnapshot(project, preview, undefined, undefined, context) : uiPropertyControlDesignSnapshot(project, preview);
   return { component: snapshot.component, values: { ...values, ...snapshot.values } };
 }

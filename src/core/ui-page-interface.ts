@@ -10,10 +10,12 @@ import { baseConfirmationInterface, confirmationInputPinId, confirmationPageInte
 import { equalBlueprintValues, isUiTransform } from './ui-transform-value';
 import { popupPortUsages, type PopupPortUsage } from './ui-popup-port-usage';
 import { dialogActionUsages } from './ui-popup-results';
-import { requireProjectFormat, uiConfirmationProjectFormat } from './project-format';
+import { requireProjectFormat, sceneInteractionProjectFormat, uiConfirmationProjectFormat } from './project-format';
+import { uiValueTypeMatches } from './ui-value-stack-schema';
+import { confirmationMessageParameterId } from './ui-dialog-contract';
 
 export { uiPageInterfaceVersion };
-export const uiPageParameterTypes = { boolean: '开关', number: '数值', string: '文字', asset: '素材', scene: '场景', character: '角色', ui: '页面', component: '控件', uiTransform: '界面变换' } as const;
+export const uiPageParameterTypes = { boolean: '开关', number: '数值', string: '文字', asset: '素材', scene: '场景', character: '角色', story: '剧情位置', ui: '页面', component: '控件', uiTransform: '界面变换' } as const;
 export const uiPageLifecyclePhases = {
   created: { name: '页面创建时', hint: '实例创建后、显示事件前执行一次。输入已固定，页面状态已可用；重新显示或读档不会再次创建。' },
   focusGained: { name: '页面获得焦点时', hint: '成为最上层可交互页面时执行。模态子页关闭后可再次获得焦点；不是控件的鼠标悬停。' },
@@ -47,6 +49,7 @@ export function uiPageParameterDefault(parameter: Pick<UiPageParameter, 'dataTyp
 }
 export function validUiPageParameterValue(type: UiPageParameter['dataType'], value: unknown): value is BlueprintValue {
   if (type === 'uiTransform') return isUiTransform(value);
+  if (type === 'story') return uiValueTypeMatches(type, value);
   return type === 'number' ? typeof value === 'number' && Number.isFinite(value) : typeof value === (type === 'boolean' ? 'boolean' : 'string');
 }
 export function uiPageOutputDefaults(project: Project, pageId: string) { return Object.fromEntries((uiPageInterface(project, pageId)?.outputs ?? []).map(parameter => [parameter.id, uiPageParameterDefault(parameter)])); }
@@ -60,6 +63,7 @@ export function uiPageInputValues(project: Project, pageId: string, supplied: Re
     if (parameter.required && parameter.defaultValue === undefined && !Object.hasOwn(supplied, parameter.id)) throw new Error('缺少页面输入「' + parameter.name + '」。' + (system ? '系统打开需要接口默认值。' : ''));
     const value = Object.hasOwn(supplied, parameter.id) ? supplied[parameter.id] : uiPageParameterDefault(parameter);
     if (!validUiPageParameterValue(parameter.dataType, value)) throw new Error('页面输入「' + parameter.name + '」类型不匹配。');
+    if (parameter.dataType === 'story' && value !== '' && !project.nodes.some(node => node.kind === 'passage' && node.id === value)) throw new Error('页面输入「' + parameter.name + '」引用的剧情段落不存在。');
     values[parameter.id] = typeof value === 'object' ? { ...value } : value;
   }
   for (const id of Object.keys(supplied)) if (!definition?.inputs.some(parameter => parameter.id === id)) throw new Error('页面输入定义已不存在：' + id);
@@ -88,7 +92,7 @@ export function uiPageNodePins(project: Project, graph: BlueprintGraph, node: Bl
   if (node.type === 'finishDataDialog') return [input,
     ...(definition?.outputs ?? []).map(parameter => ({ ...parameter, id: 'out_' + parameter.id, direction: 'input' as const, required: false, defaultValue: undefined })), output];
   if (node.type === 'confirmMessage') return [input,
-    ...(definition?.inputs ?? []).map(parameter => parameter.id === 'message' ? pin('message', parameter.name, 'input', 'string', '确认继续吗？') : { ...parameter, id: confirmationInputPinId(parameter.id), direction: 'input' as const }),
+    ...(definition?.inputs ?? []).map(parameter => parameter.id === confirmationMessageParameterId(definition) ? pin('message', parameter.name, 'input', 'string', '确认继续吗？') : { ...parameter, id: confirmationInputPinId(parameter.id, definition), direction: 'input' as const }),
     pin('yes', '确定', 'output'), pin('no', '取消', 'output'),
     ...(definition?.outputs ?? []).map(parameter => ({ ...parameter, id: 'out_' + parameter.id, direction: 'output' as const, required: false, defaultValue: uiPageParameterDefault(parameter) }))];
   if (node.type === 'showUiPage') return [input, page, pin('wait', '等待关闭', 'input', 'boolean', blueprintPageOpening(project, pageId, node).wait), pin('modalMode', '底层输入', 'input', 'string', 'page'),
@@ -168,8 +172,11 @@ function controllerPortUsages(project: Project, pageId: string, direction?: 'inp
 
 export function uiControllerPagePortEditProblem(project: Project, pageId: string, direction?: 'inputs' | 'outputs', parameterId?: string, next?: UiPageParameter): string | undefined {
   const current = direction && uiPageInterface(project, pageId)?.[direction].find(parameter => parameter.id === parameterId);
-  if (direction && parameterId && isFixedConfirmationParameter(pageId, direction, parameterId)
+  const definition = uiPageInterface(project, pageId);
+  if (direction && parameterId && isFixedConfirmationParameter(pageId, direction, parameterId, definition)
     && (!next || !current || next.name !== current.name || !sameUiPageParameterContract(current, next))) return '这是系统确认框的固定基础接口，不能修改或删除。请新增自己的输入或结果。';
+  const mapped = direction === 'inputs' ? definition?.confirmationAdapter?.messageInputId : direction === 'outputs' ? definition?.confirmationAdapter?.confirmedOutputId : undefined;
+  if (mapped && mapped === parameterId && (!next || next.dataType !== current?.dataType)) return '确认调用映射仍使用此参数。请先在「确认调用映射」解除或更换关联，再删除或改变类型。';
   if (direction === 'inputs' && next?.required && next.defaultValue === undefined && systemConfirmationNeedsDefault(project, pageId, next.id, next.dataType)) return `缺少页面输入「${next.name}」。系统打开需要接口默认值，或先在每项使用此页的系统路由中指定来源。`;
   const requiresNewArgument = direction === 'inputs' && next?.required && next.defaultValue === undefined && (!current?.required || current.defaultValue !== undefined);
   if (!next || !current || next.dataType !== current.dataType || requiresNewArgument) {
@@ -193,7 +200,7 @@ export function uiPageInterfaceUsages(project: Project, pageId: string, directio
   const nodes: UiPageInterfaceUsage[] = projectGraphs(project).flatMap(graph => graph.nodes.filter(node => isUiPageInterfaceNode(node.type) && uiPageNodeContractId(graph, node) === pageId).flatMap(node => {
     const selected = node.type === 'getPageInput' ? direction !== 'outputs' : ['getPageOutput', 'setPageOutput'].includes(node.type) ? direction !== 'inputs' : ['showUiPage', 'confirmMessage', 'openDataDialog'].includes(node.type) || direction !== 'inputs' && ['closeUiPage', 'eventPage', 'finishDataDialog'].includes(node.type);
     if (!selected || parameterId && ['getPageInput', 'getPageOutput', 'setPageOutput'].includes(node.type) && node.properties.parameterId !== parameterId) return [];
-    const inputId = node.type === 'confirmMessage' ? confirmationInputPinId(parameterId ?? '') : 'arg_' + parameterId;
+    const inputId = node.type === 'confirmMessage' ? confirmationInputPinId(parameterId ?? '', confirmationPageInterface(project, pageId)) : 'arg_' + parameterId;
     const ids = new Set(parameterId ? [['showUiPage', 'confirmMessage', 'openDataDialog'].includes(node.type) && direction === 'inputs' ? inputId : 'out_' + parameterId, 'value'] : node.pins.map(pin => pin.id));
     const links = graph.links.filter(link => link.fromNodeId === node.id && ids.has(link.fromPinId) || link.toNodeId === node.id && ids.has(link.toPinId));
     return [{ kind: 'node' as const, key: graph.id + '/' + node.id, label: graph.name + ' · ' + node.name, graphId: graph.id, nodeId: node.id, links: links.length }];
@@ -251,6 +258,7 @@ export function changeUiPageParameter(project: Project, pageId: string, directio
   if (direction === 'outputs' && definition.dialogActions?.length && (parameter.id === 'reason' || parameter.id === 'actionId')) throw new Error('此标识已由弹窗内置结果占用。');
   if (!name || name.length > 120 || parameters.some(other => other.id !== parameter.id && other.name === name)) throw new Error('请输入当前接口内未使用的名称，最多 120 字。');
   if (parameter.defaultValue !== undefined && !validUiPageParameterValue(parameter.dataType, parameter.defaultValue)) throw new Error('接口默认值与声明类型不匹配。');
+  if (parameter.dataType === 'story' && parameter.defaultValue && !project.nodes.some(node => node.kind === 'passage' && node.id === parameter.defaultValue)) throw new Error('接口默认值引用的剧情段落不存在。');
   if (creating ? parameters.some(other => other.id === parameter.id) || parameters.length >= (direction === 'inputs' ? maxBlueprintInputs : maxBlueprintOutputs) : !parameters.some(other => other.id === parameter.id)) throw new Error('参数已不存在、标识重复或达到数量上限。');
   const next = { ...parameter, ...(typeof parameter.defaultValue === 'object' ? { defaultValue: { ...parameter.defaultValue } } : {}), name, direction: direction === 'inputs' ? 'input' as const : 'output' as const, required: direction === 'inputs' && parameter.required };
   guardAdoptedParameter(project, pageId, direction, parameter.id, next);
@@ -259,6 +267,7 @@ export function changeUiPageParameter(project: Project, pageId: string, directio
   if (problem) throw new Error(problem);
   (project.ui.pageInterfaces ??= {})[pageId] = { ...definition, [direction]: creating ? [...parameters, next] : parameters.map(other => other.id === parameter.id ? next : other) };
   if (next.dataType === 'uiTransform') requireProjectFormat(project, uiConfirmationProjectFormat);
+  if (next.dataType === 'story') requireProjectFormat(project, sceneInteractionProjectFormat);
   return next;
 }
 export function createUiPageParameter(project: Project, pageId: string, direction: 'inputs' | 'outputs', name: string, dataType: UiPageParameter['dataType']) {
@@ -286,7 +295,8 @@ export function recoverUiPageInterface(project: Project, pageId: string) {
   (project.ui.pageInterfaces ??= {})[pageId] = { ...recovered, recovery: JSON.stringify(old ?? null) };
 }
 
-export const uiPageClosedOperations = ['showUiPage', 'closeUiPage', 'preventPageClose', 'setPageOutput', 'delay', 'confirmMessage', 'openDataDialog', 'finishDataDialog', 'runClickPlan', 'uiAction', 'switchScene', 'startDialogue', 'sceneAction', 'savedAction', 'effect', 'showBackground', 'showCharacter', 'hideCharacter', 'showChapter', 'camera', 'shake', 'getUiControlOption', 'editUiControlOptions', 'focusUiComponent', 'setUiControlRange', 'resetUiControlRange', 'setUiProperty', 'getUiProperty', 'getUiDefault', 'resetUiProperty', 'animateUiProperty', 'playUiAnimation', 'playUiAnimationPreset', 'stopUiAnimation', 'stopUiAnimationPlayback', 'resetUiComponent', 'playUiVideo', 'pauseUiVideo', 'stopUiVideo', 'playSpine', 'pauseSpine', 'setSpineSpeed', 'startTask', 'debounce', 'waitTask', 'finishMinigame', 'getMinigameValue', 'setMinigameValue'] as const;
+export const uiPageClosedOperations = ['getUiObject', 'getUiObjectComponent', 'showUiPage', 'closeUiPage', 'preventPageClose', 'setPageOutput', 'delay', 'confirmMessage', 'openDataDialog', 'finishDataDialog', 'runClickPlan', 'uiAction', 'switchScene', 'startDialogue', 'sceneAction', 'savedAction', 'effect', 'showBackground', 'showCharacter', 'hideCharacter', 'showChapter', 'camera', 'shake', 'getUiControlOption', 'editUiControlOptions', 'focusUiComponent', 'setUiControlRange', 'resetUiControlRange', 'setUiProperty', 'getUiProperty', 'getUiDefault', 'resetUiProperty', 'animateUiProperty', 'playUiAnimation', 'playUiAnimationPreset', 'stopUiAnimation', 'stopUiAnimationPlayback', 'resetUiComponent', 'playUiVideo', 'pauseUiVideo', 'stopUiVideo', 'playSpine', 'pauseSpine', 'setSpineSpeed', 'startTask', 'debounce', 'waitTask', 'finishMinigame', 'getMinigameValue', 'setMinigameValue'] as const;
 export function uiPageClosedOperationProblem(node: Pick<BlueprintNode, 'type' | 'properties'>): string | undefined {
+  if (['playAudio', 'pauseAudio', 'stopAudio'].includes(node.type)) return '页面关闭完成后音频实例已失效，请在关闭前或打开方的完成路线操作。';
   if ((uiPageClosedOperations as readonly string[]).includes(node.type) || node.properties.scope === 'page' && ['getVariable', 'setVariable', 'doOnce', 'gate', 'throttle'].includes(node.type)) return '页面关闭完成事件只允许同步通知与结果快照读取；等待、导航或页面资源操作请放在打开页面的完成路线。';
 }

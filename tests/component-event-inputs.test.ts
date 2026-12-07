@@ -5,8 +5,8 @@ import { uiScriptInputSchema, uiScriptBehaviorSchema, type UiBehaviorDefinitionV
 import { componentFieldPinType, componentInitialState, uiComponentArguments } from '../src/core/component-v2-contract';
 import { componentInputsProblem } from '../src/core/component-v2-execution';
 import type { ComponentField, ComponentValue } from '../src/core/component-v2-schema';
-import { createProject, type UiComponent } from '../src/core/model';
-import { inspectUiBehaviorBindings, uiScriptArguments, uiScriptBehaviorProblems, uiScriptEventNames } from '../src/core/ui-script-behaviors';
+import { createProject, type BlueprintGraph, type UiComponent } from '../src/core/model';
+import { inspectUiBehaviorBindings, uiScriptBehaviorProblems, uiScriptEventNames } from '../src/core/ui-script-behaviors';
 import { mutateProject } from '../src/core/project-mutation';
 
 function fixture() {
@@ -328,18 +328,16 @@ test('message name fields validate type enum choices and reject variable-referen
   assert.match(inspect().problems.map(problem => problem.message).join('；'), /消息名称是文字.*作品变量引用/);
 });
 
-test('v1 bindings reject the new sources and keep their legacy argument behavior', () => {
+test('retired bindings remain invalid even after their arguments are replaced', () => {
   const { project, graph, behavior, owner, field, inspect } = fixture();
   field('trigger', { type: 'component' }, { source: 'source' });
   field('channel', { type: 'string' }, { source: 'messageName' });
-  graph.componentDefinition = { version: 1 };
+  graph.componentDefinition = { version: 1 } as unknown as NonNullable<BlueprintGraph['componentDefinition']>;
   graph.nodes = [graph.nodes[0]];
   delete behavior.version;
   delete behavior.eventSources;
   const problems = inspect().problems;
-  assert.equal(problems.filter(problem => /仅用于第二版组件/.test(problem.message)).length, 2);
-  assert.deepEqual(uiScriptArguments(graph, behavior, owner.id, { source: 'number_control', messageName: 'signal' }, () => undefined), {});
+  assert.ok(problems.some(problem => /当前|定义/.test(problem.message)));
   behavior.inputs = { trigger: { source: 'component', componentId: 'number_control' }, channel: { source: 'constant', value: '旧名称' } };
-  assert.deepEqual(inspectUiBehaviorBindings(project, project.ui.components).problems, []);
-  assert.deepEqual(uiScriptArguments(graph, behavior, owner.id, {}, () => undefined), { trigger: 'number_control', channel: '旧名称' });
+  assert.ok(inspectUiBehaviorBindings(project, project.ui.components).problems.length);
 });

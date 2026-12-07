@@ -314,7 +314,7 @@ export function plainTextMarkupRange(row: string, start: number, end: number, sy
 /** Write a line as one row per line break, the inverse of `parseTextMarkup`. */
 export function textMarkupRows(line: MarkedLine, parameters: (style: TextSpanStyle) => string, syntax: TextMarkupSyntax = 'legacy'): string[] {
   if (!hasTextMarks(line)) {
-    if (syntax === 'quoted') return line.text.split('\n').map(row => !row || /[〖〗\r]|^\s|\s$/u.test(row) ? `〖${JSON.stringify(row)}〗` : row);
+    if (syntax === 'quoted') return line.text.split('\n').map(row => !row || /[〖〗\r]|^\s|\s$|\/\/|\/\*/u.test(row) ? `〖${JSON.stringify(row)}〗` : row);
     if (!line.text.includes('〖')) return line.text.split('\n');
   }
   const { spans, pauses } = normalizeTextMarks(line.text, lineMarks(line));
@@ -339,7 +339,7 @@ export function textMarkupRows(line: MarkedLine, parameters: (style: TextSpanSty
       const words = characters.slice(index, end).join('');
       // Keep ordinary unstyled words directly editable. A quoted literal only
       // protects text that line trimming or markup scanning would otherwise change.
-      output += /[〖〗\r]|^\s|\s$/u.test(words) ? `〖${JSON.stringify(words)}〗` : words;
+      output += /[〖〗\r]|^\s|\s$|\/\/|\/\*/u.test(words) ? `〖${JSON.stringify(words)}〗` : words;
       index = end; continue;
     }
     let end = index + 1;
@@ -441,6 +441,7 @@ export const lineMarkupRows = (project: Project, line: MarkedLine, syntax: TextM
  * Every styled part of that one line is then quoted, including ordinary words
  * starting with a quote; no unversioned text is reinterpreted. */
 export function lineMarkupSyntax(project: Project, line: MarkedLine): TextMarkupSyntax {
+  if (/\/\/|\/\*/.test(line.text)) return 'quoted';
   const trimmedWords = /\r/.test(line.text) || line.text.split('\n').some(row => /^\s|\s$/u.test(row));
   if (trimmedWords) return 'quoted';
   if (!line.textSpans?.length) return 'legacy';

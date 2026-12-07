@@ -6,18 +6,22 @@ import { changeUiControlBinding, uiControlBindingName, uiControlKindName } from 
 import { uiPropertyDefault } from '../core/ui-properties';
 import { uiPropertyControlFor } from '../core/ui-property-control';
 import { requireProjectFormat, uiControllerProjectFormat } from '../core/project-format';
-import { parameterSets } from '../core/parameter-sets';
+import { gameRuntimeSlots } from '../core/game-runtime';
 import { NumberInput } from './NumberInput';
-import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import { useContext, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import { ExternalLink } from 'lucide-react';
 import type { Project, UiButtonState, UiComponent, VariableValue } from '../core/model';
 import { formatNumber, playerPreferenceKeys, playerPreferenceOptions, playerPreferences, preferenceInfo, replacesPreferenceSlider, showsSliderPercentage, sliderPreferences, volumeReadoutFraction, volumeReadoutLayout, type PlayerPreference } from '../core/preferences';
 import { uiComponentFontSize, uiStateNames } from '../core/ui';
 import { Field } from './components';
 import { UiAssetSelect, UiSkinImage } from './UiAppearance';
+import { UiChoiceFace } from './UiControlChoicePreview';
+import { GroupedParameterOptions } from './GroupedParameterOptions';
 import { UiDesignColorField } from './UiDesignColorField';
 import { UiPropertyGroup } from './UiPropertyGroup';
 import type { Commit, EditUiComponent as EditComponent } from './editor';
 import type { AssetUrl } from './StageEditor';
+import { GameRuntimeNavigation } from './game-runtime-navigation';
 import './ui-control-authoring.css';
 import './compact-parameters.css';
 
@@ -27,6 +31,7 @@ export function PreferenceValueInput({ project, preference, value, onChange, lab
   const info = playerPreferences[preference];
   const current = value ?? preferenceInfo(project, preference).initial;
   if (info.type !== 'number') return <select aria-label={label} value={String(current)} onChange={event => onChange(info.type === 'boolean' ? event.target.value === 'true' : event.target.value)}>
+    {!playerPreferenceOptions(preference, project).some(option => option.value === current) && <option value={String(current)}>{String(current).replace('x', ' × ')}</option>}
     {playerPreferenceOptions(preference, project).map(option => <option key={String(option.value)} value={String(option.value)}>{option.label}</option>)}
   </select>;
   return <NumberInput aria-label={label} type="number" step={info.step} value={Number(current)} onChange={event => {
@@ -39,7 +44,7 @@ export function PreferenceValueInput({ project, preference, value, onChange, lab
 function UiObjectVolumeSlot({ project, component, edit }: { project: Project; component: UiComponent; edit: EditComponent }) {
   const [error, setError] = useState('');
   const options = useMemo(() => uiVolumeChannels.map(key => ({ key, label: preferenceInfo(project, key).name, problem: uiSliderSlotProblem(project, 'ui:preferences', component.id, key) })), [project, component.id]);
-  const occupied = uiVolumeChannels.find(key => replacesPreferenceSlider(component, key));
+  const occupied = uiVolumeChannels.find(key => replacesPreferenceSlider(component, key, project));
   return <><Field label="系统音量行" hint="只决定要隐藏哪条系统滑条，不会改变本组件读写的音量。"><select aria-label="系统音量行" value={occupied ?? ''} onChange={event => {
     const channel = event.currentTarget.value as UiVolumeChannel | '';
     try { edit((target, draft) => setUiObjectSliderSlot(draft, target.id, channel || undefined), { separate: true }); setError(''); }
@@ -51,6 +56,7 @@ export function UiPreferenceFields({ project, component, edit, assetUrl, section
   project: Project; component: UiComponent; edit: EditComponent; assetUrl: AssetUrl;
   section?: 'content' | 'appearance' | 'interaction' | 'all'; onParameter?: (id: string) => void; controllerDriven?: boolean;
 }) {
+  const openGameRuntime = useContext(GameRuntimeNavigation);
   const settingAction = component.action === 'setPlayerPreference';
   if (!['preference', 'preferenceChoice'].includes(component.kind) && !settingAction) return null;
   const content = section === 'all' || section === 'content', appearance = section === 'all' || section === 'appearance', interaction = section === 'all' || section === 'interaction';
@@ -61,14 +67,19 @@ export function UiPreferenceFields({ project, component, edit, assetUrl, section
   const currentProperty = control && uiControlPrimaryProperty(control);
   const currentControl = currentProperty && uiPropertyControlFor(project, component, currentProperty);
   const options = component.selector?.options ?? (preference && info ? playerPreferenceOptions(preference, project) : []);
-  const nativeChoice = !!control?.choice && !component.parameterId;
-  const builtins = component.templatePart === 'parameterControl' ? [] : settingAction || ['preferences', 'voiceSettings'].includes(component.page) ? component.kind === 'preference' ? sliderPreferences : playerPreferenceKeys : [];
+  const componentOptions = component.selector?.optionsSource === 'component';
+  const nativeChoice = !!control?.choice && (!component.parameterId || componentOptions);
+  const builtins = component.templatePart === 'parameterControl' || project.gameRuntime && !settingAction ? [] : component.kind === 'preference' ? sliderPreferences : playerPreferenceKeys;
+  const legacyPreference = project.gameRuntime && !settingAction && !component.parameterId && preference && info;
+  const runtimeSlot = openGameRuntime && bindingVisible && !controllerDriven ? gameRuntimeSlots(project).find(slot => component.parameterId
+    ? slot.binding.source === 'parameter' && slot.binding.parameterId === component.parameterId
+    : !!preference && slot.key === preference && (preference !== 'characterVolume' || slot.characterId === component.preferenceCharacterId)) : undefined;
   const bindingValue = component.parameterId ? 'parameter:' + component.parameterId : preference ?? '';
   const unlinked = !settingAction && !bindingValue;
   const badParameter = !!component.parameterId && (!bound || bound.type === 'asset' || settingAction);
   const setOptions = (next: typeof options, separate = false) => edit(target => { target.selector = { ...target.selector, options: next }; }, { separate });
   return <>
-    {content && component.objectId && component.page === 'preferences' && component.kind === 'preference' && !controllerDriven && (uiVolumeChannels.some(key => key === preference || replacesPreferenceSlider(component, key))) &&
+    {content && component.objectId && component.page === 'preferences' && component.kind === 'preference' && !controllerDriven && (uiVolumeChannels.some(key => key === preference || replacesPreferenceSlider(component, key, project))) &&
       <UiObjectVolumeSlot project={project} component={component} edit={edit} />}
     {bindingVisible && !controllerDriven && <>
       <Field label={currentControl ? '默认设置或参数' : '直接绑定（可选）'} hint={currentControl ? '决定控件类型和默认范围；当前值使用下方单独指定的参数。' : undefined}><select aria-label="玩家设置" value={bindingValue} onChange={event => {
@@ -83,13 +94,15 @@ export function UiPreferenceFields({ project, component, edit, assetUrl, section
       }}>
         <option value="" disabled={settingAction || !component.objectId}>{settingAction || !component.objectId ? '选择设置或参数' : '未设置直接绑定'}</option>
         {badParameter && <option value={bindingValue} disabled>{uiControlBindingName(project, component)}{settingAction && bound ? '（此动作只支持内置设置）' : ''}</option>}
-        {!!preference && !component.parameterId && !builtins.includes(preference) && <option value={preference} disabled>{info?.name ?? '设置已失效'}（不适用于当前控件）</option>}
+        {legacyPreference && <optgroup label="原有玩家设置"><option value={preference}>{legacyPreference.name}</option></optgroup>}
+        {!legacyPreference && !!preference && !component.parameterId && !builtins.includes(preference) && <option value={preference} disabled>{info?.name ?? '设置已失效'}（不适用于当前控件）</option>}
         {!!builtins.length && <optgroup label="内置游戏设置">{builtins.map(key => <option key={key} value={key}>{preferenceInfo(project, key).name}</option>)}</optgroup>}
-        {!settingAction && parameterSets(project).map(set => <optgroup key={set.id} label={set.name}>{project.variables.filter(variable => variable.type !== 'asset' && !variable.source && (variable.parameterSetId ?? 'parameters_story') === set.id).map(variable => <option key={variable.id} value={'parameter:' + variable.id}>{variable.name}</option>)}</optgroup>)}
+        {!settingAction && <GroupedParameterOptions project={project} variables={project.variables.filter(variable => variable.type !== 'asset' && !variable.source)} valuePrefix="parameter:" />}
       </select></Field>
-      {!settingAction && <p className="ui-control-binding-summary" role={!control ? 'status' : undefined}>{control ? <strong>{uiControlKindName(project, component)}</strong> : bindingValue ? '绑定失效；请重新选择来源。' : '尚未关联。可在页面控制器中接入，也可在这里直接指定来源。'}</p>}
+      {!settingAction && <p className="ui-control-binding-summary" role={!control ? 'status' : undefined}>{control ? <strong>{uiControlKindName(project, component)}</strong> : bindingValue ? '绑定失效；请重新选择来源。' : '在上方选择要控制的玩家设置或作品参数。'}</p>}
       {!settingAction && control && <Field label="当前值" uiProperty={currentProperty} hint="默认读取上方的设置或参数；右键可指定单向跟随或双向同步。"><span>初始值：{typeof control.initial === 'boolean' ? control.initial ? '开启' : '关闭' : typeof control.initial === 'number' ? formatNumber(control.initial, info) : String(control.initial) || '空文字'}</span></Field>}
-      {bound && !badParameter && <div className="ui-control-source"><span className="muted ui-field-help">{currentControl ? `默认来源${control?.choice ? '和选项' : ''}已保留；恢复当前值的默认设置后，继续读写此参数。` : `初始值${control?.choice ? '和选项' : ''}来自参数集，修改控件会读写同一参数。`}</span>{onParameter && <button type="button" className="text-button" onClick={() => onParameter(bound.id)}>{currentControl ? '查看默认来源参数' : '在参数集中查看'}</button>}</div>}
+      {bound && !badParameter && <div className="ui-control-source"><span className="muted ui-field-help">{currentControl ? `默认来源${control?.choice && !componentOptions ? '和选项' : ''}已保留；恢复当前值的默认设置后，继续读写此参数。` : `初始值${control?.choice && !componentOptions ? '和选项' : ''}来自参数集，修改控件会读写同一参数。`}</span>{onParameter && <button type="button" className="text-button" onClick={() => onParameter(bound.id)}>{currentControl ? '查看默认来源参数' : '在参数集中查看'}</button>}</div>}
+      {openGameRuntime && runtimeSlot && <button type="button" className="text-button" onClick={() => openGameRuntime({ objectId: runtimeSlot.object.id, componentId: runtimeSlot.component.id })}><ExternalLink size={13} />定位常驻组件</button>}
       {!component.parameterId && preference === 'characterVolume' && <Field label="配音角色" hint="留空时调节旁白及未指定角色的配音。"><select aria-label="配音角色" value={component.preferenceCharacterId ?? ''} onChange={event => edit(target => { target.preferenceCharacterId = event.target.value || undefined; })}>
         <option value="">旁白及其他</option>{component.preferenceCharacterId && !project.characters.some(character => character.id === component.preferenceCharacterId) && <option value={component.preferenceCharacterId} disabled>角色已删除</option>}{project.characters.map(character => <option key={character.id} value={character.id}>{character.name}</option>)}
       </select></Field>}
@@ -98,19 +111,27 @@ export function UiPreferenceFields({ project, component, edit, assetUrl, section
       </Field>}
     </>}
     {content && !settingAction && <>
+      {component.kind === 'preferenceChoice' && bound && !badParameter && <Field label="选项来源"><select aria-label="选项来源" value={componentOptions ? 'component' : 'parameter'} onChange={event => {
+        const source = event.currentTarget.value as 'parameter' | 'component';
+        edit(target => {
+          const stored = target.selector?.options?.filter(option => typeof option.value === bound.type);
+          const choices = stored?.length ? stored : control?.options.length ? control.options : [{ label: String(bound.initial), value: bound.initial }];
+          target.selector = { ...target.selector, options: choices, optionsSource: source };
+        }, { separate: true });
+      }}><option value="parameter">跟随参数</option><option value="component">此组件配置</option></select></Field>}
       {(control?.range || component.controlRange) && <UiControlRangeFields component={component} control={control} edit={edit} />}
       {control?.textInput && <>
         <Field label="输入占位文字" uiProperty="placeholder"><input aria-label="输入占位文字" maxLength={2000} value={component.input?.placeholder ?? ''} onChange={event => edit(target => { target.input = { ...target.input, placeholder: event.target.value }; })} /></Field>
         <Field label="输入最大长度" uiProperty="maxLength" hint="按 Unicode 字符计数；改变上限不会截断已有参数内容。"><NumberInput aria-label="输入最大长度" min={0} step={1} value={component.input?.maxLength ?? 200} onChange={event => edit(target => { target.input = { ...target.input, maxLength: Math.round(event.target.valueAsNumber) }; })} /></Field>
       </>}
-      {control?.choice && bound && <p className="muted ui-field-help">{control.options.length} 个选项，游戏中横向排列；在参数集中添加、删除或排序。</p>}
-      {nativeChoice && preference && info && <UiPropertyGroup id="control-choice-options" title="下拉选项" summary={options.length + ' 项'} searchKeywords="选项 文字 值 添加 删除">
+      {control?.choice && bound && !componentOptions && <p className="muted ui-field-help">{control.options.length} 个选项；在参数集中添加、删除或排序。</p>}
+      {nativeChoice && control && <UiPropertyGroup id="control-choice-options" title="下拉选项" summary={options.length + ' 项'} searchKeywords="选项 文字 值 添加 删除">
         {options.map((option, index) => <div className="ui-preference-option" key={index}>
           <UiChoiceOptionLabel label={`选项 ${index + 1} 文字`} value={option.label} onChange={label => setOptions(options.map((item, current) => current === index ? { ...item, label } : item))} />
-          <Field label={`选项 ${index + 1} 值`}><PreferenceValueInput project={project} label={`选项 ${index + 1} 值`} preference={preference} value={option.value} onChange={value => setOptions(options.map((item, current) => current === index ? { ...item, value } : item))} /></Field>
+          <Field label={`选项 ${index + 1} 值`}>{preference && info ? <PreferenceValueInput project={project} label={`选项 ${index + 1} 值`} preference={preference} value={option.value} onChange={value => setOptions(options.map((item, current) => current === index ? { ...item, value } : item))} /> : control.type === 'boolean' ? <select aria-label={`选项 ${index + 1} 值`} value={String(option.value)} onChange={event => setOptions(options.map((item, current) => current === index ? { ...item, value: event.target.value === 'true' } : item))}><option value="true">开启</option><option value="false">关闭</option></select> : control.type === 'number' ? <NumberInput aria-label={`选项 ${index + 1} 值`} value={Number(option.value)} onChange={event => { if (Number.isFinite(event.target.valueAsNumber)) setOptions(options.map((item, current) => current === index ? { ...item, value: event.target.valueAsNumber } : item)); }} /> : <input aria-label={`选项 ${index + 1} 值`} value={String(option.value)} onChange={event => setOptions(options.map((item, current) => current === index ? { ...item, value: event.target.value } : item))} />}</Field>
           <button type="button" className="danger-text small-button" disabled={options.length < 2} onClick={() => setOptions(options.filter((_, current) => current !== index), true)}>删除选项 {index + 1}</button>
         </div>)}
-        <button type="button" className="small-button" disabled={options.length >= 64} onClick={() => setOptions([...options, { label: `选项 ${options.length + 1}`, value: info.initial }], true)}>添加选项</button>
+        <button type="button" className="small-button" disabled={options.length >= 64} onClick={() => setOptions([...options, { label: `选项 ${options.length + 1}`, value: control.initial }], true)}>添加选项</button>
       </UiPropertyGroup>}
     </>}
     {interaction && !settingAction && (control || component.readOnly !== undefined || component.slider?.reverse !== undefined) && <>
@@ -120,11 +141,14 @@ export function UiPreferenceFields({ project, component, edit, assetUrl, section
     {appearance && (control?.slider || unlinked && component.kind === 'preference') && <UiSliderAppearance project={project} component={component} edit={edit} assetUrl={assetUrl} />}
     {appearance && nativeChoice && <>
       <Field label="选项行高" hint="画面像素；最小 5，包含文字上下各 2 像素的留白。"><NumberInput aria-label="选项行高" min={5} value={component.selector?.itemHeight ?? 40} onChange={event => edit(target => { target.selector = { ...target.selector, options, itemHeight: event.target.valueAsNumber }; })} /></Field>
+      <Field label="选项字号"><NumberInput aria-label="选项字号" min={1} value={component.selector?.itemFontSize ?? component.style?.fontSize ?? project.ui.fontSize} onChange={event => edit(target => { target.selector = { ...target.selector, options, itemFontSize: event.target.valueAsNumber }; })} /></Field>
+      <UiDesignColorField label="选项文字颜色" value={component.selector?.itemTextColor ?? component.style?.textColor ?? project.ui.textColor} onChange={value => edit(target => { target.selector = { ...target.selector, options, itemTextColor: value }; })} />
+      {(component.selector?.itemFontSize !== undefined || component.selector?.itemTextColor !== undefined) && <button type="button" className="text-button" onClick={() => edit(target => { if (target.selector) { delete target.selector.itemFontSize; delete target.selector.itemTextColor; } })}>文字沿用控件设置</button>}
       <Field label="下拉箭头图片"><UiAssetSelect assetUrl={assetUrl} project={project} kind="image" label="下拉箭头图片" value={component.selector?.arrowId} empty="使用默认箭头" onChange={value => edit(target => { target.selector = { ...target.selector, options, arrowId: value }; })} /></Field>
-      {preference !== 'windowSize' ? <>
+      <>
         <Field label="下拉面板底图"><UiAssetSelect assetUrl={assetUrl} project={project} kind="image" label="下拉面板底图" value={component.selector?.popupBackgroundId} empty="使用控件背景色" onChange={value => edit(target => { target.selector = { ...target.selector, options, popupBackgroundId: value }; })} /></Field>
         <UiChoiceStateImages project={project} component={component} edit={edit} assetUrl={assetUrl} options={options} />
-      </> : <p className="muted ui-field-help">分辨率列表使用系统底色和文字色。{(component.selector?.popupBackgroundId || component.selector?.itemSkin) && '已保存的面板图片和选项皮肤保留，当前设置不使用它们。'}</p>}
+      </>
     </>}
     {appearance && !unlinked && !control?.slider && component.slider && <p className="muted ui-field-help">已保存滑条外观；当前绑定类型不使用，切换回滑条时继续使用。</p>}
     {appearance && !unlinked && !nativeChoice && component.selector && <p className="muted ui-field-help">已保存下拉外观；当前绑定使用{control?.choice ? '横向选项组' : '其他输入方式'}，不使用下拉图片。</p>}
@@ -174,6 +198,7 @@ function UiChoiceStateImages({ project, component, edit, assetUrl, options }: { 
 }
 
 export function PlayerDefaultsFields({ project, commit }: { project: Project; commit: Commit }) {
+  if (project.gameRuntime) return null;
   return <details className="ui-property-group compact-parameters"><summary>玩家初始设置</summary>
     <p className="muted ui-field-help">用于第一次启动和“恢复初始设置”。玩家以后调整的设置会保留，读取剧情存档不会覆盖它们。</p>
     <div className="compact-parameter-grid player-default-parameters">
@@ -193,11 +218,12 @@ export function AuthoredPreferencePreview({ project, component, assetUrl, scale,
   const control = uiControlDefinition(project, component);
   if (!control) return <span className="ui-preference-invalid" role="status">{component.text && <strong>{component.text}</strong>}<span>{uiControlBindingName(project, component)}</span></span>;
   const value = uiControlEffectiveValue(control, controlledValue ?? control.initial);
-  if (parameter && control.type !== 'number') return <div className="ui-authored-preference"><span className="ui-preference-label">{component.text || parameter.name}</span>{control.choice ? <span className="ui-preference-option-preview">{control.options.map((option, index) => <span key={index} data-selected={option.value === value || undefined}>{option.label}</span>)}</span> : <span>{control.type === 'boolean' ? value ? '☑ 开启' : '☐ 关闭' : String(value) || component.input?.placeholder || '输入内容…'}</span>}</div>;
+  if (parameter && control.choice && !component.skin && component.selector?.optionsSource !== 'component') return <div className="ui-authored-preference" style={{ background: component.style?.background }}><span className="ui-preference-label">{component.text || parameter.name}</span><span className="ui-preference-option-preview">{control.options.map((option, index) => <span key={index} data-selected={option.value === value || undefined}>{option.label}</span>)}</span></div>;
   if (control.choice) {
     const caption = control.options.find(option => option.value === value)?.label ?? String(value);
-    return <><UiSkinImage skin={component.skin} state={state} assetUrl={assetUrl} scale={scale} /><span className="ui-preference-caption" style={{ margin: `0 ${18 * scale}px 0 ${8 * scale}px` }}>{caption}</span><span className="ui-preference-arrow" style={{ width: component.height * project.height * scale * 0.55, height: component.height * project.height * scale * 0.55 }}>{component.selector?.arrowId ? <UiSkinImage skin={{ idle: component.selector.arrowId }} state="idle" assetUrl={assetUrl} scale={scale} /> : '▾'}</span></>;
+    return <UiChoiceFace theme={theme} component={component} assetUrl={assetUrl} scale={scale} state={state} caption={caption} />;
   }
+  if (parameter && control.type !== 'number') return <div className="ui-authored-preference"><span className="ui-preference-label">{component.text || parameter.name}</span><span>{control.type === 'boolean' ? value ? '☑ 开启' : '☐ 关闭' : String(value) || component.input?.placeholder || '输入内容…'}</span></div>;
   const slider = component.slider;
   const rawRatio = control.range ? uiControlRatio(control, value) : 0;
   const ratio = slider?.reverse ? 1 - rawRatio : rawRatio;

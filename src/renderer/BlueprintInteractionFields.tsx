@@ -1,39 +1,36 @@
 import { useMemo, useState } from 'react';
-import { Pencil, RotateCcw } from 'lucide-react';
+import { RotateCcw } from 'lucide-react';
 import type { BlueprintNode, BlueprintPin, BlueprintValue } from '../core/model';
 import { dataDialogActions, defaultConfirmationPageId } from '../core/ui-confirmation';
 import { uiClickDialogPageOptions } from '../core/ui-click-steps';
 import { changedInteractionPorts, interactionBlueprintPins, interactionBlueprintProject } from '../core/blueprint-interaction';
-import { uiPages } from '../core/ui-pages';
+import { uiAuthoringPages as uiPages } from '../core/ui-page-authoring-visibility';
 import { uiRepeatRow } from '../core/ui-repeat';
 import { immutableAuthoringIndex } from './authoring-index';
 import { BlueprintValueInput } from './BlueprintValueInput';
 import { UiDesignColorField } from './UiDesignColorField';
 import { IconButton } from './components';
 import type { BlueprintFieldProps } from './BlueprintNodeFields';
-import type { ClickPlanSourceProps } from './BlueprintClickPlanSource';
-import { lazyWorkspace } from './lazy-workspace';
-
-const DeferredPlanSource = lazyWorkspace('步骤预设内容', () => import('./BlueprintClickPlanSource').then(module => module.BlueprintClickPlanSource), 'overlay', props => props.onClose());
-
-export function BlueprintClickPlanSourceButton(props: Omit<ClickPlanSourceProps, 'source' | 'onClose'>) {
-  const [open, setOpen] = useState(false);
-  const source = props.project.ui.clickPlans?.find(plan => plan.id === props.node.properties.planId && plan.reusable);
-  if (!source) return null;
-  return <><button type="button" className="text-button" onClick={() => setOpen(true)}><Pencil size={13} aria-hidden="true" />编辑预设内容…</button>
-    {open && <DeferredPlanSource {...props} source={source} onClose={() => setOpen(false)} />}</>;
-}
+import { uiClickStepBranches, uiClickStepLabel } from '../core/ui-click-steps';
+import type { UiClickStep } from '../core/ui-interaction-stack-schema';
+import { UiPageBlueprintLink } from './UiPageNavigation';
 
 export function BlueprintInteractionFields({ project: original, graph, node, edit }: BlueprintFieldProps) {
   const project = useMemo(() => interactionBlueprintProject(original, { uiInstanceId: graph.uiInstanceId }), [original, graph.uiInstanceId]);
   const [pending, setPending] = useState<{ value: string; count: number; constants: number }>();
-  const plan = node.type === 'runClickPlan', finish = node.type === 'finishDataDialog';
-  const key = plan ? 'planId' : 'pageId', current = String(node.properties[key] || (plan ? '' : defaultConfirmationPageId));
-  const label = plan ? '步骤预设' : '弹窗页面';
-  const choices = plan ? (project.ui.clickPlans ?? []).filter(item => item.reusable) : uiClickDialogPageOptions(project);
+  if (node.type === 'runClickPlan') {
+    const source = project.ui.clickPlans?.find(plan => plan.reusable && plan.id === node.properties.planId);
+    const rows = (steps: UiClickStep[]): React.ReactNode => <ol>{steps.map(step => <li key={step.id}>{uiClickStepLabel(project, step)}{step.enabled === false ? '（已停用）' : ''}
+      {step.kind === 'sequence' && rows(step.steps)}{uiClickStepBranches(step).map(branch => <div key={String(branch.value)}>{String(branch.value)}：{rows(branch.steps)}</div>)}</li>)}</ol>;
+    return source ? <details className="blueprint-node-details"><summary>已有步骤 · {source.name}</summary>
+      {rows(source.steps)}
+    </details> : <span className="muted" role="status">找不到原步骤：{String(node.properties.planId || '未指定')}</span>;
+  }
+  const finish = node.type === 'finishDataDialog', current = String(node.properties.pageId || defaultConfirmationPageId);
+  const label = '弹窗页面', choices = uiClickDialogPageOptions(project);
   const actions = finish ? dataDialogActions(project, current) : [], actionId = String(node.properties.actionId ?? '');
   const change = (target: BlueprintNode, value: string) => {
-    target.properties[key] = value;
+    target.properties.pageId = value;
     if (finish) {
       const options = dataDialogActions(project, value);
       if (!options.some(item => item.id === target.properties.actionId)) target.properties.actionId = (options.find(item => item.role === 'accept') ?? options[0])?.id ?? '';
@@ -43,12 +40,13 @@ export function BlueprintInteractionFields({ project: original, graph, node, edi
   const select = (value: string) => {
     const candidate = { ...node, properties: { ...node.properties } }; change(candidate, value);
     const pins = interactionBlueprintPins(candidate, project, graph) ?? [];
-    const changed = changedInteractionPorts(node.pins, pins, plan ? project.ui.clickPlans?.find(item => item.id === current) : undefined, plan ? project.ui.clickPlans?.find(item => item.id === value) : undefined);
+    const changed = changedInteractionPorts(node.pins, pins);
     const count = graph.links.filter(link => link.fromNodeId === node.id && changed.has(link.fromPinId) || link.toNodeId === node.id && changed.has(link.toPinId)).length;
     const constants = [...changed].filter(id => Object.hasOwn(node.properties, id)).length;
     if (count || constants) setPending({ value, count, constants }); else confirm(value);
   };
   return <>
+    {!finish && <UiPageBlueprintLink project={original} pageId={current} />}
     <label className="blueprint-inline-field"><span>{label}</span><select aria-label={`${node.name} · ${label}`} value={current} onChange={event => select(event.currentTarget.value)}><option value="" disabled>请选择{label}</option>{current && !choices.some(choice => choice.id === current) && <option value={current}>失效引用 · {current}</option>}{choices.map(choice => <option key={choice.id} value={choice.id}>{choice.name}</option>)}</select></label>
     {finish && <label className="blueprint-inline-field"><span>返回选项</span><select aria-label={`${node.name} · 返回选项`} value={actionId} onChange={event => { const value = event.currentTarget.value; edit(target => { target.properties.actionId = value; }); }}><option value="" disabled>请选择选项</option>{actionId && !actions.some(action => action.id === actionId) && <option value={actionId}>失效选项 · {actionId}</option>}{actions.map(action => <option key={action.id} value={action.id}>{action.label} · {action.id}</option>)}</select></label>}
     {pending && <div role="alertdialog" aria-label="确认更换调用接口"><p>目标端口不同，将移除 {pending.count} 条连线和 {pending.constants} 个固定值。此修改可撤销。</p><button type="button" onClick={() => confirm(pending.value)}>确认更换</button><button type="button" onClick={() => setPending(undefined)}>保留原配置</button></div>}

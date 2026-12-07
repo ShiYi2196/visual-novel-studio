@@ -5,23 +5,32 @@ default vn_ui_component_epochs = {}
 default vn_ui_component_observed = {}
 
 init python:
-    def vn_bp_interaction_plan(plan_id, task):
+    def vn_bp_interaction_plan(plan_id, task, scene_page=None):
         if (task or {}).get("componentLease"): raise ValueError("受限组件不能通过步骤预设间接启动未声明的操作。")
-        if not vn_ui_click_plans.get(plan_id, {}).get("reusable"): raise ValueError("请选择存在且已公开的步骤预设。")
+        plan = vn_ui_click_plans.get(plan_id)
+        if not plan or not plan.get("reusable") and not (scene_page and (task or {}).get("page") == scene_page and vn_bp_task_alive(task)):
+            raise ValueError("请选择存在且已公开的步骤预设。")
         return plan_id
 
     def vn_bp_page_event_task(page_id, source):
         if source.get("page") != page_id or not vn_bp_task_alive(source): return None
-        return {key: source.get(key) for key in ("page", "pageToken", "native", "minigame", "flow")}
+        return {key: source.get(key) for key in ("page", "pageToken", "native", "minigame", "flow") + (("gameRuntime",) if source.get("gameRuntime") else ())}
 
     def vn_bp_task_create(page_id=None, create_native=True):
+        if page_id is not None and page_id == globals().get("vn_game_ui_page"):
+            return vn_game_ui_task()
         # A legacy minigame's initializer is a story call, not a page event.
         # Give its work the same run token as subsequent authored controls.
         if page_id is None and vn_minigame_finished is None:
             page_id = vn_minigames.get((vn_minigame_context or {}).get("minigameId"), {}).get("uiPageId")
         page = page_id if page_id in vn_custom_pages or page_id in vn_ui_native_page_screens else None
         native = vn_ui_confirmation_current(page) if page else None
-        if not native and page in vn_ui_native_page_screens: native = vn_ui_native_page_scope(page, create_native)
+        if page in globals().get("vn_system_presenter_hosts", {}):
+            drawing = renpy.current_screen()
+            if drawing is not None and drawing.screen_name[0] in ("vn_blueprint_pages", "vn_minigame_custom", "vn_custom_page_" + page): native = None
+            else: native = vn_ui_native_page_scope(page, create_native)
+        elif not native and page in vn_ui_native_page_screens: native = vn_ui_native_page_scope(page, create_native)
+        if native: page = native["page"]
         token = native.get("token") if native else vn_ui_page_token(page) if page else None
         game = None
         # Minigame pages predate page sessions and retain their own lifetime.
@@ -35,8 +44,12 @@ init python:
     def vn_bp_task_alive(task):
         if task is None:
             return True
+        if task.get("storyRefused"): return False
         if task.get("componentLease") and not vn_component_task_alive(task):
             return False
+        if task.get("gameRuntime"):
+            instance = task.get("componentInstance")
+            return bool(globals().get("vn_game_host_running") and task.get("page") == "@game_runtime" and task.get("pageToken") == 1 and (not instance or task.get("componentLease") and vn_game_host_mount_active(instance[0], instance[1], task.get("componentGraph"))))
         stage_instance = bool(task.get("stageObject") and task.get("componentInstance"))
         if stage_instance:
             if not vn_component_stage_instance_alive(task): return False
@@ -58,6 +71,7 @@ init python:
         page = task.get("page")
         if not page:
             return True
+        if page == globals().get("vn_game_ui_page"): return vn_game_ui_alive(task)
         if task.get("native") or page in vn_ui_native_page_screens:
             return vn_ui_native_page_alive(task.get("native"))
         if task.get("minigame") is not None:
@@ -140,6 +154,7 @@ init python:
         vn_ui_video_poll()
         vn_ui_spine_poll()
         vn_bp_async_tick()
+        if "vn_ui_blueprint_poll" in globals(): vn_ui_blueprint_poll()
         if "vn_ui_preset_close_events" in globals(): vn_ui_preset_close_poll()
         vn_component_poll()
         if "vn_stage_object_view_update" in globals(): vn_stage_object_view_update()
@@ -206,6 +221,8 @@ init python:
 
         def __call__(self):
             task = vn_ui_component_bind_task(vn_bp_task_create(self.page_id), getattr(self, "component_id", None))
+            if "vn_ui_blueprint_run_actions" in globals():
+                return vn_ui_blueprint_run_actions([dict(task=task, actions=self.actions)])
             result = None
             for action in self.actions:
                 if not vn_bp_task_alive(task):
@@ -235,6 +252,6 @@ init python:
 
 screen vn_blueprint_task_guard():
     zorder 200
-    if vn_ui_interface_records or vn_ui_video_live() or vn_ui_spine_has_live() or vn_bp_async_needs_tick() or vn_ui_native_page_sessions or vn_bp_wait is not None or vn_bp_task and (vn_bp_task.get("page") or vn_bp_task.get("flow")):
+    if vn_ui_interface_records or vn_ui_video_live() or vn_ui_spine_has_live() or vn_bp_async_needs_tick() or vn_ui_native_page_sessions or vn_bp_wait is not None or vn_bp_task and (vn_bp_task.get("page") or vn_bp_task.get("flow")) or getattr(renpy.store, 'vn_game_host_running', False) and (getattr(renpy.store, 'vn_game_host_timed', False) or vn_component_messages):
         timer 0.02 repeat True action Function(vn_bp_poll_task, _update_screens=False)
 `;

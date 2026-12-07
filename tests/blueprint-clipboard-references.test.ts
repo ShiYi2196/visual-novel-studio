@@ -142,6 +142,32 @@ test('跨项目片段核对角色实际拥有的入离场动画而不复制定�
   assert.doesNotMatch(warnings, /离场动画/);
 });
 
+test('显式跨阶段、通用和独立角色片段均按来源声明比较，不靠调用位置猜测', () => {
+  const source = fixture(), target = fixture();
+  const actor: Project['characters'][number] = { id: 'actor', name: '演员', color: '#ffffff', expressions: [], actorMotions: [
+    { id: 'rise', name: 'rise', phase: 'exit', duration: 1, amount: 1, curves: {} },
+    { id: 'nod', name: '点头', phase: 'any', duration: 1, amount: 1, curves: {} },
+  ] };
+  source.project.characters.push(actor); target.project.characters.push(structuredClone(actor));
+  const show = blueprintNodeDefaults('showCharacter'), other = blueprintNodeDefaults('showCharacter'), clip = blueprintNodeDefaults('savedAction');
+  show.properties = { characterId: actor.id, actorMotion: JSON.stringify({ id: 'rise' }) };
+  other.properties = { characterId: actor.id, actorMotion: JSON.stringify({ id: 'nod' }) };
+  clip.properties.action = JSON.stringify({ kind: 'playActorMotion', characterId: actor.id, motion: { source: 'preset', id: 'rise' }, wait: false });
+  const copied = parseBlueprintFragment(serializeBlueprintFragment(capture(source.project, source.graph, show, other, clip)));
+  assert.equal(copied.referenceNames?.[show.id + ':actorMotion:exit'], 'rise');
+  assert.equal(copied.referenceNames?.[other.id + ':actorMotion:any'], '点头');
+  const inspect = () => blueprintFragmentWarnings(target.project, target.graph, copied).join('\n');
+  assert.doesNotMatch(inspect(), /不存在|重播/);
+  const definitions = target.project.characters.find(character => character.id === actor.id)!.actorMotions!;
+  definitions.forEach(motion => { motion.phase = 'enter'; });
+  assert.match(inspect(), /入场动画.*rise.*重播/); assert.match(inspect(), /入场动画.*点头.*重播/);
+  const isolated = captureBlueprintFragment(source.project, source.graph, [clip.id]);
+  assert.equal(isolated.version, 3); assert.doesNotMatch(blueprintFragmentWarnings(target.project, target.graph, isolated).join('\n'), /入场动画|离场动画|重播/);
+  definitions.length = 0;
+  assert.match(blueprintFragmentWarnings(target.project, target.graph, isolated).join('\n'), /角色动画.*rise.*不存在/);
+  assert.doesNotMatch(JSON.stringify(copied), /curves/);
+});
+
 test('舞台对象片段文本只带生效的身份与名称，跨作品不按同名重绑', () => {
   const source = fixture(), target = fixture();
   const lantern = stageVisual(source.project, 'lantern', '岸边灯塔'), unused = stageVisual(source.project, 'backup', '备用雾灯');

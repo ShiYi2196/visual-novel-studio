@@ -4,7 +4,6 @@ import { createProject, projectSchema } from '../src/core/model';
 import { applyTextScript, projectToText, standaloneText } from '../src/core/text-script';
 import { isStandaloneNode, performancePlayback } from '../src/core/standalone-performance';
 import { stageEditedProject } from '../src/core/stage-edit';
-import { migratePlaybackSyntax } from '../src/core/playback-syntax-migration';
 import { textAssistance } from '../src/core/text-completion';
 import { compileProject } from '../src/runtime/compiler';
 import { parseProject } from '../src/desktop/project-store';
@@ -62,43 +61,6 @@ test('editing and clearing an inline override keeps neighbouring calls and bluep
   const firstRestored = restored.nodes.find(n => n.id === first.id)!;
   assert.ok(isStandaloneNode(firstRestored)); assert.equal(performancePlayback(restored, firstRestored.lines[0]).clickSkip, false);
   assert.equal(restored.scriptText?.playbackSyntax, 'inline');
-});
-
-test('load migration merges only standalone settings and preserves authored nodes and text', () => {
-  const source = '@等待：1\r\n@演出设置：允许点击跳过=否\r\n\r\n// 保留注释\r\n@演出转场：纯色，0.2，0.1，0.4\r\n@独立演出：进入\r\n旁白：下一句\r\n@等待：2\r\n@演出设置：允许点击跳过=是\r\n旁白：台词的设置仍在这里';
-  const project = applyTextScript(createProject(), source).project;
-  project.scriptText!.content = source; delete project.scriptText!.playbackSyntax;
-  const nodes = structuredClone(project.nodes);
-  assert.equal(migratePlaybackSyntax(project), true);
-  assert.deepEqual(project.nodes, nodes);
-  const content = project.scriptText!.content;
-  assert.match(content, /@独立演出：进入，允许点击跳过=否，结束转场=纯色/);
-  assert.ok(content.includes('\r\n\r\n// 保留注释\r\n'));
-  assert.ok(content.endsWith('@演出设置：允许点击跳过=是\r\n旁白：台词的设置仍在这里'));
-  const restored = applyTextScript(project, content);
-  assert.deepEqual(restored.issues, []); assert.deepEqual(restored.project.nodes, nodes);
-  assert.equal(migratePlaybackSyntax(project), false); assert.equal(project.scriptText!.content, content);
-  const saved = parseProject(projectSchema.parse(project)).project;
-  assert.deepEqual(saved.nodes, nodes); assert.equal(saved.scriptText!.content, content);
-});
-
-test('old punctuation in module names is quoted during migration without splitting modules', () => {
-  const name = '雨停了，天亮了';
-  const project = applyTextScript(createProject(), '@等待：1\n' + standaloneText(name, { clickSkip: false })).project;
-  const nodes = structuredClone(project.nodes);
-  project.scriptText!.content = '@等待：1\n@演出设置：允许点击跳过=否\n@独立演出：' + name;
-  delete project.scriptText!.playbackSyntax;
-  assert.equal(migratePlaybackSyntax(project), true);
-  assert.match(project.scriptText!.content, /@独立演出："雨停了，天亮了"，允许点击跳过=否/);
-  const restored = applyTextScript(project, project.scriptText!.content);
-  assert.deepEqual(restored.issues, []); assert.deepEqual(restored.project.nodes, nodes);
-});
-
-test('unfinished legacy drafts remain untouched by playback migration', () => {
-  const project = createProject();
-  project.scriptText = { format: 'vns-text-1', standaloneSyntax: 'module-names', performanceSyntax: 'explicit', content: '@等待：1\n@演出设置：允许点击跳过=\n@独立演出：进入' };
-  const before = structuredClone(project);
-  assert.equal(migratePlaybackSyntax(project), false); assert.deepEqual(project, before);
 });
 
 test('completion exposes unified settings and hides the separate legacy commands', () => {

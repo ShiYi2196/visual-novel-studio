@@ -1,4 +1,5 @@
 import type { BlueprintGraph, BlueprintNode, BlueprintValue, Project } from './model';
+import { resolveStoryEntry, storyEntryTarget } from './story-entry';
 import { blueprintInputSource, blueprintInputValue, blueprintOutputLabel } from './blueprint';
 import { blueprintChoiceDefinition, blueprintChoicePinId } from './blueprint-choice';
 import { blueprintExecutionOutputs } from './blueprint-execution-ports';
@@ -7,11 +8,14 @@ import { blueprintPageOpeningOverrides, resolveUiPageOpening, uiPageOpeningPrese
 import { uiPage } from './ui-pages';
 import { projectGraphs } from './project-resources';
 import { canLaunchTimeline } from './timeline-launch';
-import { projectUiClickPlanFlow } from './ui-click-steps-flow';
+import { projectUiClickPlanFlow, uiFlowActionTarget } from './ui-click-steps-flow';
+import { newGameNodeOptions } from './new-game';
 import { findUiClickPlan } from './ui-click-steps';
 import { dataDialogActions, dialogRoleActionId } from './ui-confirmation';
 import { dataDialogTransferPageId, dataDialogTransferProblem } from './ui-interaction-transfer';
 import type { UiFlowEvent, UiFlowRoute } from './ui-page-flow';
+import { uiStoryPlaybackProblems } from './ui-story-playback-target';
+import { sceneOwnedClickPlan } from './blueprint-interaction';
 
 export interface UiFlowRouteStep {
   kind: 'trigger' | 'operation' | 'call' | 'condition' | 'sequence' | 'wait' | 'async' | 'loop' | 'dynamic';
@@ -138,6 +142,17 @@ export function createUiFlowRouteAnalyzer(project: Project, pageId?: string) {
           if (problem) { analysis.limited = true; continue; }
           add({ target: { kind: 'page', pageId: target }, label: node.name, ...location, opening: uiPageOpeningPresets.dialog.value }, path);
           path = append(path, step('wait', '弹窗关闭且打开者仍有效后才继续，返回所选动作与关闭原因'));
+        } else if (node.type === 'startGame') {
+          add({ target: uiFlowActionTarget('start', newGameNodeOptions(node))!, label: node.name, ...location }, path);
+          continue;
+        } else if (node.type === 'playStory') {
+          const target = storyEntryTarget(node.properties);
+          const { mode } = node.properties, nodeId = target ? resolveStoryEntry(project, target).node?.id : blueprintInputValue(node, 'nodeId'), dynamic = wired('nodeId');
+          if ((mode !== 'call' && mode !== 'jump') || uiStoryPlaybackProblems(project, { ...node.properties, nodeId }, dynamic).length) { analysis.limited = true; continue; }
+          if (dynamic) { analysis.limited = true; path = append(path, step('dynamic', '运行时读取剧情位置')); }
+          else if (typeof nodeId === 'string') add({ target: { kind: 'story', nodeId, mode }, label: node.name, ...location }, append(path, step('operation', node.name)));
+          if (mode === 'jump') continue;
+          path = append(path, step('wait', '剧情返回且原调用仍有效时继续'));
         } else if (node.type === 'finishDataDialog') {
           const target = dataDialogTransferPageId(node), action = dataDialogActions(project, target).find(entry => entry.id === node.properties.actionId);
           if (!action || dataDialogTransferProblem(project, target)) { analysis.limited = true; continue; }
@@ -147,7 +162,7 @@ export function createUiFlowRouteAnalyzer(project: Project, pageId?: string) {
           path = append(here, step('condition', '关闭请求未中断当前调用时，才继续后续操作'));
         } else if (node.type === 'runClickPlan') {
           const plan = findUiClickPlan(project.ui, String(node.properties.planId ?? ''));
-          if (!plan?.reusable) { analysis.limited = true; cannotComplete = true; }
+          if (!plan || !plan.reusable && !sceneOwnedClickPlan(project, graph, node)) { analysis.limited = true; cannotComplete = true; }
           else {
             const projected = projectUiClickPlanFlow(project, graph.uiPageId ?? pageId, plan, step('call', '执行「' + plan.name + '」'),
               (subgraph, entry, subtrigger) => analyze(subgraph, entry, subtrigger, ancestors, visit), visit);

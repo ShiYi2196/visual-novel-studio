@@ -1,8 +1,8 @@
 import { makeId, type BlueprintValue, type VariableValue, type VisualObject } from './model';
 import { visualInstancePath } from './visual-selection';
+import type { VisualPath } from './visual-parameter-entries';
 
-export type VisualPath = (string | number)[];
-export interface VisualValueEntry { path: VisualPath; value: VariableValue }
+export { visualParameterEntries, type VisualPath, type VisualValueEntry } from './visual-parameter-entries';
 
 export function visualInputScalar(name: string, value: BlueprintValue): VariableValue {
   if (typeof value === 'object') throw new Error(`视觉属性「${name}」不能使用界面变换，请改用与该属性匹配的值。`);
@@ -41,29 +41,6 @@ export function visualAssetKind(root: VisualObject, path: VisualPath, seen = new
   if (tail.at(-1) === 'fontAssetId') return 'font';
   if (tail.at(-1) === 'maskAssetId' || tail[0] === 'glyphParticles') return 'image';
   if (tail.at(-1) === 'assetId') return object.content === 'video' ? 'video' : 'image';
-}
-
-/** Forward values across each boundary before applying duration retiming. */
-export function visualParameterEntries(root: VisualObject, entries: VisualValueEntry[], includeDefaults = true): VisualValueEntry[] {
-  const values = new Map(entries.map(entry => [JSON.stringify(entry.path), entry]));
-  const visit = (object: VisualObject, prefix: VisualPath) => {
-    for (const parameter of object.parameters ?? []) {
-      const path = [...prefix, 'parameterValues', parameter.id];
-      const key = JSON.stringify(path);
-      if (!includeDefaults && !values.has(key)) continue;
-      const value = values.get(key)?.value ?? object.parameterValues?.[parameter.id] ?? parameter.defaultValue;
-      values.set(key, { path, value });
-      for (const target of parameter.targets) {
-        const relative = visualInstancePath(object, target.instanceId);
-        if (!relative) continue;
-        const path = [...prefix, ...relative.flatMap(index => ['children', index]), ...target.path];
-        values.set(JSON.stringify(path), { path, value });
-      }
-    }
-    object.children?.forEach((child, index) => visit(child, [...prefix, 'children', index]));
-  };
-  visit(root, []);
-  return [...values.values()].sort((a, b) => b.path.length - a.path.length);
 }
 
 export function addVisualParameter(group: VisualObject, targetId: string, path: VisualPath, dataType: 'number' | 'string' | 'boolean' | 'asset', value: VariableValue, name: string, existingId?: string) {

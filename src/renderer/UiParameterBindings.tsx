@@ -132,7 +132,7 @@ function UiParameterBindingEditor({ project, component, pageId, commit, onGraphC
         applied = true;
       }, { separate: true });
       if (!applied || result === false) return;
-      setPending(undefined); setCreating(false); setNotice('参数和属性关联已加入界面草稿，保存界面后生效。');
+      setPending(undefined); setCreating(false); setNotice('已创建参数并关联此属性。');
     } catch (error) { failed(error); }
   };
   return <>

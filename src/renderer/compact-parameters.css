@@ -57,6 +57,26 @@
 .actor-transition-fields.compact-parameters .field-row > .field:first-child { flex: 2 1 11rem; }
 .actor-transition-fields.compact-parameters .field-row > .field:nth-child(2) { flex: 1 1 8.5rem; }
 .actor-transition-fields.compact-parameters .actor-transition-reset { align-self: center; margin: 0; }
+.action-editor-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: 6px 10px; align-items: start; }
+.action-editor-fields > * { grid-column: 1 / -1; min-width: 0; }
+.action-editor-fields > :is(.field-simple, .field-toggle, .check-field) { grid-column: auto; margin-block: 0; }
+.action-editor-fields > .field:has(.asset-select, .asset-reference-compact) { grid-column: 1 / -1; }
+.action-editor-fields select[aria-label="摆放方式"] { padding-inline: 6px 18px; }
+.action-transform-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 88px), 1fr)); gap: 6px; }
+.action-transform-fields > .field { margin: 0; min-width: 0; }
+.action-transform-fields.compact-parameters .field-simple > .field-control,
+.compact-parameters .action-transform-fields > .field > .field-control { flex-wrap: nowrap; gap: 4px; }
+.action-editor-fields.compact-parameters .action-transform-fields > .field.field-simple > .field-control > input[type=number] { flex: 1; min-inline-size: 36px; }
+.compact-parameters .action-transform-fields .field-simple > .field-control > .field-label { flex: none; white-space: nowrap; }
+.action-phase-fields { padding-block: 5px; border-top: 1px solid var(--editor-border); }
+.action-phase-fields .actor-transition-compact { padding: 0; border: 0; margin: 0; min-width: 0; }
+.actor-transition-compact.compact-parameters .field-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(78px, .42fr); gap: 6px; }
+.actor-transition-compact.compact-parameters .field-row > .field { min-width: 0; }
+.actor-transition-compact.compact-parameters .field-row > .field:nth-child(2) > .field-control { flex-wrap: nowrap; gap: 4px; }
+.actor-transition-compact.compact-parameters .field-row > .field:nth-child(2) input { min-inline-size: 36px; }
+.action-phase-fields .actor-motion-field { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: 6px 10px; }
+.action-phase-fields .actor-motion-field > .field { margin: 0; }
+.action-phase-fields .actor-motion-field > .field-row { grid-column: 1 / -1; margin: 0; }
 
 .player-default-parameters { --compact-parameter-min: 14rem; margin-block: 10px; }
 .project-settings-content.compact-parameters > .compact-parameter-grid { margin-block-end: 14px; }
@@ -98,6 +118,12 @@
 .visual-clip-inspector.compact-parameters .timeline-property-value { flex-wrap: wrap; align-items: center; }
 .visual-clip-inspector.compact-parameters .timeline-property-value > .field { flex: 1 1 9rem; }
 .visual-clip-inspector.compact-parameters .timeline-keyframe-controls { margin-inline-start: auto; }
+.visual-clip-inspector.compact-parameters .timeline-keyframe-mode,
+.visual-clip-inspector.compact-parameters .timeline-parameter-mode { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.visual-clip-inspector.compact-parameters .timeline-keyframe-mode span,
+.visual-clip-inspector.compact-parameters .timeline-parameter-mode span { color: var(--editor-muted); font-size: 11px; white-space: nowrap; }
+.visual-clip-inspector.compact-parameters .timeline-keyframe-mode select,
+.visual-clip-inspector.compact-parameters .timeline-parameter-mode select { min-width: 0; max-width: 92px; }
 .visual-clip-inspector.compact-parameters :is(.visual-locate, .visual-glyph-create, .visual-retime) { min-inline-size: 0; max-inline-size: 100%; white-space: normal; overflow-wrap: anywhere; }
 .visual-clip-inspector.compact-parameters .visual-retime > input { flex: none; }
 .particle-inspector.compact-parameters { --compact-parameter-min: 9rem; }

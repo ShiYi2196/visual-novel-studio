@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import type { Project, UiValueStack } from '../core/model';
-import { availableSystemConfirmationFields, dataDialogActions, dataDialogInterface, dialogRoleActionId, systemConfirmationFields, systemConfirmationNames, type SystemConfirmationKey, type SystemConfirmationRoute } from '../core/ui-confirmation';
+import { availableSystemConfirmationFields, confirmationMessageInputId, dataDialogActions, dataDialogInterface, dialogRoleActionId, systemConfirmationFields, systemConfirmationNames, type SystemConfirmationKey, type SystemConfirmationRoute } from '../core/ui-confirmation';
 import { uiPageParameterDefault } from '../core/ui-page-interface';
 import { previewUiValueStack } from '../core/ui-value-source';
 import { Field } from './components';
@@ -40,7 +40,7 @@ export function UiConfirmationInputs({ project, operation, pageId, route, update
         <UiValueSourceEditor project={project} options={options} label={`${name}询问条件`} type="boolean" staticValue={true} value={route?.when} inline preview={preview} onChange={when => update({ when })} />
       </PopupArgumentRow>
       {definition.inputs.map(parameter => {
-        const mapped = route?.inputs?.[parameter.id], systemMessage = parameter.id === 'message' && parameter.dataType === 'string';
+        const mapped = route?.inputs?.[parameter.id], systemMessage = parameter.id === confirmationMessageInputId(project, pageId) && parameter.dataType === 'string';
         const state = mapped ? '已传入' : systemMessage ? '系统提示' : parameter.required && parameter.defaultValue === undefined ? '待填写' : '页面默认';
         return <PopupArgumentRow key={parameter.id} parameterId={parameter.id} name={parameter.name} state={state}>
           <UiValueSourceEditor project={project} options={options} type={parameter.dataType} label={`${name} · ${parameter.name}`} staticValue={systemMessage ? route?.message || '' : uiPageParameterDefault(parameter)} value={mapped} onChange={value => setInput(parameter.id, value)} inline preview={preview} />

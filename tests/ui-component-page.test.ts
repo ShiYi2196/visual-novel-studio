@@ -8,7 +8,7 @@ function component(id: string, fields: Partial<UiComponent> = {}): UiComponent {
   return { id, kind: 'text', page: 'main', text: id, x: 0, y: 0, width: .2, height: .1, ...fields };
 }
 
-test('specialized controls use the same destination-page rules for paste and saved projects', () => {
+test('specialized controls retain their content contracts when pasted into another page', () => {
   const pages: Partial<Record<UiComponent['kind'], UiComponent['page']>> = {
     choiceList: 'choice', saveSlots: 'save', pauseMenu: 'pause', historyList: 'history', galleryGrid: 'gallery',
     musicTrackList: 'musicRoom', voiceCollection: 'voiceCollection', chapterList: 'chapterSelect', chapterTitle: 'chapterTitle',
@@ -18,14 +18,13 @@ test('specialized controls use the same destination-page rules for paste and sav
     const original = component('special', { kind, page });
     assert.doesNotThrow(() => prepareUiComponentsForPaste([original], page), kind);
     assert.deepEqual(uiComponentPageProblems(original), [], kind);
-    assert.throws(() => prepareUiComponentsForPaste([original], 'main'), /不能粘贴/, kind);
+    assert.equal(prepareUiComponentsForPaste([original], 'main')[0].kind, kind);
     const parsed = uiComponentSchema.safeParse({ ...original, page: 'main' });
-    assert.equal(parsed.success, false, kind);
-    if (!parsed.success) assert.ok(parsed.error.issues.some(issue => issue.path[0] === 'page'), kind);
+    assert.equal(parsed.success, true, kind);
   }
 });
 
-test('page-bound text and confirmation actions remain intact when a destination is incompatible', () => {
+test('text sources and confirmation actions remain intact without assigning a system role to the destination', () => {
   const originals = [
     component('dialogue', { page: 'say', binding: 'dialogue' }),
     component('speaker', { page: 'say', binding: 'speaker' }),
@@ -38,10 +37,13 @@ test('page-bound text and confirmation actions remain intact when a destination 
   const before = structuredClone(originals);
   for (const original of originals) {
     const page = original.page === 'main' ? 'save' : 'main';
-    assert.throws(() => prepareUiComponentsForPaste([original], page), /不能粘贴/);
-    assert.equal(uiComponentSchema.safeParse({ ...original, page }).success, false);
+    const [pasted] = prepareUiComponentsForPaste([original], page);
+    assert.equal(pasted.binding, original.binding);
+    assert.equal(pasted.action, original.action);
+    assert.equal(pasted.scriptBehaviors, undefined);
+    assert.equal(uiComponentSchema.safeParse({ ...original, page }).success, true);
   }
-  assert.deepEqual(originals, before, '拒绝时不能去掉内容来源或按钮动作');
+  assert.deepEqual(originals, before, '复制不改来源中的内容绑定或按钮动作');
 });
 
 test('ordinary hierarchies and parameter-backed controls paste across pages without losing relationships or bindings', () => {
@@ -71,10 +73,10 @@ test('ordinary hierarchies and parameter-backed controls paste across pages with
   assert.deepEqual(originals, before);
 });
 
-test('built-in preference controls keep their native-page constraint while unfinished same-page drafts remain copyable', () => {
+test('built-in preference controls work across pages while unfinished blueprint drafts remain copyable', () => {
   const native = component('native', { page: 'preferences', kind: 'preference', preference: 'musicVolume' });
   assert.equal(prepareUiComponentsForPaste([native], 'voiceSettings')[0].preference, 'musicVolume');
-  assert.throws(() => prepareUiComponentsForPaste([native], 'main'), /玩家设置/);
+  assert.equal(prepareUiComponentsForPaste([native], 'main')[0].preference, 'musicVolume');
   const unfinished = component('unfinished', { kind: 'button', action: 'blueprint' });
   assert.equal(uiComponentSchema.safeParse(unfinished).success, false, '完整保存检查仍要求选定蓝图');
   for (const page of ['main', 'custom'] as const) {
@@ -84,15 +86,15 @@ test('built-in preference controls keep their native-page constraint while unfin
   }
 });
 
-test('an incompatible descendant or another selected root rejects the whole paste before any mutation', () => {
+test('an invalid text receiver in a descendant or another selected root rejects the whole paste before mutation', () => {
   for (const placement of ['child', 'root'] as const) {
     const originals = [
       component('first', { page: 'save', kind: 'button' }),
       component('second', { page: 'save', kind: 'panel' }),
-      component('slots', { name: '本机存档', page: 'save', kind: 'saveSlots', ...(placement === 'child' ? { parentId: 'second' } : {}) }),
+      component('slots', { name: '本机存档', page: 'save', kind: 'saveSlots', binding: 'dialogue', ...(placement === 'child' ? { parentId: 'second' } : {}) }),
     ];
     const before = structuredClone(originals), destination = [component('existing')];
-    assert.throws(() => destination.push(...prepareUiComponentsForPaste(originals, 'main')), /本机存档.*标题.*存读档/);
+    assert.throws(() => destination.push(...prepareUiComponentsForPaste(originals, 'main')), /本机存档.*文字组件/);
     assert.deepEqual(destination, [component('existing')]);
     assert.deepEqual(originals, before, '前面的合法对象也不能先改页、改锁定或改选择');
   }

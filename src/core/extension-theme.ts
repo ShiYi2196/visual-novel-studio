@@ -1,20 +1,19 @@
 import type { Asset, UiTheme } from './model';
 import { object, use } from './reference-shapes';
 
-export const extensionThemeSlots = ['menuMusic', 'continueIndicator', 'dialogueHeight', 'dialogueOpacity'] as const;
+export const extensionThemeSlots = ['continueIndicator', 'dialogueHeight', 'dialogueOpacity'] as const;
 export type ExtensionThemeSlot = typeof extensionThemeSlots[number];
-export const extensionThemeNames = { menuMusic: '标题音乐', continueIndicator: '对白继续图标', dialogueHeight: '对白框高度', dialogueOpacity: '对白框不透明度' } as const;
-export const extensionThemeAssetKinds = { menuMusic: 'audio', continueIndicator: 'image', dialogueHeight: undefined, dialogueOpacity: undefined } as const;
-export const extensionThemeIds = { menuMusic: 'theme_menu_music', continueIndicator: 'theme_continue_indicator', dialogueHeight: 'theme_dialogue_height', dialogueOpacity: 'theme_dialogue_opacity' } as const;
+export const extensionThemeNames = { continueIndicator: '对白继续图标', dialogueHeight: '对白框高度', dialogueOpacity: '对白框不透明度' } as const;
+export const extensionThemeAssetKinds = { continueIndicator: 'image', dialogueHeight: undefined, dialogueOpacity: undefined } as const;
+export const extensionThemeIds = { continueIndicator: 'theme_continue_indicator', dialogueHeight: 'theme_dialogue_height', dialogueOpacity: 'theme_dialogue_opacity' } as const;
 export type ExtensionThemeValue = { assetId?: string; value?: number };
 export const themeSettingShape = object({ assetId: use('asset') });
 
-export function isMediaThemeSlot(slot: ExtensionThemeSlot): slot is 'menuMusic' | 'continueIndicator' {
-  return slot === 'menuMusic' || slot === 'continueIndicator';
+export function isMediaThemeSlot(slot: ExtensionThemeSlot): slot is 'continueIndicator' {
+  return slot === 'continueIndicator';
 }
 
 const fields = {
-  menuMusic: ['menuMusicId', 'menuMusicFade'],
   continueIndicator: ['continueIndicatorId', 'continueIndicatorWidth'],
 } as const;
 
@@ -27,7 +26,7 @@ export function matchesThemeAsset(slot: ExtensionThemeSlot, asset: Pick<Asset, '
 
 export function validThemeNumber(slot: ExtensionThemeSlot, value: number | undefined) {
   if (slot === 'dialogueHeight' || slot === 'dialogueOpacity') return value !== undefined && Number.isFinite(value) && value <= 1 && (slot === 'dialogueHeight' ? value > 0 : value >= 0);
-  return value === undefined || Number.isFinite(value) && (slot === 'menuMusic' ? value >= 0 : value > 0);
+  return value === undefined || Number.isFinite(value) && value > 0;
 }
 
 export function readThemeSetting(ui: UiTheme, slot: ExtensionThemeSlot): ExtensionThemeValue {

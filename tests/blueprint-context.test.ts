@@ -5,7 +5,6 @@ import { blueprintNodeDefaults, connectBlueprintPins, createBlueprintGraph } fro
 import { blueprintContext } from '../src/core/blueprint-context';
 import { createUiEventGraph, standardUiEventPages, uiPageGraphs } from '../src/core/ui-logic';
 import { diagnosticLocation } from '../src/core/diagnostic-location';
-import { applyUiDraft } from '../src/core/ui-draft';
 import { mutateProject } from '../src/core/project-mutation';
 import { resolveUiPreviewAction } from '../src/core/ui-preview-actions';
 import { resolveAiEditorTarget } from '../src/core/ai-editor-targets';
@@ -104,23 +103,4 @@ test('resource lookup refuses duplicate graph IDs and never manufactures an owne
   assert.deepEqual(graph, original);
   p.blueprints.push(structuredClone(graph));
   assert.equal(blueprintContext(p, graph.id).ui, undefined); assert.match(blueprintContext(p, graph.id).problem!, /不唯一/);
-});
-
-test('draft routing uses new derived events while preserving concurrent project changes and stable IDs', () => {
-  const base = createProject();
-  base.ui.instances = [{ id: 'parent', name: '原方案', components: [] }, { id: 'derived', name: '派生', baseUiId: 'parent', components: [] }];
-  base.ui.activeInstanceId = 'parent';
-  const parent = createUiEventGraph(base, 'ui:main', '原方案事件');
-  let derivedId = '';
-  const value = mutateProject(base, draft => {
-    draft.ui.activeInstanceId = 'derived'; derivedId = createUiEventGraph(draft, 'ui:main', '派生新事件').id;
-    draft.ui.activeInstanceId = 'parent';
-  });
-  const current = mutateProject(base, draft => { draft.name = '同时修改的作品名称'; draft.assets.push({ id: 'concurrent_asset', name: '同时导入', kind: 'image', path: 'assets/concurrent.png' }); });
-  const merged = applyUiDraft(current, { base, value }), before = structuredClone(merged);
-  assert.deepEqual(blueprintContext(merged, derivedId).ui, { page: 'main', instanceId: 'derived' });
-  assert.deepEqual(blueprintContext(merged, parent.id).ui, { page: 'main', instanceId: 'parent' });
-  assert.equal(merged.name, current.name); assert.equal(merged.assets, current.assets); assert.deepEqual(merged, before);
-  assert.equal(blueprintContext(applyUiDraft(current), derivedId).ui, undefined);
-  assert.match(blueprintContext(applyUiDraft(current), derivedId).problem!, /已不存在/);
 });

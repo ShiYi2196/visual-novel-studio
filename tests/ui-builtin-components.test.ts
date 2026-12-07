@@ -180,8 +180,8 @@ test('公开角标字段在模板更新中保留实例覆盖并支持单字段�
 
 test('本地停用和来源更新的角标字段独立合并，保留两方新增挂载的身份和顺序', () => {
   const { project, prefab, sourceImage } = prefabFixture();
-  const graph = createBlueprintGraph('function', '同页记录组件'); graph.componentDefinition = { version: 1 }; project.blueprints.push(graph);
-  const mount = (id: string) => ({ id, graphId: graph.id, definition: true as const, event: 'show' as const, inputs: {} });
+  const graph = createBlueprintGraph('function', '同页记录组件'); graph.componentDefinition = { version: 2 }; project.blueprints.push(graph);
+  const mount = (id: string) => ({ version: 2 as const, id, graphId: graph.id, definition: true as const, event: 'show' as const, inputs: {} });
   instantiateUiPrefab(project, prefab.id, 'ui:main', {});
   const instance = project.ui.prefabInstances![0], sourceHost = prefab.components.find(item => item.id === sourceImage.id)!;
   const host = () => project.ui.components.find(item => item.id === instance.ids[sourceImage.id])!;

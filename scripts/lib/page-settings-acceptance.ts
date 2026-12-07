@@ -4,6 +4,8 @@ import { connectPageToStory } from '../../src/core/game-flow';
 import { createProject } from '../../src/core/model';
 import { pageAndBindingFormat } from '../../src/core/project-format';
 import { addUiObjectPageMedia, insertUiObject } from '../../src/core/ui-objects';
+import { addUiAudioSource } from '../../src/core/ui-audio-source';
+import { addUiObjectStageDisplay } from '../../src/core/ui-objects';
 import type { PagePresetsDesktopModule } from './page-presets-desktop-context';
 import { openUiPageOptions, openUiPageSettings } from './ui-design-controls';
 
@@ -27,8 +29,8 @@ export const pageSettingsAcceptance: PagePresetsDesktopModule = {
     );
     project.ui.pages = { main: { layout: 'custom' }, say: { layout: 'native', showQuickMenu: true, stageViewport: { x: .05, y: .05, width: .9, height: .9, fit: 'contain' } } };
     const object = insertUiObject(project, pageId, undefined, { name: '页面声音管理' });
-    addUiObjectPageMedia(project, pageId, object.id, 'audio');
-    addUiObjectPageMedia(project, pageId, object.id, 'sound');
+    addUiObjectStageDisplay(project, pageId, object.id);
+    addUiAudioSource(project, pageId, object.id);
     object.editor = { locked: true };
     const passage = project.nodes.find(node => node.kind === 'passage')!;
     connectPageToStory(project, pageId, passage.id, passage.lines[0].id);
@@ -114,49 +116,38 @@ export const pageSettingsAcceptance: PagePresetsDesktopModule = {
       await expect(target.getByLabel('自定义页面名称', { exact: true })).toHaveValue('可删除页面');
     });
 
-    await context.check('同一锁定对象的两个功能入口分别定位实际组件卡', async () => {
+    await context.check('锁定对象的演出入口定位组件，普通音源不列为页面功能', async () => {
       let view = await settings(pageId, baseLabel);
-      await button(view, '定位页面音乐').click();
-      await expect(selectedMember()).toContainText('页面音乐');
+      await button(view, '定位演出显示').click();
+      await expect(selectedMember()).toContainText('演出显示');
       await expect(selectedMember().locator(':scope > details')).toHaveJSProperty('open', true);
       const audioId = await selectedMember().getAttribute('data-ui-object-component');
       view = await openUiPageSettings(context.page, baseLabel);
-      await button(view, '定位页面交互音效').click();
-      await expect(selectedMember()).toContainText('页面交互音效');
-      await expect(selectedMember().locator(':scope > details')).toHaveJSProperty('open', true);
-      const soundId = await selectedMember().getAttribute('data-ui-object-component');
+      await expect(view.locator('[data-page-feature="pageSound"]')).toHaveCount(0);
       const original = await context.read();
       const components = original.ui.customPages.find(item => item.id === pageId)!.components;
+      const soundId = components.find(item => item.audioSource && item.id !== audioId)?.id;
       assert.ok(audioId && soundId && audioId !== soundId);
       assert.equal(components.find(item => item.id === audioId)?.objectId, components.find(item => item.id === soundId)?.objectId);
       context.evidence.sameObjectMembers = { audioId, soundId };
     });
 
-    await context.check('页面音乐与控制器可快捷添加、定位，音乐对象和组件一次撤销', async () => {
+    await context.check('页面功能可快捷添加、定位并整步撤销，不再提供控制器接管', async () => {
       let view = await settings('ui:main', baseLabel);
-      const audio = button(view, '添加页面音乐');
+      const audio = button(view, '添加演出显示');
       await audio.click();
-      await expect(selectedMember()).toContainText('页面音乐');
+      await expect(selectedMember()).toContainText('演出显示');
       const memberId = await selectedMember().getAttribute('data-ui-object-component');
       assert.ok(memberId);
       await expect(button(context.page, '撤销')).toBeEnabled();
       await button(context.page, '撤销').click();
       view = await openUiPageSettings(context.page, baseLabel);
-      await expect(button(view, '添加页面音乐')).toBeEnabled();
-      await expect(context.page.getByRole('tree', { name: '界面对象树', exact: true }).getByRole('treeitem').filter({ hasText: '页面音乐' })).toHaveCount(0);
+      await expect(button(view, '添加演出显示')).toBeEnabled();
+      await expect(context.page.getByRole('tree', { name: '界面对象树', exact: true }).getByRole('treeitem').filter({ hasText: '演出显示' })).toHaveCount(0);
 
-      await button(view, '添加页面控制器').click();
-      await expect(context.page.getByRole('tab', { name: '对象设置', exact: true })).toHaveAttribute('aria-selected', 'true');
-      view = await openUiPageSettings(context.page, baseLabel);
-      await expect(button(view, '定位页面控制器')).toBeVisible();
-      const review = view.locator('[data-page-feature="controller"] > details');
-      await expect(review).toHaveJSProperty('open', false);
-      await review.locator(':scope > summary').click();
-      await expect(button(review, '接管剩余配置')).toBeVisible();
-      await review.locator(':scope > summary').click();
-      await button(view, '定位页面控制器').click();
-      await expect(context.page.getByRole('tab', { name: '对象设置', exact: true })).toHaveAttribute('aria-selected', 'true');
-      await expect(inspector().getByLabel('控件显示名称', { exact: true })).toHaveValue('标题控制器');
+      await expect(view.locator('[data-page-feature="controller"]')).toHaveCount(0);
+      await expect(view.getByText('控制器接管', { exact: true })).toHaveCount(0);
+      await expect(button(view, '添加页面交互音效')).toHaveCount(0);
       const say = await settings('ui:say', baseLabel);
       await expect(button(say, '添加对白继续提示')).toBeEnabled();
       await expect(button(say, '添加演出显示')).toBeEnabled();
@@ -166,7 +157,7 @@ export const pageSettingsAcceptance: PagePresetsDesktopModule = {
       await expect(legacy.locator('[data-page-legacy-setting="quickMenu"]')).toBeVisible();
     });
 
-    await context.check('旧设置按需出现，移除旧动效并无损转入显式静音', async () => {
+    await context.check('旧设置按需出现，移除旧动效并保留显式静音', async () => {
       let view = await settings(legacyPageId, '旧版兼容配置');
       const legacy = group(view, 'page-legacy-settings');
       await expect(legacy.locator('[data-page-legacy-setting="background"]')).toContainText('#272527');
@@ -175,17 +166,16 @@ export const pageSettingsAcceptance: PagePresetsDesktopModule = {
       await context.capture('legacy-page-settings', panel());
       await button(legacy, '清除旧版弹窗动效').click();
       await expect(legacy.locator('[data-page-legacy-setting="motion"]')).toHaveCount(0);
-      await button(legacy, '转入页面交互音效组件').click();
-      await expect(selectedMember()).toContainText('页面交互音效');
+      await expect(button(legacy, '转入页面交互音效组件')).toHaveCount(0);
       view = await openUiPageSettings(context.page, '旧版兼容配置');
       await expect(group(view, 'page-legacy-settings').locator('[data-page-legacy-setting="appearance"]')).toContainText('31');
       const saved = await context.save();
       const page = saved.ui.customPages.find(item => item.id === legacyPageId)!;
       assert.equal(page.dialogMotion, undefined);
       assert.equal(page.background, '#272527');
-      assert.deepEqual(page.appearance, { fontSize: 31 });
-      assert.ok(page.components.some(item => item.pageSound?.clickSoundId === null));
-      assert.ok(!saved.ui.components.some(item => item.page === 'main' && item.pageAudio), '撤销不应留下音乐组件。');
+      assert.deepEqual(page.appearance, { fontSize: 31, clickSoundId: '' });
+      assert.ok(!page.components.some(item => item.pageSound));
+      assert.ok(!saved.ui.components.some(item => item.page === 'main' && item.stageDisplay), '撤销不应留下演出组件。');
     });
 
     await context.check('舞台入口由页面设置折叠管理，深浅 199px 可编辑且菜单不越界', async () => {

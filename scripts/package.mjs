@@ -15,7 +15,10 @@ async function run(script, args = [], env = process.env) {
   });
 }
 await fs.access('resources/runtime/renpy.py');
-for (const file of ['resources/templates/studio-martial-growth/project.vns.json', 'resources/extensions/studio.attribute-check/project.vns.json', 'resources/extensions/studio.attribute-check/extension.vns.json', 'resources/CONTENT-NOTICES.md']) await fs.access(file);
+for (const folder of ['studio.base-1.1.0', 'studio.tide-archive-1.3.0']) {
+  for (const file of ['project.vns.json', 'extension.vns.json']) await fs.access(`resources/extensions/${folder}/${file}`);
+}
+await fs.access('resources/CONTENT-NOTICES.md');
 await fs.access('resources/spine/vns_spine.py');
 const spineBuild = JSON.parse(await fs.readFile('resources/spine/build.json', 'utf8'));
 if (createHash('sha256').update(await fs.readFile('resources/spine/vns_spine.dll')).digest('hex') !== spineBuild.sha256) throw new Error('Spine runtime checksum differs from its build record. Run pnpm spine:build.');

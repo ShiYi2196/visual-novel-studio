@@ -115,9 +115,9 @@ test('invalid animation targets stop at their source with a concrete reason inst
   assert.ok(!result.trace!.entries.some(entry => entry.kind === 'write' && entry.nodeId === f.primary.write.id));
 });
 
-test('unsupported host controls, shortcuts and invalid timers retain original page and control/node locations', () => {
+test('invalid controls, shortcuts and timers retain original page and control/node locations', () => {
   const f = createBlueprintTraceFixture();
-  f.root.components.push({ id: 'unpreviewable', text: '', kind: 'chapterList', page: 'custom', x: 0, y: 0, width: .2, height: .2 });
+  f.root.components.push({ id: 'unpreviewable', text: '', kind: 'preference', parameterId: 'missing_parameter', page: 'custom', x: 0, y: 0, width: .2, height: .2 });
   f.observe.shortcut = 'not-a-supported-shortcut';
   const timer = blueprintNodeDefaults('eventTimer'); Object.assign(timer.properties, { pageId: f.root.id, interval: -1 }); f.rootGraph.nodes.push(timer);
   const result = previewUiLogic(f.project, f.root.components, f.root.id, {}, [], { timed: true, trace: true });

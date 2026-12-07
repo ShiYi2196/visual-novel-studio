@@ -12,10 +12,11 @@ import { packageContents, type PackageResource } from '../src/core/extension-pac
 import type { ExtensionPageContent } from '../src/core/extension-state';
 import type { ExtensionSource, InstalledExtension } from '../src/core/extensions';
 import { gamePresetProblem } from '../src/core/game-presets';
-import { createProject, effectiveUiComponents, type BlueprintGraph, type Project, type UiComponent } from '../src/core/model';
+import { assetFiles, createProject, effectiveUiComponents, type BlueprintGraph, type Project, type UiComponent } from '../src/core/model';
 import { collectReferences, graphShape, projectIdentities, referenceContext } from '../src/core/project-references';
 import { projectGraphs } from '../src/core/project-resources';
 import { uiBehaviorDefinitionProblem } from '../src/core/ui-behavior-definition';
+import { uiBuiltinFieldProblem } from '../src/core/ui-builtin-components';
 import { resolveUiControllerPage } from '../src/core/ui-controller-routes';
 import { uiPageComponents } from '../src/core/ui-logic';
 import { uiPrefabProblems } from '../src/core/ui-prefab';
@@ -28,13 +29,17 @@ import { adopt, control, expectCandidate, install, sha256 } from './helpers/exte
 
 const root = fileURLToPath(new URL('..', import.meta.url)), resources = path.join(root, 'resources');
 const bundledEditions = [
+  ['studio.base', '1.0.0', true],
+  ['studio.base', '1.1.0', true],
+  ['studio.tide-archive', '1.0.0'],
+  ['studio.tide-archive', '1.1.0', true],
+  ['studio.tide-archive', '1.2.0', true],
+  ['studio.tide-archive', '1.3.0', true],
+] as const;
+const retiredEditions = [
   ['studio.attribute-check', '2.0.0'],
   ['studio.martial-growth', '1.1.1'],
   ['studio.martial-growth', '1.1.2', true],
-  ['studio.tide-archive', '1.0.0'],
-  ['studio.tide-archive', '1.1.0', true],
-] as const;
-const retiredEditions = [
   ['studio.neutral', '1.0.2'],
   ['studio.neutral', '1.0.3', true],
   ['studio.wayfarer', '2.0.1'],
@@ -83,6 +88,7 @@ function assertPageTargets(components: readonly UiComponent[], graphs: readonly 
   for (const owner of components) {
     for (const route of owner.controller?.routes ?? []) assert.ok(targets.has(route.targetId), `${label}/${owner.id}: ${route.targetId}`);
     for (const behavior of owner.scriptBehaviors ?? []) {
+      if (behavior.builtin) { assert.equal(behavior.graphId, '', `${label}/${behavior.id}`); continue; }
       const graph = knownGraphs.get(behavior.graphId);
       assert.ok(graph, `${label}/${owner.id}: ${behavior.graphId}`);
       if (behavior.definition) assert.ok(graph.componentDefinition, graph.id);
@@ -96,20 +102,28 @@ function assertPageTargets(components: readonly UiComponent[], graphs: readonly 
 
 function inspectUi(project: Project) {
   const graphs = projectGraphs(project);
+  const inspectBuiltins = (components: readonly UiComponent[]) => {
+    for (const owner of components) for (const behavior of owner.scriptBehaviors ?? []) if (behavior.builtin) {
+      assert.equal(uiBuiltinFieldProblem(project, owner, behavior.builtin, components), undefined, `${owner.id}/${behavior.id}`);
+    }
+  };
   definitions(project, graphs);
   for (const scheme of [undefined, ...(project.ui.instances ?? []).map(item => item.id)]) {
     const ui = { ...project.ui, activeInstanceId: scheme }, effective = effectiveUiComponents(ui);
     for (const page of new Set(effective.map(component => component.page))) {
       const parts = effective.filter(component => component.page === page), label = `${scheme ?? 'base'}/ui:${page}`;
+      inspectBuiltins(parts);
       assertPageTargets(parts, graphs, label);
       assert.deepEqual(resolveUiControllerPage({ ...project, ui }, parts, `ui:${page}`).problems, [], label);
     }
   }
   for (const page of project.ui.customPages) {
+    inspectBuiltins(page.components);
     assertPageTargets(page.components, graphs, page.id);
     assert.deepEqual(resolveUiControllerPage(project, page.components, page.id).problems, [], page.id);
   }
   for (const prefab of [...(project.ui.prefabs ?? []), ...(project.ui.prefabInstances ?? []).map(item => item.baseline)]) {
+    inspectBuiltins(prefab.components);
     assert.deepEqual(uiPrefabProblems(project, prefab), [], prefab.id);
     definitions(project, prefab.graphs);
     assertPageTargets(prefab.components, [...graphs, ...prefab.graphs], prefab.id);
@@ -207,11 +221,12 @@ async function followupEdition(dir: string, source: ExtensionSource, page: PageS
     assert.ok(target);
     target.name = updateMarker;
   } else {
-    const offered = source.manifest.provides[0];
-    assert.ok(offered?.kind === 'blueprint' || offered?.kind === 'gamePreset');
-    const target = (offered.kind === 'blueprint' ? projectGraphs(project) : project.gamePresets)?.find(item => item.id === offered.id);
-    assert.ok(target);
-    target.description = updateMarker;
+    for (const offered of source.manifest.provides) {
+      if (offered.kind !== 'blueprint' && offered.kind !== 'component' && offered.kind !== 'gamePreset') continue;
+      const target = (offered.kind === 'gamePreset' ? project.gamePresets : projectGraphs(project))?.find(item => item.id === offered.id);
+      assert.ok(target);
+      target.description = updateMarker;
+    }
   }
   const manifest = { ...source.manifest, version: `${Number(source.manifest.version.split('.')[0]) + 1}.0.0` };
   const text = JSON.stringify(project, null, 2) + '\n';
@@ -299,16 +314,18 @@ for (const edition of editions) test(`${bundledEditions.some(([id]) => id === ed
   const content = packageContents(source), pages = content.resources.filter((resource): resource is PageSource => resource.kind === 'page');
   assert.deepEqual(content.problems, []);
   const cover = extensionCoverFile(source.manifest);
-  assert.equal(!!cover, !!edition[2] || packageId === 'studio.tide-archive');
-  assert.deepEqual(source.manifest.files, cover ? [cover] : [], '矩阵目前只处理封面；随附包携带作品素材时需补验证');
+  const hasCover = packageId === 'studio.tide-archive' || !!edition[2] && packageId !== 'studio.base';
+  assert.equal(!!cover, hasCover);
+  const mediaFiles = [...new Set(source.project.assets.flatMap(assetFiles))];
+  assert.deepEqual(source.manifest.files.map(file => file.path).sort(), [...mediaFiles, ...(cover ? [cover.path] : [])].sort());
   const files = new Map<string, Buffer>();
-  if (cover) {
-    const bytes = await fs.readFile(path.join(folder, extensionCoverPath));
-    assert.equal(sha256(bytes), cover.sha256);
-    assert.ok(!content.resources.some(item => item.kind === 'asset'), '封面不进入作品资源');
-    files.set(extensionCoverPath, bytes);
+  for (const declared of source.manifest.files) {
+    const bytes = await fs.readFile(path.join(folder, declared.path));
+    assert.equal(sha256(bytes), declared.sha256);
+    files.set(declared.path, bytes);
   }
-  assert.ok(source.manifest.provides.every(item => content.resources.some(resource => resource.id === item.id && resource.kind === item.kind)));
+  if (cover) assert.ok(!mediaFiles.includes(cover.path), '封面不进入作品资源');
+  assert.ok(source.manifest.provides.every(item => content.resources.some(resource => resource.id === item.id && (resource.kind === item.kind || item.kind === 'component' && resource.kind === 'blueprint' && !!resource.graph.componentDefinition))));
   inspectUi(source.project);
 
   const host = createProject('独立接收工程');
@@ -356,12 +373,30 @@ for (const edition of editions) test(`${bundledEditions.some(([id]) => id === ed
   assert.match(install(upgraded, source).problems.join('；'), /降级/);
 
   const file = path.join(dir, 'host', PROJECT_FILENAME);
+  const copiedMedia = new Map<string, Buffer>();
+  for (const resource of content.resources) if (resource.kind === 'asset') {
+    const placed = next.resources.find(item => item.id === resource.id);
+    assert.ok(placed?.kind === 'asset');
+    const originalPaths = assetFiles(resource.asset), placedPaths = assetFiles(placed.baseline);
+    assert.equal(placedPaths.length, originalPaths.length);
+    for (const [index, relative] of placedPaths.entries()) {
+      const bytes = files.get(originalPaths[index]);
+      assert.ok(bytes, originalPaths[index]);
+      const destination = path.resolve(path.dirname(file), relative);
+      assert.ok(destination.startsWith(path.dirname(file) + path.sep));
+      await fs.mkdir(path.dirname(destination), { recursive: true });
+      await fs.writeFile(destination, bytes, { flag: 'wx' });
+      copiedMedia.set(relative, bytes);
+    }
+  }
   const saved = await saveProject(file, upgraded), reopened = (await loadProject(file)).project;
   assert.deepEqual(reopened.extensions, saved.project.extensions);
   assert.deepEqual(reopened.ui.customPages, upgraded.ui.customPages);
   assert.deepEqual(reopened.ui.customPages.filter(item => item.id === 'host_page'), host.ui.customPages);
   assert.deepEqual(reopened.nodes, host.nodes);
-  assert.deepEqual(reopened.assets, host.assets);
+  assert.deepEqual(reopened.assets, upgraded.assets);
+  assert.deepEqual(reopened.assets.filter(asset => host.assets.some(originalAsset => originalAsset.id === asset.id)), host.assets);
+  for (const [relative, bytes] of copiedMedia) assert.deepEqual(await fs.readFile(path.join(path.dirname(file), relative)), bytes, '离线重开保留素材字节');
   const incoming = packageContents(update);
   assert.deepEqual(incoming.problems, []);
   for (const incomingPage of incoming.resources.filter((resource): resource is PageSource => resource.kind === 'page')) {
@@ -375,6 +410,13 @@ for (const edition of editions) test(`${bundledEditions.some(([id]) => id === ed
   }
   inspectUi(reopened);
   const output = compiled(reopened);
+  for (const offered of incoming.resources) {
+    if (offered.kind !== 'blueprint' || !offered.graph.componentDefinition) continue;
+    const graph = projectGraphs(reopened).find(item => item.id === mapped(next, offered.id));
+    assert.ok(graph?.componentDefinition, offered.id);
+    assert.equal(graph.description, offered.graph.description, offered.id);
+    if (!page) assert.equal(graph.description, updateMarker, offered.id);
+  }
   if (packageId === 'studio.attribute-check') {
     assert.equal(pages.length, 0);
     assert.deepEqual(source.project.ui.components, []);
@@ -409,7 +451,7 @@ for (const edition of editions) test(`${bundledEditions.some(([id]) => id === ed
   for (const [relative, bytes] of files) assert.deepEqual(await fs.readFile(path.join(folder, relative)), bytes);
 });
 
-for (const edition of editions.filter(edition => edition[2])) test(`随附扩展 ${edition[0]} 从保留版更新到 v${edition[1]}`, async () => {
+for (const edition of editions.filter(edition => edition[2] && editions.some(previous => previous[0] === edition[0] && !previous[2]))) test(`随附扩展 ${edition[0]} 从保留版更新到 v${edition[1]}`, async () => {
   const previousEdition = editions.find(candidate => candidate[0] === edition[0] && !candidate[2]);
   assert.ok(previousEdition);
   const previous = await readExtensionFolder(packageFolder(previousEdition));

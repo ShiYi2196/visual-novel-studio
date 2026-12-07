@@ -4,6 +4,7 @@ import { pageAndBindingFormat, requireProjectFormat } from './project-format';
 import { uiPageInputValues, uiPageInterface, uiPageInterfaceKnown, uiPageParameterDefault, validUiPageParameterValue } from './ui-page-interface';
 import { uiPage } from './ui-pages';
 import type { GamePresetCanvasHotspot, GamePresetFieldWidget, GamePresetTableColumn } from './game-preset-layout';
+import { investigationSceneOutputIds } from './investigation-scene-schema';
 
 export type { GamePreset, GamePresetInputs, GamePresetOutputs } from './game-preset-schema';
 export type GamePresetStoryNode = Extract<StoryNode, { kind: 'minigame' }>;
@@ -35,7 +36,7 @@ export function serializeGamePresetTableRows(rows: readonly GamePresetTableRow[]
 }
 
 export function gamePresetWidgetCompatible(type: UiPageParameter['dataType'], widget?: GamePresetFieldWidget): boolean {
-  if (type === 'uiTransform') return widget === undefined;
+  if (type === 'uiTransform' || type === 'story') return widget === undefined;
   if (widget === 'slider') return type === 'number';
   if (widget === 'table' || widget === 'color' || widget === 'variable' || widget === 'multiline') return type === 'string';
   if (widget === 'select') return type === 'string' || type === 'number';
@@ -67,14 +68,20 @@ function inputProblem(project: Project, pageId: string, parameter: UiPageParamet
   const kind = parameter.dataType;
   const exists = kind === 'asset' ? project.assets.some(item => item.id === value) : kind === 'scene' ? project.scenes.some(item => item.id === value)
     : kind === 'character' ? project.characters.some(item => item.id === value) : kind === 'ui' ? !!uiPage(project, value)
+    : kind === 'story' ? project.nodes.some(item => item.id === value && item.kind === 'passage')
     : kind === 'component' ? project.ui.customPages.find(page => page.id === pageId)?.components.some(item => item.id === value) : true;
   if (!exists) return `页面输入「${parameter.name}」引用的内容不存在或不属于该页面。`;
+}
+
+export function gamePresetEditorPageProblem(project: Project, preset: GamePreset): string | undefined {
+  if (preset.editorPageId && !project.editorPages?.some(page => page.id === preset.editorPageId)) return `归属的编辑页“${preset.editorPageId}”不存在。`;
 }
 
 export function gamePresetProblem(project: Project, preset: GamePreset): string | undefined {
   if (!project.ui.customPages.some(page => page.id === preset.pageId)) return '玩法预设需要选择一个自定义游戏页面。';
   const definition = uiPageInterface(project, preset.pageId);
   if (!uiPageInterfaceKnown(definition) || definition?.recovery !== undefined) return '游戏页接口暂不兼容，请先恢复接口。';
+  if (preset.scene && Object.values(investigationSceneOutputIds).some(id => !definition?.outputs.some(output => output.id === id && output.dataType === 'string'))) return '互动场景需要保留文字类型的返回内容和互动点编号输出。';
   const requiredTransform = definition?.inputs.find(input => input.dataType === 'uiTransform' && input.required && input.defaultValue === undefined);
   if (requiredTransform) return `玩法预设不能填写界面变换，请为必填输入「${requiredTransform.name}」设置页面默认值。`;
   for (const field of preset.editorLayout?.sections.flatMap(section => section.fields) ?? []) {
@@ -147,9 +154,9 @@ export function saveGamePreset(project: Project, next: GamePreset): void {
   const preset = gamePresetSchema.parse(next), presets = project.gamePresets ?? [];
   const previous = presets.find(item => item.id === preset.id);
   if (!previous && presets.length >= 128) throw new Error('玩法预设数量已达上限。');
-  if (!previous && (project.nodes.some(item => item.id === preset.id) || project.ui.customPages.some(item => item.id === preset.id))) throw new Error('玩法预设标识与已有页面或剧情节点重复。');
+  if (!previous && (project.nodes.some(item => item.id === preset.id) || project.ui.customPages.some(item => item.id === preset.id) || project.editorPages?.some(item => item.id === preset.id))) throw new Error('玩法预设标识与已有页面或剧情节点重复。');
   if (project.extensions?.installed.some(record => record.resources.some(resource => resource.kind === 'gamePreset' && resource.projectId === preset.id))) throw new Error('这是扩展提供的玩法预设。请新建预设或解除扩展关联后再编辑。');
-  const problem = gamePresetProblem(project, preset);
+  const problem = gamePresetEditorPageProblem(project, preset) ?? gamePresetProblem(project, preset);
   if (problem) throw new Error(problem);
   const used = gamePresetCalls(project, preset.id);
   if (used.length && previous?.pageId !== preset.pageId) throw new Error(`玩法预设仍被「${used[0].name}」引用，不能更换目标页面。`);
@@ -161,8 +168,12 @@ export function saveGamePreset(project: Project, next: GamePreset): void {
 
 export function removeGamePreset(project: Project, presetId: string): void {
   if (project.extensions?.installed.some(record => record.resources.some(resource => resource.kind === 'gamePreset' && resource.projectId === presetId))) throw new Error('这是扩展提供的玩法预设，请从扩展管理中移除或解除关联。');
+  const editorPage = project.editorPages?.find(page => page.presetIds.includes(presetId));
+  if (editorPage) throw new Error(`玩法预设仍被编辑页“${editorPage.name}”引用，请先调整该页的模板。`);
   const use = gamePresetCalls(project, presetId)[0];
   if (use) throw new Error(`玩法预设仍被「${use.name}」引用，请先更换该剧情节点的预设。`);
+  const scene = project.gamePresets?.find(item => item.id === presetId)?.scene;
+  if (scene?.version === 2 && scene.bindings.points.some(point => point.operationsNodeId)) throw new Error('此场景仍管理互动点的点击操作。请先在编辑页移除对应互动点，再删除场景；页面和事件图不会被隐式删除。');
   const kept = project.gamePresets?.filter(item => item.id !== presetId);
   if (kept?.length) project.gamePresets = kept;
   else delete project.gamePresets;

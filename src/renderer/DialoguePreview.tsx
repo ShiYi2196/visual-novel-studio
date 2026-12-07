@@ -1,7 +1,7 @@
 import { uiPageTheme } from '../core/ui-page-settings';
 import { resolveDialogueUi } from '../core/dialogue-ui-preview';
 import { projectUiControllersForPlayback } from '../core/ui-controller-project';
-import { uiPreviewGameValues } from '../core/ui-preview-game-data';
+import { uiPreviewGameData, uiPreviewGameValues } from '../core/ui-preview-game-data';
 import { uiPropertyControlSnapshot } from '../core/ui-property-control-snapshot';
 import { isUiStageDisplayActive } from '../core/ui-stage-display';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -44,9 +44,10 @@ export function DialoguePreview({ project: authoredProject, assetUrl, nodeId, sp
     observer.observe(root.current); return () => observer.disconnect();
   }, [project.width, previewOnlyStage]);
   const variables = useMemo(() => ({ ...(values ?? Object.fromEntries(project.variables.map(variable => [variable.id, variable.initial]))), ...uiPreviewGameValues(project, { nodeId, speaker, dialogue: text }) }), [values, project, nodeId, speaker, text]);
+  const gameData = useMemo(() => uiPreviewGameData(project, { nodeId, speaker, dialogue: text }), [project, nodeId, speaker, text]);
   // Revealing words and editing their style do not alter the dialogue frame.
   // Layout still follows live variables, hover state and inherited UI changes.
-  const snapshots = useMemo(() => components.map(component => uiPropertyControlSnapshot(project, component, variables)), [components, variables, project.variables, project.assets, project.playerDefaults, project.playerPreferenceSettings]);
+  const snapshots = useMemo(() => components.map(component => uiPropertyControlSnapshot(project, component, variables, undefined, { gameData })), [components, variables, gameData, project.name, project.variables, project.assets, project.playerDefaults, project.playerPreferenceSettings]);
   const { rows, tooltip, controlValues } = useMemo(() => resolveDialogueUi(project, snapshots, variables, hoveredButton), [snapshots, variables, hoveredButton, project.ui, project.width, project.height, project.playerDefaults?.dialogueOpacity]);
   useEffect(() => {
     if (hoveredButton && !rows.some(row => row.component.id === hoveredButton && row.visible && row.state !== 'disabled' && !row.geometry?.clippedOut)) setHoveredButton(undefined);
@@ -78,7 +79,7 @@ export function DialoguePreview({ project: authoredProject, assetUrl, nodeId, sp
       onPointerEnter={() => { if (c.kind === 'button' && state !== 'disabled' && !geometry?.clippedOut) setHoveredButton(c.id); }} onPointerLeave={() => { if (c.kind === 'button') setHoveredButton(undefined); }}>
       {c.id === receiverId ? !geometry?.clippedOut && (c.style?.opacity ?? 1) > 0 && <UiStageDisplaySurface project={project} component={c} width={geometry?.width ?? c.width * project.width} height={geometry?.height ?? c.height * project.height}>{renderStage?.(true)}</UiStageDisplaySurface>
         : c.kind === 'preference' || c.kind === 'preferenceChoice' ? <AuthoredPreferencePreview project={project} component={c} assetUrl={assetUrl} scale={scale} state={state} value={controlValues.get(c.id)} />
-        : <UiComponentContent project={project} component={c} assetUrl={assetUrl} scale={scale} state={state} bindings={{ speaker, dialogue: text, dialogueContent: words, dialogueAlign: look.align, tooltip }} />}
+        : <UiComponentContent project={project} component={c} assetUrl={assetUrl} scale={scale} state={state} bindings={{ speaker, dialogue: text, dialogueContent: words, dialogueAlign: look.align, parameterValues: variables, tooltip }} />}
     </div>)}
     {layout.quickHeight > 0 && <div className="ui-dialogue-quick-menu" style={{ height: layout.quickHeight * scale, fontSize: Math.min(18, theme.fontSize) * scale, gap: 17 * scale }}>回退　历史　跳过　自动　存档　读档　设置</div>}
   </div></>;

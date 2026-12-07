@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createProject, projectSchema, type StoryNode } from '../src/core/model';
 import { buildProject, runRenpy } from '../src/runtime/service';
-import { endingPerformanceNodes } from '../src/core/ending-migration';
+import { endingPerformanceNodes } from '../src/core/ending-performance';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const output = path.join(root, 'artifacts', 'interaction-verification', new Date().toISOString().replaceAll(':', '-'));

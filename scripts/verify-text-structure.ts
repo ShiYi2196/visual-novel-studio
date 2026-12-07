@@ -81,7 +81,14 @@ try {
   await destination.selectOption('chapter_second');
   await picker.getByLabel('跳转过渡', { exact: true }).selectOption('fade');
   await picker.getByLabel('过渡秒数', { exact: true }).fill('0.3');
-  await picker.getByLabel('过渡颜色', { exact: true }).fill('#112233');
+  await picker.getByRole('button', { name: '过渡颜色色块', exact: true }).click();
+  const colorPalette = page.getByRole('dialog', { name: '过渡颜色调色', exact: true });
+  const colorHex = colorPalette.getByLabel('十六进制', { exact: true });
+  await colorHex.fill('#11223');
+  await expect(colorPalette.getByRole('button', { name: '完成', exact: true })).toBeDisabled();
+  await colorHex.fill('#112233');
+  await colorPalette.getByRole('button', { name: '完成', exact: true }).click();
+  await expect(picker.getByLabel('过渡颜色', { exact: true })).toHaveValue('#112233');
   await page.screenshot({ path: path.join(output, 'jump-picker.png') });
   await picker.getByRole('button', { name: '插入指令', exact: true }).click();
   const inserted = await input.inputValue();

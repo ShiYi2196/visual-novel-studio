@@ -5,7 +5,7 @@ import type { UiBehaviorDefinitionV2, UiScriptBehavior, UiScriptInput } from '..
 import { defaultShowCharacter } from '../src/core/character-presets';
 import { componentFieldPinType } from '../src/core/component-v2-contract';
 import type { ComponentEvent, ComponentField } from '../src/core/component-v2-schema';
-import { createProject, type CustomUiPage, type MinigameDefinition, type UiComponent } from '../src/core/model';
+import { createProject, type BlueprintGraph, type CustomUiPage, type MinigameDefinition, type UiComponent } from '../src/core/model';
 import { mutateProject } from '../src/core/project-mutation';
 import type { StageObjectMount } from '../src/core/stage-object-schema';
 import { stageObjectProblems } from '../src/core/stage-object-validation';
@@ -133,7 +133,7 @@ test('missing ordinary legacy and page-owned graphs cannot be mounted as stage c
     const { graph, behavior, problems } = fixture();
     if (scenario === 'missing') behavior.graphId = 'missing';
     if (scenario === 'ordinary') delete graph.componentDefinition;
-    if (scenario === 'legacy') graph.componentDefinition = { version: 1 };
+    if (scenario === 'legacy') graph.componentDefinition = { version: 1 } as unknown as NonNullable<BlueprintGraph['componentDefinition']>;
     if (scenario === 'page_owned') graph.uiPageId = 'stage_page';
     assert.ok(problems().some(problem => problem.code === 'stage.component.definition' && /第二版自定义组件/.test(problem.message)), scenario);
   }

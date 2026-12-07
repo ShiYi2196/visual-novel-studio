@@ -7,6 +7,7 @@ import { diagnosticLocation, diagnosticSourceLine, diagnosticTextLine, uniqueDia
 import { textChapters } from '../src/core/text-chapters';
 import { validateProject } from '../src/core/validate';
 import { blueprintNodeDefaults, createBlueprintGraph } from '../src/core/blueprint';
+import { componentBlueprintPins } from '../src/core/component-v2-blueprint';
 import { behaviorScriptPins, compileBehaviorScript } from '../src/core/behavior-script';
 
 function fixture() {
@@ -60,6 +61,41 @@ test('same-message errors on different dialogue lines remain distinct and locate
     assert.equal(document.text.split('\n')[visibleTextLine(document, line) - 1], source.split('\n')[line - 1]);
     assert.match(diagnosticLocation(project, issue, parsed).label, new RegExp('第 ' + (index + 1) + ' 句对白'));
   });
+});
+
+test('结构化分支的提前跳出不把空收尾和已覆盖的隐藏入口报告成遗漏剧情', () => {
+  const project = createProject();
+  project.variables.push({ id: 'ready', name: '已准备', type: 'boolean', initial: true, persistent: false });
+  const source = '# 段落：开场\nif (已准备) { @剧本跳转：结束 } else { @剧本跳转：结束 }\n# 段落：结束\n旁白：终点\n@返回标题界面';
+  const parsed = applyTextScript(project, source);
+  assert.deepEqual(parsed.issues, []);
+  const first = parsed.project.nodes.find(node => node.name === '开场');
+  assert.ok(first);
+  parsed.project.entryId = first.id;
+  const original = structuredClone(parsed.project);
+  assert.deepEqual(validateProject(parsed.project).filter(issue => issue.code === 'unreachable-node'), []);
+  assert.deepEqual(parsed.project, original);
+  const unused = applyTextScript(parsed.project, source + '\n# 段落：备用\n旁白：尚未接入');
+  assert.deepEqual(unused.issues, []);
+  const warnings = validateProject(unused.project).filter(issue => issue.code === 'unreachable-node');
+  assert.equal(warnings.length, 1);
+  assert.equal(unused.project.nodes.find(node => node.id === warnings[0].nodeId)?.name, '备用');
+});
+
+test('分支内部真正被跳过的正文、转场及独立节点仍报告不可达', () => {
+  const project = createProject();
+  project.variables.push({ id: 'ready', name: '已准备', type: 'boolean', initial: true, persistent: false });
+  const parsed = applyTextScript(project, '# 段落：开场\nif (已准备) {\n@剧本跳转：结束\n旁白：被跳过的正文\n} else { @剧本跳转：结束 }\n# 段落：结束\n旁白：终点\n@返回标题界面');
+  assert.deepEqual(parsed.issues, []);
+  const block = parsed.project.nodes.find(node => node.kind === 'condition' && node.textBlock);
+  assert.ok(block?.kind === 'condition' && block.textBlock);
+  const text = parsed.project.nodes.find(node => node.kind === 'passage' && node.lines.some(line => line.text === '被跳过的正文'));
+  const tail = parsed.project.nodes.find(node => node.id === block.textBlock!.branches[0].tailId);
+  assert.ok(text && tail?.kind === 'jump');
+  tail.sceneTransition = { mode: 'fade', duration: 1, color: '#000000' };
+  parsed.project.nodes.push({ id: 'unused_route', kind: 'jump', name: '备用跳转', sceneId: block.sceneId, x: 0, y: 0, textHeading: false, target: tail.target });
+  const warnings = validateProject(parsed.project).filter(issue => issue.code === 'unreachable-node').map(issue => issue.nodeId);
+  assert.deepEqual(new Set(warnings), new Set([text.id, tail.id, 'unused_route']));
 });
 
 test('explicit parser locations win, while node-only and generated-node diagnostics have useful fallbacks', () => {
@@ -130,12 +166,13 @@ function subscriptionFixture() {
   const project = createProject('接收点击');
   const graph = createBlueprintGraph('function', '显示资料');
   graph.exposedInputs = [{ id: 'target', name: '资料文字', direction: 'input', dataType: 'component', required: true }];
-  graph.componentDefinition = { version: 1, targets: { target: 'text' } };
+  graph.componentDefinition = { version: 2, targets: { target: 'text' }, events: [{ id: 'click', event: 'click', entryNodeId: graph.nodes[0].id }] };
+  graph.nodes[0].pins = componentBlueprintPins(project, graph, graph.nodes[0])!;
   project.blueprints = [graph];
   const source = member('portrait', 'panel', { name: '人物头像', objectRoot: true });
   const receiver = member('portrait_press', 'button', { name: '打开资料', objectId: source.id });
   const caption = member('caption', 'text', { objectId: source.id });
-  const host = member('profile', 'panel', { objectRoot: true, scriptBehaviors: [{ id: 'open_profile', graphId: graph.id, definition: true, event: 'click', sourceId: source.id, inputs: { target: { source: 'component', componentId: caption.id } } }] });
+  const host = member('profile', 'panel', { objectRoot: true, scriptBehaviors: [{ version: 2 as const, id: 'open_profile', graphId: graph.id, definition: true, event: 'click', sourceId: source.id, inputs: { target: { source: 'component', componentId: caption.id } } }] });
   project.ui.components = [source, receiver, caption, host];
   return { project, graph, source, receiver, caption, host, instance: host.scriptBehaviors![0] };
 }
@@ -156,13 +193,13 @@ test('a remote mounted blueprint or script handles the real input member, not an
   };
   check();
   const script = createBlueprintGraph('function', graph.name);
-  script.nodes = []; script.script = { language: 'vns-ts', version: 1, source: 'function profile(target: component): void { setText(target, "资料"); }' };
-  Object.assign(script, behaviorScriptPins(compileBehaviorScript(script.script.source)));
-  script.componentDefinition = { version: 1, targets: { target: 'text' } };
+  script.nodes = []; script.script = { language: 'vns-ts', version: 2, source: 'function profile(target: component): void { setText(target, "资料"); }' };
+  Object.assign(script, behaviorScriptPins(compileBehaviorScript(script.script.source, { version: 2 })));
+  script.componentDefinition = { version: 2, targets: { target: 'text' } };
   project.blueprints.push(script); instance.graphId = script.id; instance.sourceId = receiver.id;
   check();
   delete host.scriptBehaviors;
-  receiver.scriptBehaviors = [{ id: 'older_link', graphId: script.id, event: 'click', inputs: instance.inputs }];
+  receiver.scriptBehaviors = [{ id: 'direct_link', graphId: script.id, definition: true, version: 2, event: 'click', inputs: instance.inputs }];
   check();
 });
 

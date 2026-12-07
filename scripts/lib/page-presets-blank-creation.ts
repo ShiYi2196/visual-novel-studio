@@ -6,7 +6,7 @@ import { systemPrefabSourceId, systemUiPrefabs } from '../../src/core/ui-system-
 import { colorContrast, editorPalette } from '../../src/renderer/editor-theme';
 import { inspectBlankSystemPrefabs, verifyBlankSystemPrefabsEditor } from './blank-system-prefabs-acceptance';
 import type { PagePresetsDesktopContext, PagePresetsDesktopModule, PagePresetsTheme } from './page-presets-desktop-context';
-import { openUiPageSettings } from './ui-design-controls';
+import { openUiPageSettings, openUiPrefabLibrary } from './ui-design-controls';
 import { openUiPreviewWindow } from './ui-preview-window';
 
 const hubName = '空白界面专项甲', editorName = '空白界面专项乙';
@@ -143,13 +143,9 @@ export const blankSystemPrefabsAcceptance: PagePresetsDesktopModule = {
       assert.notEqual(secondSummary.quickMenuRootId, firstSummary.quickMenuRootId);
       context.evidence.editorCreated = secondSummary;
 
-      for (const [screen, name] of [['choice', '选项'], ['history', '对话历史'], ['pause', '暂停菜单']] as const) {
+      for (const screen of ['choice', 'history', 'pause'] as const) {
         const choices = page.getByLabel('设计页面', { exact: true });
-        if (await choices.locator(`option[value="${screen}"]`).count()) await choices.selectOption(screen);
-        else {
-          await button(page, '更多内置页面').click();
-          await button(page.getByRole('dialog', { name: '更多内置页面', exact: true }), '编辑' + name).click();
-        }
+        await choices.selectOption(screen);
         await expect(choices).toHaveValue(screen);
         const settings = await openUiPageSettings(page);
         await expect(settings.locator('[data-ui-inspector-group="page-legacy-settings"]')).toHaveCount(0);
@@ -192,7 +188,7 @@ export const blankSystemPrefabsAcceptance: PagePresetsDesktopModule = {
         states[theme] = evidence;
         await context.setTheme(theme);
         await context.narrowTo199(panel);
-        await button(page, '预制体库…').click();
+        await openUiPrefabLibrary(page);
         await expect(list.locator('[data-system-prefab-id]')).toHaveCount(systemUiPrefabs.length);
         await end.scrollIntoViewIfNeeded();
         const captureState = (point: PointerPoint, state: PrefabState, title: string) => capturePrefabState(context, end, point, theme, state, `${title}-${theme}-199px`, evidence);

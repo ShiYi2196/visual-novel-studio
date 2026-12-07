@@ -57,7 +57,7 @@ async function checkFont(target: Locator) {
 async function openPreview(page: Page, context?: AuthorUiSuiteContext) {
   if (context) return openUiPreviewWindow(context.app, page);
   const opening = page.context().waitForEvent('page');
-  await page.getByRole('button', { name: '预览窗口', exact: true }).click();
+  await page.getByRole('button', { name: '测试当前界面', exact: true }).click();
   const preview = await opening;
   await expect(preview.getByLabel('UI 交互预览', { exact: true })).toBeVisible();
   return preview;

@@ -1,10 +1,11 @@
 import { declaredUiComponents, type GameListKey, type Project } from '../core/model';
-import { gameData, gameDataInUse } from '../core/game-data';
+import { gameData } from '../core/game-data';
+import { projectGameDataInUse } from '../core/game-data-usage';
 import { pythonLiteral } from './literals';
 
 /** The story notes each spoken line only for works whose pages or blueprints read it. */
-export function tracksGameLine(project: Pick<Project, 'variables'>): boolean {
-  const used = gameDataInUse(project);
+export function tracksGameLine(project: Project): boolean {
+  const used = projectGameDataInUse(project);
   return used.has('speaker') || used.has('hasSpeaker') || used.has('dialogue');
 }
 
@@ -22,13 +23,13 @@ export function gameListsInUse(project: Project): Set<GameListKey> {
  */
 export function createGameDataRuntime(project: Project): string | undefined {
   const lists = gameListsInUse(project);
-  const values = gameDataInUse(project);
+  const values = projectGameDataInUse(project);
   if (!values.size && !lists.size) return;
   const speakers = Object.fromEntries(project.characters.map(character => [character.id, character.name]));
   // What a record's values are while no row is being drawn.
   const blank = Object.fromEntries(gameData.filter(entry => entry.list && (entry.list === 'history' || entry.list === 'choices' || lists.has(entry.list) || values.has(entry.key)))
     .map(entry => [entry.key, entry.type === 'boolean' ? false : entry.type === 'number' ? 0 : '']));
-  return `# Values the game offers to pages and blueprints as read-only parameters.
+  return `# Read-only engine values for property sources and blueprint reads.
 default vn_game_line = None
 
 init python:

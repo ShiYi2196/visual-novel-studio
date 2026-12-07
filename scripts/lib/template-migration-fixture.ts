@@ -9,6 +9,7 @@ import type { ProjectTemplate } from '../../src/core/project-templates';
 import { readExtensionFolder } from '../../src/desktop/extension-library';
 import { containedPath, parseProject } from '../../src/desktop/project-store';
 import { retiredExtensionFixtureDirectory } from './retired-extension-fixtures';
+import { readSavedProjectSource } from './saved-project-data';
 import { templateFixtureDirectory } from './retired-template-fixtures';
 
 export const migrationRoot = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
@@ -37,7 +38,7 @@ export async function createMigrationRun(kind: 'desktop' | 'runtime') {
 }
 
 export const migrationDigest = async (file: string) => createHash('sha256').update(await fs.readFile(file)).digest('hex');
-export const readMigrationProject = async (file: string) => parseProject(JSON.parse(await fs.readFile(file, 'utf8'))).project;
+export const readMigrationProject = async (file: string) => parseProject((await readSavedProjectSource(file)).value).project;
 
 export async function migrationFiles(directory: string, prefix = ''): Promise<string[]> {
   const names: string[] = [];
@@ -71,7 +72,7 @@ export async function neutralMigrationContent(scratch: string) {
   assert.ok(files.every(file => !/aihong|哀鸿/i.test(file)), '兼容模板样本含有旧研究工程路径。');
   assert.deepEqual(await fs.readdir(path.join(content, 'templates')), []);
   assert.deepEqual(await fs.readdir(path.join(content, 'extensions')), []);
-  const template = await readMigrationProject(path.join(templateSource, 'project.vns.json'));
+  const template = parseProject(JSON.parse(await fs.readFile(path.join(templateSource, 'project.vns.json'), 'utf8'))).project;
   assertNeutralProject(template);
   for (const slot of extensionPageSlots) assert.equal(template.ui.pages?.[slot]?.layout, ['main', 'say', 'choice'].includes(slot) ? 'custom' : 'native');
   const source = await readExtensionFolder(packageDirectory);

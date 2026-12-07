@@ -7,7 +7,7 @@ import { assertUnlocked, templatePage } from '../src/core/ui-component-templates
 import { resolveUiHierarchy, uiPaintOrder } from '../src/core/ui-hierarchy';
 import { removeUiObject } from '../src/core/ui-hierarchy-edit';
 import { uiObjectComponentCount } from '../src/core/ui-object-projection';
-import { addUiObjectComponent, convertUiControlToObject, insertUiObject, moveUiObjectComponent, removeUiObjectComponent, uiObjectComponentOptions, uiObjectMembers, uiObjectRemovalProblem, uiObjectRoot, uiObjectsRemovalProblem } from '../src/core/ui-objects';
+import { addUiObjectComponent, insertUiObject, moveUiObjectComponent, removeUiObjectComponent, uiObjectComponentOptions, uiObjectMembers, uiObjectRemovalProblem, uiObjectRoot, uiObjectsRemovalProblem } from '../src/core/ui-objects';
 
 const main = 'ui:main';
 const settings = 'ui:preferences';
@@ -95,93 +95,13 @@ test('native slot intent and a writable project binding stay on each input compo
   assert.equal(added.nativeSlot, extraPreferenceSlot);
   assert.equal(replacesPreferenceSlider(added, 'soundVolume'), false);
   const ordinary = insertUiObject(project, main);
-  assert.throws(() => addUiObjectComponent(project, main, ordinary.id, 'preference'), /选择.*参数/);
-  const bound = addUiObjectComponent(project, main, ordinary.id, 'preference', { parameterId: 'volume', controlRange: { min: 0, max: 1, step: .1 } });
+  const global = addUiObjectComponent(project, main, ordinary.id, 'preference');
+  assert.equal(global.preference, 'musicVolume');
+  const boundOwner = insertUiObject(project, main);
+  const bound = addUiObjectComponent(project, main, boundOwner.id, 'preference', { parameterId: 'volume', controlRange: { min: 0, max: 1, step: .1 } });
   assert.equal(bound.parameterId, 'volume');
   assert.equal(bound.preference, undefined);
   assert.deepEqual(reopen(project).ui.components.find(component => component.id === bound.id)?.controlRange, bound.controlRange);
-});
-
-test('conversion keeps legacy identities, world geometry, visibility, draw order, and inherited opacity', () => {
-  const project = createProject();
-  const source = panel('legacy_container', { name: '旧容器', style: { background: '#132226', opacity: .6, playerOpacity: true },
-    layout: { version: 1, flow: 'vertical', paddingLeft: 12, gap: 7, clip: true, rotation: 4 }, visibleWhen: { kind: 'all', conditions: [] } });
-  const back = panel('under', { parentId: source.id, childLayer: 'background' });
-  const caption = panel('caption', { parentId: source.id, kind: 'text', text: '继续', style: { opacity: .8 } });
-  const neighbor = panel('later');
-  project.ui.components.push(source, back, caption, neighbor);
-  project.ui.instances = [{ id: 'hidden', name: '无容器', components: [], hiddenComponentIds: [source.id] }];
-  const oldRows = resolveUiHierarchy(project.ui.components, { viewport: project, playerOpacity: .5 });
-  const root = convertUiControlToObject(project, main, source.id), saved = reopen(project);
-  const member = saved.ui.components.find(component => component.id === source.id)!;
-  assert.equal(convertUiControlToObject(project, main, member.id).id, root.id);
-  assert.equal(member.objectId, root.id);
-  assert.equal(member.style?.background, '#132226');
-  assert.equal(member.style?.opacity, undefined);
-  assert.equal(member.style?.playerOpacity, undefined);
-  assert.deepEqual(root.style, { opacity: .6, playerOpacity: true });
-  assert.deepEqual(root.visibleWhen, source.visibleWhen);
-  assert.equal(saved.ui.components.find(component => component.id === caption.id)?.parentId, root.id);
-  assert.deepEqual(saved.ui.instances?.[0].hiddenComponentIds, [root.id]);
-  assert.deepEqual(effectiveUiComponents({ ...saved.ui, activeInstanceId: 'hidden' }).map(component => component.id), [neighbor.id]);
-  const newRows = resolveUiHierarchy(saved.ui.components, { viewport: saved, playerOpacity: .5 }).filter(row => row.component.id !== root.id);
-  assert.deepEqual(newRows.map(row => row.component.id), oldRows.map(row => row.component.id));
-  for (const [index, row] of newRows.entries()) {
-    const old = oldRows[index];
-    assert.deepEqual(row.geometry?.matrix, old.geometry?.matrix);
-    assert.equal(row.component.style?.opacity, old.component.style?.opacity);
-    assert.equal(row.visible, old.visible);
-  }
-  assert.equal(resolveUiHierarchy(saved.ui.components, { visible: component => component.id !== root.id }).find(row => row.component.id === caption.id)?.visible, false);
-});
-
-test('a legacy input keeps its parameter, native slot, functional opacity, and literal references after conversion', () => {
-  const project = createProject();
-  const source = panel('legacy_slider', { kind: 'preference', page: 'preferences', preference: 'musicVolume', nativeSlot: preferenceSliderSlot('musicVolume'), style: { opacity: .7 } });
-  project.ui.components = [source];
-  const graph = createBlueprintGraph('function', '读滑条');
-  const read = blueprintNodeDefaults('getUiProperty');
-  read.properties = { property: 'numberValue', componentId: source.id };
-  graph.nodes.push(read);
-  project.blueprints.push(graph);
-  const root = convertUiControlToObject(project, settings, source.id), member = uiObjectMembers(project.ui.components, root.id)[0];
-  assert.equal(member.id, source.id);
-  assert.equal(member.preference, 'musicVolume');
-  assert.ok(replacesPreferenceSlider(member, 'musicVolume'));
-  assert.equal(member.style?.opacity, .7);
-  assert.equal(root.style?.opacity, undefined);
-  assert.equal(graph.nodes[1].properties.componentId, source.id);
-  reopen(project);
-});
-
-test('conversion rejects layout parameter links, animated geometry, connected targets, and inherited child state before writing', () => {
-  function rejects(setup: (project: Project, source: UiComponent) => void, reason: RegExp) {
-    const project = createProject(), source = panel('legacy');
-    project.ui.components = [source];
-    setup(project, source);
-    const before = structuredClone(project);
-    assert.throws(() => convertUiControlToObject(project, main, source.id), reason);
-    assert.deepEqual(project, before);
-  }
-  rejects((_project, source) => { source.propertyControls = { x: { mode: 'follow', parameterId: 'distance' } }; }, /对象属性已绑定/);
-  rejects((project, source) => {
-    project.ui.animations = [{ id: 'move', name: '移动', pageId: main, duration: 1, tracks: [{ id: 'track', componentId: source.id, property: 'x', keys: [{ id: 'key', time: 0, value: .1, easing: 'linear' }] }] }];
-  }, /界面动画“移动”.*对象属性轨道/);
-  rejects((project, source) => {
-    const graph = createBlueprintGraph('function', '让控件移动');
-    const target = blueprintNodeDefaults('literal'), move = blueprintNodeDefaults('setUiProperty');
-    target.pins[0].dataType = 'component';
-    target.properties.value = source.id;
-    move.properties = { property: 'x', value: .5 };
-    graph.nodes.push(target, move);
-    assert.equal(connectBlueprintPins(graph, target.id, 'value', move.id, 'componentId'), undefined);
-    project.blueprints.push(graph);
-  }, /让控件移动.*位置、层级/);
-  rejects((project, source) => {
-    source.kind = 'button';
-    source.skin = { hideText: true };
-    project.ui.components.push(panel('label', { parentId: source.id, inheritState: true }));
-  }, /交互状态/);
 });
 
 test('reference checks reach hidden and derived-only object members without counting internal ownership', () => {

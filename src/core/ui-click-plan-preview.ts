@@ -2,10 +2,13 @@ import type { ComponentValue } from './component-v2-schema';
 import type { PageValue, Project, UiComponent, VariableValue } from './model';
 import type { PreviewUiRequest, PreviewUiResult } from './preview-actions';
 import { findUiClickPlan, uiClickDialogPassAction, uiClickStepBranches } from './ui-click-steps';
+import { dialogRoleActionId } from './ui-confirmation';
 import { uiClickPlanProblems } from './ui-click-steps-validation';
 import type { UiClickPlan, UiClickStep } from './ui-interaction-stack-schema';
 import { checkedUiValue } from './ui-value-source-data';
 import type { UiStackInputs, UiValueStack } from './ui-value-stack-schema';
+import { uiStoryPlaybackTarget } from './ui-story-playback-target';
+import { resolveStoryEntry } from './story-entry';
 
 type Values = Record<string, ComponentValue>;
 export interface PreviewPlanScope { planInputs: Values; stepOutputs: Record<string, Values> }
@@ -13,7 +16,7 @@ export interface PreviewClickPlanFrame extends PreviewPlanScope { planId: string
 export interface PreviewClickPlanState { version: 1; id: number; pageId: string; instance: number; componentId?: string; task?: string; frames: PreviewClickPlanFrame[] }
 export interface PreviewPlanOutcome { status: 'completed' | 'aborted'; outputs: Values }
 export type PreviewPlanOperation = {kind:'planGraph'; graphId:string; inputs:Values; module:boolean; stepId:string; path:string[]}
-  | {kind:'planBuiltin'; action:NonNullable<UiComponent['action']>; preference?:UiComponent['preference']; characterId?:string; value?:VariableValue};
+  | {kind:'planBuiltin'; action:NonNullable<UiComponent['action']>; confirmed?:boolean; newGame?:UiComponent['newGame']; preference?:UiComponent['preference']; characterId?:string; value?:VariableValue};
 
 const abort = (): PreviewPlanOutcome => ({ status:'aborted', outputs:{} });
 export function previewScalar(value: ComponentValue | undefined): VariableValue | undefined {
@@ -32,6 +35,7 @@ export function* previewClickPlan(project: Project, plan: UiClickPlan, supplied:
   write: (id: string, value: VariableValue) => boolean; sound: (asset: string) => void; diagnose: (reason: string) => void;
 }): Generator<PreviewUiRequest, PreviewPlanOutcome, PreviewUiResult> {
   let budget = 4096;
+  const confirmations = new Set<string>();
   const evaluateInputs = (inputs: UiStackInputs | undefined, frame: PreviewPlanScope): Values => Object.fromEntries(Object.entries(inputs ?? {}).map(([id, stack]) => [id, host.evaluate(stack, frame)]));
   const invoke = function* (definition: UiClickPlan, inputs: Values, path: string[], branchDepth: number): Generator<PreviewUiRequest, PreviewPlanOutcome, PreviewUiResult> {
     const ports = definition.inputs ?? [];
@@ -54,6 +58,22 @@ export function* previewClickPlan(project: Project, plan: UiClickPlan, supplied:
         let result: Values = {}, match: string | boolean | undefined;
         const branches = uiClickStepBranches(step);
         switch (step.kind) {
+          case 'noop': break;
+          case 'sequence': {
+            if (depth >= 16) throw new Error('动作嵌套最多 16 层。');
+            const child: PreviewClickPlanFrame = { ...scope, cursor:0, stepOutputs:{ ...scope.stepOutputs } };
+            state.frames.push(child);
+            try { if (!(yield* rows(step.steps, child, depth + 1))) return false; }
+            finally { state.frames.pop(); }
+            break;
+          }
+          case 'playStory': {
+            const target = step.entry ? resolveStoryEntry(project, step.entry).node : uiStoryPlaybackTarget(project, step.target ? read(step.target) : step.nodeId);
+            if (!target) throw new Error('剧情目标段落或播放方式无效。');
+            const resumed = yield { kind:'playStory', nodeId:target.id, dialoguePageId:step.dialoguePageId, mode:step.mode ?? 'call', unified:!!step.entry, transition:step.transition };
+            if (step.mode === 'jump' || resumed !== true) return false;
+            break;
+          }
           case 'stop': return false;
           case 'condition': {
             const condition = read(step.condition);
@@ -66,6 +86,7 @@ export function* previewClickPlan(project: Project, plan: UiClickPlan, supplied:
             const reply = yield { kind:'dataDialog', pageId:step.pageId, inputs:previewPageValues(evaluateInputs(step.inputs, scope)) };
             if (typeof reply !== 'object' || !reply.actionId || !['completed','cancelled'].includes(reply.reason)) return false;
             match = reply.actionId; result = { ...reply.outputs, actionId:match, reason:reply.reason };
+            if (step.confirms && reply.reason === 'completed' && match === dialogRoleActionId(project, step.pageId, 'accept')) confirmations.add(step.confirms);
             if (!branches.length && (reply.reason !== 'completed' || match !== uiClickDialogPassAction(project, step.pageId, step.passActionId))) return false;
             break;
           }
@@ -85,7 +106,7 @@ export function* previewClickPlan(project: Project, plan: UiClickPlan, supplied:
             host.sound(value); break;
           }
           case 'builtin': {
-            const reply = yield { kind:'planBuiltin', action:step.action, preference:step.preference, characterId:step.characterId, value:step.value ? previewScalar(read(step.value)) : undefined };
+            const reply = yield { kind:'planBuiltin', action:step.action, confirmed:confirmations.delete(step.action), newGame:step.newGame, preference:step.preference, characterId:step.characterId, value:step.value ? previewScalar(read(step.value)) : undefined };
             if (reply !== true) return false;
             break;
           }
@@ -108,7 +129,7 @@ export function* previewClickPlan(project: Project, plan: UiClickPlan, supplied:
         if (branches.length) {
           const branch = branches.find(branch => branch.value === match);
           if (!branch) return false;
-          if (depth) throw new Error('执行路径中不能嵌套第二层分支。');
+          if (depth >= 16) throw new Error('动作嵌套最多 16 层。');
           const child: PreviewClickPlanFrame = { ...scope, cursor:0, branch:branch.value, stepOutputs:{ ...scope.stepOutputs } };
           state.frames.push(child);
           try { if (!(yield* rows(branch.steps, child, depth + 1))) return false; }

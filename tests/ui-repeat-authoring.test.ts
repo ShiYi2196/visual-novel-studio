@@ -3,6 +3,7 @@ import test from 'node:test';
 import { createInteractiveListsFixture } from '../scripts/lib/interactive-lists-fixture';
 import { createProject, effectiveUiComponents, projectSchema, uiComponentLimit, type GameListKey, type UiComponent } from '../src/core/model';
 import { mutateProject } from '../src/core/project-mutation';
+import { managedUiListFormat } from '../src/core/project-format';
 import { previewUiLogic } from '../src/core/ui-logic-preview';
 import { removeUiObjectComponent } from '../src/core/ui-objects';
 import { uiHasSystemRepeat, uiRepeatProblem } from '../src/core/ui-repeat';
@@ -29,8 +30,9 @@ test('choice captions belong to text, actions to click; equal captions keep sepa
   assert.deepEqual(members.map(member => member.kind).sort(), ['button', 'image', 'text']);
   assert.ok(members.every(member => !member.parentId && !member.template && !member.templatePart));
   assert.deepEqual([click.text, click.skin?.hideText, click.recordAction, click.action, click.propertyControls?.text, label.recordAction], ['', true, 'activate', undefined, undefined, undefined]);
-  assert.deepEqual([label.propertyControls?.text, click.propertyControls?.enabled].map(control => project.variables.find(variable => variable.id === control?.parameterId)?.source), ['choiceText', 'choiceEnabled']);
-  assert.equal(project.schemaVersion, 17);
+  assert.deepEqual([label.propertyControls?.text?.stack?.base, click.propertyControls?.enabled?.stack?.base], [{ kind: 'row', field: 'choiceText' }, { kind: 'row', field: 'choiceEnabled' }]);
+  assert.equal(surface.imageMode, 'color');
+  assert.equal(project.schemaVersion, managedUiListFormat);
   assert.equal(projectSchema.safeParse(project).success, true);
   assert.equal(uiRepeatProblem(parts, row), undefined);
   assert.deepEqual(row, rowBefore);
@@ -61,10 +63,10 @@ test('system-row images never pick the first project image; removing the click r
   const { project, row } = list('gallery', 'galleryEntries');
   project.assets.push({ id: 'secret', name: '尚未解锁', kind: 'image', path: 'secret.png' });
   const parts = project.ui.components, [image, click, status] = addUiRepeatContent(project, row.id).map(id => parts.find(part => part.id === id)!);
-  assert.deepEqual([image.recordImage, image.assetId, click.recordAction, project.schemaVersion], ['thumbnail', undefined, 'activate', 17]);
+  assert.deepEqual([image.recordImage, image.imageMode, image.assetId, click.recordAction, project.schemaVersion], ['thumbnail', 'image', undefined, 'activate', managedUiListFormat]);
   assert.ok(parts.some(part => part.objectId === click.objectId && part.kind === 'text' && !!part.propertyControls?.text));
   const lockedOwner = parts.find(part => part.id === status.objectId)!;
-  assert.equal(project.variables.find(variable => variable.id === lockedOwner.propertyControls?.visible?.parameterId)?.source, 'galleryLocked');
+  assert.deepEqual(lockedOwner.propertyControls?.visible?.stack?.base, { kind: 'row', field: 'galleryLocked' });
   assert.equal(status.propertyControls?.visible, undefined);
   assert.equal(uiHasSystemRepeat(parts, 'galleryEntries'), true);
   removeUiObjectComponent(project, 'ui:gallery', click.id);
@@ -83,8 +85,9 @@ test('adding history objects in a derived scheme keeps the original row and proj
   const local = edited.ui.instances![0].components, visible = effectiveUiComponents(edited.ui);
   assert.equal(local.filter(part => part.objectRoot && part.parentId === row.id).length, 2);
   assert.equal(local.filter(part => part.objectId && part.kind === 'text').length, 2);
-  assert.deepEqual(edited.variables.map(variable => variable.source), ['historySpeaker', 'historyDialogue']);
-  assert.equal(edited.schemaVersion, 13);
+  assert.deepEqual(edited.variables, before.variables);
+  assert.deepEqual(local.filter(part => part.objectId && part.kind === 'text').map(part => part.propertyControls?.text?.stack?.base), [{ kind: 'row', field: 'historySpeaker' }, { kind: 'row', field: 'historyDialogue' }]);
+  assert.equal(edited.schemaVersion, 25);
   assert.ok(uiRepeatSpec(edited, visible, row).grow);
 });
 

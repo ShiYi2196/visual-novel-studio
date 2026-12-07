@@ -1,13 +1,14 @@
-export function visibleWorkspaceOrder(available: readonly string[], preferred: unknown): string[] {
-  const saved = Array.isArray(preferred) ? preferred.filter((id): id is string => typeof id === 'string' && available.includes(id)) : [];
-  return [...new Set([...saved, ...available])];
+export { preferredItemOrder as visibleWorkspaceOrder, moveOrderedItem as moveWorkspaceTab } from './preferred-item-order';
+import { preferredItemOrder } from './preferred-item-order';
+
+export const workspaceTabOrderKey = 'vns-workspace-tab-order';
+
+export function readWorkspaceOrder(available: string[]): string[] {
+  try { return preferredItemOrder(available, JSON.parse(localStorage.getItem(workspaceTabOrderKey) ?? '[]')); }
+  catch { return available; }
 }
 
-export function moveWorkspaceTab(order: string[], source: string, target: string): string[] {
-  const from = order.indexOf(source), to = order.indexOf(target);
-  if (from < 0 || to < 0 || from === to) return order;
-  const result = [...order];
-  result.splice(from, 1);
-  result.splice(to, 0, source);
-  return result;
+export function workspaceCloseNeighbor(order: readonly string[], id: string): string | undefined {
+  const index = order.indexOf(id);
+  return index < 0 ? undefined : order[index + 1] ?? order[index - 1];
 }

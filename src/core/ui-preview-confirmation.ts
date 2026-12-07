@@ -1,17 +1,17 @@
 import type { Project, UiComponent, UiDialogMotion } from './model';
 import { uiLayoutValues } from './ui-layout';
-import { uiControllerPageInputs } from './ui-controller-page-ports';
+import { confirmationTextIsBound } from './ui-native-confirmation';
 import { uiBackdropParts, uiConfirmationWindow } from './ui-page-backdrop';
 import { uiClickStepsMount } from './ui-click-steps';
 
 export function previewConfirmationParts(project: Project, components: UiComponent[], pageId: string, motion?: UiDialogMotion) {
   const parts = uiBackdropParts(project, components, pageId);
-  const window = uiConfirmationWindow(components, pageId, parts, motion);
+  const window = uiConfirmationWindow(components, pageId, parts, motion, project.ui.pageInterfaces?.[pageId]);
   const cancelGroups = new Map<string, string | undefined>();
   for (const button of components.filter(component => component.kind === 'button' && component.action === 'confirmNo')) {
     const owner = button.objectId, root = owner && !parts.maskIds.has(owner) && owner !== window?.id ? owner : button.id;
-    const label = components.find(component => component.kind === 'text' && (component.parentId === button.id || owner && component.objectId === owner) && uiControllerPageInputs(component)?.text);
-    cancelGroups.set(root, label?.id ?? (uiControllerPageInputs(button)?.text ? button.id : undefined));
+    const label = components.find(component => component.kind === 'text' && (component.parentId === button.id || owner && component.objectId === owner) && confirmationTextIsBound(component));
+    cancelGroups.set(root, label?.id ?? (confirmationTextIsBound(button) ? button.id : undefined));
   }
   const backdropSteps = components.some(component => component.kind === 'button' && parts.maskIds.has(component.id) && uiClickStepsMount(component));
   return { windowId: window?.id, backdropAction: parts.actionIds.length > 0 || backdropSteps, backdropContentIds: parts.contentIds, cancelGroups, motion };

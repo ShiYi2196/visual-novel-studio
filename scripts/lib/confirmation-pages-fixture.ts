@@ -34,8 +34,12 @@ export function confirmationParts(components: UiComponent[]) {
   const member = (owner: UiComponent, kind: UiComponent['kind']) => { const found = components.find(component => component.objectId === owner.id && component.kind === kind); assert.ok(found, `${owner.name} 缺少 ${kind} 组件`); return found; };
   const backdrop = root('全屏遮罩'), window = root('弹窗窗口'), caption = root('提示文字'), yes = root('确定按钮'), no = root('取消按钮');
   assert.ok(!backdrop.parentId && !window.parentId && [caption, yes, no].every(item => item.parentId === window.id));
-  assert.ok(window.controller && window.width > 0 && window.height > 0, '控制器应直接装在有可见面积的弹窗窗口上');
-  assert.equal(components.filter(component => component.controller).length, 1);
+  assert.ok(window.width > 0 && window.height > 0, '弹窗窗口应有可见面积');
+  if (!window.controller) {
+    assert.equal(member(yes, 'button').action, 'confirmYes');
+    assert.equal(member(no, 'button').action, 'confirmNo');
+    assert.equal(member(caption, 'text').propertyControls?.text?.stack?.base.kind, 'pageInput');
+  }
   return { backdrop, window, caption, yes, no, message: member(caption, 'text'), backdropImage: member(backdrop, 'image'), windowImage: member(window, 'image'),
     yesClick: member(yes, 'button'), noClick: member(no, 'button'), yesLabel: member(yes, 'text'), noLabel: member(no, 'text'), yesImage: member(yes, 'image'), noImage: member(no, 'image') };
 }
@@ -82,6 +86,7 @@ export function createConfirmationFixture() {
     content.push(display); return display;
   };
   const title = addDisplay('title_field', 'text', .08, .48), price = addDisplay('price_field', 'text', .6, .19), icon = addDisplay('icon_field', 'image', .82, .1);
+  purchase.window.controller ??= { version: 1, routes: [] };
   purchase.window.controller!.routes.push({ kind: 'pageInput', pageId: purchase.id, parameterId: 'title', property: 'text', targetId: title.id },
     { kind: 'pageInput', pageId: purchase.id, parameterId: 'price', property: 'text', targetId: price.id }, { kind: 'pageInput', pageId: purchase.id, parameterId: 'icon', property: 'asset', targetId: icon.id },
     { kind: 'pageInput', pageId: purchase.id, parameterId: 'cancel_caption', property: 'text', targetId: purchase.noLabel.id });

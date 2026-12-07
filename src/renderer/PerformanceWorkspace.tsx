@@ -2,7 +2,7 @@ import type { BlueprintUsage } from '../core/blueprint-usages';
 import { projectGraphs, addProjectGraphs } from '../core/project-resources';
 import type { BlueprintSelection } from '../core/ai-selection';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { ArrowLeft, Clapperboard, MoreHorizontal, Plus, Workflow } from 'lucide-react';
+import { ArrowLeft, Clapperboard, Code, MoreHorizontal, Plus, Workflow } from 'lucide-react';
 import type { Project } from '../core/model';
 import { createBlueprintGraph } from '../core/blueprint';
 import { availableBlueprintName, blueprintCallName } from '../core/blueprint-names';
@@ -22,6 +22,8 @@ import './performance-workspace.css';
 import { GraphResourceOptions } from './GraphResourceOptions';
 import { performanceGraphOrigin, restoredPerformanceWorkspace, type OpenBlueprintGraph } from './blueprint-navigation';
 import { UiToolbarPopover } from './UiToolbarPopover';
+import { ToolbarMenu } from './components';
+import { createUiActionModule, type UiActionModuleImplementation } from '../core/ui-action-module';
 import './ui-layout-toolbar.css';
 
 export function PerformanceWorkspace({ entryRequest, navigation, onLocateUsage, onOpenGraph, project: savedProject, target: requestedTarget, onTarget, commit: save, commitMaterialized, assetUrl, focus: externalFocus, onNotice, suspended, onActiveSelection }: {
@@ -110,6 +112,14 @@ export function PerformanceWorkspace({ entryRequest, navigation, onLocateUsage, 
     const created = createTimelinePreset(project);
     save('新建时间轴预设', draft => addProjectGraphs(draft, created)); selectGraph(created.id, 'timeline');
   };
+  const createActionModule = (implementation: UiActionModuleImplementation) => {
+    try {
+      let id = '';
+      const result = save('新建动作模块', draft => { id = createUiActionModule(draft, implementation); }, { separate: true });
+      if (result === false || !id) return;
+      selectGraph(id);
+    } catch (error) { onNotice(error instanceof Error ? error.message : String(error)); }
+  };
   const preview = useMemo(() => graph && showTimeline && <section className="performance-preview">
     <TextPreview clock={clock} playbackRequest={playbackRequest} playbackRange={previewRange} embeddedTimeline={timeline} minimumDuration={minimumDuration} key={graph.id} project={previewProject} source="" sourceMap={[]} selection={{ nodeId: 'performance_preview', lineId: 'performance_preview_line' }} nodeSelection="performance_preview" assetUrl={assetUrl} suspended={suspended} onNotice={onNotice} />
   </section>, [graph, showTimeline, playbackRequest, previewRange, timeline, minimumDuration, clock, previewProject, assetUrl, suspended, onNotice]);
@@ -120,7 +130,7 @@ export function PerformanceWorkspace({ entryRequest, navigation, onLocateUsage, 
       {!graph && <option value="">选择蓝图</option>}{graphOptions}
       </select>
       {timeline && graph && !showTimeline && <button className="small-button" onClick={() => setNodeViewId(undefined)}>返回时间轴编辑</button>}
-      {graph && !showTimeline && <code className="performance-call-hint">@{blueprintCallName(graph)}</code>}
+      {graph && !showTimeline && !graph.actionModule && <code className="performance-call-hint">@{blueprintCallName(graph)}</code>}
       <div className="spacer" />{showTimeline ? <>
         <button className="small-button" disabled={graphs.length >= 256} onClick={createTimeline}><Plus size={14} />新建时间轴</button>
         <UiToolbarPopover label="时间轴选项" icon={<MoreHorizontal size={16} />}>
@@ -128,7 +138,11 @@ export function PerformanceWorkspace({ entryRequest, navigation, onLocateUsage, 
           <div className="ui-page-menu-actions"><button type="button" data-close-ui-popover onClick={() => graph && setNodeViewId(graph.id)}><Workflow size={14} />查看组件连线</button><button type="button" data-close-ui-popover disabled={graphs.length >= 256} onClick={create}><Plus size={14} />新建蓝图</button></div>
           <p>组件连线用于为演出接入变量或自定义逻辑。</p>
         </UiToolbarPopover>
-      </> : <button className="small-button" disabled={graphs.length >= 256} onClick={create}><Plus size={14} />新建蓝图</button>}
+      </> : <><button className="small-button" disabled={graphs.length >= 256} onClick={create}><Plus size={14} />新建蓝图</button>
+        <ToolbarMenu label="新建动作模块">
+          <button type="button" className="small-button" disabled={project.blueprints.length >= 256} onClick={() => createActionModule('blueprint')}><Workflow size={14} />蓝图实现</button>
+          <button type="button" className="small-button" disabled={project.blueprints.length >= 256} onClick={() => createActionModule('script')}><Code size={14} />脚本实现</button>
+        </ToolbarMenu></>}
     </div>
     {graph ? showTimeline ? <div className="performance-workspace-timeline"><TimelineRangeContext.Provider value={setPreviewRange}><PerformanceTimeline model={model} onTogglePlayback={togglePlayback} focus={focus} onActiveSelection={onActiveSelection} project={project} graph={graph} commit={commit} assetUrl={assetUrl} clock={clock} onBlueprint={() => setNodeViewId(graph.id)} onOpenTimeline={(id, callNodeId) => openTimeline(id, graph.id, callNodeId)} onNotice={onNotice} onPreviewProject={setDragPreview} preview={preview} /></TimelineRangeContext.Provider></div>
       : <div className="performance-workspace-body logic-only"><div className="performance-authoring graph"><BlueprintGraphEditor onLocateUsage={onLocateUsage} onOpenGraph={onOpenGraph ? followGraph : undefined} hideGraphPicker onActiveSelection={onActiveSelection} project={project} commit={commit} focus={focus} onGraphChange={selectGraph} onOpenTimeline={openTimeline} /></div></div>

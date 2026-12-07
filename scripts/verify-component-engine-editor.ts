@@ -11,11 +11,11 @@ import { componentEngineEvidenceRoot, componentEngineFixture, componentEngineIds
 import { installedExecutable, launchDesktopFixture } from './lib/desktop-fixture';
 import { addEngineComponentMenuFixture, checkEngineComponentMenu } from './lib/engine-component-menu-editor';
 import { addEngineComponentBuiltinFixture, checkEngineComponentBuiltin } from './lib/engine-component-builtin-editor';
-import { addEngineComponentLegacyFixture, checkEngineComponentLegacy } from './lib/engine-component-legacy-editor';
 import { addEngineComponentDefinitionFixture, checkEngineComponentDefinition } from './lib/engine-component-definition-editor';
 import { addEngineComponentStageFixture, checkEngineComponentStage } from './lib/engine-component-stage-editor';
 import { checkEngineComponentScriptEditor } from './lib/engine-component-script-editor';
 import { createEngineComponentPackEditorFixture, checkEngineComponentPack } from './lib/engine-component-pack-editor';
+import { expectWorkbenchSaved, saveWorkbenchProject, workbenchSaveState } from './lib/ui-design-controls';
 import { openDisclosureAncestors } from './lib/ui-disclosures';
 import { openUiPreviewWindow } from './lib/ui-preview-window';
 import { cleanVerificationDirectories } from './lib/verification-cleanup';
@@ -91,11 +91,8 @@ async function select(id: string) {
   if (await settings.count() && await settings.getAttribute('aria-selected') !== 'true') await settings.click();
 }
 async function save() {
-  for (const name of ['保存界面', '保存工程']) {
-    const action = button(page, name);
-    if (await action.count() && await action.isVisible() && await action.isEnabled()) await action.click();
-  }
-  await expect(page.locator('.dirty-dot')).toHaveCount(0);
+  if (await workbenchSaveState(page).getAttribute('data-unsaved') === 'true') await saveWorkbenchProject(page);
+  else await expectWorkbenchSaved(page);
   return read();
 }
 async function openBlueprint(id: string) {
@@ -150,7 +147,7 @@ try {
   await Promise.all([fixture, ...Object.values(isolation)].map(directory => fs.mkdir(directory, { recursive: true })));
   const data = componentEngineFixture(); project = data.project;
   const menu = addEngineComponentMenuFixture(project), builtin = addEngineComponentBuiltinFixture(project);
-  const legacy = addEngineComponentLegacyFixture(project), definition = addEngineComponentDefinitionFixture(project), stage = addEngineComponentStageFixture(project);
+  const definition = addEngineComponentDefinitionFixture(project), stage = addEngineComponentStageFixture(project);
   const before = createBlueprintGraph('ui', '兼容入口 · 点击前检查');
   before.uiPageId = 'ui:say';
   project.blueprints.push(before); data.eventButton.events = { beforeClick: before.id };
@@ -197,10 +194,6 @@ try {
   await check('内置描述组件：添加、字段编辑、画布、预制体公开与撤销', async () => {
     await design(); await checkEngineComponentBuiltin(page, { ...builtin, ...controls });
     await save(); await restoreWidth();
-  });
-  await check('旧逻辑：对象根、成员及独立控件入口，安全转换、拒绝和单步撤销', async () => {
-    await design(); await checkEngineComponentLegacy(page, { ...legacy, ...controls });
-    await save(); await design(); await restoreWidth();
   });
   await check('组件定义：丰富字段、多事件、私有状态、消息与能力可实际编辑', async () => {
     await checkEngineComponentDefinition(page, { ...definition, ...controls });
@@ -295,7 +288,7 @@ try {
   await check('真实保存与正常关闭重开：组件定义、实例字段、舞台挂载不丢失', async () => {
     const saved = await save(); await fs.writeFile(path.join(output, 'saved-project.json'), JSON.stringify(saved, null, 2));
     await quit(); await launch(); await design(); await select(data.shortRoot.id);
-    assert.deepEqual(await read(), saved); await expect(button(page, '保存界面')).toBeDisabled();
+    assert.deepEqual(await read(), saved); await expectWorkbenchSaved(page);
     await capture('component-engine-reopened');
   });
   assert.deepEqual([...errors], []); report.status = 'passed';

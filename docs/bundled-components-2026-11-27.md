@@ -37,7 +37,7 @@
 
 `corepack pnpm templates:ui-objects --plan` 预演转换；`--write` 写入指定的内置工程及清单；`--check` 检查是否还需转换。此工具不接受任意用户工程路径。图片、字体、故事正文与素材库不由它重建。再次运行不应改变文件字节。
 
-维护时，用 `corepack pnpm audit:bundled-components inventory` 按基础页、派生方案、预制体与实例基准盘点，再用 `test:bundled-components-upgrade` 检查上一发行版的升级。桌面验收 `test:bundled-components-editor` 生成保存件；把该次目录传入 `VNS_BUNDLED_COMPONENTS_EDITOR_RUN`，配置 `VNS_RENPY_SDK` 后，依次运行 `test:bundled-components-runtime` 和 `test:bundled-components-transaction`。这些验收使用独立工程和存档目录。
+维护时，用 `corepack pnpm audit:bundled-components inventory` 按基础页、派生方案、预制体与实例基准盘点。2026-12-07 已取消旧版兼容要求，历史升级专项已退役，当前样本读取、安装、更新和引用契约由 `tests/bundled-component-matrix.test.ts` 覆盖。桌面验收 `test:bundled-components-editor` 生成保存件；把该次目录传入 `VNS_BUNDLED_COMPONENTS_EDITOR_RUN`，配置 `VNS_RENPY_SDK` 后，依次运行 `test:bundled-components-runtime` 和 `test:bundled-components-transaction`。这些验收使用独立工程和存档目录。
 
 **实际迁移范围。** [磁盘资源清单](../artifacts/bundled-components-2026-11-27/validation/resource-inventory.json)包括基础界面、派生方案、5 份预制体原件与 12 份已放置实例的基准；其中合计 802 个对象、1141 个成员，48 处具名定义挂载，284 条内置控制器接线。这些是存储条数，不是一个页面同时显示的数量。旧平铺控件、旧脚本挂载、文字直接读取系统来源三项皆为 0。再次运行迁移得到[零待写文件](../artifacts/bundled-components-2026-11-27/validation/migration-05.log)。
 

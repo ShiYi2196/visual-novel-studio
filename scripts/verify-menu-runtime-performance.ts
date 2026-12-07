@@ -6,7 +6,6 @@ import { pathToFileURL } from 'node:url';
 import { build as bundle, type Plugin } from 'esbuild';
 import { PNG } from 'pngjs';
 import { effectiveUiTheme, projectSchema, type Project } from '../src/core/model';
-import { normalizeChapterCompositions } from '../src/core/chapter-composition';
 import { timelinePlaybackLayout } from '../src/core/performance-timeline';
 import { interleaveProjectTimelines } from '../src/core/timeline-interleave';
 import { uiPageHostScreens } from '../src/core/ui-pages';
@@ -493,7 +492,7 @@ try {
   await saveRun('compile-after', { code: built.ok ? 0 : 1, log: built.log + '\n' + JSON.stringify(built.diagnostics) });
   if (!profileAfter) {
     await fs.cp(players.after, players.baseline, { recursive: true });
-    const pipelineProject = projectSchema.parse(compiledProject); normalizeChapterCompositions(pipelineProject);
+    const pipelineProject = projectSchema.parse(compiledProject);
     const timed = interleaveProjectTimelines(timelinePlaybackLayout(pipelineProject));
     if (legacyBaseline) {
       const uiProject = { ...timed, ui: effectiveUiTheme(timed.ui) };

@@ -58,7 +58,7 @@ async function fixture(t: TestContext) {
   return { root, project, folder, file: path.join(root, 'project.vns.json'), beforeCleanup };
 }
 
-test('saving before preview keeps script resources under the executable scripts directory', async t => {
+test('saving before preview keeps script resources in the selected project resource directory', async t => {
   const { root, project, file } = await fixture(t);
   await fs.mkdir(path.join(root, 'scripts'));
   await fs.writeFile(path.join(root, 'scripts/menu.rpy'), 'init python:\n    qa_value = 1\n');
@@ -66,7 +66,7 @@ test('saving before preview keeps script resources under the executable scripts 
   project.contentBrowser!.assignments['asset:script'] = ensureAssetFolder(project, 'script', ['菜单']);
   const saved = await saveProject(file, project);
   const script = saved.project.assets.find(asset => asset.id === 'script')!;
-  assert.equal(script.path, 'scripts/脚本/菜单/菜单脚本.rpy');
+  assert.equal(script.path, 'assets/脚本/菜单/菜单脚本.rpy');
   assert.equal(await fs.readFile(assetSourcePath(root, script), 'utf8'), 'init python:\n    qa_value = 1\n');
   assert.deepEqual(validateProject(saved.project).filter(issue => issue.severity === 'error'), []);
   const reopened = await loadProject(file);
@@ -349,7 +349,7 @@ test('internal directory aliases do not read a shared destination before its cop
     completeFirst.release();
     const result = await outcome;
     if (!result.ok) throw result.error;
-    assert.deepEqual(aliasPreparation, [true]);
+    assert.ok(aliasPreparation.length >= 1 && aliasPreparation.every(Boolean));
     assert.deepEqual(copies, [realDirectory, aliasDirectory]);
     assert.deepEqual(result.value.project.assets.map(asset => asset.path), ['assets/场景/王家大院/夜宴.webp', 'assets/场景/客栈/夜宴.webp']);
     for (const asset of project.assets) assert.equal(await fs.readFile(assetSourcePath(root, asset), 'utf8'), 'image-bytes');

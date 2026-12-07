@@ -6,7 +6,6 @@ import { blueprintNodeDefaults, connectBlueprintPins, synchronizeBlueprintSignat
 import { createUiEventGraph, ensureUiClickEvent } from '../src/core/ui-logic';
 import { previewUiLogic, type UiPreviewEvent } from '../src/core/ui-logic-preview';
 import { compileProject } from '../src/runtime/compiler';
-import { applyUiDraft } from '../src/core/ui-draft';
 import { expandPreviewActions, previewActionContext } from '../src/core/preview-actions';
 
 const key=(id:string,time:number,value:number,easing:UiAnimationKey['easing']='linear'):UiAnimationKey=>({id,time,value,easing});
@@ -32,6 +31,19 @@ test('named animation follows multiple keyframes, parallel properties and a held
  t=f.target([click(),advance(3)]);assert.equal(t.x,.3);assert.equal(t.text,'已结束');assert.equal(f.preview([click(),advance(3)]).incomplete,false);
  assert.equal(f.preview([click()],false).components[0].component.text,'已结束');
 });
+test('等待命名动画或单属性动画时，模态页面不能阻止计时暂停返回及后续事件', () => {
+ const { p, play, node, chain, event } = fixture();
+ const property = node('animateUiProperty', { componentId: 'target', property: 'x', value: .7, duration: .4, wait: true });
+ chain(event('replace'), property, node('setUiProperty', { componentId: 'target', property: 'text', value: '属性动画结束' }));
+ synchronizeBlueprintSignatures(p);
+ const compiled = compileProject(p);
+ assert.deepEqual(compiled.diagnostics.filter(item => item.severity === 'error'), []);
+ for (const action of [play, property]) {
+  const loop = compiled.files['game/story.rpy'].split(`while vn_bp_task_alive(vn_bp_task) and vn_ui_animation_active(vn_bp_animation_${action.id}):`)[1];
+  assert.ok(loop, action.type);
+  assert.match(loop.split('\n').slice(0, 6).join('\n'), /else:\n\s+\$ renpy\.pause\(0\.016, hard=True, modal=False\)\n\s+\$ vn_ui_animation_tick\(\)/u);
+ }
+});
 test('keyframe sampling sorts time, uses per-segment easing and the captured value before the first key',()=>{
  const f=fixture();f.x.keys=[key('last',2,.9,'easein'),key('first',1,.5)];
  assert.ok(Math.abs(sampleUiAnimationTrack(f.x,.5,.1)-.3)<1e-9);assert.equal(sampleUiAnimationTrack(f.x,1,.1),.5);assert.ok(sampleUiAnimationTrack(f.x,1.5,.1)<.7);assert.equal(sampleUiAnimationTrack(f.x,3,.1),.9);
@@ -52,12 +64,6 @@ test('restarting a named animation waits for the replacement callback before res
  const f=fixture();f.chain(f.event('replace'),f.node('playUiAnimation',{animationId:f.clip.id,wait:true}),f.node('setUiProperty',{componentId:'target',property:'text',value:'替换回调'}));
  assert.equal(f.target([click(),advance(.5),click('replace'),advance(2)]).text,'起始');
  const t=f.target([click(),advance(.5),click('replace'),advance(3)]);assert.equal(t.text,'已结束');assert.equal(t.x,.3);
-});
-test('animation clips are page and scheme scoped and retain independent identities through draft merge and reload',()=>{
- const f=fixture(),base=structuredClone(f.p);f.p.ui.instances=[{id:'skin',name:'另一方案',components:[]}];f.p.ui.activeInstanceId='skin';
- const other=createUiAnimationClip(f.p,'ui:main');assert.deepEqual(uiPageAnimations(f.p,'ui:main').map(a=>a.id),[other.id]);assert.ok(uiClipComponents(f.p,f.clip).some(c=>c.id==='target'));
- f.x.keys[1].value=.6;const concurrent=structuredClone(base);concurrent.name='外部修改';const merged=projectSchema.parse(applyUiDraft(concurrent,{base,value:f.p}));assert.equal(merged.name,'外部修改');assert.equal(merged.ui.animations![0].tracks[0].keys[1].value,.6);
- synchronizeBlueprintSignatures(merged);assert.deepEqual(compileProject(merged).diagnostics.filter(d=>d.severity==='error'),[]);
 });
 test('invalid keyframes, duplicate tracks and missing references fail before playback mutates state',()=>{
  for(const corrupt of [(f:ReturnType<typeof fixture>)=>f.x.keys.push(key('late',4,.5)),(f:ReturnType<typeof fixture>)=>f.x.keys.push(key('same_time',1,.3)),(f:ReturnType<typeof fixture>)=>f.opacity.keys[1].value=2,(f:ReturnType<typeof fixture>)=>f.x.componentId='missing',(f:ReturnType<typeof fixture>)=>f.clip.tracks.push({...structuredClone(f.x),id:'duplicate'})]){

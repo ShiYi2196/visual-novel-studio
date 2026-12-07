@@ -18,6 +18,7 @@ import { uiStageDisplayAttachmentProblem, withUiStageDisplayActive } from './ui-
 import { areUiRoutesProjected, collectUiBehaviorRoutes, hasUiBehaviorRoutes, withUiRoutesProjected, type UiBehaviorRouteLocation } from './ui-behavior-routes';
 import { withUiBehaviorAuthoredTargetKind } from './ui-behavior-definition';
 import { resolveUiComponentStates, uiComponentStateParentId, uiHierarchyDepthLimit } from './ui-component-state';
+import { uiPageHasSystemRole } from './ui-system-presenters';
 
 type RouteChoice<Route extends UiControllerRoute = UiControllerRoute> = Route extends UiControllerRoute ? Omit<Route, 'targetId'> : never;
 type RouteLike = RouteChoice | UiControllerRoute;
@@ -73,14 +74,12 @@ export function uiControllerRouteKey(route: RouteLike): string {
   }
 }
 
-function textOnPage(binding: NonNullable<UiComponent['binding']>, page: UiComponent['page']): boolean {
-  const definition = uiContentBindings[binding];
-  return !!definition && (!('page' in definition) || definition.page === page);
+function textOnPage(binding: NonNullable<UiComponent['binding']>): boolean {
+  return Object.hasOwn(uiContentBindings, binding);
 }
 
 function actionOnPage(project: Project, action: NonNullable<UiComponent['action']>, page: UiComponent['page'], pageId?: string): boolean {
-  const confirmation = page === 'custom' && !!pageId && isConfirmationPage(project, pageId);
-  return uiActionAvailable(project.ui, action) && !uiActionHostProblem(action, page, confirmation) && (!action.startsWith('minigame') || page === 'custom');
+  return uiActionAvailable(project.ui, action) && !uiActionHostProblem(action, page);
 }
 
 function buttonBlueprintProblem(project: Project, graph?: BlueprintGraph): string | undefined {
@@ -104,8 +103,6 @@ export function uiControllerActionLabel(project: Project, route: ActionRoute): s
   return `${name} · ${preference.name}${scope} → ${valueLabel}`;
 }
 
-function settingsPage(page: UiComponent['page']): boolean { return page === 'preferences' || page === 'voiceSettings'; }
-
 function controllerPageContract(project: Project, pageId: string) {
   return isConfirmationPage(project, pageId) ? confirmationPageInterface(project, pageId) : uiPageInterface(project, pageId);
 }
@@ -118,7 +115,7 @@ function variableCanDisplay(variable: Variable, property: DisplayProperty): bool
 export function uiControllerChoices(project: Project, page: UiComponent['page'], pageId = page === 'custom' ? '' : 'ui:' + page): UiControllerChoice[] {
   const choices: UiControllerChoice[] = [];
   const add = (route: RouteChoice, label: string, group: string) => choices.push({ key: uiControllerRouteKey(route), label, group, route });
-  for (const binding of uiTextBindings) if (textOnPage(binding, page)) add({ kind: 'text', binding }, uiContentBindings[binding].name, '系统文字');
+  for (const binding of uiTextBindings) if (textOnPage(binding)) add({ kind: 'text', binding }, uiContentBindings[binding].name, '系统文字');
   for (const action of uiActions) if (actionOnPage(project, action, page, pageId) && action !== 'blueprint' && action !== 'setPlayerPreference') {
     add({ kind: 'action', action }, uiActionInfo[action].name, '按钮操作');
   }
@@ -132,8 +129,10 @@ export function uiControllerChoices(project: Project, page: UiComponent['page'],
       if (validPlayerPreference(preference, option.value)) add(route, uiControllerActionLabel(project, route), '按钮设置固定值');
     }
   }
-  for (const view of uiControllerViews) if (view !== 'messageBox' && uiComponentCatalog[view].requiredPage === page) add({ kind: 'view', view }, uiComponentCatalog[view].name, '系统区域');
-  if (settingsPage(page)) for (const preference of playerPreferenceKeys) {
+  for (const view of uiControllerViews) {
+    if (view !== 'messageBox') add({ kind: 'view', view }, uiComponentCatalog[view].name, '系统区域');
+  }
+  for (const preference of playerPreferenceKeys) {
     const name = preferenceInfo(project, preference).name;
     add({ kind: 'preference', preference }, preference === 'characterVolume' ? `${name} · 旁白及其他` : name, '玩家设置');
     if (preference === 'characterVolume') for (const character of project.characters) {
@@ -186,16 +185,17 @@ function stageTargetProblem(chain: readonly UiComponent[]): string | undefined {
   }
 }
 
-function isStageObject(component: UiComponent): boolean {
-  return component.page === 'say' && !!component.objectRoot && component.kind === 'panel' && !component.objectId;
+function isStageObject(component: UiComponent, project?: Project, pageId?: string): boolean {
+  const sayPage = component.page === 'say' || !!project && !!pageId && uiPageHasSystemRole(project, component.page, pageId, 'say');
+  return sayPage && !!component.objectRoot && component.kind === 'panel' && !component.objectId;
 }
 
-function stageTargetRouteProblem(component: UiComponent, chain: readonly UiComponent[]): string | undefined {
-  if (!isStageObject(component)) return '演出区域需要对话页的空对象，不是对象上的组件。';
+function stageTargetRouteProblem(component: UiComponent, chain: readonly UiComponent[], project?: Project, pageId?: string): string | undefined {
+  if (!isStageObject(component, project, pageId)) return '演出区域需要对话页或对白呈现页的空对象，不是对象上的组件。';
   return stageTargetProblem(chain);
 }
 
-function stageDisplayTargetProblem(component: UiComponent, chain?: readonly UiComponent[]): string | undefined {
+function stageDisplayTargetProblem(component: UiComponent, chain?: readonly UiComponent[], project?: Project, pageId?: string): string | undefined {
   if (!component.stageDisplay) return '请选择挂在同页空对象上的演出显示组件。';
   const attachmentProblem = uiStageDisplayAttachmentProblem(component);
   if (attachmentProblem) return attachmentProblem;
@@ -248,7 +248,7 @@ function targetProblem(project: Project, route: RouteLike, component: UiComponen
       break;
     }
     case 'text':
-      if (!textOnPage(route.binding, component.page)) return '该系统文字只能使用对应页面提供的内容。';
+      if (!textOnPage(route.binding)) return '请选择有效的系统文字来源。';
       if (component.kind !== 'text' || component.objectRoot) return '该联动需要文字组件。';
       break;
     case 'action':
@@ -262,7 +262,8 @@ function targetProblem(project: Project, route: RouteLike, component: UiComponen
       break;
     case 'view':
       if (route.view === 'messageBox') return '确认对话框请分别连接确认提示文字、确认按钮和取消按钮；不支持将整个对话框绑定给面板。';
-      if (uiComponentCatalog[route.view]?.requiredPage !== component.page) return '该系统区域只能联动对应页面。';
+      const viewCatalog = route.view ? uiComponentCatalog[route.view] : undefined;
+      if (!viewCatalog || viewCatalog.palette !== 'system') return '请选择有效的系统区域。';
       if (component.stageDisplay || component.objectRoot || component.kind !== 'panel' && component.kind !== route.view) return '请选择普通面板组件，或此页面已有的同类专用组件。';
       break;
     case 'input':
@@ -270,7 +271,6 @@ function targetProblem(project: Project, route: RouteLike, component: UiComponen
       if (!inputKinds.has(component.kind) || component.objectRoot) return '该联动需要变量输入组件、滑条或设置下拉菜单。';
       break;
     case 'preference':
-      if (!settingsPage(component.page)) return '玩家设置联动只能放在设置或角色音量页。';
       if (!Object.hasOwn(playerPreferences, route.preference)) return '玩家设置已不存在，请重新选择。';
       if (!inputKinds.has(component.kind) || component.objectRoot || component.templatePart === 'parameterControl') return '请选择设置滑条或设置下拉菜单，不能选择专用变量输入部件。';
       if (component.kind === 'preference' && playerPreferences[route.preference].type !== 'number') return '滑条只适用于数值型玩家设置，请改用设置下拉菜单。';
@@ -286,9 +286,9 @@ function targetProblem(project: Project, route: RouteLike, component: UiComponen
       break;
     }
     case 'stage':
-      return stageTargetRouteProblem(component, chain);
+      return stageTargetRouteProblem(component, chain, project, pageId);
     case 'stageDisplay':
-      return stageDisplayTargetProblem(component, chain);
+      return stageDisplayTargetProblem(component, chain, project, pageId);
   }
 }
 
@@ -485,6 +485,7 @@ export function createUiControllerPlaybackResolver(project: Project) {
 }
 
 export function resolveUiControllerPage(project: Project, components: readonly UiComponent[], pageId = components[0] && controllerPageId(project, components[0].page, components), options: UiControllerResolveOptions = {}): UiControllerPage {
+  components = projectManagedVoiceSliders(project, components);
   const mountedRoutes = hasUiBehaviorRoutes(project, components);
   const owners = components.filter(component => !areUiRoutesProjected(component) && (component.controller || mountedRoutes && component.scriptBehaviors?.some(behavior => behavior.definition)));
   if (!owners.length && !components.some(component => component.stageDisplay || inactiveInput(component))) return { components: [...components], problems: [] };
@@ -502,8 +503,15 @@ export function resolveUiControllerPage(project: Project, components: readonly U
   const nativeHosts = new Map<UiComponent['kind'], UiComponent[]>(), repeated = new Map<NonNullable<UiComponent['repeat']>['source'], UiComponent>(), repeatAreas = new Map<string, UiComponent>();
   for (const component of components) {
     if (component.stageDisplay) {
-      const problem = stageDisplayTargetProblem(component, lineage(component, byId));
+      const problem = stageDisplayTargetProblem(component, lineage(component, byId), project, pageId);
       if (problem) add(component, problem);
+      else if (component.stageDisplay.source === 'story') {
+        const candidate: Candidate = { owner: component, target: component, route: { kind: 'stageDisplay', targetId: component.id }, routeIndex: 0 };
+        candidates.push(candidate);
+        const group = claims.get('role:stage') ?? [];
+        group.push(candidate);
+        claims.set('role:stage', group);
+      }
     }
     if (component.objectId && !inactiveInput(component) && uiObjectComponentHasInput(component)) {
       const peers = inputPeers.get(component.objectId) ?? [];
@@ -556,8 +564,8 @@ export function resolveUiControllerPage(project: Project, components: readonly U
         if (area) { add(owner, `目标面板是重复行“${componentName(area)}”的容器，不能同时改为系统区域；请另建面板或移出重复行。`, location); continue; }
       }
       if (route.kind === 'preference' && target.kind === 'preference') {
-        const existing = components.find(component => component !== target && component.page === target.page && (target.page === 'preferences' ? replacesPreferenceSlider(component, route.preference)
-          : route.preference === 'characterVolume' && replacesVoiceSlider(component, route.characterId)));
+        const existing = components.find(component => component !== target && component.page === target.page && (target.page === 'preferences' ? replacesPreferenceSlider(component, route.preference, project)
+          : route.preference === 'characterVolume' && replacesVoiceSlider(component, route.characterId, project)));
         if (existing) { add(owner, `当前页面已有“${componentName(existing)}”接管该玩家设置。请选择它作为目标，或先解除原绑定。`, location); continue; }
       }
       if (location.behavior ? disabledBehaviors.has(location.behavior.behaviorId) : owner.controller?.enabled === false) continue;
@@ -582,7 +590,7 @@ export function resolveUiControllerPage(project: Project, components: readonly U
   for (const [key, group] of claims) if (group.length > 1) for (const candidate of group) if (!conflicted.has(candidate)) {
     conflicted.add(candidate);
     add(candidate.owner, key === 'role:stage' && group.some(item => item.route.kind === 'stageDisplay')
-      ? '当前页面只支持一个演出显示联动，不能同时连接旧演出区域或另一个演出显示组件。请只保留一个目标。'
+      ? '当前页面只支持一个演出显示，不能同时使用旧演出区域或另一个演出显示组件。请只保留一个目标。'
       : key.startsWith('role:') ? '当前页面有多条联动请求同一系统角色，请只保留一个目标。'
       : key.startsWith('input-object:') ? '多条联动使同一对象接收多份输入。请保留一个输入组件，或移至不同对象。'
         : '多条控制器联动指向同一个目标属性。请只保留一条。', candidate);
@@ -631,3 +639,4 @@ export function resolveUiControllerPage(project: Project, components: readonly U
   });
   return { components: projected, problems, ...(stageObjectId ? { stageObjectId, stageOwner } : {}), ...(actionTargets.size ? { actionTargets } : {}), ...(behaviorRoutes.length ? { behaviorRoutes } : {}) };
 }
+import { projectManagedVoiceSliders } from './ui-managed-list';

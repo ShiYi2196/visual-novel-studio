@@ -14,7 +14,7 @@ export function uiControlBindingName(project: Project, component: UiComponent): 
 export function uiControlKindName(project: Project, component: UiComponent): string {
   if (!['preference', 'preferenceChoice'].includes(component.kind)) return '';
   const definition = uiControlDefinition(project, component);
-  return !definition ? '设置控件 · 绑定失效' : definition.choice ? definition.parameterId ? '选项组' : '下拉菜单' : definition.textInput ? '文字输入框' : definition.type === 'boolean' ? '开关' : '滑条';
+  return !definition ? '设置控件 · 绑定失效' : definition.choice ? definition.parameterId && component.selector?.optionsSource !== 'component' ? '选项组' : '下拉菜单' : definition.textInput ? '文字输入框' : definition.type === 'boolean' ? '开关' : '滑条';
 }
 
 /** Check a simple parameter link against the same initial control contract as
@@ -46,17 +46,15 @@ export function changeUiControlBinding(project: Project, component: UiComponent,
   if (binding.startsWith('parameter:')) {
     const parameter = project.variables.find(variable => variable.id === binding.slice(10));
     if (!parameter || parameter.type === 'asset' || parameter.source || component.action === 'setPlayerPreference') throw new Error('请选择有效且可写的数值、开关或文字参数。');
+    if (component.selector?.optionsSource === 'component' && component.selector.options.some(option => typeof option.value !== parameter.type)) delete component.selector.optionsSource;
     component.parameterId = parameter.id;
     delete component.preference;
     delete component.preferenceValue;
     delete component.preferenceCharacterId;
-    // Parameter options come from their source. Keep the inactive native
-    // dropdown intact so switching back does not discard custom labels.
   } else {
     if (component.templatePart === 'parameterControl') throw new Error('变量输入组件只能绑定作品变量；内置音量请使用音量滑条组件。');
     if (!Object.hasOwn(playerPreferences, binding)) throw new Error('请选择有效的玩家设置。');
     const preference = binding as PlayerPreference;
-    if (component.action !== 'setPlayerPreference' && !['preferences', 'voiceSettings'].includes(component.page)) throw new Error('内置玩家设置控件应放在设置或角色音量页；当前页面可绑定作品参数。');
     if (component.kind === 'preference' && playerPreferences[preference].type !== 'number') throw new Error('此滑条只能绑定数值玩家设置。');
     delete component.parameterId;
     component.preference = preference;

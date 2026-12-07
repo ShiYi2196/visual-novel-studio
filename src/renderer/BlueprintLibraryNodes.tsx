@@ -3,7 +3,7 @@ import { Plus, Search } from 'lucide-react';
 import { blueprintCatalog, blueprintCategories, type BlueprintNodeType } from '../core/blueprint';
 import { completionScore } from '../core/text-completion';
 
-const catalog = Object.entries(blueprintCatalog).filter(([type]) => !['showChapter', 'savedAction'].includes(type));
+const catalog = Object.entries(blueprintCatalog).filter(([type]) => !['showChapter', 'savedAction', 'switchScene'].includes(type));
 
 export function BlueprintLibraryNodes({ queryMemory, allowed, atLimit, hasEntry, autoConnect, setAutoConnect, add }: {
   queryMemory: RefObject<string>; allowed(type: string): boolean | undefined; atLimit: boolean; hasEntry: boolean; autoConnect: boolean; setAutoConnect(value: boolean): void; add(type: BlueprintNodeType): void;

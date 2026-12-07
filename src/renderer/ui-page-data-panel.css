@@ -1,0 +1,43 @@
+.ui-page-data-settings { min-width: 0; container-type: inline-size; }
+.ui-page-data-search { display: flex; align-items: center; gap: 6px; padding: 5px 6px; margin: 0 0 8px; border: 1px solid var(--editor-border); border-radius: 3px; color: var(--editor-muted); }
+.ui-page-data-settings .ui-page-data-search input { flex: 1; width: 0; min-width: 0; padding: 0; border: 0; background: transparent; font-size: 11px; }
+.ui-page-data-search input::-webkit-search-cancel-button { display: none; }
+.ui-page-data-search button { display: grid; place-items: center; border: 0; padding: 1px; color: inherit; }
+.ui-page-data-layout { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.ui-page-data-layout > .ui-page-data-catalog { max-height: 260px; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.ui-page-data-catalog, .ui-page-data-groups { min-width: 0; }
+.ui-page-data-catalog .ui-page-parameters { margin: 0; padding: 0; border: 0; }
+.ui-page-data-catalog [data-page-data-group] { min-width: 0; border-bottom: 1px solid var(--editor-border); }
+.ui-page-data-catalog .ui-library-heading { display: flex; align-items: center; gap: 4px; margin: 0; padding: 2px 3px; min-height: 29px; background: var(--editor-raised); }
+.ui-page-data-catalog .ui-library-toggle { display: flex; flex: 1; align-items: center; gap: 5px; min-width: 0; padding: 3px 0; border: 0; color: var(--editor-text); text-align: left; font-size: 12px; font-weight: 600; }
+.ui-page-data-catalog .ui-library-toggle > svg { flex: none; width: 13px; color: var(--editor-muted); }
+.ui-page-data-catalog .ui-library-toggle[aria-expanded="true"] > svg:first-child { transform: rotate(90deg); }
+.ui-page-data-catalog .ui-library-toggle > span { flex: 1; }
+.ui-page-data-catalog .ui-library-toggle > small { color: var(--editor-muted); font-size: 10px; font-weight: normal; }
+.ui-page-data-catalog .ui-library-actions { display: flex; flex: none; }
+.ui-page-data-catalog .blueprint-member-add { min-width: 24px; min-height: 24px; }
+.ui-page-data-catalog .blueprint-member-add > span { display: none; }
+.ui-page-data-catalog .blueprint-member-browser { margin: 2px 0; }
+.ui-page-data-catalog .blueprint-member-list { max-height: none; overflow: visible; }
+.ui-page-data-catalog .blueprint-member-select { min-height: 28px; padding: 4px 5px 4px 13px; font-size: 11px; }
+.ui-page-data-catalog .blueprint-member-empty { margin: 6px 12px; font-size: 10px; }
+.ui-page-data-catalog [data-page-data-group][data-collapsed] > :not(.ui-library-heading) { display: none; }
+.ui-page-data-details { min-width: 0; margin-top: 10px; border: 1px solid var(--editor-border); border-radius: 3px; }
+.ui-page-data-details .ui-event-detail-host { min-height: 0; }
+.ui-page-data-details .ui-event-detail-heading { align-items: center; flex-wrap: wrap; gap: 3px 5px; padding: 5px 6px; background: var(--editor-raised); }
+.ui-page-data-details .ui-event-detail-heading strong { font-size: 12px; }
+.ui-page-data-details .ui-event-detail-body { padding: 8px; }
+.ui-page-data-details .blueprint-member-field { gap: 4px 6px; margin: 7px 0; }
+.ui-page-data-details .blueprint-member-field > span:first-child { flex-basis: 3em; }
+.ui-page-data-details .blueprint-member-field > :last-child:not(:first-child) { flex-basis: 82px; }
+.ui-page-data-details .blueprint-member-field > textarea { flex-basis: 100%; width: 100%; }
+.ui-page-data-details .blueprint-member-draft-identity > input { flex-basis: 100%; }
+.ui-page-data-details .blueprint-member-help { display: none; }
+.ui-page-data-details .blueprint-note, .ui-page-data-empty { font-size: 11px; color: var(--editor-muted); margin: 0 0 8px; }
+.ui-page-data-details .ui-page-parameter-actions > button { white-space: normal; }
+.ui-page-data-details .ui-event-member-detail p { overflow-wrap: anywhere; }
+@container (min-width: 500px) {
+  .ui-page-data-layout { grid-template-columns: minmax(160px, 2fr) minmax(230px, 3fr); gap: 10px; align-items: start; }
+  .ui-page-data-layout > .ui-page-data-catalog { max-height: 450px; }
+  .ui-page-data-details { margin-top: 0; }
+}

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { expect, type Locator, type Page } from '@playwright/test';
 import type { Project, UiComponent } from '../../src/core/model';
 import { openDisclosureAncestors } from './ui-disclosures';
+import { openUiPrefabLibrary } from './ui-design-controls';
 
 export function addEngineComponentBuiltinFixture(project: Project) {
   const rootId = 'qa_builtin_badge_object', imageId = 'qa_builtin_badge_image';
@@ -70,8 +71,7 @@ export async function checkEngineComponentBuiltin(page: Page, { rootId, imageId,
 
   const prefabName = '角标验收预制体';
   await select(rootId);
-  await button(page, '预制体库…').click();
-  const library = page.getByRole('dialog', { name: '预制体库', exact: true });
+  const library = await openUiPrefabLibrary(page);
   await library.getByLabel('新预制体名称', { exact: true }).fill(prefabName);
   await button(library, '从选中控件创建').click();
   await expect(library.getByRole('status')).toContainText('预制体已创建');

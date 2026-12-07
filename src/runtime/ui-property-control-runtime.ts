@@ -3,12 +3,10 @@ import { uiProperties, type UiProperty } from '../core/ui-properties';
 import { uiPropertyControlKey, uiPropertyControlSourceProblem } from '../core/ui-property-control';
 import { projectUiObjectComponents } from '../core/ui-object-projection';
 import { uiControllerRouteGuards } from '../core/ui-controller-routes';
-import { uiValueSourceAtoms } from '../core/ui-value-stack-schema';
-import { gameDataEntry } from '../core/game-data';
 import { uiRepeatRow } from '../core/ui-repeat';
 import { pythonBlockLiteral, pythonLiteral } from './literals';
 import { createUiTextFormatRuntime } from './ui-text-format-runtime';
-import { createUiValueStackRuntime } from './ui-value-stack-runtime';
+import { createUiValueStackRuntime, uiValueStackDependencies } from './ui-value-stack-runtime';
 
 /** Parameter controls share one write boundary with blueprints, input and animations. */
 export function createUiPropertyControlRuntime(project: Project): string {
@@ -17,13 +15,9 @@ export function createUiPropertyControlRuntime(project: Project): string {
     const entries = Object.entries(component.propertyControls ?? {}).map(([property, control]) => {
       const key = Object.hasOwn(uiProperties, property) ? uiPropertyControlKey(project, component, property as UiProperty) : property;
       const routed = uiControllerRouteGuards(component).some(({ route }) => route.kind === 'display' && route.property === key);
-      const atoms = control.stack ? uiValueSourceAtoms(control.stack.base) : [];
-      const parameters = [...new Set(atoms.flatMap(atom => atom.kind === 'variable' ? [atom.variableId] : []))];
-      const preferences = atoms.flatMap(atom => atom.kind === 'preference' ? [[atom.key, atom.key === 'characterVolume' ? atom.characterId ?? '' : null]] : []);
-      const rowScoped = atoms.some(atom => atom.kind === 'row') || project.variables.some(variable => parameters.includes(variable.id) && variable.source && gameDataEntry(variable.source).list);
-      const rowRoot = rowScoped ? uiRepeatRow(components, component)?.id : undefined;
-      const ownerScoped = atoms.some(atom => atom.kind === 'pageInput' || atom.kind === 'pageState');
-      return [key, { ...control, property: key, ...(routed ? { routed: true } : {}), ...(control.stack ? { parameters, preferences, rowScoped, rowRoot, ownerScoped } : {}), problem: uiPropertyControlSourceProblem(project, component, property, control) }];
+      const dependencies = control.stack && uiValueStackDependencies(project, control.stack);
+      const rowRoot = dependencies?.rowScoped ? uiRepeatRow(components, component)?.id : undefined;
+      return [key, { ...control, property: key, ...(routed ? { routed: true } : {}), ...(dependencies ? { ...dependencies, rowRoot } : {}), problem: uiPropertyControlSourceProblem(project, component, property, control) }];
     });
     // Conflicting aliases retain an explicit diagnostic on their canonical entry.
     return [component.id, Object.fromEntries(entries)];
@@ -160,7 +154,7 @@ export function createUiPropertyControlRuntime(project: Project): string {
     def vn_ui_property_page_active(page_id):
         if page_id in vn_ui_open_pages: return True
         if page_id in vn_custom_pages and vn_ui_confirmation_current(page_id): return True
-        if page_id in vn_ui_native_page_screens:
+        if page_id in vn_ui_native_page_screens or page_id in globals().get("vn_system_presenter_hosts", {}):
             return vn_ui_native_page_displayable(page_id) is not None
         context = vn_minigame_context or {}
         return vn_minigame_finished is None and vn_minigames.get(context.get("minigameId"), {}).get("uiPageId") == page_id
@@ -185,6 +179,9 @@ export function createUiPropertyControlRuntime(project: Project): string {
         return before, after
 
     def vn_ui_property_validate_changes(parameter_values, local_values=None, targets=(), strict_controls=False, preference_values=None):
+        if parameter_values and "vn_game_parameter_slots" in globals():
+            preference_values = dict(preference_values or {})
+            preference_values.update(vn_game_parameter_effects(parameter_values))
         local_values = local_values or {}
         targets = set(targets)
         affected = set(local_values) | targets

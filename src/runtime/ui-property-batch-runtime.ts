@@ -64,6 +64,8 @@ export const uiPropertyBatchRuntime = `    def vn_ui_property_batch_put(values, 
                 return ""
             # Scroll requests are raw here. Reading their effective observation
             # would recursively resolve the old layout instead of this candidate.
+            if (parameter_values or preference_values) and globals().get("vn_ui_transform_inputs", {}).get(component_id, {}).get("stack") and property in vn_ui_transform_properties:
+                return vn_ui_get(component_id, property, fallback, raw_layout, identity_owner, (parameter_values, preference_values))
             return vn_ui_get(component_id, property, fallback, raw_layout) if identity_owner is None else vn_ui_get(component_id, property, fallback, raw_layout, identity_owner)
         return get
 
@@ -85,6 +87,11 @@ export const uiPropertyBatchRuntime = `    def vn_ui_property_batch_put(values, 
             for page in pages:
                 page_ids = vn_ui_layout_pages.get(page, ())
                 contextual = [control for identity in page_ids for prop, control in vn_ui_property_controls.get(identity, {}).items() if (prop in vn_ui_layout_fields or prop in ("x", "y", "width", "height")) and (control.get("ownerScoped") or control.get("rowRoot")) and vn_ui_property_stack_uses_candidate(control, parameter_values, preference_values)]
+                transforms = globals().get("vn_ui_transform_inputs", {})
+                for identity in page_ids:
+                    binding = transforms.get(identity)
+                    if binding and (binding.get("ownerScoped") or binding.get("rowRoot")) and vn_ui_property_stack_uses_candidate(binding, parameter_values, preference_values):
+                        contextual.append(binding)
                 if not contextual: continue
                 roots = {control["rowRoot"] for control in contextual if control.get("rowRoot")}
                 for owner in vn_ui_property_stack_owners(page_ids[0], {"ownerScoped": True}):
@@ -180,7 +187,10 @@ export const uiPropertyBatchRuntime = `    def vn_ui_property_batch_put(values, 
                 if info.get("parameterId"):
                     vn_ui_property_batch_put(parameter_values, info["parameterId"], value, "多项属性正写入同一参数，不能在同一次操作中写入不同的值。")
                 else:
-                    vn_ui_property_batch_put(preference_values, vn_ui_property_preference_key(info), value, "多项属性正写入同一玩家设置，不能在同一次操作中写入不同的值。")
+                    slot = vn_ui_property_preference_key(info)
+                    target = vn_game_setting_write_target(slot) if "vn_game_settings" in globals() else None
+                    if target: vn_ui_property_batch_put(parameter_values, target, value, "多项属性正写入同一参数，不能在同一次操作中写入不同的值。")
+                    else: vn_ui_property_batch_put(preference_values, slot, value, "多项属性正写入同一玩家设置，不能在同一次操作中写入不同的值。")
                 source_values[component_id, canonical] = value
                 clear_overrides.add((component_id, canonical))
             else:
@@ -212,6 +222,7 @@ export const uiPropertyBatchRuntime = `    def vn_ui_property_batch_put(values, 
             for parameter_id in parameter_values: vn_component_guard_variable(parameter_id, "write")
         vn_parameter_validate_values(parameter_values)
         preferences = [vn_preference_validate(key, value, character_id, require_available=True) for (key, character_id), value in preference_values.items()]
+        if 'vn_game_parameter_slots' in globals(): preference_values.update(vn_game_parameter_effects(parameter_values))
         vn_ui_property_prepare_local_values(local_values)
         candidates = dict(local_values)
         candidates.update(source_values)

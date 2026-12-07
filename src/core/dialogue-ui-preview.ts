@@ -6,8 +6,10 @@ import { uiControlDefinition, uiControlEffectiveValue, uiControlPrimaryProperty,
 import { resolveUiHierarchy } from './ui-hierarchy';
 import { uiPageTheme } from './ui-page-settings';
 import { resolveUiControllerPage } from './ui-controller-routes';
-import type { UiPropertyControlSnapshot } from './ui-property-control-snapshot';
+import { uiPropertyControlSnapshot, type UiPropertyControlSnapshot } from './ui-property-control-snapshot';
 import { uiProperties, uiPropertyValueProblem } from './ui-properties';
+import { uiValueStackUsesContent } from './ui-value-stack-schema';
+import { uiValueSourceDesignContext } from './ui-value-source';
 
 export function dialoguePreviewBody(project: Project) {
   const components = effectiveUiComponents(project.ui).filter(component => component.page === 'say');
@@ -36,6 +38,15 @@ export function resolveDialogueUi(project: Project, snapshots: readonly UiProper
     },
   });
   const hovered = hoveredButton && rows.find(row => row.component.id === hoveredButton && row.visible && row.state !== 'disabled' && !row.geometry?.clippedOut);
+  const tooltip = hovered ? uiTooltip(hovered.component) : '';
+  for (const row of rows) {
+    const control = row.component.propertyControls?.text;
+    if (!uiValueStackUsesContent(control?.stack, 'tooltip')) continue;
+    const source = byId.get(row.component.id)!.component;
+    const context = uiValueSourceDesignContext(project, { component: source, content: { tooltip } });
+    const sampled = uiPropertyControlSnapshot(project, { ...source, transformInput: undefined, propertyControls: { text: control! } }, variables, undefined, context);
+    row.component = { ...row.component, text: sampled.component.text };
+  }
   const controlValues = new Map<string, VariableValue>();
   for (const { component, values } of snapshots) {
     const definition = uiControlDefinition(project, component);
@@ -55,5 +66,5 @@ export function resolveDialogueUi(project: Project, snapshots: readonly UiProper
     const current = validSource ? source : fallback;
     controlValues.set(component.id, uiControlEffectiveValue(definition, current));
   }
-  return { rows, tooltip: hovered ? uiTooltip(hovered.component) : '', controlValues };
+  return { rows, tooltip, controlValues };
 }

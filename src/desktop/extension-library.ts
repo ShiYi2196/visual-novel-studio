@@ -11,6 +11,7 @@ import { sameProjectValue } from '../core/project-history';
 import { runtimeExtensionManifestFile, runtimeExtensionManifestSchema, type RuntimeExtensionManifest } from '../core/runtime-extension-schema';
 import { editorPluginManifestFile, editorPluginManifestSchema, editorPluginStorageDirectory, type EditorPluginManifest } from '../core/editor-plugin-schema';
 import { containedPath, parseProject, PROJECT_FILENAME, WriteQueue } from './project-store';
+import { isPageAssetIndex } from './ui-page-asset-store';
 import { resolveResourcePath } from './resource-paths';
 import { readRuntimeExtensionFolder, runtimeExtensionCacheKey } from './runtime-extension-library';
 import { editorPluginCacheKey, readEditorPluginFolder } from './editor-plugin-library';
@@ -18,7 +19,7 @@ import { isResolvedSharedMedia, setSharedExtensionMediaResolver, type SharedExte
 import type { CheckedAsset } from './asset-response';
 
 export const extensionManifestFile = 'extension.vns.json';
-export const retiredBundledExtensionIds = new Set(['studio.aihong-interface-layout', 'studio.neutral', 'studio.wayfarer', 'studio.wayfarer-kit']);
+export const retiredBundledExtensionIds = new Set(['studio.aihong-interface-layout', 'studio.neutral', 'studio.wayfarer', 'studio.wayfarer-kit', 'studio.attribute-check', 'studio.martial-growth']);
 export const isRetiredBundledExtensionFolder = (name: string) => [...retiredBundledExtensionIds].some(id => name === id || name.startsWith(id + '-') && extensionVersionSchema.safeParse(name.slice(id.length + 1)).success);
 const manifestLimit = 2 * 1024 * 1024;
 const projectLimit = 32 * 1024 * 1024;
@@ -237,6 +238,7 @@ function parseSource(entry: Entry, bytes: Buffer): ExtensionSource {
   let parsed: unknown;
   try { parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); }
   catch { throw new Error(`不能读取扩展“${entry.manifest.name}”的工程文件。`); }
+  if (isPageAssetIndex(parsed)) throw new Error(`扩展“${entry.manifest.name}”包含工作工程索引，而不是完整的便携工程。请在编辑器中打开完整工程，使用“制作扩展”重新导出。`);
   return { manifest: entry.manifest, project: parseProject(parsed).project };
 }
 

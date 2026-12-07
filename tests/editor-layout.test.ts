@@ -2,6 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { defaultDockLayout, defaultUiEventLayout, editorLayoutDescription, editorLayoutSchema, updateEditorLayout, editorLayoutKeys, readBlueprintLayout, readDockLayout, readEditorLayouts, readUiEventLayout, editorLayoutStateSchema, uiEventWorkspaceWidths, writeBlueprintLayout, writeDockLayout, writeUiEventLayout } from '../src/core/editor-layout';
 function memory(){const data=new Map<string,string>();return {data,getItem:(key:string)=>data.get(key)??null,setItem:(key:string,value:string)=>{data.set(key,value);}};}
+test('界面属性栏收起保留宽度和换位，损坏偏好忽略，重置展开且不污染时间轴',()=>{
+ const storage=memory(),layout=defaultDockLayout('ui');
+ writeDockLayout(storage,'ui',{...layout,right:29,inspectorCollapsed:true});
+ updateEditorLayout(storage,{workspace:'ui',swap:['top','right'],sizes:{left:22}});
+ assert.deepEqual(readDockLayout(storage,'ui'),{...layout,left:22,right:29,inspectorCollapsed:true,panels:{...layout.panels,top:'inspector',right:'canvas'}});
+ assert.equal('inspectorCollapsed' in readDockLayout(storage,'timeline'),false);
+ updateEditorLayout(storage,{workspace:'ui',reset:true});assert.deepEqual(readDockLayout(storage,'ui'),layout);
+ for(const invalid of ['true',1,null]){storage.setItem(editorLayoutKeys.ui,JSON.stringify({...layout,inspectorCollapsed:invalid}));assert.deepEqual(readDockLayout(storage,'ui'),layout);}
+});
 test('时间轴属性通高仅是本机布局，换位和改宽度不清除偏好，重置后恢复通栏',()=>{
  const storage=memory(),layout=defaultDockLayout('timeline');
  writeDockLayout(storage,'timeline',{...layout,inspectorFullHeight:true});

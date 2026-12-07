@@ -30,7 +30,7 @@ export function uiHierarchyStateIndex(project: Project, pageId: string, componen
     if (cached) return cached;
     const control = component.propertyControls?.[property];
     const source = control ? `参数「${uiPropertyControlSourceName(project, control)}」` : property === 'visible' ? routeSources.get(component.id) : undefined;
-    const own = (source ? previewById.get(component.id) ?? component : component)[property] !== false;
+    const own = (source ? previewById.get(component.id) ?? component : component)[property] !== false && (property !== 'active' || !project.gameRuntime?.objects.some(object => object.uiObjectId === component.id && object.enabled === false));
     const parent = component.parentId ? effective.get(component.parentId) : undefined;
     const impact = parent?.active === false ? '上级对象已停用' : property === 'visible' && parent?.visible === false ? '上级对象在游戏中隐藏' : undefined;
     const help = source ? `由${source}控制。${component.objectRoot ? '请在「更多设置 → 对象状态与关联」查看来源。' : '请在组件设置中查看来源。'}` : property === 'active' ? '切换整个对象是否工作，包括组件和子对象。' : '切换游戏中是否显示；隐藏不停止逻辑，画布眼睛仅影响编辑器。';

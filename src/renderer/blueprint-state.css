@@ -1,4 +1,7 @@
 .blueprint-state-panel { min-width: 0; }
+.blueprint-data-source { margin-block: 6px; padding: 4px 0; }
+.blueprint-data-source > summary { cursor: pointer; font-size: 12px; color: var(--muted); }
+.blueprint-data-source > summary small { margin-inline-start: 6px; color: var(--text); }
 .blueprint-state-panel select, .blueprint-state-panel input, .blueprint-state-panel textarea { min-width: 0; width: 100%; box-sizing: border-box; }
 .blueprint-state-panel h3 { display: flex; align-items: center; gap: 7px; }
 .blueprint-state-panel h3 > .blueprint-member-add { margin-left: auto; }

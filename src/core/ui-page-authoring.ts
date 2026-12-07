@@ -1,20 +1,19 @@
 import { effectiveUiComponents, type Project, type UiComponent } from './model';
 import { builtinUiPages, type BuiltinUiPage } from './ui-page-catalog';
-import { uiPages } from './ui-pages';
 import type { UiPageUsage } from './ui-page-usages';
 import { projectGraphs } from './project-resources';
 import type { PerformanceTarget } from './performance-workspace';
 import { timelineWrapperCall } from './timeline-component';
+import { uiAuthoringPages } from './ui-page-authoring-visibility';
 
-/** Browsing a spare page never enables/disables game functionality. Keep a
- * selected spare page in the picker so design/event mode switches stay put. */
-export function uiPickerPages(project: Project, selectedId: string | undefined, usages: ReadonlyMap<string, readonly UiPageUsage[]>) {
-  return uiPages(project).filter(page => page.id === selectedId || !page.disabled && (!page.template
-    || builtinUiPages[page.kind as BuiltinUiPage].group === 'common'
-    || builtinUiPages[page.kind as BuiltinUiPage].group !== 'legacy' && usages.get(page.id)?.some(use => !use.reference && !use.inactive)));
+export function uiPickerPages(project: Project, selectedId: string | undefined, usages: ReadonlyMap<string, readonly UiPageUsage[]>, available = uiAuthoringPages(project)) {
+  const visible = new Set(uiAuthoringPages(project).map(page => page.id));
+  return available.filter(page => visible.has(page.id)).filter(page => page.id === selectedId || !page.template
+    || builtinUiPages[page.kind as BuiltinUiPage].group !== 'legacy'
+    || usages.get(page.id)?.some(use => !use.reference && !use.inactive));
 }
 export function uiSelectionFallback(project: Project): { page: UiComponent['page']; customPageId?: string } {
-  const pages = uiPages(project).filter(page => !page.disabled);
+  const pages = uiAuthoringPages(project).filter(page => !page.disabled);
   const first = pages.find(page => page.template && builtinUiPages[page.kind as BuiltinUiPage].group === 'common') ?? pages.find(page => !page.template) ?? pages[0];
   return first ? { page: first.kind, customPageId: first.template ? undefined : first.id } : { page: 'custom' };
 }

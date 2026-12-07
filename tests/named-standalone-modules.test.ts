@@ -44,17 +44,3 @@ test('章节标题后追加等待等指令仍属于命名的同一个独立模�
   assert.deepEqual(standalone[0].lines[0].actions.map(action => action.kind), ['blueprint', 'pause']);
   assert.deepEqual(JSON.parse(JSON.stringify(applyTextScript(parsed.project, projectToText(parsed.project)).project.nodes)), JSON.parse(JSON.stringify(parsed.project.nodes)));
 });
-
-test('旧存档的独立蓝图调用迁移一次，新命名语法保存后不被重新解释', () => {
-  const base = createProject();
-  const graph = blueprintFromPerformance(base, [{ kind: 'pause', seconds: 3 }], '动画'); base.blueprints.push(graph);
-  base.scriptText = { format: 'vns-text-1', content: '@独立演出：动画' };
-  const old = parseProject(base);
-  assert.equal(old.migrated, true);
-  assert.equal(old.project.scriptText!.content, '@动画\n@独立演出：动画');
-  const modern = applyTextScript(base, '@独立演出：动画').project;
-  const loaded = parseProject(JSON.parse(JSON.stringify(modern)));
-  assert.equal(loaded.migrated, false);
-  assert.equal(loaded.project.scriptText!.content, '@独立演出：动画');
-  assert.deepEqual(loaded.project.nodes.find(isStandaloneNode)!.lines[0].actions, []);
-});

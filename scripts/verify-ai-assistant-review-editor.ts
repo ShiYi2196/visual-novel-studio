@@ -744,14 +744,14 @@ try {
   });
   await check('素材导入进行中拒绝原生关闭且导入仍可完成', async () => {
     await editor!.locator('[data-workspace-tab="assets"]').click(); const before = await snapshot(), counts = await nativeCounts(), child = app!.process();
-    await gateFlags({ holdImport: true, nextOpenFiles: [importFile] }); await editor!.getByRole('button', { name: '导入素材', exact: true }).click();
+    await gateFlags({ holdImport: true, nextOpenFiles: [importFile] }); await editor!.getByRole('button', { name: '导入', exact: true }).click(); await editor!.getByRole('button', { name: '导入素材', exact: true }).click();
     await expect.poll(async () => (await nativeCounts()).heldImport).toBe(true);
     await app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(window => !window.webContents.getURL().endsWith('#ai-assistant'))!.close());
     await expect.poll(async () => (await nativeCounts()).closeSaveResponses).toBe(counts.closeSaveResponses + 1);
     await expect(editor!.locator('.status-message')).toContainText('正在导入素材');
     assert.equal((await nativeCounts()).closeSaveInputs.at(-1)?.allowed, false); assert.equal((await nativeCounts()).closeSaveInputs.at(-1)?.projectId, undefined); assert.equal(child.exitCode, null); assert.equal(child.signalCode, null);
     assert.equal((await nativeCounts()).heldImport, true); assert.equal((await nativeCounts()).messageBoxes.length, counts.messageBoxes.length);
-    await releaseGate('import'); await expect(editor!.getByRole('button', { name: '导入素材', exact: true })).toBeEnabled();
+    await releaseGate('import'); await expect(editor!.getByRole('button', { name: '导入', exact: true })).toBeEnabled();
     await expect.poll(async () => (await snapshot()).assets.length).toBe(before.assets.length + 1); assert.ok((await snapshot()).assets.some(asset => asset.name === '验收保存导入'));
     await editor!.getByRole('button', { name: '保存工程', exact: true }).click(); await expect(editor!.locator('.dirty-dot')).toHaveCount(0);
     await editor!.locator('[data-workspace-tab="script"]').click(); await expect(editor!.getByLabel('第1行对白', { exact: true })).toHaveValue(originalText);

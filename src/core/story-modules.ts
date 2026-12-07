@@ -2,6 +2,7 @@ import { cloneData } from "./project-mutation";
 import { connectNode, makeId, newNode, targets, type Project, type StoryNode } from './model';
 import { addNodeToStoryGroup, pruneStoryGroups } from './story-groups';
 import { remapStoryTransitionPorts } from './flow-transitions';
+import { uiStoryPlaybackDeletionProblem } from './ui-story-playback-target';
 
 export type ModulePlacement = 'above' | 'below';
 export type ModuleKind = 'dialogue' | 'standalone';
@@ -48,12 +49,15 @@ export function insertStoryModule(project: Project, node: StoryNode, sceneId: st
 }
 
 /** Removing an ordinary module reconnects its incoming paths to its successor. */
-export function removeStoryModule(project: Project, id: string) {
+export function removeStoryModule(project: Project, id: string): boolean {
   const node = project.nodes.find(item => item.id === id);
-  if (!node || node.kind === 'start') return;
+  if (!node || node.kind === 'start') return false;
+  const problem = uiStoryPlaybackDeletionProblem(project, new Set([id]));
+  if (problem) throw new Error(problem);
   const successor = 'next' in node && node.next !== id ? node.next : undefined;
-  if (project.entryId === id && !successor) return;
+  if (project.entryId === id && !successor) return false;
   project.nodes = project.nodes.filter(item => item.id !== id).map(item => targets(item).reduce((result, port) => port.target === id ? connectNode(result, port.port, successor) : result, item));
   if (project.entryId === id && successor) project.entryId = successor;
   pruneStoryGroups(project);
+  return true;
 }

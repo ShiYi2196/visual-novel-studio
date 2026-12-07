@@ -1,0 +1,19 @@
+.field.field-number > label.field-control { box-sizing: border-box; display: flex; flex-direction: row; flex-wrap: nowrap; align-items: center; gap: 5px; min-width: 0; min-height: 30px; padding: 0 6px; border: 1px solid var(--editor-border); border-radius: 5px; background: var(--editor-input, var(--editor-raised)); }
+.field.field-number > label.field-control:hover { border-color: color-mix(in srgb, var(--editor-muted) 55%, var(--editor-border)); }
+.field.field-number > label.field-control:focus-within { border-color: var(--editor-accent); box-shadow: 0 0 0 1px var(--editor-accent); }
+.field.field-number > label.field-control > .field-label { flex: 0 1 auto; min-width: 0; max-width: 58%; padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; color: var(--editor-muted); font-size: 11px; }
+.field.field-number > label.field-control > input { flex: 1 1 36px; width: 0; min-width: 28px; max-width: 100%; height: 28px; min-height: 0; margin: 0; padding: 3px 0; border: 0; border-radius: 0; outline: 0; box-shadow: none; background: transparent; color: var(--editor-text); font-size: 12px; line-height: 1.4; text-align: right; font-variant-numeric: tabular-nums; appearance: textfield; }
+.field.field-number > label.field-control > input::-webkit-inner-spin-button,
+.field.field-number > label.field-control > input::-webkit-outer-spin-button { margin: 0; appearance: none; }
+.field.field-number > label.field-control > .field-number-unit { flex: none; min-width: 0; color: var(--editor-muted); font-size: 10px; line-height: 1.4; pointer-events: none; }
+.field.field-number:has(> label.field-control > input:disabled) > label.field-control { opacity: .6; }
+.field.field-number.field-with-help { padding-right: 22px; }
+.field.field-number.field-with-help > label.field-control { padding-right: 6px; }
+.field.field-number.field-with-help > .field-help > summary { top: 6px; }
+.field.field-number:has(> .field-trailing-action) { position: relative; }
+.field.field-number:has(> .field-trailing-action) > label.field-control { padding-right: 26px; }
+.field.field-number > .field-trailing-action { position: absolute; top: 2px; right: 2px; height: 26px; display: flex; align-items: center; }
+.field.field-number.field-with-help > .field-trailing-action { right: 24px; }
+.field-trailing-action > .field-reset { display: inline-flex; align-items: center; justify-content: center; width: 21px; height: 24px; min-width: 0; min-height: 0; padding: 3px; border: 0; border-radius: 3px; background: transparent; color: var(--editor-muted); cursor: pointer; }
+.field-trailing-action > .field-reset:hover { color: var(--editor-accent); background: var(--editor-raised); }
+.field-trailing-action > .field-reset:focus-visible { outline: 1px solid var(--editor-accent); outline-offset: -1px; color: var(--editor-text); }

@@ -9,16 +9,18 @@ import {
 } from '../core/ui-component-templates';
 import { uiInspectorTextSearchLabels } from '../core/ui-inspector-search';
 import { uiInteractionIconSearch } from '../core/ui-inspector-appearance';
+import { uiImageAuthoringMode } from '../core/ui-image';
 import { uiPageTheme } from '../core/ui-page-settings';
 import { Field } from './components';
 import { UiAssetSelect } from './AssetPicker';
-import type { Commit } from './editor';
+import type { Commit, EditUiComponent } from './editor';
 import { NumberInput } from './NumberInput';
 import type { AssetUrl } from './StageEditor';
 import { useUiInspectorContext, useUiInspectorGroupActive, useUiInspectorGroupPreference } from './UiInspectorContext';
 import { UiPropertyControlProvider } from './UiPropertyControl';
 import { UiPropertyGroup } from './UiPropertyGroup';
-import { uiInspectorContentSummary, UiLegacyTextBinding } from './UiInspectorContent';
+import { uiInspectorContentSummary, UiImageModeFields, UiLegacyTextBinding } from './UiInspectorContent';
+import { UiCommonAppearance } from './UiCommonAppearance';
 import { UiTextStyleFields } from './UiTextStyleFields';
 import { UiInteractionIcons } from './UiInteractionIcons';
 import { UiPageControllerLinkNotice, uiPageControllerLinks, uiPageControllerProperties, uiPageControllerTextLink, uiPageControllerTitle } from './UiPageControllerInspector';
@@ -50,13 +52,14 @@ export function UiComponentTemplateInspector({ project, component, peers, pageId
   const controllerTitle = uiPageControllerTitle(project, pageId);
   const titleDriver = uiPageControllerTextLink(titleLinks);
   const iconDriven = iconLinks.some(({ route }) => route.kind === 'display' && route.property === 'asset');
+  const pictureIcon = icon && uiImageAuthoringMode(icon) === 'image';
   const sliderDriven = sliderLinks.some(({ route }) => route.kind === 'preference' || route.kind === 'input');
   const titleLabel = button ? '按钮文字' : '本行标题';
   const legacyParameter = slider?.parameterId && project.variables.find(item => item.id === slider.parameterId);
   const instanceKeywords = ['编辑内部结构 部件'];
-  if (searching && button && icon) instanceKeywords.push('图标 图片 素材 参数', ...uiInteractionIconSearch);
+  if (searching && button && icon) instanceKeywords.push('图标 图片 素材 参数 图像类型 自定义色块', ...uiInteractionIconSearch);
   if (searching && !button && slider) instanceKeywords.push('控制哪项音量 声道 音乐 音效 语音 音量 来源 参数 滑条', legacyParameter ? legacyParameter.name : '');
-  const hasSystemRows = !button && pageId === 'ui:preferences' && uiPageTheme(project, pageId).pages?.preferences?.layout !== 'custom' && !replacesStandardPreferences(peers);
+  const hasSystemRows = !button && pageId === 'ui:preferences' && uiPageTheme(project, pageId).pages?.preferences?.layout !== 'custom' && !replacesStandardPreferences(peers, project);
   const apply = (label: string, edit: (draft: Project) => void, separate = false, submit = commit) => {
     try { submit(label, edit, { separate }); setProblem(''); }
     catch (error) { setProblem(error instanceof Error ? error.message : String(error)); }
@@ -73,6 +76,13 @@ export function UiComponentTemplateInspector({ project, component, peers, pageId
     apply('修改标题文字组件', draft => {
       const current = resolveUiTemplateTitleForEdit(draft, pageId, component.id, title);
       change(editTarget(draft, current.page, current.title));
+    }, options?.separate);
+  };
+  const editIcon: EditUiComponent = (change, options) => {
+    if (!icon || disabled || !active) return;
+    apply('修改图像组件', draft => {
+      const current = resolveUiTemplateIconForEdit(draft, pageId, component.id, icon.id);
+      change(editTarget(draft, current.page, current.icon), draft);
     }, options?.separate);
   };
   const forPart = (part: UiComponent, children: ReactNode, submit?: Commit) => !submit && part.id === component.id ? children : (
@@ -114,18 +124,14 @@ export function UiComponentTemplateInspector({ project, component, peers, pageId
     <UiPropertyGroup id="template-instance" title={button ? icon ? '图片' : '按钮结构' : '本行设置'} icon={<Box size={15} />} defaultOpen searchKeywords={instanceKeywords} searchChildren="title">
       {instance.problems.map(message => <p key={message} className="ui-inspector-notice" role="status">{message}</p>)}
       {button && icon && icon.id !== component.id && <UiPageControllerLinkNotice links={iconLinks} title={controllerTitle} onSelect={onSelect} />}
-      {button && icon && !iconDriven && forPart(icon, <Field label="图标" uiProperty="image">
+      {button && icon && <UiImageModeFields component={icon} edit={editIcon} />}
+      {button && icon && pictureIcon && !iconDriven && forPart(icon, <Field label="图标" uiProperty="image">
         {icon.assetParameterId ? <button type="button" className="text-button" disabled={!onSelect} onClick={() => onSelect?.(icon.id)}>素材参数 · {project.variables.find(item => item.id === icon.assetParameterId)?.name ?? '参数已删除'}</button>
           : <UiAssetSelect kind="image" project={project} assetUrl={assetUrl} value={icon.assetId} category="all" label="按钮图标" empty="无图标"
             onChange={assetId => apply('更换按钮图标', draft => setUiTemplateIcon(draft, pageId, component.id, assetId, icon.id), true)} />}
       </Field>)}
-      {button && icon && <UiInteractionIcons project={project} component={icon} peers={peers} assetUrl={assetUrl} edit={(change, options) => {
-        if (!active || disabled) return;
-        apply('修改交互图标', draft => {
-          const current = resolveUiTemplateIconForEdit(draft, pageId, component.id, icon.id);
-          change(editTarget(draft, current.page, current.icon));
-        }, options?.separate);
-      }} />}
+      {button && icon && pictureIcon && <UiInteractionIcons project={project} component={icon} peers={peers} assetUrl={assetUrl} edit={editIcon} />}
+      {button && icon && !pictureIcon && forPart(icon, <UiCommonAppearance project={project} component={icon} edit={editIcon} assetUrl={assetUrl} state={state} onStateChange={onStateChange} includeVisibility={false} compact />)}
       {!button && slider && slider.id !== component.id && <UiPageControllerLinkNotice links={sliderLinks} title={controllerTitle} onSelect={onSelect} />}
       {!button && slider && !sliderDriven && forPart(slider, <Field label="控制哪项音量" uiProperty="numberValue" hint="选择同一声道的滑条会同步。玩家调整的音量会在读档后保留。">
         {slider.parameterId ? <button type="button" className="text-button" disabled={!onSelect} onClick={() => onSelect?.(slider.id)}>作品参数 · {legacyParameter ? legacyParameter.name : '参数已删除'}</button>

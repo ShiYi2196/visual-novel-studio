@@ -1,0 +1,43 @@
+.ui-page-event-list { container-type: inline-size; min-width: 0; }
+#root .ui-page-event-section, #root .ui-event-branch { padding: 0; margin: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+#root .ui-page-event-list details:is(.ui-page-event-section, .ui-event-branch) > summary { display: flex; align-items: center; min-height: 28px; gap: 6px; margin: 0; padding: 5px 2px; border: 0; border-radius: 0; background: transparent; font-size: 12px; font-weight: 500; cursor: pointer; }
+#root .ui-page-event-list .ui-page-event-section > summary { border-bottom: 1px solid var(--editor-border); }
+#root .ui-page-event-list details:is(.ui-page-event-section, .ui-event-branch) > summary::before { content: '›'; color: var(--editor-muted); font-size: 16px; flex: 0 0 10px; text-align: center; }
+#root .ui-page-event-list details:is(.ui-page-event-section, .ui-event-branch)[open] > summary::before { transform: rotate(90deg); }
+#root .ui-page-event-list details:is(.ui-page-event-section, .ui-event-branch) > summary::after { content: none; }
+.ui-page-event-section > summary small { margin-left: auto; color: var(--editor-muted); font-size: 10px; font-weight: 400; }
+.ui-page-event-section > summary > span { flex-shrink: 0; }
+.ui-page-event-section > summary > .ui-event-phase-link { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 3px; padding: 3px 2px; font-size: 11px; white-space: nowrap; }
+.ui-page-event-section-body { padding: 3px 0 8px; }
+.ui-event-entry-source { display: flex; flex-wrap: wrap; gap: 4px; padding: 5px 2px; font-size: 11px; color: var(--editor-muted); }
+.ui-event-operation-list { display: grid; gap: 4px; min-width: 0; }
+.ui-event-operation { border: 1px solid var(--editor-border); border-radius: 4px; min-width: 0; background: var(--editor-raised); }
+.ui-event-operation-head { display: flex; align-items: center; min-width: 0; padding: 3px 2px; gap: 1px; }
+.ui-event-operation-head > .icon-button { flex: 0 0 22px; width: 22px; height: 26px; padding: 2px; color: var(--editor-muted); }
+.ui-event-operation-head > .ui-event-grip { flex-basis: 14px; width: 14px; cursor: grab; }
+#root .ui-event-operation-toggle { display: flex; align-items: center; min-width: 0; flex: 1; gap: 4px; padding: 3px 0; text-align: left; color: var(--editor-text); border: 0; background: transparent; }
+.ui-event-operation-toggle > svg { flex-shrink: 0; color: var(--editor-muted); }
+.ui-event-operation-toggle > span { display: grid; gap: 2px; min-width: 0; }
+.ui-event-operation-toggle strong { font-size: 12px; font-weight: 500; overflow-wrap: anywhere; }
+.ui-event-operation-toggle small { font-size: 10px; color: var(--editor-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ui-event-parameters-fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+.ui-event-parameters { border-top: 1px solid var(--editor-border); padding: 5px 7px; display: grid; gap: 6px; min-width: 0; }
+.ui-event-parameters :is(input, select, textarea, .blueprint-value-input, .blueprint-parameter-value) { min-width: 0; max-width: 100%; width: 100%; }
+.ui-event-parameters input[type='checkbox'] { width: auto; }
+.ui-event-parameters :is(.ui-event-parameter, .blueprint-inline-field) { display: grid; grid-template-columns: minmax(56px, .75fr) minmax(0, 1.6fr); align-items: start; gap: 5px; margin: 0; }
+.ui-event-parameter-label, .ui-event-parameters .blueprint-inline-field > span:first-child { font-size: 11px; padding-top: 6px; overflow-wrap: anywhere; }
+.ui-event-parameter-value { display: grid; gap: 3px; min-width: 0; }
+.ui-event-parameters :is(select, input) { font-size: 12px; }
+.ui-event-parameters .ui-event-source { font-size: 10px; min-height: 23px; color: var(--editor-muted); padding-block: 2px; }
+.ui-event-parameters .blueprint-inline-field > small { grid-column: 1 / -1; }
+.ui-event-value-link { text-align: left; overflow-wrap: anywhere; justify-content: space-between; font-size: 11px; }
+.ui-event-add { justify-self: start; display: inline-flex; align-items: center; gap: 3px; font-size: 11px; padding: 5px 3px; }
+#root .ui-event-branch { margin: 0 6px 5px 9px; padding-left: 7px; border-left: 1px solid var(--editor-border); }
+#root .ui-page-event-list details.ui-event-branch > summary { font-size: 11px; padding: 4px 0; color: var(--editor-muted); }
+@container (max-width: 240px) {
+  .ui-page-event-section > summary small { display: none; }
+  .ui-event-parameters :is(.ui-event-parameter, .blueprint-inline-field) { grid-template-columns: minmax(0, 1fr); gap: 3px; }
+  .ui-event-parameter-label, .ui-event-parameters .blueprint-inline-field > span:first-child { padding-top: 0; }
+  .ui-event-operation-head > .ui-event-grip { display: none; }
+  #root .ui-event-branch { margin-left: 4px; padding-left: 4px; }
+}

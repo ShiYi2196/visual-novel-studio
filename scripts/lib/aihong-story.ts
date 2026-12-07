@@ -1,6 +1,6 @@
 import { blueprintNodeDefaults, connectBlueprintPins, createBlueprintGraph, synchronizeBlueprintSignatures, type BlueprintNodeType } from '../../src/core/blueprint';
 import { type Project, type StageAction, type StoryNode, type VariableValue } from '../../src/core/model';
-import { endingPerformanceNodes } from '../../src/core/ending-migration';
+import { endingPerformanceNodes } from '../../src/core/ending-performance';
 
 /** A small adaptation of the supplied manuscript, not a reconstruction of all original routes. */
 export const aihongStoryAssets = [

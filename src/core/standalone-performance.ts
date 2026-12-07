@@ -1,37 +1,5 @@
 import { projectGraphs } from './project-resources';
 import type { PerformancePlayback, Project, StageAction, StoryLine, StoryNode } from './model';
-import { resolveBlueprintCall } from './blueprint-names';
-
-/** Only old saved documents used the declaration itself as a blueprint call. */
-export function migrateStandaloneNames(project: Project): boolean {
-  const script = project.scriptText;
-  if (!script || script.standaloneSyntax === 'module-names') return false;
-  if (script.performanceSyntax === 'explicit') { script.standaloneSyntax = 'module-names'; return false; }
-  let changed = false;
-  const pendingCalls = new Set<string>();
-  script.content = script.content.split('\n').map(line => {
-    const match = line.match(/^(\s*)[@／/]\s*独立演出\s*[:：]\s*(.+)$/);
-    if (!match) {
-      const command = line.trim().match(/^[@／/]\s*([^:：]+?)(?:\s*[:：].*)?$/);
-      const graph = command && resolveBlueprintCall(projectGraphs(project), command[1]);
-      if (graph) pendingCalls.add(graph.id);
-      else if ((line.trim() && !/^\s*(?:[@／/]|;)/.test(line))
-        || (command && /^(独立演出|节点标记|返回标题界面|返回标题|跳转|调用|返回|开始|选择)$/.test(command[1]))) pendingCalls.clear();
-      return line;
-    }
-    const call = match[2].trim().replace(/^@/, '');
-    const graph = resolveBlueprintCall(projectGraphs(project), call.split(/[:：]/)[0].trim());
-    const alreadyCalled = graph && pendingCalls.has(graph.id);
-    pendingCalls.clear();
-    // A preceding explicit call also occurs in freshly migrated legacy endings.
-    // Its closing module declaration must not create another blueprint call.
-    if (!graph || alreadyCalled) return line;
-    changed = true;
-    return `${match[1]}@${call}\n${match[1]}@独立演出：${graph.name}`;
-  }).join('\n');
-  script.standaloneSyntax = 'module-names';
-  return changed;
-}
 
 export function isStandaloneNode(node?: StoryNode): node is Extract<StoryNode, { kind: 'passage' }> & { lines: [StoryLine & { silent: true }] } {
   return node?.kind === 'passage' && node.lines.length === 1 && node.lines[0].silent === true;

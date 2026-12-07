@@ -6,7 +6,6 @@ import { storyMenuEntries } from '../src/core/story-menu';
 import { editStoryFlowEntry, editStoryFlowSource, storyFlowOwner, storyFlowSources, storyFlowSourceEditable } from '../src/core/story-flow-authoring';
 import { flowCaptionSlot, flowNodeAppearance } from '../src/core/flow-style';
 import { storyFlowDefaults, storyFlowDirectoryLayout, storyFlowLayout } from '../src/core/story-flow';
-import { applyUiDraft } from '../src/core/ui-draft';
 import { mutateProject } from '../src/core/project-mutation';
 import { compileProject } from '../src/runtime/compiler';
 
@@ -77,24 +76,6 @@ test('internal or standalone nodes cannot acquire unsavable metadata through the
   assert.equal(reparsed.project.nodes.find(node => node.id === 'internal')?.flowchart?.name, '旧入口');
   // The appended fixture nodes are regrouped by chapter when serialized.
   assert.deepEqual(new Map(storyMenuEntries(reparsed.project, 'flowchart').map(entry => [entry.id, entry])), new Map(storyMenuEntries(project, 'flowchart').map(entry => [entry.id, entry])));
-});
-
-test('UI content and shared style draft merge preserves unrelated story edits and late assets', () => {
-  const base = fixture(), entry = storyMenuEntries(base, 'flowchart')[0];
-  const value = mutateProject(base, draft => {
-    editStoryFlowEntry(draft, entry.id, { name: '新名', styleId: 'shared' });
-    draft.ui.flowStyles![0].style = { textColor: '#abcdef' };
-  });
-  const current = mutateProject(base, draft => {
-    draft.assets.push({ id: 'late_font', name: '新字体', path: 'font.ttf', kind: 'font' });
-    draft.nodes.find(node => node.kind === 'passage')!.lines[0].text = '并发编辑正文';
-  });
-  const merged = applyUiDraft(current, { base, value });
-  assert.equal(storyFlowOwner(merged, entry.owner)?.flowchart?.name, '新名');
-  assert.equal(merged.assets.at(-1)?.id, 'late_font');
-  assert.equal(merged.nodes.find(node => node.kind === 'passage')!.lines[0].text, '并发编辑正文');
-  assert.equal(merged.ui.flowStyles![0].style?.textColor, '#abcdef');
-  assert.equal(storyFlowOwner(base, entry.owner)?.flowchart?.name, undefined);
 });
 
 test('branch default geometry ignores directory rows and columns without clearing them', () => {

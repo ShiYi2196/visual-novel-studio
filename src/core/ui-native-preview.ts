@@ -19,7 +19,7 @@ export function nativePreferencePreview(project: Project, pageId: string, author
   if (pageId !== 'ui:preferences' && pageId !== 'ui:voiceSettings') return;
   const page = pageId.slice(3) as 'preferences' | 'voiceSettings', theme = uiPageTheme(project, pageId);
   if (theme.pages?.[page]?.layout === 'custom') return;
-  const fullyCustom = page === 'preferences' && replacesStandardPreferences(authored);
+  const fullyCustom = page === 'preferences' && replacesStandardPreferences(authored, project);
   const { width, height } = project, { margin, contentWidth } = dialogueLayout(width, height, theme), font = Math.min(24, theme.fontSize);
   const components: UiComponent[] = [], bodyIds: string[] = [], occupied = new Set([...declaredUiComponents(project),...authored].map(c => c.id));
   const add = (key: string, kind: UiComponent['kind'], text: string, x: number, y: number, w: number, h: number, patch: Partial<UiComponent> = {}, body = true) => {
@@ -49,7 +49,7 @@ export function nativePreferencePreview(project: Project, pageId: string, author
   const shown = (preference: PlayerPreference) => preferenceInfo(project, preference).visible;
   const slider = (preference: PlayerPreference, text = preferenceInfo(project, preference).name, character?: string) => {
     if (page !== 'voiceSettings' && !shown(preference)) return;
-    const replaced = authored.some(c => page === 'voiceSettings' ? replacesVoiceSlider(c, character) : replacesPreferenceSlider(c, preference));
+    const replaced = authored.some(c => page === 'voiceSettings' ? replacesVoiceSlider(c, character, project) : replacesPreferenceSlider(c, preference, project));
     if (!replaced) add(preference + '_' + (character ?? 'other'), 'preference', text, x, y, w, labelHeight + 38, { preference, preferenceCharacterId: character });
     y += labelHeight + 56;
   };

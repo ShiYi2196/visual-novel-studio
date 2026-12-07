@@ -114,6 +114,7 @@ test('custom collection components invoke real native data and actions', () => {
   assert.match(result.files['game/screens.rpy'], /use vn_skin_slots\(/);
   assert.match(result.files['game/screens.rpy'], /FileAction\(slot, page=page\)/);
   assert.match(result.files['game/screens.rpy'], /for entry in _history_list:/);
-  assert.match(result.files['game/screens.rpy'], /vn_music_room.Play\(entry_path\)/);
+  assert.match(result.files['game/screens.rpy'], /vn_music_room.Play\(entry_path, options.get\("audioPage"\), options.get\("audioComponent"\)\)/);
+  assert.match(result.files['game/screens.rpy'], /audioPage="ui:musicRoom", audioComponent="list_musicroom"/);
   assert.match(result.files['game/screens.rpy'], /action Show\("vn_gallery_image", asset_paths=unlocked_paths/);
 });

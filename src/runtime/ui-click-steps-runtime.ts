@@ -8,6 +8,7 @@ import { uiActionModuleEntry } from '../core/ui-action-module';
 import { pythonBlockLiteral, pythonLiteral } from './literals';
 import { componentActions } from './ui-actions';
 import { createUiDataDialogRuntime } from './ui-data-dialog-runtime';
+import { usesAuthoredDialogInterface } from '../core/ui-dialog-contract';
 
 export function mountedUiClickPlan(component: UiComponent) {
   const mount = uiClickStepsMount(component), id = uiClickMountPlanId(mount);
@@ -15,7 +16,7 @@ export function mountedUiClickPlan(component: UiComponent) {
 }
 
 export function usesUiInteractionRuntime(project: Project) {
-  return !!project.ui.clickPlans?.length || Object.values(project.ui.pageInterfaces ?? {}).some(page => page.dialogActions?.length)
+  return !!project.ui.clickPlans?.length || Object.values(project.ui.pageInterfaces ?? {}).some(page => page.dialogActions?.length || usesAuthoredDialogInterface(page))
     || Object.values(project.ui.confirmation?.routes ?? {}).some(route => route && (route.when || route.acceptActionId || Object.keys(route.inputs ?? {}).length))
     || projectGraphs(project).some(graph => graph.nodes.some(node => ['openDataDialog', 'finishDataDialog', 'runClickPlan'].includes(node.type)));
 }
@@ -41,8 +42,17 @@ init python:
     vn_ui_click_row_fields = frozenset(${pythonLiteral(uiValueRowFields)})
     vn_ui_click_versions = {name: __import__("hashlib").sha256(__import__("json").dumps(plan, ensure_ascii=True, sort_keys=True, separators=(",", ":")).encode("ascii")).hexdigest() for name, plan in vn_ui_click_plans.items()}
 
-    def vn_ui_click_builtin(action, page_id, step, value=None):
-        if action == "confirmYes" or action == "confirmNo": return VnUiPanelAnswer(page_id, action == "confirmYes")
+    def vn_ui_click_builtin(action, page_id, step, value=None, confirmed=False):
+        if confirmed:
+            if action == "quit": return Quit(confirm=False)
+            if action == "mainMenu": return MainMenu(confirm=False)
+            if action == "resetPreferences": return Function(vn_reset_preferences)
+        if action == "start" and step.get("newGame") is not None: return VnStartGame(step["newGame"])
+        if action in ("advanceDialogue", "confirmYes", "confirmNo"):
+            owner = (vn_bp_task or {}).get("native")
+            screen = vn_ui_native_page_screen(owner) if owner else None
+            role = vn_system_host_roles.get(screen.screen_name[0]) if screen is not None else None
+            return VnUiContextAction(page_id, action, {"owner": owner, "role": role})
         if action == "setPlayerPreference": return VnSetPreference(step.get("preference"), value, step.get("characterId"))
         if action == "return" and page_id in vn_custom_pages: return Function(vn_ui_close_page, page_id, "", page_task=vn_bp_task)
         if action in ("minigameSuccess", "minigameFailure", "minigameCancel") and vn_minigame_owns_page(page_id): return Function(vn_finish_minigame, {"minigameSuccess":"success", "minigameFailure":"failure", "minigameCancel":"cancel"}[action])
@@ -53,6 +63,14 @@ ${basic}
         global vn_ui_click_runs
         vn_ui_click_runs = dict(vn_ui_click_runs, **{handle: record})
         renpy.retain_after_load()
+
+    def vn_ui_click_apply_builtin(handle, run, task, step, value=None, confirmed=False):
+        action = vn_ui_click_builtin(step["action"], task.get("page"), step, value, confirmed)
+        if not renpy.is_sensitive(action): raise VnUiClickStop("unavailable")
+        vn_ui_click_save(handle, vn_ui_interaction_copy(run))
+        result = renpy.run(action)
+        if step["action"] in ("start", "quit", "mainMenu"): raise VnUiClickStop("ended")
+        if result is not None: renpy.end_interaction(result)
 
     def vn_ui_click_restore_modules():
         table = globals().get("vn_script_instance_graphs")
@@ -65,7 +83,7 @@ ${basic}
     def vn_ui_click_end(handle, record, status, reason, outputs=None):
         global vn_ui_click_runs
         wait = record.get("wait") or {}
-        if status != "completed" and wait.get("kind") == "dialog": vn_ui_dialog_abandon(wait["handle"])
+        if status != "completed" and wait.get("kind") in ("dialog", "systemConfirm"): vn_ui_dialog_abandon(wait["handle"])
         if status != "completed" and wait.get("kind") in ("blueprint", "module"): vn_bp_async_cancel(wait["handle"])
         for key in record.get("moduleRecords", ()):
             identity = vn_ui_interaction_key_tuple(key)
@@ -155,9 +173,22 @@ ${basic}
         if not choices: return False
         index = next((index for index, choice in enumerate(choices) if choice["value"] == value), None)
         if index is None: raise VnUiClickStop("unmatched")
-        if frame.get("branch"): raise ValueError("步骤不能嵌套第二层分支。")
-        frame["branch"] = dict(step=step["id"], index=index, cursor=0, values=dict(frame["values"]))
+        vn_ui_click_enter_block(frame, ["branches", index, "steps"])
         return True
+
+    def vn_ui_click_scope(frame):
+        plan = vn_ui_click_plans[frame["plan"]]
+        blocks = frame.get("blocks") or []
+        scope = blocks[-1] if blocks else frame
+        rows = plan["steps"]
+        for part in scope.get("path", ()): rows = rows[part]
+        return scope, rows
+
+    def vn_ui_click_enter_block(frame, suffix):
+        scope, rows = vn_ui_click_scope(frame)
+        blocks = frame.setdefault("blocks", [])
+        if len(blocks) >= 16: raise ValueError("动作嵌套最多 16 层。")
+        blocks.append(dict(path=list(scope.get("path", ())) + [scope["cursor"] - 1] + suffix, cursor=0, values=dict(scope["values"])))
 
     class VnUiClickStop(Exception):
         pass
@@ -187,7 +218,8 @@ ${basic}
         return outputs
 
     def vn_ui_click_wait_result(wait):
-        if wait["kind"] == "dialog": return vn_ui_dialog_result(wait["handle"], True)
+        if wait["kind"] == "playStory": return {} if vn_story_take(wait["handle"]) else None
+        if wait["kind"] in ("dialog", "systemConfirm"): return vn_ui_dialog_result(wait["handle"], True)
         if wait["kind"] == "animation": return None if vn_ui_preset_running(wait["handle"]) else {}
         outcome = vn_bp_async_result(wait["handle"], wait["graph"])
         if outcome["status"] in ("queued", "waiting", "running"): return None
@@ -205,12 +237,7 @@ ${basic}
         frame = frames[-1]
         plan = vn_ui_click_plans.get(frame["plan"])
         if not plan or frame.get("fingerprint") != vn_ui_click_versions.get(frame["plan"]): raise VnUiClickStop("planChanged")
-        branch = frame.get("branch")
-        steps = plan["steps"]
-        if branch:
-            parent = next(row for row in steps if row["id"] == branch["step"])
-            steps = parent["branches"][branch["index"]]["steps"]
-        scope = branch or frame
+        scope, steps = vn_ui_click_scope(frame)
         ctx = vn_ui_value_stack_task_context(task, row=run["row"], step_outputs=scope["values"], plan_inputs=frame["inputs"])
         wait = run.get("wait")
         if wait:
@@ -218,13 +245,18 @@ ${basic}
             if result is None: return False
             run["wait"] = None
             step = steps[scope["cursor"] - 1]
-            if step["kind"] == "dialog":
+            if wait["kind"] == "systemConfirm":
+                if result["reason"] != "completed" or result["actionId"] != wait["accepted"]: raise VnUiClickStop("confirmationCancelled")
+                vn_ui_click_apply_builtin(handle, run, task, step, confirmed=True)
+            elif step["kind"] == "dialog":
                 if result["reason"] not in ("completed", "cancelled"): raise VnUiClickStop(result["reason"])
                 scope["values"][step["id"]] = dict(result["outputs"], actionId=result["actionId"], reason=result["reason"])
+                if step.get("confirms") and result["reason"] == "completed" and result["actionId"] == vn_ui_dialog_role(step["pageId"], "accept"):
+                    run.setdefault("confirmations", {})[step["confirms"]] = True
                 if not vn_ui_click_branch(frame, step, result["actionId"]) and (result["reason"] != "completed" or result["actionId"] != (step.get("passActionId") or vn_ui_dialog_role(step["pageId"], "accept"))): raise VnUiClickStop("dialogStopped")
             elif step["kind"] in ("module", "blueprint"): scope["values"][step["id"]] = vn_ui_interaction_copy(result)
         elif scope["cursor"] >= len(steps):
-            if branch: frame["branch"] = None
+            if frame.get("blocks"): frame["blocks"].pop()
             else:
                 outputs = {port["id"]: vn_ui_value_stack(port["value"], ctx) for port in plan.get("outputs", ())}
                 frames.pop()
@@ -232,7 +264,7 @@ ${basic}
                     vn_ui_click_end(handle, run, "completed", "completed", outputs)
                     return False
                 parent = frames[-1]
-                (parent.get("branch") or parent)["values"][frame["caller"]] = outputs
+                vn_ui_click_scope(parent)[0]["values"][frame["caller"]] = outputs
         else:
             step = steps[scope["cursor"]]
             scope["cursor"] += 1
@@ -241,7 +273,9 @@ ${basic}
                 if run["count"] > 4096: raise ValueError("一次点击最多执行 4096 个启用的步骤。")
                 kind = step["kind"]
                 if kind == "stop": raise VnUiClickStop("stopped")
-                if kind == "condition":
+                if kind == "noop": pass
+                elif kind == "sequence": vn_ui_click_enter_block(frame, ["steps"])
+                elif kind == "condition":
                     value = vn_ui_value_stack(step["condition"], ctx)
                     if not isinstance(value, bool): raise ValueError("步骤条件不是开关。")
                     scope["values"][step["id"]] = dict(value=value)
@@ -250,6 +284,10 @@ ${basic}
                     value = vn_ui_value_stack(step["value"], ctx)
                     vn_parameter_set(step["variableId"], value, False)
                     scope["values"][step["id"]] = dict(value=value)
+                elif kind == "playStory":
+                    entry = step.get("entry")
+                    target = vn_story_entry_node(entry["kind"], entry["id"]) if entry else vn_ui_value_stack(step["target"], ctx) if "target" in step else step.get("nodeId")
+                    run["wait"] = dict(kind=kind, handle=vn_story_step_begin(target, step.get("dialoguePageId"), step.get("mode", "call"), task, entry is not None, step.get("transition")))
                 elif kind == "sound":
                     asset = vn_ui_value_stack(step["asset"], ctx)
                     path = vn_bp_optional_asset(asset, "audio")
@@ -261,11 +299,17 @@ ${basic}
                     token = vn_ui_play_animation_preset(target, step["presetId"], vn_ui_value_stack(step["duration"], ctx) if step.get("duration") else -1, vn_ui_value_stack(step["speed"], ctx) if step.get("speed") else 1)
                     if step.get("wait", True) and token: run["wait"] = dict(kind=kind, handle=token)
                 elif kind == "builtin":
-                    action = vn_ui_click_builtin(step["action"], task.get("page"), step, vn_ui_value_stack(step["value"], ctx) if step.get("value") else None)
-                    if not renpy.is_sensitive(action): raise VnUiClickStop("unavailable")
-                    vn_ui_click_save(handle, vn_ui_interaction_copy(run))
-                    result = renpy.run(action)
-                    if result is not None: renpy.end_interaction(result)
+                    confirmed = run.get("confirmations", {}).pop(step["action"], False)
+                    if not confirmed and step["action"] in ("quit", "mainMenu", "resetPreferences"):
+                        message = {"quit": layout.QUIT, "mainMenu": layout.MAIN_MENU, "resetPreferences": "恢复全部初始设置吗？"}[step["action"]]
+                        route = vn_ui_confirmation_options.get("routes", {}).get(step["action"], {})
+                        request = vn_ui_system_dialog_request(step["action"], route, message, None, task) if config.confirm_screen and renpy.has_screen("confirm") else None
+                        if request:
+                            run["wait"] = dict(request, kind="systemConfirm")
+                            vn_ui_click_save(handle, run)
+                            return False
+                        confirmed = True
+                    vn_ui_click_apply_builtin(handle, run, task, step, vn_ui_value_stack(step["value"], ctx) if step.get("value") else None, confirmed)
                 elif kind == "finishDialog":
                     vn_ui_click_save(handle, vn_ui_interaction_copy(run))
                     vn_ui_dialog_finish(task.get("page"), step["actionId"], vn_ui_value_stack_inputs(step.get("outputs"), ctx), task)
@@ -296,17 +340,21 @@ ${basic}
                     if not record or "result" in record: break
                     if vn_ui_click_plan_result(handle) is not None or vn_ui_interaction_owner(record) is not renpy.context(): break
                     task = vn_ui_interaction_task(record["lease"])
+                    if record.get("button") and not vn_ui_component_visual(record["button"], vn_ui_value_stack_explicit_get(vn_ui_interface_key(task))):
+                        raise VnUiClickStop("ownerHidden")
                     native = task.get("native")
                     origin = vn_ui_native_page_screen(native) if native else None
                     vn_bp_task = task
                     if origin: renpy.display.screen.push_current_screen(origin)
                     try:
-                        working = dict(record, frames=vn_ui_interaction_copy(record["frames"]), moduleRecords=list(record.get("moduleRecords", ())))
+                        working = dict(record, frames=vn_ui_interaction_copy(record["frames"]), moduleRecords=list(record.get("moduleRecords", ())), confirmations=dict(record.get("confirmations", {})))
                         if not vn_ui_click_work(handle, working, task): break
                     finally:
                         if origin: renpy.display.screen.pop_current_screen()
             except VnUiClickStop as error:
                 vn_ui_click_end(handle, working or record, "aborted", str(error))
+            except renpy.game.FullRestartException:
+                raise
             except Exception as error:
                 vn_ui_click_end(handle, working or record, "aborted", str(error))
                 renpy.log("VNS 按钮步骤中止：" + str(error))
@@ -318,7 +366,7 @@ ${basic}
     class VnUiClickPlan(Action, DictEquality):
         def __init__(self, plan, page, button, session=None, row=None):
             self.plan, self.page, self.button = plan, page, button
-            self.session = vn_ui_preset_page_key(page, session) if session and "vn_ui_preset_page_key" in globals() else (("native" if session.get("confirmation") else "page"), page, session["token"]) if session else None
+            self.session = vn_ui_preset_page_key(page, session) if session and "vn_ui_preset_page_key" in globals() else (("native" if session.get("confirmation") or session.get("systemRole") else "page"), page, session["token"]) if session else None
             self.row = {key: value for key, value in (row or {}).items() if key in vn_ui_click_row_fields}
 
         def __call__(self):

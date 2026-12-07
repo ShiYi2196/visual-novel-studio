@@ -1,5 +1,9 @@
 # 保存与恢复边界（R03／R04／R06／P03）
 
+本文记录 2026-11-29 版本。新版界面、事件图和剧本共用工程历史，新写出的恢复快照不再包含独立 `uiDraft`；下文涉及它的段落仅用于理解旧快照。当前入口见[统一保存与兼容恢复](creator-workflow-2026-11-30.md)。
+
+**工作工程按资源保存：**`project.vns.json` 是主索引，界面、参数集、角色、蓝图和预制体等正文位于同级 `工程资源` 分类目录。`Ctrl+S` 先写并核对变动资源，再发布索引；旧备份仍能找到原来的版本。自动恢复稿本身是完整快照。旧单文件及此前的 `界面蓝图` 分页格式仍可读取，打开时不自动改盘；移动和备份必须复制整个工程目录。详见[资源文件与分享](resource-workspace.md#文件定位与分享)。
+
 ## 桌面接线
 
 - `ProjectSession.diskRevision` 是加载或保存时取得的磁盘原始字节和文件身份标记；`null` 是已确认文件不存在，`undefined` 是未知。会话自动恢复或赋值时不能重置这个标记。`project-disk-revision.ts` 导出 `readProjectDiskRevision(file)`、`inspectProjectDisk(file)`、`sameProjectDiskRevision(a, b)` 和 `ProjectSaveConflictError`。比较使用 `inspectProjectDisk` 的 `{ revision, value?, name?, projectId?, error? }`，只读原始 JSON，不调用有迁移逻辑的 `loadProject`，不把磁盘内容导入当前会话。

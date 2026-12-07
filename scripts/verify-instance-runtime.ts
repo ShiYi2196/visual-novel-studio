@@ -1,4 +1,4 @@
-import { endingPerformanceNodes } from '../src/core/ending-migration';
+import { endingPerformanceNodes } from '../src/core/ending-performance';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

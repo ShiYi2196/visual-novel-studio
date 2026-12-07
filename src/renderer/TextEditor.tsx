@@ -1,4 +1,6 @@
 import { cloneData } from "../core/project-mutation";
+import { SharedColorInput } from './SharedColorPicker';
+import { animationEasingLabels, type AnimationEasing } from '../core/animation-easing';
 import { projectGraphs, withProjectGraphs } from '../core/project-resources';
 import { isStandaloneNode } from '../core/standalone-performance';
 import { useStorySplit } from './StorySplit';
@@ -7,8 +9,10 @@ import { ToolbarMenu } from './components';
 import './story-authoring-controls.css';
 import { TextColorSettings } from './TextColorSettings';
 import { currentScriptText } from '../core/script-text';
+import { textHeading } from '../core/text-headings';
 import { plainTextMarkupRange, spanMarkupText, type TextMarkupSyntax } from '../core/text-spans';
-import { CharacterPresetSelect } from './CharacterPresets';
+import { CharacterPresetSelect, CharacterFramingSelect } from './CharacterPresets';
+import { displayPresetPlacement } from '../core/character-presets';
 import { NumberInput } from './NumberInput';
 import {
   ArrowRight,
@@ -25,7 +29,6 @@ import {
   Music2,
   LoaderCircle,
   Play,
-  Plus,
   RefreshCw,
   Settings2,
   Sparkles,
@@ -64,7 +67,7 @@ import { musicTrackLabel } from '../core/music-tracks';
 import { MusicTrackInput } from './MusicTrackField';
 import { parameterSuits } from "../core/game-data";
 import { parameterAssetFromText, parameterAssetText } from "../core/parameter-sets";
-import { diagnosticSourceLine, uniqueDiagnostics } from '../core/diagnostic-location';
+import { diagnosticSourceLine, diagnosticVisibleTextLine, uniqueDiagnostics } from '../core/diagnostic-location';
 import { nodeNames } from "./editor";
 import { TextPreview, type TextPreviewSelection } from "./StoryPreview";
 import { categoryAssets } from '../core/asset-library';
@@ -76,13 +79,18 @@ import { performanceTextDocument, performanceTextFolds } from '../core/text-perf
 import { createTextScriptReader, type TextScriptReader } from '../core/text-script-cache';
 import { performanceTargetAt, type PerformanceTarget } from '../core/performance-workspace';
 import { TextCodeSurface } from './TextCodeSurface';
+import { useViewportMenu } from './useViewportMenu';
+import { textCommandLinks } from '../core/text-command-navigation';
+import { preserveTextComments, textCommentAt } from '../core/text-comments';
 import { useTextareaSelection } from './useTextareaSelection';
 import { readStoryAssetDrag, useStoryAssetSession } from './story-asset-transfer';
 import { StoryAssetDropDialog } from './StoryAssetDropDialog';
 import { storyAssetLine, storyAssetOptions, storyAssetTextRows, writeStoryAssetDrop, type StoryAssetOption, type StoryAssetUse } from '../core/story-asset-drop';
 import type { PreviewSelection } from '../core/line-preview';
-import { foldTextDocument, visibleTextSections } from '../core/text-folding';
-import { commandGroup, storyTargetItems, textAssistance, type TextCompletion } from '../core/text-completion';
+import { foldTextDocument, textSourceLineIsCollapsed, visibleTextSections } from '../core/text-folding';
+import { commandGroup, completionScore, storyTargetItems, textAssistance, type TextCompletion } from '../core/text-completion';
+import { beginTextParameterDraft, confirmTextParameterDraft, type TextParameterDraft } from '../core/text-parameter-draft';
+import type { TextParameterBundle } from '../core/text-parameter-bundles';
 import { TextAssistance } from './TextAssistance';
 import type { StageCommit } from '../core/stage-edit';
 import type { Commit } from './editor';
@@ -98,7 +106,10 @@ import { BlueprintRenameDialog } from './BlueprintNaming';
 import { NodePicker } from './NodePicker';
 import { MediaCommandPicker } from './MediaCommandPicker';
 import { commandPerformanceBlueprints } from '../core/builtin-performances';
-import { moveMenuIndex } from './menu-navigation';
+import { moveMenuGeometry, moveMenuIndex } from './menu-navigation';
+import { actorActionSummary } from '../core/actor-action-summary';
+import { storyBlockEnter, storyControlSnippet } from '../core/text-control-authoring';
+import { TextEditRequests } from './text-edit-requests';
 
 const emptyModuleDocument = textDocument('');
 const emptyModuleChapters = textChapters('');
@@ -149,6 +160,8 @@ type CommandKey =
   | "jump"
   | "call"
   | "return"
+  | "condition"
+  | "switch"
   | "start"
   | "chapterTitle"
   | "background"
@@ -189,7 +202,7 @@ const COMMANDS: CommandDefinition[] = [
   { key: 'displayVideo', label: '显示视频', description: '播放视频，调整大小、循环和音量', icon: Play, needsPicker: true },
   { key: 'displayText', label: '显示文字', description: '显示独立文字，可选字体与文字动画', icon: FileText, needsPicker: true },
   { key: 'hideVisual', label: '隐藏对象', description: '按 ID 隐藏图片、视频或文字', icon: Square, needsPicker: true },
-  { key: "jump", label: "跳转", description: "跳到章节、小章节或段落，可设置过渡效果", icon: ArrowRight, needsPicker: true },
+  { key: "jump", label: "剧本跳转", description: "跳到章节、小章节或段落，可设置过渡效果", icon: ArrowRight, needsPicker: true },
   { key: "background", label: "背景", description: "切换图片背景并设置淡入", icon: Image, needsPicker: true },
   { key: "bgm", label: "背景音乐", description: "播放或替换指定轨道的背景音乐", icon: Music2, needsPicker: true },
   { key: "sound", label: "音效", description: "播放一次声音素材", icon: Volume2, needsPicker: true },
@@ -209,8 +222,10 @@ const COMMANDS: CommandDefinition[] = [
   { key: "set", label: "设置", description: "修改好感度等状态变量", icon: Settings2, needsPicker: true },
   { key: "choice", label: "选择", description: "显示问题，再用选项填写回答和去向", icon: ListChecks },
   { key: "option", label: "选项", description: "添加一个选项并连接目标段落", icon: ListChecks, needsPicker: true },
-  { key: "call", label: "调用", description: "进入可复用剧情，返回后继续调用处的下一步", icon: Workflow, needsPicker: true },
-  { key: "return", label: "返回", description: "从被调用的剧情返回", icon: Undo2, argumentless: true },
+  { key: "call", label: "剧本调用", description: "执行选中的剧情范围，完成后自动返回", icon: Workflow, needsPicker: true },
+  { key: "return", label: "剧本调用返回", description: "提前结束被调用的剧情，回到调用处", icon: Undo2, argumentless: true },
+  { key: "condition", label: "条件", description: "插入满足与不满足的指令或台词块", icon: Workflow },
+  { key: "switch", label: "分支", description: "Switch：按参数值执行一项，未匹配执行其他情况", icon: Workflow },
   { key: "end", label: "返回标题界面", description: "结束剧情并返回标题界面", icon: Check, argumentless: true },
   { key: "start", label: "开始", description: "创建连接下一段的流程起点；新游戏从哪里开始在「故事入口」设置，普通顺序剧情可省略此指令", icon: Play, argumentless: true },
   { key: "nodeInstance", label: "复用节点", description: "复制已有剧情、互动或小游戏及其设置", icon: Sparkles, needsPicker: true },
@@ -235,7 +250,7 @@ function displayNode(project: Project, id?: string) {
   return project.nodes.find((node) => node.id === id)?.name ?? id ?? "未连接";
 }
 
-function displayAction(action: StageAction, project: Project) {
+function displayAction(action: StageAction, project: Project, speakerId?: string) {
   switch (action.kind) {
     case "background":
       return `背景：${displayAsset(project, (action as { assetId: string }).assetId)}`;
@@ -243,11 +258,7 @@ function displayAction(action: StageAction, project: Project) {
       return `${musicTrackLabel(action.track)}：${displayAsset(project, action.assetId)}`;
     case "sound":
       return `音效：${displayAsset(project, (action as { assetId: string }).assetId)}`;
-    case "show": {
-      const show = action as { characterId: string; expressionId: string };
-      const character = effectiveCharacter(project, show.characterId);
-      return `显示：${character?.name ?? (show.characterId || "当前台词角色")} · ${character?.expressions.find((item) => item.id === show.expressionId)?.name ?? "默认表情"}`;
-    }
+    case "show": return `显示：${actorActionSummary(project, action, speakerId)}`;
     case "hide":
       return `隐藏：${project.characters.find((item) => item.id === (action as { characterId: string }).characterId)?.name ?? "角色"}`;
     case "pause":
@@ -303,7 +314,7 @@ function previewRows(project: Project, visibleNodes?: Set<string>): PreviewRow[]
         node.lines.forEach((line, index) => {
           const speaker = line.speakerId ? speakers.get(line.speakerId) ?? '旁白' : '旁白';
           const text = line.text.trim() || "（空白对白）";
-          const action = line.actions[0] ? ` · ${displayAction(line.actions[0], project)}` : "";
+          const action = line.actions[0] ? ` · ${displayAction(line.actions[0], project, line.speakerId)}` : "";
           rows.push({ id: `${node.id}-${line.id}`, kind: "dialogue", title: `${speaker}：${text}`, detail: `第 ${index + 1} 行${action}`, nodeId: node.id, lineId: line.id, sceneId: scene.id });
         });
       } else if (node.kind === "choice") {
@@ -401,9 +412,10 @@ function CommandPicker({ project, state, onInsert, onCancel, assetUrl }: { proje
   const [waitMotion, setWaitMotion] = useState(true);
   const [rotation, setRotation] = useState(0);
   const [amplitude, setAmplitude] = useState(20);
-  const [motionEasing, setMotionEasing] = useState<'linear' | 'ease' | 'easein' | 'easeout'>('ease');
+  const [motionEasing, setMotionEasing] = useState<AnimationEasing>('ease');
   const [scale, setScale] = useState(1);
   const [presetId, setPresetId] = useState('default');
+  const [framingId, setFramingId] = useState('default');
   const [position, setPosition] = useState(0.5);
   const [verticalPosition, setVerticalPosition] = useState(1);
   const [transitionMode, setTransitionMode] = useState<'none' | 'dissolve' | 'fade'>('none');
@@ -453,7 +465,7 @@ function CommandPicker({ project, state, onInsert, onCancel, assetUrl }: { proje
       case "show": {
         const name = ref(character);
         const expression = ref(expressions.find((item) => item.id === expressionId));
-        onInsert(actionText(project, { kind: 'show', characterId, expressionId, x: position, y: verticalPosition, scale, presetId: presetId || undefined, layer: 10, transition: 'dissolve' }) + '\n');
+        onInsert(actionText(project, { kind: 'show', characterId, expressionId, x: position, y: verticalPosition, scale, ...(rotation ? { rotation } : {}), presetId: presetId || undefined, framingId: presetId && framingId !== 'default' ? framingId : undefined, layer: 10, transition: 'dissolve' }) + '\n');
         break;
       }
       case "hide": onInsert(`@隐藏角色：${ref(character)}\n`); break;
@@ -470,10 +482,10 @@ function CommandPicker({ project, state, onInsert, onCancel, assetUrl }: { proje
       case "option": onInsert(choiceCommandText(text || '新选项', targets.find(item => item.id === targetId)?.insertText ?? '') + '\n'); break;
       case "jump": {
         const transition = transitionMode === 'none' ? '' : `，切换方式=${transitionMode === 'fade' ? '淡入淡出' : '溶解'}，时长=${transitionSeconds}，颜色=${transitionColor}`;
-        onInsert(`@跳转：${targets.find(item => item.id === targetId)?.insertText ?? ''}${transition}\n`);
+        onInsert(`@剧本跳转：${targets.find(item => item.id === targetId)?.insertText ?? ''}${transition}\n`);
         break;
       }
-      case "call": onInsert(`@调用：${targets.find(item => item.id === targetId)?.insertText ?? ''}\n`); break;
+      case "call": onInsert(`@剧本调用：${targets.find(item => item.id === targetId)?.insertText ?? ''}\n`); break;
       case "nodeInstance": case "interactionInstance": case "minigameInstance":
         onInsert(`@${COMMANDS.find((item) => item.key === state.command)!.label}：${ref(instance)}\n`);
         break;
@@ -499,7 +511,7 @@ function CommandPicker({ project, state, onInsert, onCancel, assetUrl }: { proje
         {(state.command === "show" || state.command === "hide") && (project.characters.length || state.command === "show" ? <>
           <SelectField label="角色" value={characterId} onChange={setCharacterId}>{state.command === "show" && <option value="">当前台词角色（自动）</option>}{project.characters.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</SelectField>
           {state.command === "show" && (!characterId ? <><p className="text-command-hint">角色留空跟随当前台词。旁白及没有立绘的角色跳过。</p><label className="text-command-field"><span>表情</span><input aria-label="表情" value={expressionId} placeholder="留空使用角色默认表情" onChange={event => setExpressionId(event.target.value)} /></label></> : expressions.length ? <SelectField label="表情" value={expressionId} onChange={setExpressionId}><option value="">角色默认表情</option>{expressions.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</SelectField> : resourceMessage("该角色没有表情素材"))}
-          {state.command === "show" && <><div className="text-command-field"><span>站位预设</span><CharacterPresetSelect project={project} characterId={characterId} value={presetId} onChange={setPresetId} /></div>{!presetId && <><div className="text-command-inline"><NumberField label="横向位置" value={position} step={0.05} onChange={setPosition} /><NumberField label="缩放" value={scale} min={0.01} step={0.05} onChange={setScale} /><NumberField label="纵向位置" value={verticalPosition} step={0.05} onChange={setVerticalPosition} /></div><p className="text-command-hint">纵向位置以立绘底部为锚点，1 为画面底部；大于 1 可把下半身移出画面，位置也可为负数。</p></>}{presetId && <p className="text-command-hint">关联角色站位；在角色页调整预设后，所有引用同步更新。</p>}</>}
+          {state.command === "show" && <><SelectField label="摆放方式" value={presetId ? 'preset' : 'manual'} onChange={mode => { if (mode === 'preset') setPresetId('default'); else { if (character) { const pose = displayPresetPlacement(project, character.id, expressionId || character.defaultExpressionId || expressions[0]?.id || '', presetId, framingId); setPosition(pose.x); setVerticalPosition(pose.y); setScale(pose.scale); } setPresetId(''); } }}><option value="preset">使用预设</option><option value="manual">手动变换</option></SelectField>{presetId ? <div className="portrait-compact-fields"><label>站位<CharacterPresetSelect project={project} characterId={characterId} value={presetId} allowManual={false} onChange={setPresetId} /></label><label>立绘构图<CharacterFramingSelect project={project} characterId={characterId} value={framingId} onChange={setFramingId} /></label></div> : <div className="text-transform-fields" role="group" aria-label="角色手动变换"><NumberField label="横向 %" value={position * 100} step={1} onChange={value => setPosition(value / 100)} /><NumberField label="纵向 %" value={verticalPosition * 100} step={1} onChange={value => setVerticalPosition(value / 100)} /><NumberField label="缩放 %" value={scale * 100} step={1} onChange={value => setScale(value / 100)} /><NumberField label="旋转 °" value={rotation} step={1} onChange={setRotation} /></div>}</>}
         </> : resourceMessage("尚未创建角色"))}
         {state.command === "effect" && (effects.length ? <SelectField label="效果实例" value={effectId} onChange={setEffectId}>{effects.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</SelectField> : resourceMessage("尚未创建效果实例"))}
         {state.command === "blueprint" && <><SelectField label="通用蓝图" value={blueprintId} onChange={id => { setBlueprintId(id); setBlueprintInputs(undefined); }}>{projectGraphs(project).map(item => <option key={item.id} value={item.id}>{blueprintGroup(project, item.id) ? blueprintGroup(project, item.id) + ' / ' : ''}{item.name}</option>)}</SelectField><BlueprintCallFields project={project} graph={projectGraphs(project).find(graph => graph.id === blueprintId)} inputs={blueprintInputs} onChange={setBlueprintInputs} assetUrl={assetUrl} /></>}
@@ -507,7 +519,7 @@ function CommandPicker({ project, state, onInsert, onCancel, assetUrl }: { proje
         {state.command === "shake" && <SelectField label="方向" value={direction} onChange={(next) => setDirection(next as typeof direction)}><option value="horizontal">横向</option><option value="vertical">纵向</option></SelectField>}
         {state.command === "camera" && <div className="text-command-grid"><NumberField label="横移" value={x} step={0.05} onChange={setX} /><NumberField label="纵移" value={y} step={0.05} onChange={setY} /><NumberField label="缩放" value={zoom} min={0.01} step={0.05} onChange={setZoom} /><NumberField label="时长" value={duration} min={0} step={0.1} onChange={setDuration} /></div>}
         {(state.command === 'camera' || state.command === 'shake') && <><label className="check-field"><input type="checkbox" checked={waitMotion} onChange={event => setWaitMotion(event.target.checked)} />等待完成</label><p className="text-command-hint">关闭等待后，后面的演出会同时开始。镜头移动与震动可以直接相接。</p></>}
-        {state.command === 'camera' && <><NumberField label="旋转" value={rotation} onChange={setRotation} /><SelectField label="缓动" value={motionEasing} onChange={value => setMotionEasing(value as typeof motionEasing)}><option value="ease">缓入缓出</option><option value="linear">匀速</option><option value="easein">缓入</option><option value="easeout">缓出</option></SelectField></>}
+        {state.command === 'camera' && <><NumberField label="旋转" value={rotation} onChange={setRotation} /><SelectField label="缓动" value={motionEasing} onChange={value => setMotionEasing(value as AnimationEasing)}>{Object.entries(animationEasingLabels).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</SelectField></>}
         {state.command === 'shake' && <><NumberField label="时长" value={duration} step={0.1} onChange={setDuration} /><NumberField label="幅度（像素）" value={amplitude} onChange={setAmplitude} /></>}
         {state.command === "set" && (variables.length ? <div className="text-command-grid"><SelectField label="状态变量" value={variableId} onChange={(next) => { setVariableId(next); const variable = variables.find((item) => item.id === next); setValue(variable?.type === "boolean" ? "是" : variable?.type === "number" ? "1" : variable?.type === "asset" ? "无" : ""); if (variable?.type !== "number") setOperation("set"); }}>{variables.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</SelectField><SelectField label="操作" value={operation} onChange={(next) => setOperation(next as typeof operation)}>{selectedVariable?.type === "number" && <option value="add">增加</option>}<option value="set">设为</option></SelectField><label className="text-command-field"><span>值</span>{selectedVariable?.type === "boolean" ? <select aria-label="状态值" value={value} onChange={(event) => setValue(event.target.value)}><option value="是">是</option><option value="否">否</option></select> : selectedVariable?.type === "asset" ? <UiAssetSelect project={project} assetUrl={assetUrl} kind={variableAssetKind(selectedVariable)!} category="all" label="状态值" value={parameterAssetFromText(project, selectedVariable, value) ?? (value || undefined)} empty="无" onChange={assetId => setValue(parameterAssetText(project, selectedVariable, assetId ?? ''))} /> : <NumberInput aria-label="状态值" type={selectedVariable?.type === "number" ? "number" : "text"} value={value} onChange={(event) => setValue(event.target.value)} />}</label></div> : resourceMessage("尚未创建状态变量"))}
         {(state.command === "option" || state.command === "jump" || state.command === "call") && (targets.length ? <>
@@ -515,9 +527,9 @@ function CommandPicker({ project, state, onInsert, onCancel, assetUrl }: { proje
           {state.command === "option" && <label className="text-command-field"><span>选项文字</span><input aria-label="选项文字" value={text} placeholder="例如：一起去图书馆" onChange={(event) => setText(event.target.value)} /></label>}
           {state.command === "jump" && <>
             <SelectField label="跳转过渡" value={transitionMode} onChange={next => setTransitionMode(next as typeof transitionMode)}><option value="none">无</option><option value="dissolve">溶解</option><option value="fade">淡入淡出</option></SelectField>
-            {transitionMode !== 'none' && <div className="text-command-inline"><NumberField label="过渡秒数" value={transitionSeconds} min={0} step={0.1} onChange={setTransitionSeconds} />{transitionMode === 'fade' && <label className="text-command-field"><span>过渡颜色</span><input aria-label="过渡颜色" type="color" value={transitionColor} onChange={event => setTransitionColor(event.target.value)} /></label>}</div>}
+            {transitionMode !== 'none' && <div className="text-command-inline"><NumberField label="过渡秒数" value={transitionSeconds} min={0} step={0.1} onChange={setTransitionSeconds} />{transitionMode === 'fade' && <div className="text-command-field"><span>过渡颜色</span><SharedColorInput label="过渡颜色" hexLabel="过渡颜色" value={transitionColor} allowAlpha={false} onChange={setTransitionColor} /></div>}</div>}
           </>}
-          {state.command === "call" && <p className="text-command-hint">目标剧情用 @返回 结束；调用后可用 @跳转 指定返回后继续的位置。</p>}
+          {state.command === "call" && <p className="text-command-hint">所选剧情结束后自动返回；可用 @剧本调用返回 提前结束。</p>}
         </> : resourceMessage("尚未创建可连接的目录项"))}
         {(state.command === "nodeInstance" || state.command === "interactionInstance" || state.command === "minigameInstance") && (instances.length ? <SelectField label="已有实例" value={instance?.id ?? ""} onChange={setTargetId}>{instances.map((item) => <option key={item.id} value={item.id}>{item.name} · {project.scenes.find((scene) => scene.id === item.sceneId)?.name ?? "场景"}</option>)}</SelectField> : resourceMessage("尚无可复用的实例"))}
       </div>
@@ -542,7 +554,7 @@ function commandLineAt(source: string, offset: number) {
   if (/^\s*[@／/]/.test(source.slice(start, newline < 0 ? source.length : newline))) return source.slice(0, start).split('\n').length;
 }
 
-export function TextEditor({ project, source: storedSource, parsedResult, readTextScript: sharedReader, defaultChapterId, onChange, onStageCommit, onUndo, onRedo, canUndo, canRedo, onImport, onExport, onApply, preview, previewBusy, errors = noDiagnostics, checkedDiagnostics = noDiagnostics, onLocateDiagnostic, onOpenEntrySettings, onAuthoringEdit, onOpenBlueprint, onOpenPerformance, onNotice, assetUrl, focusSourceLine, modeControls, onSelectionChange, moduleEditor, moduleToolbar, moduleSelection, previewSuspended }: TextEditorProps) {
+export function TextEditor({ project, source: storedSource, parsedResult, readTextScript: sharedReader, defaultChapterId, onChange: changeSource, onStageCommit, onUndo: undo, onRedo: redo, canUndo, canRedo, onImport, onExport, onApply, preview, previewBusy, errors = noDiagnostics, checkedDiagnostics = noDiagnostics, onLocateDiagnostic, onOpenEntrySettings, onAuthoringEdit: applyAuthoringEdit, onOpenBlueprint, onOpenPerformance, onNotice, assetUrl, focusSourceLine, modeControls, onSelectionChange, moduleEditor, moduleToolbar, moduleSelection, previewSuspended }: TextEditorProps) {
   const split=useStorySplit();
   const [softWrap,setSoftWrap]=useState(()=>{try{return localStorage.getItem('vns:text-soft-wrap')==='true';}catch{return false;}});
   const [localReader] = useState(createTextScriptReader);
@@ -577,21 +589,34 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
   const projectDocument = (source: string, parse: TextParseResult, scope: TextSourceRange | undefined, hide: boolean, reveal?: number) => {
     const cached = documentCache.current;
     let base: TextDocument | undefined;
-    if (cached && cached.hide === hide && cached.rangeStart === scope?.start && cached.parsed.sourceMap === parse.sourceMap && (!hide || cached.reveal === reveal && cached.parsed.issues === parse.issues)) {
+    if (cached && cached.hide === hide && cached.rangeStart === scope?.start && cached.parsed.sourceMap === parse.sourceMap
+      && cached.parsed.project.gamePresets === parse.project.gamePresets && cached.parsed.project.ui.pageInterfaces === parse.project.ui.pageInterfaces
+      && (!hide || cached.reveal === reveal && cached.parsed.issues === parse.issues)) {
       if (cached.source === source && cached.rangeEnd === scope?.end) base = cached.base;
       else if (cached.source !== source && (scope ? cached.rangeEnd !== undefined && scope.end === cached.rangeEnd + source.length - cached.source.length : cached.rangeEnd === undefined)) {
         const change = textEdit(cached.source, source);
         base = patchTextDocument(cached.base, source, { start: visibleTextOffset(cached.base, change.start), end: visibleTextOffset(cached.base, change.end), text: change.text });
       }
     }
-    base ??= textDocument(source, parse.sourceMap, { range: scope, choiceHints: projectChoiceHints(parse.project), performances: hide ? performanceTextFolds(source, parse, reveal) : undefined });
+    base ??= textDocument(source, parse.sourceMap, { range: scope, project: parse.project, choiceHints: projectChoiceHints(parse.project), performances: hide ? performanceTextFolds(source, parse, reveal) : undefined });
     documentCache.current = { source, base, parsed: parse, hide, reveal, rangeStart: scope?.start, rangeEnd: scope?.end };
     return isModule ? base : foldTextDocument(base, collapsedSections);
   };
   const projectedDocument = (candidate: Project, source: string, hide: boolean, revealLine?: number) => projectDocument(source, readTextScript(candidate, source), viewRange(source, candidate), hide, revealLine);
   const document = useMemo(() => isModule ? emptyModuleDocument : projectDocument(storedSource, parsed, range, hidePerformance, revealedSourceLine), [storedSource, parsed, hidePerformance, revealedSourceLine, isModule, range, collapsedSections]);
+  const [clipboardRequests] = useState(() => new TextEditRequests({ projectId: project.id, project, source: storedSource, projection: document, scope: chapterChoice.key, mode: isModule ? 'module' : 'text' }));
+  useLayoutEffect(() => { clipboardRequests.activate(); return () => clipboardRequests.deactivate(); }, [clipboardRequests]);
+  useLayoutEffect(() => { clipboardRequests.update({ projectId: project.id, project, source: storedSource, projection: document, scope: chapterChoice.key, mode: isModule ? 'module' : 'text' }); });
+  const onChange = useCallback((nextSource: string, command = false) => { clipboardRequests.invalidate(); changeSource(nextSource, command); }, [clipboardRequests, changeSource]);
+  const onUndo = useMemo(() => undo ? () => { clipboardRequests.invalidate(); undo(); } : undefined, [clipboardRequests, undo]);
+  const onRedo = useMemo(() => redo ? () => { clipboardRequests.invalidate(); redo(); } : undefined, [clipboardRequests, redo]);
+  const onAuthoringEdit = useMemo<TextEditorProps['onAuthoringEdit']>(() => applyAuthoringEdit ? (label, next, nextSource, separate) => {
+    clipboardRequests.invalidate(); return applyAuthoringEdit(label, next, nextSource, separate);
+  } : undefined, [clipboardRequests, applyAuthoringEdit]);
   const sectionFolds = useMemo(() => new Map(visibleTextSections(document, collapsedSections).map(section => [section.line, section])), [document, collapsedSections]);
   const source = document.text;
+  const commandLinks = useMemo(() => isModule ? [] : textCommandLinks(document, parsed), [isModule, document, parsed]);
+  const [commandFocusLine, setCommandFocusLine] = useState<number>();
   useEffect(() => { if (!isModule) try { localStorage.setItem(`vns:text-chapter:${project.id}`, JSON.stringify(chapterChoice)); } catch { /* Optional view preference. */ } }, [isModule, project.id, chapterChoice]);
   const chapterCounts = useMemo(() => {
     const counts = new Map<string, Set<string>>();
@@ -604,6 +629,7 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
   const performanceGraphs = useMemo(() => isModule ? [] : availablePerformanceBlueprints(parsed.project), [isModule, parsed.project]);
   const pickerProject = useMemo(() => isModule ? project : withProjectGraphs({ ...parsed.project }, performanceGraphs.filter(graph => graph.kind !== 'ui')), [isModule, parsed.project, project, performanceGraphs]);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; start: number; end: number }>();
+  const contextMenuRef = useViewportMenu(contextMenu);
   const [encapsulation, setEncapsulation] = useState<{ start: number; end: number; actions: StageAction[]; standalone: boolean }>();
   const [quickPerformance, setQuickPerformance] = useState<{ selectedIds: Set<string>; initialScope?: string }>();
   const quickParsed = useMemo(() => quickPerformance ? isModule ? readTextScript(project, storedSource) : parsed : undefined, [quickPerformance, isModule, readTextScript, project, storedSource, parsed]);
@@ -642,9 +668,30 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
   const [dismissedAssistance, setDismissedAssistance] = useState('');
   const [completionIndex, setCompletionIndex] = useState(0);
   const assistanceKey = `${cursorOffset}:${source}`;
-  const assistance = useMemo(() => !isModule && (inputFocused || resourceBrowsing) && selectionCollapsed && !composing && assistanceEnabled && !paletteOpen && dismissedAssistance !== assistanceKey ? textAssistance(parsed.project, source, cursorOffset ?? 0, explicitAssistance) : undefined, [isModule, inputFocused, resourceBrowsing, selectionCollapsed, composing, assistanceEnabled, paletteOpen, dismissedAssistance, assistanceKey, parsed.project, source, cursorOffset, explicitAssistance]);
-  const completionGroups = [...new Set(assistance?.items.map(item => item.group ?? '建议') ?? [])];
-  const completionItems = completionGroups.flatMap(group => !assistance?.query && collapsedCommandGroups.has(group) ? [] : assistance?.items.filter(item => (item.group ?? '建议') === group) ?? []);
+  const [parameterDraft, setParameterDraft] = useState<{ key: string; draft: TextParameterDraft; query: string }>();
+  const [parameterBundle, setParameterBundle] = useState<{ key: string; editor: TextParameterBundle }>();
+  useEffect(() => { setParameterDraft(previous => previous?.key === assistanceKey ? previous : undefined); }, [assistanceKey]);
+  useEffect(() => { setParameterBundle(previous => previous?.key === assistanceKey ? previous : undefined); }, [assistanceKey]);
+  const referenceOffset = sourceTextOffset(document, cursorOffset ?? 0);
+  const referenceStart = referenceOffset > 0 ? storedSource.lastIndexOf('\n', referenceOffset - 1) + 1 : 0;
+  const referenceEnd = storedSource.indexOf('\n', referenceOffset);
+  const referenceLine = storedSource.slice(referenceStart, referenceEnd < 0 ? undefined : referenceEnd);
+  const baseAssistance = useMemo(() => {
+    if (isModule || !(inputFocused || resourceBrowsing) || !selectionCollapsed || composing || !assistanceEnabled || paletteOpen || dismissedAssistance === assistanceKey) return;
+    return textAssistance(parsed.project, source, cursorOffset ?? 0, explicitAssistance, referenceLine);
+  }, [isModule, inputFocused, resourceBrowsing, selectionCollapsed, composing, assistanceEnabled, paletteOpen, dismissedAssistance, assistanceKey, parsed.project, source, cursorOffset, explicitAssistance, referenceLine]);
+  const pendingParameter = baseAssistance && parameterDraft?.key === assistanceKey ? parameterDraft : undefined;
+  const pendingBundle = baseAssistance && parameterBundle?.key === assistanceKey ? parameterBundle.editor : undefined;
+  const assistance = pendingParameter ? { ...pendingParameter.draft.assistance, parameterEdits: baseAssistance?.parameterEdits, parameterChoices: baseAssistance?.parameterChoices, parameterValues: baseAssistance?.parameterValues, parameterBundles: baseAssistance?.parameterBundles, placement: baseAssistance?.placement } : baseAssistance;
+  const completionCandidates = assistance?.transform || pendingBundle ? [] : (assistance?.items ?? []).filter(item => {
+    if (item.problem) return false;
+    if (pendingParameter && (item.kind === '参数名' || !completionScore(item.label, pendingParameter.query, item.aliases))) return false;
+    if (!assistance?.parameterGroups) return true;
+    if (item.kind === '参数名') return !!assistance.query;
+    return true;
+  });
+  const completionGroups = [...new Set(completionCandidates.map(item => item.group ?? '建议'))];
+  const completionItems = completionGroups.flatMap(group => !assistance?.query && collapsedCommandGroups.has(group) ? [] : completionCandidates.filter(item => (item.group ?? '建议') === group));
   const selectedCompletion = Math.min(completionIndex, Math.max(0, completionItems.length - 1));
   const toggleCompletionGroup = (group: string) => { setCollapsedCommandGroups(previous => { const next = new Set(previous); next.has(group) ? next.delete(group) : next.add(group); return next; }); setCompletionIndex(0); };
   const [previewMode, setPreviewMode] = useState<"stage" | "structure">("stage");
@@ -686,8 +733,9 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
     }
     rememberPosition();
   };
-  useTextareaSelection(textareaRef, synchronizeSelection, !isModule);
+  useTextareaSelection(textareaRef, synchronizeSelection, !isModule, () => { setComposing(false); setAssistanceEnabled(true); });
   const selectChapter = (key: string) => {
+    clipboardRequests.invalidate();
     rememberPosition();
     const next = chapters.find(chapter => chapter.key === key);
     const position = chapterPositions.current.get(key) ?? { start: 0, end: 0, top: 0, left: 0 };
@@ -698,6 +746,7 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
     setRevealedSourceLine(undefined); setPaletteOpen(false); setPicker(undefined); setContextMenu(undefined);
   };
   const changeProjection = (hide: boolean, revealLine?: number) => {
+    clipboardRequests.invalidate();
     rememberPosition();
     const position = lastPosition.current;
     const next = projectedDocument(project, storedSource, hide, revealLine);
@@ -723,6 +772,7 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
     return prepareEditedDocument(projectedDocument(project, nextSource, hidePerformance, reveal), rawStart, rawEnd, before, reveal, focus);
   };
   const revealEditFolds = (keys: string[], before: TextViewport, raw = sourceTextSelection(document, before)) => {
+    clipboardRequests.invalidate();
     const expanded = new Set(collapsedSections);
     for (const key of keys) expanded.delete(key);
     const next = foldTextDocument(document.folding?.document ?? document, expanded);
@@ -730,12 +780,13 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
     setSelectionEnd(position.end); setSelectionCollapsed(position.start === position.end); setCollapsedSections(expanded);
   };
   const commitStage: Commit = (label, edit) => {
+    clipboardRequests.invalidate();
     rememberPosition();
     const position = lastPosition.current;
     const result = onStageCommit?.(label, edit);
     if (!result) return false;
     if (isModule) return;
-    const next = foldTextDocument(textDocument(result.source, result.sourceMap, { range: viewRange(result.source), choiceHints: projectChoiceHints(parsed.project), performances: hidePerformance ? performanceTextFolds(result.source, { ...parsed, sourceMap: result.sourceMap, issues: [] }) : [] }), collapsedSections).text;
+    const next = foldTextDocument(textDocument(result.source, result.sourceMap, { range: viewRange(result.source), project: parsed.project, choiceHints: projectChoiceHints(parsed.project), performances: hidePerformance ? performanceTextFolds(result.source, { ...parsed, sourceMap: result.sourceMap, issues: [] }) : [] }), collapsedSections).text;
     setRevealedSourceLine(undefined);
     const change = textEdit(source, next);
     const offset = (at: number) => at < change.start ? at : at >= change.end ? at + change.text.length - (change.end - change.start) : change.start + Math.min(at - change.start, change.text.length);
@@ -766,7 +817,7 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
     if (!edited) throw new Error('素材未添加：没有需要修改的内容。');
     rememberPosition();
     const position = lastPosition.current;
-    const next = foldTextDocument(textDocument(edited.source, edited.sourceMap, { range: viewRange(edited.source, edited.project), choiceHints: projectChoiceHints(edited.project),
+    const next = foldTextDocument(textDocument(edited.source, edited.sourceMap, { range: viewRange(edited.source, edited.project), project: edited.project, choiceHints: projectChoiceHints(edited.project),
       performances: hidePerformance ? performanceTextFolds(edited.source, edited) : [] }), collapsedSections);
     if (onAuthoringEdit('台词添加素材', edited.project, edited.source, true) === false) throw new Error('目标台词暂不可编辑。');
     const raw = sourceTextSelection(document, position);
@@ -778,6 +829,7 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
     const input = textareaRef.current;
     if (!input) return;
     const beforeInput = (event: InputEvent) => {
+      clipboardRequests.invalidate();
       rememberPosition();
       if ((event.inputType === 'historyUndo' || event.inputType === 'historyRedo') && onUndo && onRedo) {
         event.preventDefault(); focusAfterChange.current = true;
@@ -788,7 +840,7 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
     // their actual selection, including edits between identical dialogue lines.
     input.addEventListener('beforeinput', beforeInput);
     return () => input.removeEventListener('beforeinput', beforeInput);
-  }, [onUndo, onRedo, isModule]);
+  }, [clipboardRequests, onUndo, onRedo, isModule]);
   useLayoutEffect(() => {
     const input = textareaRef.current;
     if (!input) return;
@@ -818,15 +870,6 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
     const position = palettePosition.current;
     if (position && textareaRef.current) restoreViewport(textareaRef.current, position, true);
   };
-  const showPalette = () => {
-    const input = textareaRef.current;
-    if (!input) return;
-    palettePosition.current = readViewport(input);
-    const start = input.selectionStart === 0 ? 0 : input.value.lastIndexOf('\n', input.selectionStart - 1) + 1;
-    setPaletteRange({ start, end: start });
-    setPicker(undefined); setQuery(''); setPaletteOpen(true);
-  };
-
   const focusLine = useCallback((lineNumber: number, visible = false) => {
     const textarea = textareaRef.current;
     if (!textarea) return;
@@ -841,14 +884,22 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
   }, [source, document]);
   useEffect(() => {
     if (focusSourceLine && focusedRequest.current !== focusSourceLine.request) {
-      if (document.folding && document.projection[focusSourceLine.line - 1]?.hidden) { setCollapsedSections(new Set()); return; }
       const target = textChapterAtLine(chapters, focusSourceLine.line);
       if (!isModule && chapterChoice.key !== 'all' && target && target.key !== activeChapter.key) { selectChapter(target.key); return; }
+      if (textSourceLineIsCollapsed(document, focusSourceLine.line)) { setCollapsedSections(new Set()); return; }
       if (document.projection[focusSourceLine.line - 1]?.performance) { changeProjection(hidePerformance, focusSourceLine.line); return; }
       focusedRequest.current = focusSourceLine.request;
       focusLine(focusSourceLine.line);
     }
   }, [focusLine, focusSourceLine, document, chapters, activeChapter.key, chapterChoice.key, isModule]);
+  useEffect(() => {
+    if (commandFocusLine === undefined || isModule) return;
+    const target = textChapterAtLine(chapters, commandFocusLine);
+    if (chapterChoice.key !== 'all' && target && target.key !== activeChapter.key) { selectChapter(target.key); return; }
+    if (textSourceLineIsCollapsed(document, commandFocusLine)) { setCollapsedSections(new Set()); return; }
+    if (document.projection[commandFocusLine - 1]?.performance) { changeProjection(hidePerformance, commandFocusLine); return; }
+    focusLine(commandFocusLine); setCommandFocusLine(undefined);
+  }, [commandFocusLine, isModule, chapters, chapterChoice.key, activeChapter.key, document, focusLine]);
 
   const rows = useMemo(() => previewMode === 'structure' ? previewRows(parsed.project, range ? new Set([...previewNodeLocations, ...previewSourceMap.filter(location => !location.reference)].map(location => location.nodeId)) : undefined) : [], [previewMode, parsed.project, range, previewNodeLocations, previewSourceMap]);
   const allIssues = useMemo(() => isModule ? [] : uniqueDiagnostics([...parsed.issues, ...checkedDiagnostics, ...errors]), [isModule, errors, parsed, checkedDiagnostics]);
@@ -857,7 +908,8 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
     for (const issue of allIssues) {
       const sourceLine = diagnosticSourceLine(issue, parsed);
       if (!sourceLine || !textDocumentContainsLine(document, sourceLine)) continue;
-      const line = visibleTextLine(document, sourceLine);
+      const line = diagnosticVisibleTextLine(document, sourceLine);
+      if (line === undefined) continue;
       lines.set(line, [lines.get(line), issue.message].filter(Boolean).join('\n'));
     }
     return lines;
@@ -927,8 +979,36 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
       rawCaret = result.sourceOffset(caret);
       edited = projectedDocument(project, result.source, hidePerformance, result.source.slice(0, rawCaret).split('\n').length);
     }
-    prepareEditedSource(edited.source, rawCaret, rawCaret, before, true);
+    const { position } = prepareEditedSource(edited.source, rawCaret, rawCaret, before, true);
+    if (edited.source === storedSource) {
+      if (textareaRef.current) restoreViewport(textareaRef.current, position, true);
+      focusAfterChange.current = false;
+      return;
+    }
     onChange(edited.source, true);
+  };
+  const editClipboard = async (operation: 'copy' | 'cut' | 'paste', selection: { start: number; end: number }) => {
+    const request = clipboardRequests.begin();
+    setContextMenu(undefined);
+    let text = '';
+    let failed = false;
+    try {
+      if (operation === 'paste') text = await navigator.clipboard.readText();
+      else await navigator.clipboard.writeText(source.slice(selection.start, selection.end));
+    } catch { failed = true; }
+    const status = clipboardRequests.finish(request);
+    if (status !== 'current') {
+      if (status === 'changed' && operation !== 'copy') setAuthoringMessage('编辑内容或页面已改变，请重新选择后重试。');
+      return;
+    }
+    if (failed) {
+      setAuthoringMessage(operation === 'copy' ? '复制失败，请用 Ctrl+C 复制选中的内容。' : operation === 'cut' ? '剪切失败，原文已保留。请用 Ctrl+X 重试。' : '请用 Ctrl+V 粘贴剪贴板内容。');
+      return;
+    }
+    try {
+      if (operation === 'cut') commitEdits([{ start: selection.start, end: selection.end, text: '' }], selection.start);
+      else if (operation === 'paste') commitEdits([{ start: selection.start, end: selection.end, text }], selection.start + textDocument(text).text.length);
+    } catch { setAuthoringMessage('剪贴板内容未应用，请重新选择后重试。'); }
   };
   const commitAuthoring = (label: string, next: Project, nextSource: string, caret = lastPosition.current.start, mapOffset?: (offset: number) => number) => {
     const result = applyTextScript(next, nextSource);
@@ -1033,13 +1113,34 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
     commitEdits((all ? matches : [at]).map(start => ({ start, end: start + findText.length, text: replaceText })), (all ? matches[0] : at) + replaceText.length);
   };
   const complete = (item: TextCompletion) => {
-    if (!assistance) return;
-    const start = item.replaceStart ?? assistance.start, end = item.replaceEnd ?? assistance.end;
-    commitEdits([{ start, end, text: item.insertText }], start + (item.caretOffset ?? item.insertText.length));
-    setCompletionIndex(0); setExplicitAssistance(!!item.openParameters); setSelectionCollapsed(true); setInputFocused(true);
+    if (!assistance || item.problem) return;
+    if (item.id.startsWith('bundle-open:')) {
+      const editor = baseAssistance?.parameterBundles?.find(bundle => bundle.id === item.id.slice('bundle-open:'.length));
+      if (editor && !editor.problem) { setParameterDraft(undefined); setParameterBundle({ key: assistanceKey, editor }); setCompletionIndex(0); }
+      return;
+    }
+    if (/^parameter:|^name:/.test(item.id) && baseAssistance) {
+      setParameterBundle(undefined);
+      const original = pendingParameter ? baseAssistance.parameterEdits?.find(candidate => candidate.id === item.id) : item;
+      const draft = original && beginTextParameterDraft(parsed.project, source, cursorOffset ?? 0, baseAssistance, original, referenceLine);
+      if (draft) {
+        setParameterDraft({ key: assistanceKey, draft, query: '' }); setCompletionIndex(0);
+        const editor = draft.assistance.parameterBundles?.find(bundle => bundle.fields.some(field => field.parameter.name === item.label));
+        if (editor && !editor.problem) setParameterBundle({ key: assistanceKey, editor });
+      }
+      return;
+    }
+    const confirmed = pendingParameter && item.kind !== '互斥选项' ? confirmTextParameterDraft(pendingParameter.draft, source, item) : item;
+    if (!confirmed) return;
+    const start = confirmed.replaceStart ?? assistance.start, end = confirmed.replaceEnd ?? assistance.end;
+    setParameterDraft(undefined);
+    setParameterBundle(undefined);
+    const inserted = preserveTextComments(source.slice(start, end), confirmed.insertText);
+    commitEdits([{ start, end, text: inserted }], start + (inserted === confirmed.insertText ? confirmed.caretOffset ?? inserted.length : inserted.length));
+    setCompletionIndex(0); setExplicitAssistance(!!confirmed.openParameters); setSelectionCollapsed(true); setInputFocused(true);
   };
 
-  const insertText = useCallback((text: string) => {
+  const insertText = useCallback((text: string, caretOffset?: number) => {
     const textarea = textareaRef.current;
     let start = textarea?.selectionStart ?? source.length;
     let end = textarea?.selectionEnd ?? start;
@@ -1058,7 +1159,7 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
     const result = applyTextDocumentEdit(document, { start, end, text: insertion });
     if (result.revealFolds) { setPaletteOpen(false); setPicker(undefined); revealEditFolds(result.revealFolds, before); return; }
     const nextSource = result.source;
-    const rawCaret = result.sourceOffset(start + insertion.length);
+    const rawCaret = result.sourceOffset(start + (caretOffset === undefined ? insertion.length : (inlinePrefix ? 1 : 0) + caretOffset));
     const { position: { start: caret } } = prepareEditedSource(nextSource, rawCaret, rawCaret, before, true);
     if (onAuthoringEdit) {
       const action = textCommandAction(pickerProject, text.trim());
@@ -1102,7 +1203,7 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
     setCursorOffset(caret);
     const lineStart = next.lastIndexOf("\n", Math.max(0, caret - 1)) + 1;
     const slash = Math.max(next.lastIndexOf("/", Math.max(0, caret - 1)), next.lastIndexOf("／", Math.max(0, caret - 1)));
-    if (slash >= lineStart && !next.slice(slash, caret).includes("\n")) {
+    if (slash >= lineStart && !textCommentAt(next, slash) && !next.slice(slash, caret).includes("\n")) {
       palettePosition.current = readViewport(event.target);
       setPaletteRange({ start: slash, end: caret });
       setPaletteOpen(true);
@@ -1124,8 +1225,17 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
       setAssistanceEnabled(false); setExplicitAssistance(false);
     }
     if (completionItems.length && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      if (assistance?.columns === 2 && /^Arrow(?:Up|Down|Left|Right)$/.test(event.key)) {
+        event.preventDefault();
+        const items = [...event.currentTarget.ownerDocument.querySelectorAll<HTMLElement>('.text-assistance-grid .text-completion-list button[role=option]')];
+        setCompletionIndex(moveMenuGeometry(items, selectedCompletion, event.key)); return;
+      }
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); setCompletionIndex(moveMenuIndex(selectedCompletion, event.key === 'ArrowDown' ? 1 : -1, completionItems.length)); return; }
-      if ((event.key === 'Enter' || event.key === 'Tab' || event.code === 'Space') && !event.shiftKey) { event.preventDefault(); complete(completionItems[selectedCompletion]); return; }
+      if ((event.key === 'Enter' || event.key === 'Tab' || event.code === 'Space' && assistance?.syntax !== 'control') && !event.shiftKey) { event.preventDefault(); complete(completionItems[selectedCompletion]); return; }
+    }
+    if (event.key === 'Enter' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
+      const edit = storyBlockEnter(source, event.currentTarget.selectionStart, event.currentTarget.selectionEnd);
+      if (edit) { event.preventDefault(); commitEdits([edit.edit], edit.caret); return; }
     }
     if ((event.ctrlKey || event.metaKey) && !event.altKey && ['f', 'h'].includes(event.key.toLowerCase())) {
       event.preventDefault(); event.stopPropagation(); openFind(event.key.toLowerCase() === 'h'); return;
@@ -1157,7 +1267,7 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
     }
     if (event.key === 'Escape' && (paletteOpen || completionItems.length || assistance?.signature)) {
       event.preventDefault(); event.stopPropagation();
-      setDismissedAssistance(assistanceKey); setExplicitAssistance(false);
+      setParameterDraft(undefined); setDismissedAssistance(assistanceKey); setExplicitAssistance(false);
       if (paletteOpen) closePalette();
     }
   };
@@ -1186,7 +1296,7 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
     <div className="text-editor-view story-author-editor" data-chapter-key={range?.key ?? 'all'}>
       <div className="text-editor-toolbar">
         {modeControls ?? <div className="text-editor-heading"><FileText size={17} /><h2>文本编辑</h2></div>}
-        <div className="spacer" />{isModule ? moduleToolbar : <button type="button" className="small-button" title="在当前行前插入演出或剧情指令，也可直接输入 /" aria-expanded={paletteOpen} onClick={() => paletteOpen ? closePalette() : showPalette()}><Plus size={14} />插入指令</button>}
+        <div className="spacer" />{isModule && moduleToolbar}
         <button type="button" className="icon-button" title="撤销文本修改（Ctrl+Z）" aria-label="撤销文本修改" disabled={!canUndo} onClick={onUndo}><Undo2 size={15} /></button>
         <button type="button" className="icon-button" title="重做文本修改（Ctrl+Y / Ctrl+Shift+Z）" aria-label="重做文本修改" disabled={!canRedo} onClick={onRedo}><Redo2 size={15} /></button>
         {onAuthoringEdit && <button type="button" className="small-button" onClick={() => openQuickPerformance()}><Sparkles size={14} />快捷演出</button>}
@@ -1201,15 +1311,33 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
       </div>
       <div className="text-editor-layout" ref={split.root} style={split.style}>
         <section className="text-source-panel">
-          <div className="text-panel-heading">{!isModule && <><strong>剧情脚本</strong>{!isModule && <button type="button" className="small-button" aria-pressed={softWrap} title="只改变显示换行，不修改剧本内容" onClick={()=>{setSoftWrap(value=>{const next=!value;try{localStorage.setItem('vns:text-soft-wrap',String(next));}catch{}return next;});if(textareaRef.current)textareaRef.current.scrollLeft=0;}}>自动换行</button>}{!isModule && <button type="button" className={`small-button hide-performance-toggle ${hidePerformance ? 'active' : ''}`} aria-pressed={hidePerformance} title="在正文中隐藏演出指令，在预览下方编辑所选段落的演出" onClick={() => changeProjection(!hidePerformance)}><EyeOff size={14} />隐藏演出</button>}<button type="button" className="small-button" aria-pressed={colorfulText} title="为章节标题、演出指令和不同发言人的台词着色" onClick={() => setColorfulText(value => !value)}>彩色标注</button><button type="button" className="icon-button" aria-label="文本配色设置" title="文本配色设置" onClick={() => setColorSettings(true)}><Settings2 size={15} /></button>{colorSettings && <TextColorSettings source={source} onClose={() => setColorSettings(false)} />}<span>{source.split('\n').length + ' 行'}</span></>}<div className="spacer" />{onOpenEntrySettings && <button type="button" className="story-entry-link" title="新游戏从故事入口开始。点击可更换入口，并查看它与 @开始 的区别。" onClick={onOpenEntrySettings}><Play size={12} /><span>故事入口：{parsed.project.nodes.find(node => node.id === parsed.project.entryId)?.name ?? '未设置'}</span></button>}{!isModule && <><button type="button" className="icon-button" aria-label="查找文本" title="查找（Ctrl+F）" onClick={() => openFind()}><Search size={14} /></button><button type="button" className="icon-button" aria-label="替换文本" title="替换（Ctrl+H）" onClick={() => openFind(true)}><Replace size={14} /></button></>}</div>
+          <div className="text-panel-heading">
+            {!isModule && <>
+              <strong>剧情脚本</strong>
+              <button type="button" className="small-button text-view-toggle" aria-pressed={softWrap} title="只改变显示换行，不修改剧本内容" onClick={() => { setSoftWrap(value => { const next = !value; try { localStorage.setItem('vns:text-soft-wrap', String(next)); } catch {} return next; }); if (textareaRef.current) textareaRef.current.scrollLeft = 0; }}>自动换行</button>
+              <button type="button" className="small-button text-view-toggle hide-performance-toggle" aria-pressed={hidePerformance} title="只隐藏正文中的演出指令，不删除演出" onClick={() => changeProjection(!hidePerformance)}><EyeOff size={14} />隐藏演出</button>
+              <button type="button" className="small-button text-view-toggle" aria-pressed={colorfulText} title="为章节标题、演出指令和不同发言人的台词着色" onClick={() => setColorfulText(value => !value)}>彩色标注</button>
+              <button type="button" className="icon-button" aria-label="文本配色设置" title="文本配色设置" onClick={() => setColorSettings(true)}><Settings2 size={15} /></button>
+              {colorSettings && <TextColorSettings source={source} onClose={() => setColorSettings(false)} />}
+              <span>{source.split('\n').length + ' 行'}</span>
+            </>}
+            <div className="spacer" />
+            {onOpenEntrySettings && <button type="button" className="story-entry-link" title="新游戏从故事入口开始。点击可更换入口，并查看它与 @开始 的区别。" onClick={onOpenEntrySettings}><Play size={12} /><span>故事入口：{parsed.project.nodes.find(node => node.id === parsed.project.entryId)?.name ?? '未设置'}</span></button>}
+            {!isModule && <>
+              <button type="button" className="icon-button" aria-label="查找文本" title="查找（Ctrl+F）" onClick={() => openFind()}><Search size={14} /></button>
+              <button type="button" className="icon-button" aria-label="替换文本" title="替换（Ctrl+H）" onClick={() => openFind(true)}><Replace size={14} /></button>
+            </>}
+          </div>
           {isModule ? <>{moduleEditor}</> : <>
-          <p className="story-text-draft-note" data-has-errors={hasTextErrors} role={hasTextErrors ? 'status' : undefined}>{hasTextErrors ? '草稿已保留。请修正标出的文本问题，再应用或切换编辑模式。' : '正文可直接写；演出可用「插入指令」。应用同步剧本，Ctrl+S 保存作品。'}</p>
+          <p className="story-text-draft-note" data-has-errors={hasTextErrors} role={hasTextErrors ? 'status' : undefined}>{hasTextErrors ? '草稿已保留。请修正标出的文本问题，再应用或切换编辑模式。' : '正文可直接写；输入 / 或 @ 添加指令。应用同步剧本，Ctrl+S 保存作品。'}</p>
           {findOpen && <div className="text-find-panel" role="search" aria-label="查找和替换" onKeyDown={event => { if (event.key === 'Escape' && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); event.stopPropagation(); setFindOpen(false); textareaRef.current?.focus({ preventScroll: true }); } }}>
               <div className="text-find-row"><input ref={findInput} aria-label="查找内容" value={findText} placeholder="查找…" onChange={event => setFindText(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); findNext(event.shiftKey); } }} /><small>{matches.length} 处</small><button type="button" className="icon-button" aria-label="上一个匹配" disabled={!matches.length} onClick={() => findNext(true)}><ArrowUp size={14} /></button><button type="button" className="icon-button" aria-label="下一个匹配" disabled={!matches.length} onClick={() => findNext()}><ArrowDown size={14} /></button><button type="button" className="icon-button" aria-label="关闭查找" onClick={() => { setFindOpen(false); textareaRef.current?.focus({ preventScroll: true }); }}><X size={14} /></button></div>
             {replaceOpen && <div className="text-find-row"><input aria-label="替换为" value={replaceText} placeholder="替换为…" onChange={event => setReplaceText(event.target.value)} /><button type="button" className="small-button" disabled={!matches.length} onClick={() => replaceMatch(false)}>替换</button><button type="button" className="small-button" disabled={!matches.length} onClick={() => replaceMatch(true)}>全部替换</button></div>}
           </div>}
           <div className="text-editor-input-wrap">
-            <TextCodeSurface softWrap={softWrap} colorful={colorfulText} source={source} inputRef={textareaRef} cursorLine={cursorLine} issues={issueLines} onLine={line => focusLine(line, true)} folds={sectionFolds} assetDrop={onAuthoringEdit ? { canDrop: row => !!assetDropRow(row), drop: beginAssetDrop } : undefined} onFold={key => {
+            <TextCodeSurface softWrap={softWrap} colorful={colorfulText} source={source} inputRef={textareaRef} cursorLine={cursorLine} issues={issueLines} links={commandLinks} onNavigate={link => { setAssistanceEnabled(false); setParameterDraft(undefined); setParameterBundle(undefined); setCommandFocusLine(link.targetLine); }} onLine={line => focusLine(line, true)} folds={sectionFolds} assetDrop={onAuthoringEdit ? { canDrop: row => !!assetDropRow(row), drop: beginAssetDrop } : undefined} onFold={key => {
+              clipboardRequests.invalidate();
+              setAssistanceEnabled(false); setExplicitAssistance(false);
               rememberPosition();
               const next = new Set(collapsedSections); if (next.has(key)) next.delete(key); else next.add(key);
               const base = document.folding?.document ?? document;
@@ -1228,16 +1356,40 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
               <textarea ref={textareaRef} className="text-source-input" value={source} wrap={softWrap ? "soft" : "off"} onContextMenu={event => { event.preventDefault(); rememberPosition(); setPaletteOpen(false); setContextMenu({ x: Math.min(event.clientX, window.innerWidth - 250), y: Math.min(event.clientY, window.innerHeight - 360), start: event.currentTarget.selectionStart, end: event.currentTarget.selectionEnd }); }} onPointerDown={() => { setAssistanceEnabled(false); setExplicitAssistance(false); }} onClick={event => {
                 const input = event.currentTarget;
                 synchronizeSelection(input);
-                if (event.ctrlKey || event.metaKey) { openBlueprintAt(input.selectionStart); return; }
+                if (event.ctrlKey || event.metaKey) {
+                  const clicked = input.value.split('\n')[visibleLineNumberAt(document, input.selectionStart) - 1];
+                  if (!/^\s*[@／/]\s*(?:剧本跳转|剧本调用|跳转|调用|jump|call)(?:\s*[:：]|\s+)/i.test(clicked)) openBlueprintAt(input.selectionStart);
+                  return;
+                }
                 const line = visibleLineNumberAt(document, input.selectionStart);
                 const key = range?.key + ':' + line + ':' + input.value.split('\n')[line - 1];
                 const repeated = clickedCommandLine.current === key && input.selectionStart === input.selectionEnd;
                 clickedCommandLine.current = key;
-                setAssistanceEnabled(repeated); setDismissedAssistance('');
-              }} onChange={onTextChange} onKeyDown={onTextKeyDown} onScroll={() => rememberPosition()} onFocus={() => setInputFocused(true)} onBlur={() => { rememberPosition(true); setInputFocused(false); setComposing(false); clickedCommandLine.current = undefined; }} onCompositionStart={() => setComposing(true)} onCompositionEnd={() => { setComposing(false); setAssistanceEnabled(true); }} onSelect={event => synchronizeSelection(event.currentTarget)} spellCheck={false} aria-label="中文文本剧本" aria-autocomplete="list" aria-controls={assistance?.items.length ? 'text-completion-list' : undefined} aria-activedescendant={assistance?.items.length ? `text-completion-${selectedCompletion}` : undefined} placeholder={'# 章节：第一章\n# 小章节：开场\n# 段落：相遇\n\n@背景：校园.png\n旁白：故事从这里开始。\n'} />
+                setAssistanceEnabled(repeated); setExplicitAssistance(repeated); setDismissedAssistance('');
+              }} onDoubleClick={event => {
+                if (composing || event.ctrlKey || event.metaKey) return;
+                const input = event.currentTarget, start = input.selectionStart, end = input.value.indexOf('\n', start);
+                const lineStart = start > 0 ? input.value.lastIndexOf('\n', start - 1) + 1 : 0;
+                if (!textHeading(input.value.slice(lineStart, end < 0 ? undefined : end), true)) return;
+                input.setSelectionRange(start, start); synchronizeSelection(input);
+                setAssistanceEnabled(true); setExplicitAssistance(true); setDismissedAssistance('');
+              }} onChange={onTextChange} onKeyDown={onTextKeyDown} onScroll={() => rememberPosition()} onFocus={() => setInputFocused(true)} onBlur={() => { rememberPosition(true); setInputFocused(false); setComposing(false); clickedCommandLine.current = undefined; }} onCompositionStart={() => { clipboardRequests.invalidate(); setComposing(true); }} onCompositionEnd={() => { setComposing(false); setAssistanceEnabled(true); }} onSelect={event => synchronizeSelection(event.currentTarget)} spellCheck={false} aria-label="中文文本剧本" aria-autocomplete="list" aria-controls={assistance?.items.length ? 'text-completion-list' : undefined} aria-activedescendant={assistance?.items.length ? `text-completion-${selectedCompletion}` : undefined} placeholder={'# 章节：第一章\n# 小章节：开场\n# 段落：相遇\n\n@背景：校园.png\n旁白：故事从这里开始。\n'} />
             </TextCodeSurface>
-            {paletteOpen && !picker && <NodePicker x={0} y={0} embedded closeOnChoose={false} initialQuery={query} title="插入指令" onClose={closePalette} items={[
-              ...COMMANDS.map(item => ({ id: item.key, name: item.label, hint: item.description, category: commandGroup(item.label), choose: () => item.needsPicker ? setPicker({ command: item.key, range: paletteRange ?? { start: source.length, end: source.length } }) : insertText(`@${item.label}${item.argumentless ? '' : '：'}\n`) })),
+            {paletteOpen && !picker && <NodePicker x={0} y={0} embedded closeOnChoose={false} initialQuery={query} title="插入指令" onClose={closePalette} onQueryChange={value => {
+              if (!paletteRange || source.slice(paletteRange.start, paletteRange.end) !== '/' || !/^[/*]/.test(value)) return false;
+              commitEdits([{ start: paletteRange.end, end: paletteRange.end, text: value }], paletteRange.end + value.length);
+              setPaletteOpen(false); setPicker(undefined); setPaletteRange(undefined);
+              return true;
+            }} items={[
+              ...COMMANDS.map(item => ({ id: item.key, name: item.label, hint: item.description, category: commandGroup(item.label), choose: () => {
+                if (item.key === 'condition' || item.key === 'switch') {
+                  const start = paletteRange?.start ?? textareaRef.current?.selectionStart ?? source.length;
+                  const indentation = source.slice(source.lastIndexOf('\n', start - 1) + 1, start).match(/^\s*/)?.[0] ?? '';
+                  const snippet = storyControlSnippet(item.key === 'condition' ? '条件' : '分支', indentation);
+                  insertText(snippet.insertText, snippet.caretOffset);
+                } else if (item.needsPicker) setPicker({ command: item.key, range: paletteRange ?? { start: source.length, end: source.length } });
+                else insertText(`@${item.label}${item.argumentless ? '' : '：'}\n`);
+              } })),
               ...commandPerformanceBlueprints(parsed.project).map(graph => ({ id: graph.id, name: blueprintCallName(graph), hint: `${graph.exposedInputs.length} 个输入`, category: blueprintGroup(project, graph.id) || (projectGraphs(project).some(item => item.id === graph.id) ? '未分组蓝图' : '内置演出'), choose: () => graph.exposedInputs.length ? setPicker({ command: 'blueprint', blueprintId: graph.id, range: paletteRange ?? { start: source.length, end: source.length } }) : insertText(actionText(pickerProject, { kind: 'blueprint', blueprintId: graph.id }) + '\n') })),
             ].sort((a, b) => Number(b.category === '基础') - Number(a.category === '基础'))} />}
             {paletteOpen && picker && <div ref={commandParameters} className="story-command-parameters" onKeyDown={event => {
@@ -1246,7 +1398,7 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
             }}>
               {(['displayImage', 'displayVideo', 'displayText', 'hideVisual'].includes(picker.command) ? <MediaCommandPicker key={picker.command} project={pickerProject} content={picker.command === 'displayImage' ? 'image' : picker.command === 'displayVideo' ? 'video' : picker.command === 'displayText' ? 'text' : 'hide'} assetUrl={assetUrl ?? (id => project.assets.find(asset => asset.id === id)?.path)} onInsert={insertText} onCancel={closePalette} /> : <CommandPicker key={`${picker.command}/${picker.blueprintId ?? ''}`} project={pickerProject} state={picker} assetUrl={assetUrl ?? (id => project.assets.find(asset => asset.id === id)?.path)} onInsert={insertText} onCancel={closePalette} />)}
             </div>}
-            {assistance && (assistance.signature || assistance.items.length > 0) && <TextAssistance onBrowseChange={setResourceBrowsing} project={parsed.project} assistance={assistance} input={textareaRef} selected={selectedCompletion} onSelect={complete} visibleItems={completionItems} collapsed={collapsedCommandGroups} onToggleGroup={toggleCompletionGroup} onMove={direction => setCompletionIndex(moveMenuIndex(selectedCompletion, direction, completionItems.length))} assetUrl={assetUrl ?? (id => project.assets.find(asset => asset.id === id)?.path)} />}
+            {assistance && (assistance.signature || assistance.items.length > 0) && <TextAssistance onBrowseChange={open => { setResourceBrowsing(open); if (!open) { setParameterDraft(undefined); setParameterBundle(undefined); } }} project={parsed.project} assistance={assistance} pendingBundle={pendingBundle} pendingValue={pendingParameter?.draft.value} onQueryChange={query => { setParameterDraft(previous => previous ? { ...previous, query } : undefined); setCompletionIndex(0); }} onCancel={() => { setParameterDraft(undefined); setParameterBundle(undefined); setDismissedAssistance(assistanceKey); textareaRef.current?.focus({ preventScroll: true }); }} input={textareaRef} selected={selectedCompletion} onSelect={complete} visibleItems={completionItems} collapsed={collapsedCommandGroups} onToggleGroup={toggleCompletionGroup} onMove={direction => setCompletionIndex(moveMenuIndex(selectedCompletion, direction, completionItems.length))} assetUrl={assetUrl ?? (id => project.assets.find(asset => asset.id === id)?.path)} />}
           </div>
           <div className="text-source-help"><span>行 {cursorLine}，列 {cursorColumn} · Ctrl+F 查找 · Ctrl+Z 撤销 · Ctrl+滚轮 缩放</span><span>Ctrl+点击 查看蓝图 · / 插入</span></div>
           </>}
@@ -1259,13 +1411,13 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
         </section>
       </div>
       {assetDrop && assetDrop.session === storyAssetSession && <StoryAssetDropDialog name={assetDrop.name} target={assetDrop.label} options={assetDrop.options} onCancel={() => setAssetDrop(undefined)} onApply={confirmAssetDrop} />}
-      {contextMenu && createPortal(<div className="performance-context-menu" role="menu" aria-label="文本编辑菜单" style={{ left: Math.max(8, contextMenu.x), top: Math.max(8, contextMenu.y) }} onKeyDown={event => { if (event.key === 'Escape') setContextMenu(undefined); }}>
+      {contextMenu && createPortal(<div ref={contextMenuRef} className="performance-context-menu" role="menu" aria-label="文本编辑菜单" style={{ left: contextMenu.x, top: contextMenu.y }} onKeyDown={event => { if (event.key === 'Escape') setContextMenu(undefined); }}>
         <button role="menuitem" disabled={!canUndo} onClick={() => { setContextMenu(undefined); onUndo?.(); }}>撤销</button><button role="menuitem" disabled={!canRedo} onClick={() => { setContextMenu(undefined); onRedo?.(); }}>重做</button>
         <button role="menuitem" disabled={contextMenu.start === contextMenu.end || !markableRange(contextMenu)} onClick={() => { const range = contextMenu, text = spanMarkupText(source.slice(range.start, range.end), '颜色=#ff5a4f', markupSyntaxAt(range.start)); setContextMenu(undefined); commitEdits([{ start: range.start, end: range.end, text }], range.start + text.length); }}>设为局部文字效果</button>
         <button role="menuitem" disabled={!markableRange(contextMenu)} onClick={() => { const range = contextMenu, text = '〖停顿=0.5〗'; setContextMenu(undefined); commitEdits([{ start: range.start, end: range.start, text }], range.start + text.length); }}>在此处停顿</button>
-        <button role="menuitem" disabled={contextMenu.start === contextMenu.end} onClick={() => { void navigator.clipboard.writeText(source.slice(contextMenu.start, contextMenu.end)).catch(() => setAuthoringMessage('复制失败，请用 Ctrl+C 复制选中的内容。')); setContextMenu(undefined); }}>复制</button>
-        <button role="menuitem" disabled={contextMenu.start === contextMenu.end} onClick={() => { const range = contextMenu; void navigator.clipboard.writeText(source.slice(range.start, range.end)).then(() => commitEdits([{ start: range.start, end: range.end, text: '' }], range.start)).catch(() => setAuthoringMessage('剪切失败，原文已保留。请用 Ctrl+X 重试。')); setContextMenu(undefined); }}>剪切</button>
-        <button role="menuitem" onClick={() => { const range = contextMenu; setContextMenu(undefined); void navigator.clipboard.readText().then(text => commitEdits([{ start: range.start, end: range.end, text }], range.start + textDocument(text).text.length)).catch(() => setAuthoringMessage('请用 Ctrl+V 粘贴剪贴板内容。')); }}>粘贴</button><hr />
+        <button role="menuitem" disabled={contextMenu.start === contextMenu.end} onClick={() => void editClipboard('copy', contextMenu)}>复制</button>
+        <button role="menuitem" disabled={contextMenu.start === contextMenu.end} onClick={() => void editClipboard('cut', contextMenu)}>剪切</button>
+        <button role="menuitem" onClick={() => void editClipboard('paste', contextMenu)}>粘贴</button><hr />
         {(['name', 'callName'] as const).map(mode => <button role="menuitem" key={mode} disabled={!onAuthoringEdit || !blueprintAt(contextMenu.start)} onClick={() => { const graph = blueprintAt(contextMenu.start); if (graph) setRenaming({ graphId: graph.id, mode }); setContextMenu(undefined); }}>{mode === 'name' ? '修改蓝图名称…' : '修改调用名称…'}</button>)}<hr />
         <button role="menuitem" disabled={!onAuthoringEdit || contextMenu.start === contextMenu.end} onClick={encapsulate}>封装选中演出为蓝图…</button>
         <button role="menuitem" disabled={!onOpenPerformance || !performanceAt(contextMenu.start)} onClick={() => { openBlueprintAt(contextMenu.start); setContextMenu(undefined); }}><Clapperboard size={14} />在蓝图中编辑演出…</button>
