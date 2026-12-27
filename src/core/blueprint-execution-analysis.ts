@@ -6,8 +6,9 @@ import { dataDialogActions } from './ui-confirmation';
 import { blueprintTaskPins, isBlueprintTaskLaunch } from './blueprint-tasks';
 import { selectBlueprintChoice, blueprintChoiceDefinition, blueprintChoicePinId } from './blueprint-choice';
 import { blueprintFlowControlInitial, blueprintFlowControlPageId, blueprintFlowControlScope, isBlueprintFlowControl, transitionBlueprintFlowControl } from './blueprint-flow-control';
-import { uiPage, uiPageOpenProblem } from './ui-pages';
-import { flowPageOpening, resolveUiPageOpening, openingInputFromModal, type UiPageOpening } from './ui-page-opening';
+import { uiPage } from './ui-pages';
+import { flowPageOpening, resolveUiPageOpening, type UiPageOpening } from './ui-page-opening';
+import { analyzeBlueprintPageOpening } from './blueprint-page-opening';
 import { blueprintNodeDefaults, callablePins } from './blueprint';
 import { validBlueprintStateValue } from './blueprint-state';
 import { rawSavedBlueprintAction } from './blueprint-authoring';
@@ -206,7 +207,7 @@ class BlueprintPathAnalyzer {
   private issue(context: Context, code: string, message: string, node?: BlueprintNode, severity: Diagnostic['severity'] = 'warning', component?: UiComponent): void {
     if (['dynamicPage', 'dynamicCharacter', 'analysisLimit', 'moduleRecursion', 'menuRecursion'].includes(code)) this.incomplete = true;
     if (!context.environment) return; // Capability summaries collect requirements, not runtime diagnostics.
-    if (!context.flow && !['capability', 'componentLifecycle', 'dynamicPage', 'dynamicCharacter', 'analysisLimit', 'moduleRecursion'].includes(code)) return;
+    if (!context.flow && !['capability', 'componentLifecycle', 'pageMode', 'dynamicPage', 'dynamicCharacter', 'analysisLimit', 'moduleRecursion'].includes(code)) return;
     const fullMessage = context.origin + ' / ' + [...context.path, message].join(' → ');
     const key = JSON.stringify([context.flow?.step.id, code, node?.id, component?.id, fullMessage]);
     if (this.reported.has(key)) return;
@@ -496,8 +497,7 @@ class BlueprintPathAnalyzer {
       return follow(this.call(frame, run, node, graph, arguments_));
     }
     if (node.type === 'showUiPage') {
-      const id = read('pageId'), modal = read('modalMode');
-      const wait = typeof id === 'string' && !Object.hasOwn(node.properties, 'wait') && !frame.graph.links.some(link => link.toNodeId === node.id && link.toPinId === 'wait') ? resolveUiPageOpening(this.project, id, node.pageOpening).wait : staticTruth(read('wait'));
+      const { pageId: id, dynamicInput, openings, problem } = analyzeBlueprintPageOpening(this.values(frame, run), node);
       for (const pin of node.pins.filter(pin => pin.direction === 'input' && pin.id.startsWith('arg_'))) read(pin.id);
       const typedResults = (target: Run, reason: Value) => {
         for (const pin of node.pins.filter(pin => pin.direction === 'output' && pin.id.startsWith('out_'))) target.results.set(node.id + ':' + pin.id, reason === unknown || reason === 'completed' ? unknown : pin.defaultValue);
@@ -509,19 +509,20 @@ class BlueprintPathAnalyzer {
         run.results.set(node.id + ':result', unknown); run.results.set(node.id + ':reason', unknown);
         return follow([typedResults(run, unknown)]);
       }
+      if (problem) {
+        this.issue(context, 'pageMode', problem, node, 'error');
+        return follow([run]);
+      }
       if (typeof id !== 'string') return follow([run]);
       const page = uiPage(this.project, id);
       if (page?.template) {
-        const modeProblem = uiPageOpenProblem(this.project, id, wait, modal === unknown ? undefined : String(modal ?? 'page'));
-        if (modeProblem) { this.issue(context, 'pageMode', modeProblem, node); return follow([run]); }
         if (context.menus.includes(id)) { run.results.set(node.id + ':result', ''); run.results.set(node.id + ':reason', 'alreadyOpen'); return follow([typedResults(run, 'alreadyOpen')]); }
         return follow(this.openBuiltinPage(id, run.state, context, node).map(state => {
           const result = cloneRun(run); result.state = state; result.results.set(node.id + ':result', unknown); result.results.set(node.id + ':reason', unknown); return typedResults(result, unknown);
         }));
       }
-      const modes = wait === undefined ? [true, false] : [wait];
-      const input = openingInputFromModal(modal);
-      const outcomes = modes.flatMap(mode => this.openPage(id, mode, modal === unknown ? unknown : input === 'block' ? true : input ? false : undefined, 'close', cloneState(run.state), context, node, { ...node.pageOpening, ...(input ? { input } : {}) }));
+      const outcomes = openings.flatMap(opening => this.openPage(id, opening.wait, dynamicInput ? unknown : opening.input === 'block',
+        'close', cloneState(run.state), context, node, opening));
       return follow(outcomes.map(outcome => {
         const result = cloneRun(run); result.state = outcome.state;
         result.results.set(node.id + ':result', outcome.result); result.results.set(node.id + ':reason', outcome.reason);

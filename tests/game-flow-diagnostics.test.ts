@@ -2,8 +2,11 @@ import { validateProject } from '../src/core/validate';
 import test from 'node:test';
 import { defaultPageParts } from '../scripts/lib/default-page-parts';
 import assert from 'node:assert/strict';
-import { createProject, type BlueprintGraph, type BlueprintNode, type Character, type Project } from '../src/core/model';
+import { createProject, projectSchema, type BlueprintGraph, type BlueprintNode, type Character, type Project } from '../src/core/model';
 import { adaptBlueprintNodeToPin, blueprintNodeDefaults, blueprintPin, connectBlueprintPins, createBlueprintGraph, synchronizeBlueprintSignatures } from '../src/core/blueprint';
+import { validateBlueprints } from '../src/core/blueprint-validation';
+import { previewActionContext, previewActionRunner } from '../src/core/preview-actions';
+import { setBlueprintPageOpening } from '../src/core/ui-page-opening';
 import { addGameFlowStep, createCustomUiPage, gameFlowDiagnostics, newStartupPage } from '../src/core/game-flow';
 import { flowEntry, flowExit } from '../src/core/game-flow-graph';
 import { ensureUiClickEvent, createUiEventGraph } from '../src/core/ui-logic';
@@ -24,6 +27,11 @@ function call(p: Project, g: BlueprintGraph, called: BlueprintGraph, after = g.n
   const n = node(g, 'callFunction', { graphId: called.id, ...args }); wire(p, g, after, n); return n;
 }
 function pageGraph(p: Project, id: string) { return p.blueprints.find(g => g.uiPageId === id)!; }
+function openOverlay(g: BlueprintGraph, pageId: string) {
+  const open = node(g, 'showUiPage', { pageId });
+  setBlueprintPageOpening(open, { presentation: 'overlay', wait: false, input: 'block' });
+  return open;
+}
 function startup(p: Project, g: BlueprintGraph) { return addGameFlowStep(p, 'beforeTitle', { kind: 'blueprint', graphId: g.id }); }
 function issues(p: Project, code?: string) { return gameFlowDiagnostics(p).filter(d => code ? d.code === code : d.code?.startsWith('gameFlow.path.')); }
 
@@ -124,6 +132,84 @@ test('page parameters cross stable module inputs and are analyzed separately for
   const outer = graph(p, '调用两次'), first = call(p, outer, module, outer.nodes[0], { arg_page: safe.id });
   call(p, outer, module, first, { arg_page: bad.id }); startup(p, outer);
   assert.ok(issues(p, 'gameFlow.path.capability').some(d => d.nodeId === use.id && /错误页/.test(d.message)));
+});
+
+test('打开页按已连接的常量和实际目标校验，未连等待引脚时继承当前页面设置', () => {
+  const p = createProject(), target = createCustomUiPage(p, '实际页'), g = graph(p, '静态打开');
+  const open = node(g, 'showUiPage', { pageId: 'ui:preferences' });
+  wire(p, g, g.nodes[0], open);
+  const literal = (pinId: string, value: string | boolean) => {
+    const fixed = adaptBlueprintNodeToPin(node(g, 'literal'), open.pins.find(pin => pin.id === pinId));
+    fixed.properties.value = value;
+    wire(p, g, fixed, open, 'value', pinId);
+    return fixed;
+  };
+  literal('pageId', target.id);
+  const modal = literal('modalMode', 'passthrough');
+  synchronizeBlueprintSignatures(p);
+  const errors = () => validateBlueprints(p).filter(d => d.nodeId === open.id && d.severity === 'error');
+  assert.match(errors()[0].message, /不接收输入.*自动关闭/);
+  target.opening = { presentation: 'overlay', wait: false, lifetime: 'game' };
+  assert.equal(open.pins.find(pin => pin.id === 'wait')?.defaultValue, true);
+  assert.deepEqual(errors(), []);
+  const wait = literal('wait', true);
+  modal.properties.value = 'modal';
+  assert.match(errors()[0].message, /跟随打开者/);
+  target.opening = { presentation: 'page', wait: true };
+  wait.properties.value = false;
+  assert.match(errors()[0].message, /需要使用覆盖层/);
+  wait.properties.value = true;
+  modal.properties.value = 'invalid';
+  assert.match(errors()[0].message, /底层输入设置/);
+});
+
+test('页面默认值和调用覆盖保存重开后仍与预演一致，系统菜单忽略旧的等待引脚快照', () => {
+  const p = createProject(), target = createCustomUiPage(p, '默认覆盖层'), g = graph(p, '继承打开');
+  const open = node(g, 'showUiPage', { pageId: target.id });
+  wire(p, g, g.nodes[0], open);
+  target.opening = { presentation: 'overlay', wait: false, input: 'controls' };
+  for (const wait of [false, true]) {
+    if (wait) setBlueprintPageOpening(open, { wait: true, input: 'block' });
+    const reopened = projectSchema.parse(JSON.parse(JSON.stringify(p)));
+    assert.deepEqual(validateBlueprints(reopened).filter(d => d.severity === 'error'), []);
+    const runner = previewActionRunner(reopened, [{ kind: 'blueprint', blueprintId: g.id }], previewActionContext(reopened));
+    const first = runner.iterator.next();
+    assert.ok(!first.done && first.value.kind === 'openPage');
+    assert.equal(first.value.wait, wait);
+    assert.equal(first.value.opening?.input, wait ? 'block' : 'controls');
+  }
+  setBlueprintPageOpening(open);
+  synchronizeBlueprintSignatures(p);
+  assert.equal(open.pins.find(pin => pin.id === 'wait')?.defaultValue, false);
+  open.properties.pageId = 'ui:preferences';
+  assert.deepEqual(validateBlueprints(p).filter(d => d.nodeId === open.id), []);
+});
+
+test('模块调用按本次等待实参诊断普通页面，动态值不冒用模块默认值', () => {
+  const p = createProject(), page = createCustomUiPage(p, '普通独立页'), helper = graph(p, '打开模块');
+  helper.exposedInputs.push(blueprintPin('wait', '等待', 'input', 'boolean', false));
+  const input = node(helper, 'getInput', { inputId: 'wait' });
+  const open = node(helper, 'showUiPage', { pageId: page.id });
+  wire(p, helper, helper.nodes[0], open); wire(p, helper, input, open, 'value', 'wait');
+  const g = graph(p, '调用者'), caller = call(p, g, helper, g.nodes[0], { arg_wait: true });
+  const step = startup(p, g);
+  assert.deepEqual(issues(p, 'gameFlow.path.pageMode'), []);
+  caller.properties.arg_wait = false;
+  const found = issues(p, 'gameFlow.path.pageMode');
+  assert.equal(found.length, 1);
+  assert.equal(found[0].severity, 'error');
+  assert.equal(found[0].gameFlow?.stepId, step.id);
+  assert.equal(found[0].nodeId, open.id);
+  assert.match(found[0].message, /调用者.*打开模块.*需要使用覆盖层/);
+  p.variables.push({ id: 'dynamic_wait', name: '动态等待', type: 'boolean', initial: false, persistent: false });
+  const variable = node(g, 'getVariable', { variableId: 'dynamic_wait' });
+  wire(p, g, variable, caller, 'value', 'arg_wait');
+  assert.deepEqual(issues(p, 'gameFlow.path.pageMode'), []);
+  const host = createCustomUiPage(p, '菜单入口'), events = pageGraph(p, host.id);
+  const fromUi = call(p, events, helper, events.nodes[0], { arg_wait: false });
+  assert.ok(validateBlueprints(p).some(d => d.code === 'blueprint.path.pageMode' && d.nodeId === open.id && d.severity === 'error'));
+  fromUi.properties.arg_wait = true;
+  assert.deepEqual(validateBlueprints(p).filter(d => d.nodeId === open.id), []);
 });
 
 test('dynamic page arguments are not replaced by a module default during validation', () => {
@@ -315,15 +401,18 @@ test('many sequential closed-page steps do not exhaust the state budget or acqui
 
 test('overlays are preserved across consecutive game-flow steps instead of inventing new instances', () => {
   const p = createProject(), page = createCustomUiPage(p, '保留叠加页');
-  addGameFlowStep(p, 'beforeTitle', { kind: 'page', pageId: page.id, wait: false });
+  const g = graph(p, '在第一步打开覆盖层');
+  wire(p, g, g.nodes[0], openOverlay(g, page.id));
+  startup(p, g);
   const second = addGameFlowStep(p, 'beforeTitle', { kind: 'page', pageId: page.id, wait: true });
+  assert.deepEqual(gameFlowDiagnostics(p).filter(d => d.severity === 'error'), []);
   assert.ok(issues(p, 'gameFlow.path.pageReentry').some(d => d.gameFlow?.stepId === second.id));
 });
 
 test('a nonwaiting page cannot finish before the next synchronous reopen returns alreadyOpen', () => {
   const p = createProject(), page = createCustomUiPage(p, '延后显示事件'), pg = pageGraph(p, page.id);
   const close = node(pg, 'closeUiPage', { pageId: page.id }); wire(p, pg, pg.nodes[0], close);
-  const g = graph(p, '立即重开'), first = node(g, 'showUiPage', { pageId: page.id, wait: false }), second = node(g, 'showUiPage', { pageId: page.id, wait: true });
+  const g = graph(p, '立即重开'), first = openOverlay(g, page.id), second = node(g, 'showUiPage', { pageId: page.id, wait: true });
   const comparison = node(g, 'compare', { b: 'alreadyOpen', operator: 'eq' }), branch = node(g, 'branch'), bad = node(g, 'startDialogue');
   wire(p, g, g.nodes[0], first); wire(p, g, first, second); wire(p, g, second, branch); wire(p, g, branch, bad, 'false');
   adaptBlueprintNodeToPin(comparison, second.pins.find(pin => pin.id === 'reason'));
@@ -335,7 +424,7 @@ test('a nonwaiting page cannot finish before the next synchronous reopen returns
 test('closing an overlay before the first interaction prevents its show and control events', () => {
   const p = createProject(), page = createCustomUiPage(p, '从未显示'), pg = pageGraph(p, page.id);
   const bad = node(pg, 'startDialogue'); wire(p, pg, pg.nodes[0], bad);
-  const g = graph(p, '同步开关'), open = node(g, 'showUiPage', { pageId: page.id, wait: false }), close = node(g, 'closeUiPage', { pageId: page.id });
+  const g = graph(p, '同步开关'), open = openOverlay(g, page.id), close = node(g, 'closeUiPage', { pageId: page.id });
   wire(p, g, g.nodes[0], open); wire(p, g, open, close); startup(p, g);
   assert.equal(issues(p, 'gameFlow.path.capability').length, 0);
 });
@@ -343,7 +432,7 @@ test('closing an overlay before the first interaction prevents its show and cont
 test('closing a stack parent closes an independently opened child with parentClosed', () => {
   const p = createProject(), parent = createCustomUiPage(p, '栈父页'), child = createCustomUiPage(p, '栈子页'), childGraph = pageGraph(p, child.id);
   const closeParent = node(childGraph, 'closeUiPage', { pageId: parent.id }); wire(p, childGraph, childGraph.nodes[0], closeParent);
-  const g = graph(p, '同一外部调用者'), openParent = node(g, 'showUiPage', { pageId: parent.id, wait: false }), openChild = node(g, 'showUiPage', { pageId: child.id, wait: true });
+  const g = graph(p, '同一外部调用者'), openParent = openOverlay(g, parent.id), openChild = node(g, 'showUiPage', { pageId: child.id, wait: true });
   const compare = node(g, 'compare', { b: 'parentClosed', operator: 'eq' }), branch = node(g, 'branch'), bad = node(g, 'startDialogue');
   wire(p, g, g.nodes[0], openParent); wire(p, g, openParent, openChild); wire(p, g, openChild, branch); wire(p, g, branch, bad, 'false');
   adaptBlueprintNodeToPin(compare, openChild.pins.find(pin => pin.id === 'reason'));
@@ -354,7 +443,7 @@ test('closing a stack parent closes an independently opened child with parentClo
 test('yielding before a synchronous close still exposes the page timer and control paths', () => {
   const p = createProject(), page = createCustomUiPage(p, '等待期间的事件'), events = pageGraph(p, page.id);
   const timer = node(events, 'eventTimer', { pageId: page.id, interval: .1 }), bad = node(events, 'startDialogue'); wire(p, events, timer, bad);
-  const g = graph(p, '等待后关闭'), opened = node(g, 'showUiPage', { pageId: page.id, wait: false }), delay = node(g, 'delay', { seconds: .5 }), close = node(g, 'closeUiPage', { pageId: page.id });
+  const g = graph(p, '等待后关闭'), opened = openOverlay(g, page.id), delay = node(g, 'delay', { seconds: .5 }), close = node(g, 'closeUiPage', { pageId: page.id });
   wire(p, g, g.nodes[0], opened); wire(p, g, opened, delay); wire(p, g, delay, close); startup(p, g);
   assert.ok(issues(p, 'gameFlow.path.capability').some(d => d.nodeId === bad.id));
 });
@@ -364,7 +453,7 @@ test('an upper OnShow can close a covered parent before the lower OnShow dispatc
   const parentEvents = pageGraph(p, parent.id), bad = node(parentEvents, 'startDialogue'); wire(p, parentEvents, parentEvents.nodes[0], bad);
   const childEvents = pageGraph(p, child.id); childEvents.links = [];
   const closeParent = node(childEvents, 'closeUiPage', { pageId: parent.id }); wire(p, childEvents, childEvents.nodes[0], closeParent);
-  const g = graph(p, '显示遮挡后一起关闭'), a = node(g, 'showUiPage', { pageId: parent.id, wait: false }), b = node(g, 'showUiPage', { pageId: child.id, wait: false });
+  const g = graph(p, '显示遮挡后一起关闭'), a = openOverlay(g, parent.id), b = openOverlay(g, child.id);
   const delay = node(g, 'delay', { seconds: .1 }), close = node(g, 'closeUiPage', { pageId: parent.id });
   wire(p, g, g.nodes[0], a); wire(p, g, a, b); wire(p, g, b, delay); wire(p, g, delay, close); startup(p, g);
   assert.equal(issues(p, 'gameFlow.path.capability').some(d => d.nodeId === bad.id), false);
@@ -373,7 +462,7 @@ test('an upper OnShow can close a covered parent before the lower OnShow dispatc
 test('a newly uncovered page may dispatch OnShow before an awaited child returns to its caller', () => {
   const p = createProject(), parent = createCustomUiPage(p, '等待返回间隙显示'), child = createCustomUiPage(p, '先关闭的子页');
   const events = pageGraph(p, parent.id), bad = node(events, 'startDialogue'); wire(p, events, events.nodes[0], bad);
-  const g = graph(p, '子页返回时才关闭父页'), a = node(g, 'showUiPage', { pageId: parent.id, wait: false }), b = node(g, 'showUiPage', { pageId: child.id, wait: true });
+  const g = graph(p, '子页返回时才关闭父页'), a = openOverlay(g, parent.id), b = node(g, 'showUiPage', { pageId: child.id, wait: true });
   const close = node(g, 'closeUiPage', { pageId: parent.id });
   wire(p, g, g.nodes[0], a); wire(p, g, a, b); wire(p, g, b, close); startup(p, g);
   assert.ok(issues(p, 'gameFlow.path.capability').some(d => d.nodeId === bad.id));
@@ -383,7 +472,7 @@ test('saved and text waits also allow page events before the following close', (
   for (const type of ['savedAction', 'sceneAction'] as const) {
     const p = createProject(), page = createCustomUiPage(p, '封装等待的事件页'), events = pageGraph(p, page.id);
     const timer = node(events, 'eventTimer', { pageId: page.id, interval: .1 }), bad = node(events, 'startDialogue'); wire(p, events, timer, bad);
-    const g = graph(p, '封装等待'), opened = node(g, 'showUiPage', { pageId: page.id, wait: false });
+    const g = graph(p, '封装等待'), opened = openOverlay(g, page.id);
     const pause = node(g, type, type === 'savedAction' ? { action: JSON.stringify({ kind: 'pause', seconds: .5 }) } : { command: '@等待：0.5' });
     const close = node(g, 'closeUiPage', { pageId: page.id });
     wire(p, g, g.nodes[0], opened); wire(p, g, opened, pause); wire(p, g, pause, close); startup(p, g);
@@ -397,7 +486,7 @@ test('dynamic modality is not silently replaced with the design modal default', 
   const parentEvents = pageGraph(p, parent.id), bad = node(parentEvents, 'startDialogue'); wire(p, parentEvents, parentEvents.nodes[0], bad);
   const childEvents = pageGraph(p, child.id); childEvents.links = [];
   const closeParent = node(childEvents, 'closeUiPage', { pageId: parent.id }); wire(p, childEvents, childEvents.nodes[0], closeParent);
-  const g = graph(p, '动态遮挡'), a = node(g, 'showUiPage', { pageId: parent.id, wait: false }), b = node(g, 'showUiPage', { pageId: child.id, wait: false });
+  const g = graph(p, '动态遮挡'), a = openOverlay(g, parent.id), b = openOverlay(g, child.id);
   const mode = node(g, 'getVariable', { variableId: 'modal_mode' }), delay = node(g, 'delay', { seconds: .1 });
   wire(p, g, g.nodes[0], a); wire(p, g, a, b); wire(p, g, mode, b, 'value', 'modalMode'); wire(p, g, b, delay); startup(p, g);
   assert.ok(issues(p, 'gameFlow.path.capability').some(d => d.nodeId === bad.id));

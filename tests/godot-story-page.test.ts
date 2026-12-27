@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { adaptBlueprintNodeToPin, blueprintNodeDefaults, connectBlueprintPins, synchronizeBlueprintSignatures } from '../src/core/blueprint';
 import { lowerBlueprintGraph } from '../src/core/blueprints/lowering';
 import { createUiBuiltinMount, uiBuiltinCornerBadge } from '../src/core/ui-builtin-components';
 import { setBlueprintPageOpening } from '../src/core/ui-page-opening';
@@ -114,6 +115,20 @@ test('常驻和临时覆盖页允许显示后继续并保留页面输出默认�
     assert.deepEqual(call.page.outputs, { lamps: plan.defaultLamps });
     const statements = book.programs[entry.id].blocks.flatMap(block => block.statements);
     assert.ok(statements.some(item => item.kind === 'suspend' && item.suspendKind === 'page'));
+  }
+});
+
+test('剧情打开页面仍需要固定目标、等待和输入设置，常量连线也要定位到调用行', () => {
+  for (const pinId of ['pageId', 'wait', 'modalMode']) {
+    const { project, plan, open, entry, passage } = setup();
+    const literal = adaptBlueprintNodeToPin(blueprintNodeDefaults('literal'), open.pins.find(pin => pin.id === pinId));
+    literal.properties.value = pinId === 'pageId' ? plan.pageId : pinId === 'wait' ? true : 'modal';
+    entry.nodes.push(literal);
+    assert.equal(connectBlueprintPins(entry, literal.id, 'value', open.id, pinId), undefined);
+    synchronizeBlueprintSignatures(project);
+    const { diagnostics } = compileGodotStory(project, {}, 'linked-page');
+    assert.ok(diagnostics.some(issue => issue.nodeId === plan.callId && issue.lineId === passage.lines[0].id
+      && issue.message.includes('页面、等待和底层输入方式需要在节点上指定')), JSON.stringify({ pinId, diagnostics }));
   }
 });
 
