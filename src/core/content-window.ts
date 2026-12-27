@@ -13,7 +13,7 @@ const key = z.string().min(1).max(512);
 const session = z.string().min(1).max(256);
 const revision = z.number().int().nonnegative();
 const forbidden = new Set(['__proto__', 'prototype', 'constructor']);
-const editableRoots = ['assets', 'contentBrowser', 'blueprints', 'timelinePresets', 'characters', 'variables', 'parameterSets', 'scenes', 'effects', 'scriptText', 'ui', 'editorPages', 'gameRuntime'] as const;
+const editableRoots = ['assets', 'contentBrowser', 'blueprints', 'timelinePresets', 'characters', 'variables', 'parameterSets', 'dataTables', 'scenes', 'effects', 'scriptText', 'ui', 'editorPages', 'gameRuntime'] as const;
 type EditableRoot = typeof editableRoots[number];
 
 const patchSchema = z.strictObject({
@@ -34,6 +34,7 @@ export const contentWindowOperationSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('renameUiPage'), pageId: key, name: z.string().trim().min(1).max(120) }),
   z.strictObject({ kind: z.literal('import'), options: importOptions.optional(), spine: z.boolean().optional() }),
   z.strictObject({ kind: z.literal('create'), graphKind: z.enum(['function', 'macro', 'effect', 'timeline']), folderId: key.optional() }),
+  z.strictObject({ kind: z.literal('createItemTable'), folderId: key.optional() }),
   z.strictObject({ kind: z.literal('reveal'), assetId: key }),
   z.strictObject({ kind: z.literal('locateContent'), key, reveal: z.boolean() }),
   z.strictObject({ kind: z.literal('exportResources'), keys: z.array(key).min(1).max(65536), includeAssets: z.boolean() }),
@@ -73,6 +74,7 @@ export function deletedContentWindowKeys(before: Project, after: Project) {
   compare(before.characters, after.characters, item => 'character:' + item.id);
   compare(before.variables, after.variables, item => 'variable:' + item.id);
   compare(before.parameterSets, after.parameterSets, item => 'parameterSet:' + item.id);
+  compare(before.dataTables, after.dataTables, item => 'dataTable:' + item.id);
   compare(before.editorPages, after.editorPages, item => 'editorPage:' + item.id);
   compare(before.scenes, after.scenes, item => 'scene:' + item.id);
   compare(before.contentBrowser?.folders, after.contentBrowser?.folders, item => 'folder:' + item.id);

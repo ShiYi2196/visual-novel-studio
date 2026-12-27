@@ -26,6 +26,7 @@ static func dispatch(story, changes: Dictionary, spawning: bool = false) -> bool
 		return true
 	var objects: Array = story._book.get("sceneObjects", {}).get(story._scene_world.current_scene(), [])
 	var writes := changes.duplicate()
+	var tables = story._state.tables.fork()
 	var pending: Dictionary = {}
 	var sounds: Array[Dictionary] = []
 	var remaining := STEP_LIMIT
@@ -47,6 +48,7 @@ static func dispatch(story, changes: Dictionary, spawning: bool = false) -> bool
 			return problem
 		var machine := Machine.new()
 		machine.configure(story._book.programs, pending, [], write, story._state.read_preference)
+		machine.tables = tables
 		var packet := machine.start(graph, {}, {}, "", remaining)
 		var context := {"ids": [], "loss": 0}
 		while true:
@@ -64,7 +66,7 @@ static func dispatch(story, changes: Dictionary, spawning: bool = false) -> bool
 			sounds.append(sound.action)
 			packet = machine.resume()
 		remaining -= machine.steps_used()
-	var issue: String = story._state.commit_variables(writes)
+	var issue: String = story._state.commit_variables(writes, [], {}, null, null, tables)
 	if not issue.is_empty():
 		story._fail("触发区写入故事参数失败：" + issue)
 		return false

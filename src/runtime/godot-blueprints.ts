@@ -127,7 +127,7 @@ export function godotBlueprintLibrary(project: Project, problem: (message: strin
         if (statement.kind === 'suspend' && statement.suspendKind !== 'time') throw new Error('暂不支持这类等待。');
         if (statement.kind !== 'effect') continue;
         const { effectId, args, capabilityScope } = statement;
-        if (effectId === 'setOutput') continue;
+        if (effectId === 'setOutput' || effectId === 'writeTable') continue;
         if (effectId === 'setVariable') {
           if (!['call', 'project', 'player', 'preference'].includes(capabilityScope ?? '')) throw new Error('暂不支持写入页面或组件状态。');
           continue;

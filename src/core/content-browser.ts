@@ -6,7 +6,9 @@ import { blueprintKindNames } from './blueprint';
 import { builtinParameterSets, parameterSets, parameterSetFor, removeParameterSet, renameParameterSet } from './parameter-sets';
 import { categoryAcceptsKind, folderCategory, projectAssetRootId } from './asset-library';
 import { blueprintCallName, renameBlueprint, blueprintCommandReference } from './blueprint-names';
-import { collectReferences, projectIdentities, projectShape, referenceContext, type ReferenceKind, type ReferencePath } from './project-references';
+import { collectReferences, dataTableShape, projectIdentities, projectShape, referenceContext, rewriteReferences, type ReferenceKind, type ReferencePath } from './project-references';
+import { dataTableProjectFormat, requireProjectFormat } from './project-format';
+import { createItemTable, type DataTable } from './data-table';
 import { packageGraphContent, packagePageGraphs } from './content-package-page-graphs';
 import { renameUiPage, uiPageContentKey } from './ui-pages';
 import { uiAuthoringPages } from './ui-page-authoring-visibility';
@@ -14,11 +16,11 @@ import { projectPrivateUiEventGraphIds } from './ui-page-asset-document';
 import { editorPageExtension, renameEditorPage } from './editor-pages';
 export { uiPageContentKey, uiPageContentKeyPrefix } from './ui-pages';
 
-export type ContentKind = Asset['kind'] | 'blueprint' | 'component' | 'timeline' | 'character' | 'variable' | 'parameterSet' | 'prefab' | 'uiPage' | 'editorPage' | 'gameRuntime';
+export type ContentKind = Asset['kind'] | 'blueprint' | 'component' | 'timeline' | 'character' | 'variable' | 'parameterSet' | 'dataTable' | 'prefab' | 'uiPage' | 'editorPage' | 'gameRuntime';
 export type UiPageContentView = 'design' | 'events' | 'animation';
 export const uiPageContentViewNames: Record<UiPageContentView, string> = { design: '设计', events: '事件图', animation: '动画' };
 export interface ContentItem { key: string; id: string; kind: ContentKind; name: string; detail: string; assetId?: string; path?: string; callName?: string; readOnly?: true; pageOwned?: true; extensionManaged?: true }
-export const contentKindNames: Record<ContentKind, string> = { image: '图片', audio: '音频', video: '视频', font: '字体', spine: '骨骼动画', script: '脚本', blueprint: '蓝图', component: '组件', timeline: '时间轴预设', character: '角色', variable: '状态', parameterSet: '参数集', prefab: '控件预制体', uiPage: '界面蓝图', editorPage: '编辑页', gameRuntime: gameRuntimeResourceName };
+export const contentKindNames: Record<ContentKind, string> = { image: '图片', audio: '音频', video: '视频', font: '字体', spine: '骨骼动画', script: '脚本', blueprint: '蓝图', component: '组件', timeline: '时间轴预设', character: '角色', variable: '状态', parameterSet: '参数集', dataTable: '数据表', prefab: '控件预制体', uiPage: '界面蓝图', editorPage: '编辑页', gameRuntime: gameRuntimeResourceName };
 export const canOrganizeContent = (item: ContentItem) => !item.readOnly && !item.pageOwned;
 export const canRenameContent = (item: ContentItem) => canOrganizeContent(item) && !item.extensionManaged;
 export const canRemoveContent = (item: ContentItem) => canRenameContent(item) && item.kind !== 'uiPage' && item.kind !== 'gameRuntime' && !(item.kind === 'parameterSet' && builtinParameterSets.some(set => set.id === item.id));
@@ -57,6 +59,8 @@ export function projectContent(project: Project): ContentItem[] {
     ...project.assets.map(a => ({ key: `asset:${a.id}`, id: a.id, kind: a.kind, name: a.name, assetId: a.id, path: a.path,
       detail: a.width && a.height ? `${a.width} × ${a.height}` : a.kind === 'spine' ? `${a.spine?.animations.length ?? 0} 段动画` : contentKindNames[a.kind] })),
     ...listedGraphs.map(graph => graphContentItem(graph, timelineCallers.get(graph.id))),
+    ...(project.dataTables ?? []).map(table => ({ key: 'dataTable:' + table.id, id: table.id, kind: 'dataTable' as const, name: table.name,
+      detail: [table.structure.name, table.rows.length + ' 行 · ' + table.structure.columns.length + ' 列', table.description].filter(Boolean).join(' · ') })),
     ...(project.extensions?.installed ?? []).flatMap(record => [...packagePageGraphs(record).values()].filter(({ graph }) => !graphIds.has(graph.id)).map(preview => packageGraphContent(record.id, preview))),
     ...uiAuthoringPages(project).map(page => ({ key: uiPageContentKey(page.id), id: page.id, kind: 'uiPage' as const, name: page.name,
       detail: `界面蓝图 · ${page.template ? '内置页面' : '自定义页面'}${page.disabled ? ' · 已停用' : ''}` })),
@@ -142,6 +146,11 @@ export function renameContent(project: Project, item: ContentItem, name: string)
     return;
   }
   if (item.kind === 'parameterSet') { renameParameterSet(project, item.id, clean); return; }
+  if (item.kind === 'dataTable') {
+    const table = project.dataTables?.find(entry => entry.id === item.id);
+    if (table) table.name = clean;
+    return;
+  }
   if (item.kind === 'editorPage') { renameEditorPage(project, item.id, clean); return; }
   if (item.kind === 'gameRuntime') { if (project.gameRuntime) project.gameRuntime.name = clean; return; }
   if (item.kind === 'blueprint' || item.kind === 'component' || item.kind === 'timeline') { renameBlueprint(project, item.id, { name: clean }); return; }
@@ -160,6 +169,26 @@ export function moveContentSelection(project: Project, keys: string[], destinati
   return count;
 }
 
+function addTableResource(project: Project, table: DataTable, folderId?: string) {
+  if (folderId && !project.contentBrowser?.folders.some(folder => folder.id === folderId)) throw new Error('目标文件夹已不存在。');
+  const tables = project.dataTables ??= [];
+  if (tables.length >= 256) throw new Error('数据表数量已达上限（256 张）。');
+  const names = new Set(tables.map(item => item.name));
+  const requested = table.name;
+  for (let index = 2; names.has(table.name); index++) {
+    const suffix = ' ' + index;
+    table.name = requested.slice(0, 120 - suffix.length).trimEnd() + suffix;
+  }
+  requireProjectFormat(project, dataTableProjectFormat);
+  tables.push(table);
+  if (folderId) contentState(project).assignments['dataTable:' + table.id] = folderId;
+  return table.id;
+}
+
+export function createItemTableResource(project: Project, folderId?: string) {
+  return addTableResource(project, createItemTable(), folderId);
+}
+
 export function copyAssetSelection(project: Project, source: Project, keys: string[], destination?: string): string[] {
   const state = contentState(project), sourceState = contentState(source), result: string[] = [];
   if (destination && !state.folders.some(folder => folder.id === destination)) return result;
@@ -176,17 +205,27 @@ export function copyAssetSelection(project: Project, source: Project, keys: stri
     for (const child of sourceState.folders.filter(folder => folder.parentId === id)) cloneFolder(child.id, newId);
   };
   rootFolders.forEach(id => cloneFolder(id, destination));
+  const copiedAssets = new Map<string, string>();
   for (const asset of source.assets) {
     const sourceFolder = sourceState.assignments['asset:' + asset.id];
     if (!keys.includes('asset:' + asset.id) && !folderMap.has(sourceFolder)) continue;
     const targetFolder = folderMap.get(sourceFolder) ?? destination, category = folderCategory(project, targetFolder);
     const copy = cloneData(asset);
     copy.id = makeId('asset');
+    copiedAssets.set(asset.id, copy.id);
     copy.name = uniqueName(asset.name + ' 副本', project.assets.map(item => item.name));
     if (category && categoryAcceptsKind(category, asset.kind)) copy.category = category;
     project.assets.push(copy);
     state.assignments['asset:' + copy.id] = targetFolder ?? projectAssetRootId;
     result.push('asset:' + copy.id);
+  }
+  for (const table of source.dataTables ?? []) {
+    const key = 'dataTable:' + table.id, folder = sourceState.assignments[key];
+    if (!keys.includes(key) && !folderMap.has(folder)) continue;
+    const copy = rewriteReferences(table, dataTableShape, ref => ref.kind === 'asset' ? copiedAssets.get(ref.id) : undefined);
+    copy.id = makeId('table');
+    copy.name = table.name.slice(0, 117).trimEnd() + ' 副本';
+    result.push('dataTable:' + addTableResource(project, copy, folderMap.get(folder) ?? destination));
   }
   return [...rootFolders.flatMap(id => folderMap.has(id) ? ['folder:' + folderMap.get(id)] : []), ...result];
 }
@@ -211,15 +250,18 @@ export function removeContentSelection(project: Project, keys: string[]) {
   keys = removal.keys;
   const retained = withProjectGraphs({ ...project, assets: project.assets.filter(item => !keys.includes('asset:' + item.id)), characters: project.characters.filter(item => !keys.includes('character:' + item.id)), variables: project.variables.filter(item => !keys.includes('variable:' + item.id)), ui: project.ui.prefabs ? { ...project.ui, prefabs: project.ui.prefabs.filter(item => !keys.includes('prefab:' + item.id)) } : project.ui }, projectGraphs(project).filter(item => !keys.includes(graphResourceKey(item))));
   if (project.editorPages) retained.editorPages = project.editorPages.filter(page => !keys.includes(`editorPage:${page.id}`));
+  if (project.dataTables) retained.dataTables = project.dataTables.filter(table => !keys.includes('dataTable:' + table.id));
   const references = collectReferences(retained, projectShape, referenceContext(projectIdentities(project), project.variables, project));
   const described = new Set(references.filter(reference => !reference.key).map(reference => JSON.stringify(reference.path)));
   const typedUses = new Set(references.filter(reference => {
     const [root, field, , collection] = reference.path;
     return reference.role === 'use' && root !== 'contentBrowser'
-      && !(reference.kind === 'editorPage' && root === 'extensions' && (field === 'credits' || field === 'installed' && collection === 'idMap'));
+      && !((reference.kind === 'editorPage' || reference.kind === 'dataTable') && root === 'extensions' && (field === 'credits' || field === 'installed' && collection === 'idMap'));
   }).map(reference => `${reference.kind}:${reference.id}`));
   const used = new Set<string>();
   const inspect = (value: unknown, key = '', path: ReferencePath = []): void => {
+    // The table shape already covers every project reference. Cell text and local IDs can match unrelated resources.
+    if (path[0] === 'dataTables' || key === 'tableFieldId') return;
     if (['id', 'name', 'text', 'subtitle', 'sourcePath', 'path', 'scriptText', 'contentBrowser'].includes(key)) return;
     if (typeof value === 'string') {
       if (described.has(JSON.stringify(path))) return;
@@ -238,14 +280,18 @@ export function removeContentSelection(project: Project, keys: string[]) {
     if (called) used.add(called.id);
     if (/^\s*[@／/](?!\/)/.test(row)) inspect(row);
   }
-  const referenceKind = (item: ContentItem): ReferenceKind => item.kind === 'prefab' ? 'uiPrefab' : item.kind === 'blueprint' || item.kind === 'component' || item.kind === 'timeline' ? 'graph' : item.kind === 'character' || item.kind === 'variable' || item.kind === 'editorPage' ? item.kind : 'asset';
+  const referenceKind = (item: ContentItem): ReferenceKind => item.kind === 'prefab' ? 'uiPrefab' : item.kind === 'blueprint' || item.kind === 'component' || item.kind === 'timeline' ? 'graph' : item.kind === 'character' || item.kind === 'variable' || item.kind === 'editorPage' || item.kind === 'dataTable' ? item.kind : 'asset';
   const deletingPages = new Set(chosen.filter(item => item.kind === 'editorPage').map(item => item.id));
   const localUse = retained.gamePresets?.find(preset => preset.editorPageId && deletingPages.has(preset.editorPageId));
   if (localUse) throw new Error(`编辑页仍被玩法预设“${localUse.name}”使用，请先解除归属。`);
-  const blocked = chosen.filter(item => item.kind !== 'parameterSet' && (used.has(item.id) || typedUses.has(`${referenceKind(item)}:${item.id}`)));
+  const blocked = chosen.filter(item => item.kind !== 'parameterSet' && (item.kind !== 'dataTable' && used.has(item.id) || typedUses.has(`${referenceKind(item)}:${item.id}`)));
   if (blocked.length) throw new Error('仍被所选范围之外的剧情、蓝图、时间轴或界面引用，无法删除：' + blocked.map(item => item.name).join('、') + '。请先解除引用。');
   project.assets = retained.assets; setProjectGraphs(project, projectGraphs(retained)); project.characters = retained.characters; project.variables = retained.variables;
   if (project.ui.prefabs) project.ui.prefabs = retained.ui.prefabs;
+  if (project.dataTables && retained.dataTables?.length !== project.dataTables.length) {
+    if (retained.dataTables?.length) project.dataTables = retained.dataTables;
+    else delete project.dataTables;
+  }
   if (deletingPages.size) {
     if (retained.editorPages?.length) project.editorPages = retained.editorPages;
     else delete project.editorPages;

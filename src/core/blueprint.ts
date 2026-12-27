@@ -42,9 +42,13 @@ import { newGameNodePins } from './new-game';
 import { gameDataEntry } from './game-data';
 import { isGlobalGameDataKey } from './game-data-keys';
 
+import { configureTableNode, dataTableCatalog } from './data-table-blueprint';
+import { isDataTableNode } from './data-table-schema';
+
 export type BlueprintNodeType = BlueprintNode['type'];
 export type BlueprintDataType = BlueprintPin['dataType'];
 export const blueprintTypeNames: Record<BlueprintDataType, string> = {
+  tableRow: '数据行',
   exec: '执行', boolean: '开关', number: '数值', string: '文字', asset: '素材', scene: '场景', character: '角色', story: '剧情位置', ui: '界面', uiObject: '界面对象', component: '界面组件', uiTransform: '界面变换', list: '列表', stageObject: '舞台对象', any: '任意值',
 };
 export const blueprintKindNames: Record<BlueprintGraph['kind'], string> = {
@@ -52,6 +56,7 @@ export const blueprintKindNames: Record<BlueprintGraph['kind'], string> = {
 };
 export const blueprintCategories = ['常用演出', '音频', '界面与动画', '流程控制', '状态与计算', '复用与参数', '高级'] as const;
 export const blueprintCatalog: Record<BlueprintNodeType, { name: string; category: typeof blueprintCategories[number]; hint: string; keywords?: readonly string[] }> = {
+  ...dataTableCatalog,
   ...interactionBlueprintCatalog,
   ...stageObjectBlueprintCatalog,
   ...componentBlueprintCatalog,
@@ -165,7 +170,7 @@ export function blueprintResolvedPinType(graph: BlueprintGraph, node: BlueprintN
 }
 
 export function adaptBlueprintNodeToPin(node: BlueprintNode, origin?: BlueprintPin): BlueprintNode {
-  if (!origin || origin.dataType === 'exec' || origin.dataType === 'any' || origin.dataType === 'uiObject') return node;
+  if (!origin || origin.dataType === 'exec' || origin.dataType === 'any' || origin.dataType === 'uiObject' || origin.dataType === 'tableRow') return node;
   // A selected asset is already typed and authored; adapting an empty generic
   // literal must not clear its resource or reinterpret it as another data type.
   if (blueprintAssetNodeKind(node)) return node;
@@ -192,6 +197,10 @@ export function defaultBlueprintValue(type: BlueprintDataType): BlueprintValue {
 
 export function blueprintNodeDefaults(type: BlueprintNodeType, index = 0): BlueprintNode {
   const node: BlueprintNode = { id: makeId('bpnode'), type, name: blueprintCatalog[type].name, x: 80 + (index % 3) * 420, y: 80 + Math.floor(index / 3) * 620, properties: {}, pins: [], collapsed: false };
+  if (isDataTableNode(type)) {
+    configureTableNode(node);
+    return node;
+  }
   const objectPins = uiObjectBlueprintPins(type);
   if (objectPins) {
     node.properties = type === 'getUiObject' ? { pageId: '', objectId: '' } : { pageId: '', memberId: '', memberKind: '' };

@@ -40,6 +40,7 @@ import { uiDialogueIndicatorSchema, uiPageMediaAttachmentProblem } from './ui-pa
 import { audioSourceSchema, audioSourceNodeTypes } from './audio-source-schema';
 import { installDefaultBackgroundSource } from './audio-source-defaults';
 import { systemRowData, systemRowLists, systemRowPageSizeLimit } from './ui-system-list-schema';
+import { dataTableSchema, dataTableNodeTypes } from './data-table-schema';
 import { blueprintValueSchema } from './ui-transform-value';
 import { baseConfirmationInterface, confirmationComponentProblem, confirmBeforeClickSchema, defaultConfirmationPageId, dialogMotionSchema, transformInputSchema } from './ui-confirmation-schema';
 import { buildUiConfirmationLayout } from './ui-confirmation-layout';
@@ -525,7 +526,7 @@ export type BlueprintPin = z.infer<typeof blueprintPinSchema>;
 export const blueprintNodeSchema = z.object({
   id,
   type: z.enum(['getUiObject', 'getUiObjectComponent', 'event', 'eventClick', 'eventButton', 'eventValueChanged', 'eventTextCommitted', 'eventImage', 'eventVideo', 'eventSpine', 'eventKey', 'eventTimer', 'eventPage', 'getPageInput', 'getPageOutput', 'setPageOutput', 'preventPageClose', 'showUiPage', 'closeUiPage', 'uiComponentRoute', 'makeUiTransform', 'getComponentState', 'setComponentState', 'getComponentEventValue', 'sendComponentMessage', 'eventComponentMessage', 'getComponentVariable', 'setComponentVariable', 'random', 'formatText', 'sequence', 'branch', 'doOnce', 'gate', 'throttle', 'debounce', 'startTask', 'cancelTask', 'waitTask', 'taskStatus', 'compare', 'select', 'selectByKey', 'switchValue', 'not', 'and', 'or', 'xor', ...BLUEPRINT_NUMERIC_TYPES, 'setVariable', 'getVariable', 'getInput', 'literal', 'math', 'delay', 'forLoop', 'callFunction', 'callMacro', 'sceneAction', 'switchScene', 'playStory',
-    'getGameData', 'startGame', ...stageNodeTypes.background, 'showCharacter', 'startDialogue', 'showChapter', 'camera', 'shake', 'savedAction', 'hideCharacter', 'getStageObject', 'getCurrentStageObject', 'getStageObjectProperty', 'setStageObjectProperty', 'animateStageObject', 'hideStageObject', ...stageNodeTypes.playback, ...stageNodeTypes.controls, ...audioSourceNodeTypes, 'uiAction', 'editUiControlOptions', 'getUiControlOption', 'focusUiComponent', 'setUiControlRange', 'resetUiControlRange', 'setUiProperty', 'getUiProperty', 'getUiDefault', 'resetUiProperty', 'animateUiProperty', 'stopUiAnimation', 'playUiAnimation', 'playUiAnimationPreset', 'stopUiAnimationPlayback', 'resetUiComponent', 'playUiVideo', 'pauseUiVideo', 'stopUiVideo', 'playSpine', 'pauseSpine', 'setSpineSpeed', 'setPlayerPreference', 'getPlayerPreference', 'setMinigameValue', 'getMinigameValue', 'finishMinigame', 'confirmMessage', ...uiInteractionNodeTypes, 'effect', 'setOutput', 'return', 'comment']),
+    ...dataTableNodeTypes, 'getGameData', 'startGame', ...stageNodeTypes.background, 'showCharacter', 'startDialogue', 'showChapter', 'camera', 'shake', 'savedAction', 'hideCharacter', 'getStageObject', 'getCurrentStageObject', 'getStageObjectProperty', 'setStageObjectProperty', 'animateStageObject', 'hideStageObject', ...stageNodeTypes.playback, ...stageNodeTypes.controls, ...audioSourceNodeTypes, 'uiAction', 'editUiControlOptions', 'getUiControlOption', 'focusUiComponent', 'setUiControlRange', 'resetUiControlRange', 'setUiProperty', 'getUiProperty', 'getUiDefault', 'resetUiProperty', 'animateUiProperty', 'stopUiAnimation', 'playUiAnimation', 'playUiAnimationPreset', 'stopUiAnimationPlayback', 'resetUiComponent', 'playUiVideo', 'pauseUiVideo', 'stopUiVideo', 'playSpine', 'pauseSpine', 'setSpineSpeed', 'setPlayerPreference', 'getPlayerPreference', 'setMinigameValue', 'getMinigameValue', 'finishMinigame', 'confirmMessage', ...uiInteractionNodeTypes, 'effect', 'setOutput', 'return', 'comment']),
   name: z.string().min(1).max(120),
   x: z.number().finite(),
   y: z.number().finite(),
@@ -708,6 +709,8 @@ const uiComponentObjectSchema = z.object({
     scrollbar: z.boolean().optional(),
   }).optional(),
   recordAction: z.literal('activate').optional(),
+  tableRepeat: z.strictObject({ tableId: id, gap: z.number().finite().min(0).max(4096).optional() }).optional(),
+  tableFieldId: id.optional(),
   recordImage: z.literal('thumbnail').optional(),
   name: z.string().max(120).optional(),
   editor: z.object({ hidden: z.boolean().optional(), locked: z.boolean().optional(), listOrder: z.number().finite().optional() }).optional(),
@@ -994,6 +997,7 @@ export type UiTheme = z.infer<typeof themeSchema>;
 export const projectFeatureIdSchema = z.enum(KNOWN_PROJECT_FEATURES);
 
 export const projectSchema = z.object({
+  dataTables: z.array(dataTableSchema).max(256).optional(),
   schemaVersion: projectFormatVersion, id, name: z.string().min(1).max(200), version: z.string().regex(/^\d+\.\d+\.\d+$/),
   requiredFeatures: z.array(projectFeatureIdSchema).max(128).transform(value => value.length ? value : undefined).optional(),
   extensions: z.lazy(() => projectExtensionsSchema).optional(),
@@ -1028,6 +1032,11 @@ export const projectSchema = z.object({
   nodes: z.array(nodeSchema), entryId: id, ui: themeSchema,
 }).superRefine((project, context) => {
   checkStoryObjectIdentities(project, context);
+  const tables = new Set<string>();
+  project.dataTables?.forEach((table, index) => {
+    if (tables.has(table.id)) context.addIssue({ code: 'custom', path: ['dataTables', index, 'id'], message: '数据表标识重复：' + table.id });
+    tables.add(table.id);
+  });
   for (const problem of sceneWorldProblems(project)) context.addIssue({ code: 'custom', ...problem });
   if (project.storyObjects?.some(({ target }) => target.kind === 'scene' && target.entityId)) {
     const scenes = new Map(project.scenes.map(scene => [scene.id, scene]));
@@ -1075,6 +1084,7 @@ export const projectSchema = z.object({
 });
 export type Project = z.infer<typeof projectSchema>;
 export interface Diagnostic {
+  dataTable?: { tableId: string; rowId?: string; columnId?: string };
   storyObjectId?: string;
   severity: 'error' | 'warning'; message: string;
   nodeId?: string; lineId?: string; assetId?: string; sourceLine?: number;

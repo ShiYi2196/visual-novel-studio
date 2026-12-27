@@ -3,6 +3,7 @@ import { assetSchema, blueprintGraphSchema, blueprintVariableSchema, customUiPag
 import { builtinUiPages, type BuiltinUiPage } from './ui-page-catalog';
 import { extensionThemeAssetKinds, extensionThemeSlots, matchesThemeAsset, validThemeNumber } from './extension-theme';
 import { gamePresetSchema } from './game-preset-schema';
+import { dataTableSchema } from './data-table-schema';
 import { editorPageSchema } from './editor-page-schema';
 import { customUiAnimationPresetSchema } from './ui-animation-preset-schema';
 import { uiClickPlanSchema } from './ui-interaction-stack-schema';
@@ -41,6 +42,7 @@ const provided = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('animationPreset'), id: projectId, name }),
   z.strictObject({ kind: z.literal('clickPlan'), id: projectId, name }),
   z.strictObject({ kind: z.literal('gamePreset'), id: projectId, name }),
+  z.strictObject({ kind: z.literal('dataTable'), id: projectId, name }),
   z.strictObject({ kind: z.literal('editorPage'), id: projectId, name }),
   z.strictObject({ kind: z.literal('theme'), id: localExtensionId, name, slot: themeSlot }),
 ]);
@@ -128,6 +130,7 @@ const managedResource = z.discriminatedUnion('kind', [
   z.strictObject({ ...entry, kind: z.literal('animationPreset'), baseline: customUiAnimationPresetSchema }),
   z.strictObject({ ...entry, kind: z.literal('clickPlan'), baseline: uiClickPlanSchema }),
   z.strictObject({ ...entry, kind: z.literal('gamePreset'), baseline: gamePresetSchema }),
+  z.strictObject({ ...entry, kind: z.literal('dataTable'), baseline: dataTableSchema }),
   z.strictObject({ ...entry, kind: z.literal('editorPage'), baseline: editorPageSchema }),
   z.strictObject({ ...entry, kind: z.literal('gamePage'), baseline: extensionGamePageSchema }),
 ]);

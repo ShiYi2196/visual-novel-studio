@@ -1,3 +1,4 @@
+import { dataTablePreview } from './data-table-preview';
 import { lowerBlueprintGraph } from './blueprints/lowering';
 import { createBlueprintIrVm } from './blueprints/ir-vm';
 import type { IrValue } from './blueprints/ir';
@@ -43,6 +44,7 @@ export interface BlueprintTrialResult {
   writtenOutputs: string[];
   steps: BlueprintTrialStep[];
   writes: { scope: 'project' | 'player'; variableId: string; initial: VariableValue; value: VariableValue }[];
+  tableWrites?: { tableId: string; rowId: string; columnId: string; value: VariableValue }[];
   waitSeconds: number;
 }
 
@@ -90,9 +92,12 @@ export function runBlueprintTrial(request: BlueprintTrialRequest): BlueprintTria
   let stop: BlueprintTraceEntry | undefined;
   let checkpoint: BlueprintTrialStep | undefined;
   let invocation: number | undefined;
+  const tables = dataTablePreview(request.dataTables ?? [], staged);
   const vm = createBlueprintIrVm(programs, {
     maxSteps: 10000,
-    readState: (scope, key) => {
+    writeTable: tables.write,
+    readState: (scope, key, request) => {
+      if (scope === 'table') return tables.read(key, request);
       const variable = declarations.get(key);
       if (variable && scope === (variable.persistent ? 'player' : 'project')) return staged.get(key);
     },
@@ -200,5 +205,10 @@ export function runBlueprintTrial(request: BlueprintTrialRequest): BlueprintTria
     const value = staged.get(variable.id);
     if (value !== undefined && value !== variable.initial) writes.push({ scope: variable.persistent ? 'player' : 'project', variableId: variable.id, initial: variable.initial, value });
   }
-  return { outputs: result.outputs as Record<string, BlueprintValue>, writtenOutputs: [...writtenOutputs], steps, writes, waitSeconds };
+  const tableWrites = [...tables.changes].map(([key, value]) => {
+    const [tableId, rowId, columnId] = key.split('/');
+    return { tableId, rowId, columnId, value };
+  });
+  return { outputs: result.outputs as Record<string, BlueprintValue>, writtenOutputs: [...writtenOutputs], steps, writes, waitSeconds,
+    ...(tableWrites.length && { tableWrites }) };
 }

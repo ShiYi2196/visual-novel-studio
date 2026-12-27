@@ -1,0 +1,135 @@
+import { useEffect, useRef, useState } from 'react';
+import { Plus, X } from 'lucide-react';
+import { createTableRow, dataCell, type DataCell, type DataColumn, type DataTable } from '../core/data-table';
+import { createTableShop } from '../core/data-table-shop';
+import { makeId, type Project } from '../core/model';
+import type { Commit } from './editor';
+import { IconButton } from './components';
+import './data-table.css';
+
+const labels = { string: '文字', number: '数值', boolean: '开关', asset: '图片', enum: '枚举' };
+
+function Cell({ column, value, name, images, write }: {
+  column: DataColumn; value: DataCell; name: string; images: Project['assets']; write: (value: DataCell) => void;
+}) {
+  if (column.type === 'boolean') return <input type="checkbox" aria-label={name} checked={value === true} onChange={event => write(event.target.checked)} />;
+  if (column.type === 'asset' || column.type === 'enum') {
+    const options = column.type === 'asset' ? [{ id: '', name: '无图片' }, ...images] : column.enumeration!.options;
+    return <select aria-label={name} value={String(value)} onChange={event => write(event.target.value)}>
+      {!options.some(item => item.id === value) && <option disabled value={String(value)}>已失效 · {value}</option>}
+      {options.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+    </select>;
+  }
+  if (column.type === 'number') return <input type="number" step="any" aria-label={name} value={Number(value)}
+    onChange={event => { if (Number.isFinite(event.target.valueAsNumber)) write(event.target.valueAsNumber); }} />;
+  return <input aria-label={name} maxLength={8192} value={String(value)} onChange={event => write(event.target.value)} />;
+}
+
+interface Props {
+  project: Project; id: string; commit: Commit; onClose: () => void; onOpenPage: (id: string) => void;
+}
+
+export function DataTableEditor({ project, id, commit, onClose, onOpenPage }: Props) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [structure, showStructure] = useState(false);
+  const [type, setType] = useState<DataColumn['type']>('string');
+  const [notice, setNotice] = useState('');
+  const [start, setStart] = useState(false);
+  const table = project.dataTables?.find(item => item.id === id);
+  const images = project.assets.filter(asset => asset.kind === 'image');
+  useEffect(() => {
+    const dialog = ref.current!;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
+  function edit(label: string, update: (table: DataTable) => void, separate = false) {
+    setNotice('');
+    commit(label, draft => {
+      const target = draft.dataTables?.find(item => item.id === id);
+      if (target) update(target);
+    }, { separate });
+  }
+  function addColumn() {
+    edit('添加数据列', target => {
+      const optionId = makeId('option');
+      target.structure.columns.push({ id: makeId('column'), name: '新' + labels[type] + '列', type, state: false,
+        defaultValue: type === 'number' ? 0 : type === 'boolean' ? false : type === 'enum' ? optionId : '',
+        ...(type === 'enum' && { enumeration: { id: makeId('enum'), name: '新枚举', options: [{ id: optionId, name: '选项 1' }] } }) });
+      target.version++;
+    }, true);
+  }
+  function shop() {
+    try {
+      let pageId = '';
+      if (commit('生成商店与购买蓝图', draft => { pageId = createTableShop(draft, id, start).pageId; }, { separate: true }) !== false && pageId) {
+        onOpenPage(pageId);
+      }
+    } catch (error) { setNotice(error instanceof Error ? error.message : String(error)); }
+  }
+  const columns = table?.structure.columns ?? [];
+  const page = project.ui.customPages.find(page => page.components.some(component => component.tableRepeat?.tableId === id));
+  return <dialog ref={ref} className="data-table-editor" aria-label="数据表编辑器" onCancel={event => { event.preventDefault(); onClose(); }}>
+    <header><h2>数据表</h2>
+      {table && <><input aria-label="表名" maxLength={120} value={table.name} onChange={event => {
+        const name = event.target.value;
+        if (name.trim()) edit('数据表名称', target => { target.name = name; });
+      }} />
+      <span title={id}>{table.structure.name} · 版本 {table.version}</span></>}
+      <IconButton title="关闭数据表" onClick={onClose}><X size={16} /></IconButton>
+    </header>
+    {!table ? <p>这张表已移除，可撤销或关闭窗口。</p> : <>
+      <div className="table-tools">
+        <button aria-pressed={!structure} onClick={() => showStructure(false)}>数据行 ({table.rows.length})</button>
+        <button aria-pressed={structure} onClick={() => showStructure(true)}>列定义 ({columns.length})</button>
+        <input aria-label="表说明" placeholder="表说明" maxLength={4000} value={table.description} onChange={event => edit('数据表说明', target => { target.description = event.target.value; })} />
+      </div>
+      <div className="table-grid">
+        {!structure ? <table><thead><tr><th>启用</th>{columns.map(column => <th key={column.id} title={column.id}>{column.name}
+          <small>{labels[column.type]} · {column.state ? '随存档' : '定义'}</small></th>)}<th>操作</th></tr></thead>
+          <tbody>{table.rows.map((row, index) => <tr key={row.id} title={row.id}>
+            <td><label><input type="checkbox" aria-label={'启用第 ' + (index + 1) + ' 行'} checked={row.enabled} onChange={event => edit('启用数据行', target => { target.rows[index].enabled = event.target.checked; }, true)} />{index + 1}</label></td>
+            {columns.map(column => <td key={column.id}><Cell column={column} name={'第 ' + (index + 1) + ' 行 · ' + column.name}
+              images={images} value={dataCell(table, row, column)} write={value => edit('编辑' + column.name, target => {
+                const cells = target.rows[index].cells;
+                if (value === column.defaultValue) delete cells[column.id];
+                else cells[column.id] = value;
+              })} /></td>)}
+            <td><button onClick={() => edit('删除数据行', target => { target.rows.splice(index, 1); }, true)}>删除</button></td>
+          </tr>)}</tbody></table> : <table>
+          <thead><tr><th>列名</th><th>类型</th><th>随存档</th><th>默认值</th><th>枚举选项</th></tr></thead>
+          <tbody>{columns.map((column, index) => {
+            const patch = (apply: (column: DataColumn) => void, separate = false) => edit('修改列定义', target => apply(target.structure.columns[index]), separate);
+            return <tr key={column.id} title={column.id}>
+              <td><input aria-label={'第 ' + (index + 1) + ' 列名称'} maxLength={120} value={column.name}
+                onChange={event => { if (event.target.value.trim()) patch(item => { item.name = event.target.value; }); }} /></td>
+              <td>{labels[column.type]}</td>
+              <td><input aria-label={column.name + '随存档'} type="checkbox" checked={column.state}
+                onChange={event => patch(item => { item.state = event.target.checked; }, true)} /></td>
+              <td><Cell column={column} name={column.name + '默认值'} value={column.defaultValue} images={images} write={value => patch(item => { item.defaultValue = value; })} /></td>
+              <td>{column.enumeration && <div className="table-options">
+                {column.enumeration.options.map((option, i) => <input key={option.id} title={option.id} aria-label={column.name + '选项 ' + (i + 1)}
+                  value={option.name} maxLength={120} onChange={event => { if (event.target.value.trim()) patch(item => { item.enumeration!.options[i].name = event.target.value; }); }} />)}
+                <button disabled={column.enumeration.options.length >= 256} onClick={() => patch(item => {
+                  const options = item.enumeration!.options;
+                  options.push({ id: makeId('option'), name: '选项 ' + (options.length + 1) });
+                }, true)}>添加选项</button>
+              </div>}</td>
+            </tr>;
+          })}</tbody>
+        </table>}
+      </div>
+      {notice && <p role="alert">{notice}</p>}
+      <footer>
+        {structure ? <><select aria-label="新列类型" value={type} onChange={event => setType(event.target.value as DataColumn['type'])}>
+          {Object.entries(labels).map(([key, value]) => <option key={key} value={key}>{value}</option>)}</select>
+          <button disabled={columns.length >= 128} onClick={addColumn}><Plus size={14} />添加列</button></>
+          : <button disabled={table.rows.length >= 4096} onClick={() => edit('添加数据行', target => { target.rows.push(createTableRow(target)); }, true)}><Plus size={14} />添加行</button>}
+        <span>Ctrl+S 保存工程</span>
+        {page ? <button onClick={() => onOpenPage(page.id)}>打开{page.name}</button> : <>
+          {!project.scriptText && <label><input type="checkbox" checked={start} onChange={event => setStart(event.target.checked)} />新游戏时打开</label>}
+          <button className="primary" onClick={shop}>生成商店玩法</button>
+        </>}
+      </footer>
+    </>}
+  </dialog>;
+}

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { assetFiles, assetSchema, blueprintGraphSchema, blueprintVariableSchema, characterSchema, customUiPageSchema, effectDefinitionSchema, flowStyleSchema, parameterSetSchema, textPresetSchema, uiAnimationClipSchema, uiComponentSchema, uiInstanceSchema, uiPageInterfaceSchema, uiPageSettingsSchema, uiPrefabInstanceSchema, uiPrefabSchema, variableSchema, type Asset, type Project } from './model';
 import { gamePresetSchema } from './game-preset-schema';
+import { dataTableSchema } from './data-table-schema';
 import { editorPageLibrarySchema } from './editor-page-schema';
 import { gameRuntimeSchema } from './game-runtime-schema';
 import { customUiAnimationPresetSchema } from './ui-animation-preset-schema';
@@ -27,6 +28,7 @@ const subsetUi = z.strictObject({
 const shareBodySchema = z.strictObject({
   assets: records(portableAsset), characters: records(characterSchema), variables: records(variableSchema), parameterSets: records(parameterSetSchema, 128),
   blueprints: records(blueprintGraphSchema, 256), timelinePresets: records(blueprintGraphSchema, 256), effects: records(effectDefinitionSchema),
+  dataTables: records(dataTableSchema, 256),
   textPresets: records(textPresetSchema, 128), gamePresets: records(gamePresetSchema, 128), editorPages: editorPageLibrarySchema.optional(), gameRuntime: gameRuntimeSchema.optional(), ui: subsetUi.optional(),
 });
 export type ResourceShareBody = z.infer<typeof shareBodySchema>;
@@ -87,6 +89,7 @@ export function shareBodyItems(body: ResourceShareBody, systemPages: readonly st
     ...[...body.blueprints ?? [], ...body.timelinePresets ?? []].map(graph => ({ key: graphResourceKey(graph), name: graph.name, kind: graph.timeline || graph.timelineComponent ? '时间轴' : graph.componentDefinition ? '组件' : '蓝图' })),
     ...simple(body.characters, 'character', '角色'), ...simple(body.parameterSets, 'parameterSet', '参数集'), ...simple(body.ui?.customPages, 'ui-page', '界面'),
     ...simple(body.ui?.prefabs, 'prefab', '预制体'), ...simple(body.effects, 'effect', '演出效果'), ...simple(body.textPresets, 'textPreset', '文字预设'),
+    ...simple(body.dataTables, 'dataTable', '数据表'),
     ...simple(body.gamePresets, 'gamePreset', '玩法预设'), ...simple(body.editorPages, 'editorPage', '编辑页'), ...simple(body.gameRuntime ? [body.gameRuntime] : [], 'gameRuntime', '游戏运行时常驻对象'), ...simple(body.ui?.clickPlans, 'clickPlan', '按钮步骤'), ...simple(body.ui?.animationPresets, 'animationPreset', '动画预设'),
     ...simple(body.ui?.flowStyles, 'flowStyle', '节点外观'), ...systemPages.map(id => ({ key: uiPageContentKey(id), name: builtinUiPages[id.slice(3) as keyof typeof builtinUiPages].name, kind: '系统界面' }))];
 }

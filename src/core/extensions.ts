@@ -99,6 +99,7 @@ export function extensionResourceModified(project: Project, packageId: string, r
   const live = resource.kind === 'asset' ? project.assets.find(asset => asset.id === resource.projectId)
     : resource.kind === 'prefab' ? project.ui.prefabs?.find(prefab => prefab.id === resource.projectId)
     : resource.kind === 'gamePage' ? selfContainedGamePage(project, resource.projectId)
+    : resource.kind === 'dataTable' ? project.dataTables?.find(table => table.id === resource.projectId)
     : resource.kind === 'gamePreset' ? project.gamePresets?.find(preset => preset.id === resource.projectId)
     : resource.kind === 'editorPage' ? project.editorPages?.find(page => page.id === resource.projectId)
     : resource.kind === 'animationPreset' ? project.ui.animationPresets?.find(preset => preset.id === resource.projectId)
@@ -260,6 +261,10 @@ function removeLive(project: Project, resource: ManagedExtensionResource) {
     project.gamePresets = project.gamePresets?.filter(item => item.id !== resource.projectId);
     if (!project.gamePresets?.length) delete project.gamePresets;
   }
+  if (resource.kind === 'dataTable') {
+    project.dataTables = project.dataTables?.filter(table => table.id !== resource.projectId);
+    if (!project.dataTables?.length) delete project.dataTables;
+  }
   if (resource.kind === 'editorPage') {
     project.editorPages = project.editorPages?.filter(page => page.id !== resource.projectId);
     if (!project.editorPages?.length) delete project.editorPages;
@@ -293,7 +298,7 @@ function removeLive(project: Project, resource: ManagedExtensionResource) {
     project.ui.clickPlans = project.ui.clickPlans?.filter(item => item.id !== resource.projectId);
     if (!project.ui.clickPlans?.length) delete project.ui.clickPlans;
   }
-  if ((resource.kind === 'asset' || resource.kind === 'blueprint' || resource.kind === 'prefab' || resource.kind === 'editorPage') && project.contentBrowser) {
+  if ((resource.kind === 'asset' || resource.kind === 'blueprint' || resource.kind === 'prefab' || resource.kind === 'dataTable' || resource.kind === 'editorPage') && project.contentBrowser) {
     for (const key of resource.kind === 'blueprint' ? [`blueprint:${resource.projectId}`, `timeline:${resource.projectId}`] : [`${resource.kind}:${resource.projectId}`]) {
       delete project.contentBrowser.assignments[key]; project.contentBrowser.favorites = project.contentBrowser.favorites.filter(item => item !== key);
     }
@@ -396,7 +401,7 @@ function assertUnused(project: Project, before: Project, removedIds: Set<string>
 }
 
 function keptBindingConflict(project: Project, previous: InstalledExtension, resource: ManagedExtensionResource, manifest: ExtensionManifest, bindings: Record<string, string>) {
-  if (resource.kind === 'asset' || resource.kind === 'theme' || resource.kind === 'flowStyle' || resource.kind === 'animationPreset' || resource.kind === 'gamePreset' || resource.kind === 'editorPage') return false;
+  if (resource.kind === 'asset' || resource.kind === 'theme' || resource.kind === 'flowStyle' || resource.kind === 'animationPreset' || resource.kind === 'gamePreset' || resource.kind === 'dataTable' || resource.kind === 'editorPage') return false;
   const unavailable = new Set<string>(), readOnly = new Set<string>();
   for (const old of previous.manifest.bindings) {
     const target = previous.bindings[old.id], next = manifest.bindings.find(binding => binding.id === old.id);
@@ -558,6 +563,11 @@ function install(project: Project, state: ProjectExtensions, command: Extract<Ex
       if (index !== -1) presets[index] = structuredClone(resource.baseline);
       else presets.push(structuredClone(resource.baseline));
       project.gamePresets = presets;
+    } else if (resource.kind === 'dataTable') {
+      const tables = project.dataTables ??= [];
+      const index = tables.findIndex(table => table.id === resource.projectId);
+      if (index < 0 && tables.length >= 256) throw new Error('数据表数量已达上限（256 张）。');
+      tables[index < 0 ? tables.length : index] = structuredClone(resource.baseline);
     } else if (resource.kind === 'editorPage') {
       const pages = project.editorPages ?? [], index = pages.findIndex(page => page.id === resource.projectId);
       if (index < 0 && pages.length >= editorPageLimit) throw new Error('编辑页数量已达上限，请先移除未使用的编辑页。');

@@ -26,7 +26,7 @@ const artifactRoot = path.resolve(process.env.VNS_ARTIFACT_ROOT ?? 'artifacts/ev
 const output = path.join(artifactRoot, 'member-authoring-' + new Date().toISOString().replaceAll(':', '-') + '-' + randomUUID().slice(0, 8));
 const projectFile = path.join(output, 'fixture/project.vns.json'), profile = path.join(output, 'profile');
 const hash = (value: Buffer) => createHash('sha256').update(value).digest('hex');
-type PublicMemberType = Exclude<BlueprintDataType, 'exec' | 'uiObject'>;
+type PublicMemberType = Exclude<BlueprintDataType, 'exec' | 'uiObject' | 'tableRow'>;
 const typeNames: Record<PublicMemberType, string> = { boolean: '开关', number: '数值', string: '文字', asset: '素材引用', scene: '场景引用', story: '剧情位置', character: '角色引用', ui: '页面引用', component: '控件引用', uiTransform: '界面变换', list: '列表', stageObject: '舞台对象引用', any: '任意值' };
 
 function fixture() {

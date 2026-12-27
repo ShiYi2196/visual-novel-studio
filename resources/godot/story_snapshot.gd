@@ -14,6 +14,7 @@ const CHECKPOINTS := ["line", "choice", "interaction", "gamePage", "exploration"
 const INVALID := "快存文件损坏，已跳过读取"
 
 var history: Array = []
+var table_notice := ""
 
 
 func checkpoint(story) -> void:
@@ -71,8 +72,14 @@ func previous(waiting: String) -> Array:
 
 func restore(story, candidate: Array, loading: bool) -> String:
 	var book: Dictionary = story._book
-	if not valid_history(book, candidate):
-		return "存档数据损坏，已保留当前进度"
+	table_notice = ""
+	var details := {"warnings": {}}
+	if not valid_history(book, candidate, details):
+		return details.get("error", "存档数据损坏，已保留当前进度")
+	if loading and not details.warnings.is_empty():
+		table_notice = details.warnings.keys()[0]
+		for message in details.warnings:
+			push_warning(message)
 	var point: Dictionary = candidate.back().duplicate()
 	if point.waiting == "choice":
 		var values: Dictionary = story._state.with_player_values(point.variables)
@@ -117,6 +124,7 @@ func restore(story, candidate: Array, loading: bool) -> String:
 	story._manual = false
 	story._broken = false
 	story._cover_wait = false
+	story._state.tables.restore(point.get("tableState", {}))
 	story._state.restore(point.variables, _page(book, point), point.get("pageValues", {}), point.get("pageTimers", []), point.get("pageProperties", {}), point.get("pageOutputs", {}))
 	story.trace.reset()
 	story._configure_machine()
@@ -175,6 +183,8 @@ static func capture(story) -> Dictionary:
 	point.merge({"node": story._node_id, "index": story._line_index, "line": story._line, "waiting": story._waiting,
 		"stack": story._stack.duplicate(), "sceneId": story._scene_id, "variables": story._state.snapshot(),
 		"components": story._components.snapshot(), "interaction": story._interaction.snapshot() if story._waiting == "interaction" else {}})
+	if not story._state.tables.changes.is_empty():
+		point.tableState = story._state.tables.changes.duplicate(true)
 	story._pages.capture(point)
 	if not story._page_call.is_empty():
 		point.pageCall = story._page_call.duplicate()
@@ -426,7 +436,7 @@ static func _valid_stage(book: Dictionary, point: Dictionary) -> bool:
 		and _valid_timeline(book, point) and StageState.valid(book, point)
 
 
-static func valid_history(book: Dictionary, history: Array) -> bool:
+static func valid_history(book: Dictionary, history: Array, details: Dictionary = {}) -> bool:
 	if history.is_empty() or history.size() > MAX_HISTORY:
 		return false
 	var stages := []
@@ -435,6 +445,11 @@ static func valid_history(book: Dictionary, history: Array) -> bool:
 			return false
 		for key in ["variables", "components", "interaction"]:
 			if not point.get(key) is Dictionary:
+				return false
+		if point.has("tableState"):
+			var issue := StoryState.DataTables.problem(book, point.tableState, details.get("warnings", {}))
+			if not issue.is_empty():
+				details.error = issue
 				return false
 		if not StoryState.valid_variables(book, point.variables, false) or not _valid_stage(book, point):
 			return false

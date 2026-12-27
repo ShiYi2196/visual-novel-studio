@@ -60,13 +60,14 @@ export function ExtensionAuthor({ project, studio, onClose, blockedReason = '' }
   const count = (kind: (typeof carried)[number]['kind'] | 'component') => carried.filter(resource => kind === 'component'
     ? resource.kind === 'blueprint' && !!resource.graph.componentDefinition : kind === 'blueprint'
       ? resource.kind === 'blueprint' && !resource.graph.componentDefinition : resource.kind === kind).length;
-  const held = ([['editorPage', '个编辑页'], ['page', '个页面'], ['gamePreset', '个玩法预设'], ['gamePage', '个自定义游戏页'], ['component', '个组件'], ['blueprint', '张蓝图'], ['clickPlan', '个点击步骤组合'], ['prefab', '个控件预制体'], ['theme', '项基础主题设置'], ['flowStyle', '个节点外观预设'], ['animationPreset', '个界面动画预设'], ['asset', '项素材']] as const).filter(([kind]) => count(kind)).map(([kind, unit]) => `${count(kind)} ${unit}`);
+  const held = ([['editorPage', '个编辑页'], ['page', '个页面'], ['dataTable', '张数据表'], ['gamePreset', '个玩法预设'], ['gamePage', '个自定义游戏页'], ['component', '个组件'], ['blueprint', '张蓝图'], ['clickPlan', '个点击步骤组合'], ['prefab', '个控件预制体'], ['theme', '项基础主题设置'], ['flowStyle', '个节点外观预设'], ['animationPreset', '个界面动画预设'], ['asset', '项素材']] as const).filter(([kind]) => count(kind)).map(([kind, unit]) => `${count(kind)} ${unit}`);
   const holding = held.length > 1 ? `${held.slice(0, -1).join('、')}和 ${held.at(-1)}` : held[0];
   const gameValues = [...new Set(draft?.contents?.gameData.map(item => gameDataEntry(item.source).name))];
   const selectedThemes = selection.themes ?? [], selectedFlowStyles = selection.flowStyles ?? [], selectedPrefabs = selection.prefabs ?? [];
   const selectedComponents = selection.components ?? [], selectedPresets = selection.gamePresets ?? [];
   const selectedAnimationPresets = selection.animationPresets ?? [];
   const selectedClickPlans = selection.clickPlans ?? [];
+  const selectedTables = selection.dataTables ?? [];
   const selectedEditorPages = selection.editorPages ?? [];
   const offered = selection.pages.length + selection.blueprints.length + selectedComponents.length + selectedThemes.length + selectedFlowStyles.length + selectedPrefabs.length + selectedPresets.length + selectedAnimationPresets.length + selectedClickPlans.length + selectedEditorPages.length;
   const edit = <T,>(set: (value: T) => void) => (value: T) => { set(value); setReview(false); setError(''); };
@@ -113,6 +114,12 @@ export function ExtensionAuthor({ project, studio, onClose, blockedReason = '' }
       {!!blueprints.length && <fieldset disabled={busy || review}>
         <legend>要分享的蓝图</legend>
         <div className="extension-author-items" role="group" aria-label="要分享的蓝图">{blueprints.map(graph => <label key={graph.id}><input type="checkbox" checked={selection.blueprints.includes(graph.id)} onChange={event => toggle('blueprints', graph.id, event.target.checked)} />{graph.name}</label>)}</div>
+      </fieldset>}
+      {!!project.dataTables?.length && <fieldset disabled={busy || review}><legend>数据表</legend>
+        <div className="extension-author-items" role="group" aria-label="要分享的数据表">{project.dataTables.map(table => <label key={table.id}>
+          <input type="checkbox" checked={selectedTables.includes(table.id)} onChange={event => edit(setSelection)({ ...selection,
+            dataTables: event.target.checked ? [...selectedTables, table.id] : selectedTables.filter(id => id !== table.id) })} />{table.name}
+        </label>)}</div>
       </fieldset>}
       {!!project.gamePresets?.length && <fieldset disabled={busy || review}><legend>玩法预设</legend>
         <div className="extension-author-items extension-author-items-detailed" role="group" aria-label="要分享的玩法预设">{project.gamePresets.map(preset => <label key={preset.id}><input type="checkbox" checked={selectedPresets.includes(preset.id)} onChange={event => edit(setSelection)({ ...selection, gamePresets: event.target.checked ? [...selectedPresets, preset.id] : selectedPresets.filter(id => id !== preset.id) })} /><span>{preset.name}<small>{project.ui.customPages.find(page => page.id === preset.pageId)?.name ?? '游戏页面缺失'}</small></span></label>)}</div>

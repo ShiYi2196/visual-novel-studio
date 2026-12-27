@@ -102,7 +102,8 @@ import { previewLocation } from '../core/preview-origin';
 import { addNodeToStoryGroup, pruneStoryGroups } from '../core/story-groups';
 import { diagnosticLocation, diagnosticSourceLine, uniqueDiagnostics } from '../core/diagnostic-location';
 import { createBlueprintGraph, synchronizeBlueprintSignatures } from "../core/blueprint";
-import { moveContent, type ContentItem, type UiPageContentView } from '../core/content-browser';
+import { DataTableEditor } from './DataTableEditor';
+import { createItemTableResource, moveContent, type ContentItem, type UiPageContentView } from '../core/content-browser';
 import { applyTextScript, createProjectTextWriter, prepareStoryForPlayback, projectToText, type TextIssue, type TextParseResult } from "../core/text-script";
 import { preserveTextComments } from '../core/text-comments';
 import { createTextScriptReader, type TextScriptReader } from '../core/text-script-cache';
@@ -239,6 +240,7 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
   const [uiAdvanced, setUiAdvanced] = useState(false);
   const [storyMode, setStoryMode] = useState<'script' | 'text' | 'storyFlow'>('script');
   const [activeBlueprint, setActiveBlueprint] = useState<BlueprintSelection>();
+  const [tableFocus, setTableFocus] = useState<string>();
   const [parameterSetFocus,setParameterSetFocus]=useState<string>();
   const [resourceFocus,setResourceFocus]=useState(0);
   const [blueprintFocus, setBlueprintFocus] = useState<BlueprintFocus>();
@@ -510,7 +512,7 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
       setUiPreviewInstance(undefined); setUiId(undefined); setUiFocus(undefined); setUiAdvanced(false);
       setActiveUiPage(undefined); setActiveUiAnimation(undefined); setActiveBlueprint(undefined);
       setUiBlueprintFocus(undefined); setUiAnimationFocus(undefined); setBlueprintFocus(undefined); setPerformanceTarget(undefined);
-      setGameFlowFocus(undefined); setStoryFlowFocus(undefined); setParameterSetFocus(undefined); setActiveParameter(undefined);
+      setGameFlowFocus(undefined); setStoryFlowFocus(undefined); setTableFocus(undefined); setParameterSetFocus(undefined); setActiveParameter(undefined);
       setContentSelection([]); setDockSelection([]);
       const restored = history.adoptSession(session);
       session = { ...session, project: restored.project, compatibilityNotice: restored.notice };
@@ -1399,6 +1401,7 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
         return;
       }
     }
+    if (diagnostic.dataTable && !diagnostic.ui && project.dataTables?.some(table => table.id === diagnostic.dataTable?.tableId)) { openTable(diagnostic.dataTable.tableId); notify(label); return; }
     if (!destination && diagnostic.ui) { notify(label); return; }
     const sourceLine = diagnosticSourceLine(diagnostic, parsed);
     if (destination && playOpen) backFromPreview();
@@ -1746,10 +1749,27 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
     setUiId(undefined); setUiPreviewInstance(undefined); setUiAdvanced(pageView === 'events');
     setUiFocus(previous => ({ target: { page: page.kind, ...(page.template ? { instanceId: current.ui.activeInstanceId } : { customPageId: page.id }) }, request: (previous?.request ?? 0) + 1, pageView }));
   };
+  const openTable = (id: string) => {
+    if (playOpen) backFromPreview();
+    setContentOpen(false); setTableFocus(id);
+  };
+  const createTable = (folderId?: string) => {
+    try {
+      let id = '';
+      if (commit('新建数据表', draft => { id = createItemTableResource(draft, folderId); }, { separate: true }) === false || !id) return { ok: false, message: '创建已取消。' };
+      openTable(id);
+      return { ok: true };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      notify(message);
+      return { ok: false, message };
+    }
+  };
   const openContent = (item: ContentItem, pageView?: UiPageContentView) => {
     if (item.kind === 'gameRuntime') { openGameRuntime(); return; }
     if (item.kind === 'editorPage') { setContentOpen(false); openEditorPage(item.id); return; }
     if (item.kind === 'uiPage') { openUiPageContent(item.id, pageView); return; }
+    if (item.kind === 'dataTable') { openTable(item.id); return; }
     if (item.kind === 'parameterSet') {
       revealWorkspace('variables');
       setResourceFocus(previous => previous + 1); setParameterSetFocus(item.id);
@@ -1841,7 +1861,7 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
       await importAssets(spine, true, options, response => { result = { ok: response.status === 'completed', message: response.message }; });
       return result;
     },
-    onCreate: createResourceBlueprint, onExtension: id => openExtensions(id),
+    onCreate: createResourceBlueprint, onCreateItemTable: createTable, onExtension: id => openExtensions(id),
     onDock: () => {
       if (playOpen) backFromPreview();
       if (library === 'assets') setLibrary('scenes');
@@ -2149,7 +2169,7 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
               addScene={addScene} addChapter={addChapter} renameScene={renameScene} removeScene={removeScene} removeChapter={removeChapter} />}
             <div className="workspace-editor">
             {library === 'gameRuntime' ? <NumericEditContext.Provider value={history.numericEdit}><GameRuntimeEditor project={project} commit={commit} assetUrl={assetUrl} target={gameRuntimeTarget} onOpenDefinition={openCanvasBlueprint} onOpenParameters={locateUiParameter} navigation={blueprintNavigation} authoringSessions={uiAuthoringSessions} saving={!!busy} textPending={hasTextDraft(project, readTextScript)} onLocateUsage={locateBlueprintUsage} onActiveBlueprint={setActiveBlueprint} onActiveAnimation={setActiveUiAnimation} onPreviewControls={captureUiPreviewControls} onPreviewAction={action => uiPreviewAction.current(action)} onPreviewClosed={() => { uiPreviewEpoch.current++; }} /></NumericEditContext.Provider> : library === 'editorPages' ? <NumericEditContext.Provider value={history.numericEdit}><EditorPageWorkspace key={`${project.id}:${editorPageId}`} project={project} pageId={editorPageId} commit={commitUi} focus={editorPageFocus} onUse={useGamePreset} onOpenPage={openUiPageContent} onOpenDefinition={openBlueprint} onClose={() => closeEditorPage(editorPageId)} onRestore={removedEditorPage ? () => { if (history.undoRestoresEditorPage(editorPageId)) undo(); } : undefined} onEditEnd={history.checkpoint} /></NumericEditContext.Provider> : <>
-            {library === 'assets' ? <ContentBrowser {...resourceFileActions} onOpenWindow={studio.openContentWindow ? resourceWindow.openWindow : undefined} onOpenExtension={id => openExtensions(id)} onRevealAsset={studio.revealAsset ? id => studio.revealAsset!(project, id) : undefined} focus={contentFocus} onActiveSelection={setContentSelection} variant="workspace" project={project} commit={commit} open onClose={() => changeView('script')} assetUrl={assetUrl} onOpen={openContent} onDuplicateUiPage={duplicateResourceUiPage} onImport={(options, spine) => importAssets(spine, true, options)} onDropFiles={dropResourceFiles} onCreateBlueprint={createResourceBlueprint} busy={!!busy} /> : library !== "scenes" ? (
+            {library === 'assets' ? <ContentBrowser {...resourceFileActions} onOpenWindow={studio.openContentWindow ? resourceWindow.openWindow : undefined} onOpenExtension={id => openExtensions(id)} onRevealAsset={studio.revealAsset ? id => studio.revealAsset!(project, id) : undefined} focus={contentFocus} onActiveSelection={setContentSelection} variant="workspace" project={project} commit={commit} open onClose={() => changeView('script')} assetUrl={assetUrl} onOpen={openContent} onDuplicateUiPage={duplicateResourceUiPage} onImport={(options, spine) => importAssets(spine, true, options)} onDropFiles={dropResourceFiles} onCreateItemTable={createTable} onCreateBlueprint={createResourceBlueprint} busy={!!busy} /> : library !== "scenes" ? (
               <Library key={resourceFocus} initialSetId={parameterSetFocus}
                 onParameterSelection={setActiveParameter}
                 locateParameterUsage={locateParameterUsage}
@@ -2310,7 +2330,7 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
           />
         )}
       </div>
-      {(contentOpen || dockOpened) && <ContentBrowser {...resourceFileActions} onOpenWindow={studio.openContentWindow ? resourceWindow.openWindow : undefined} onOpenExtension={id => openExtensions(id)} onRevealAsset={studio.revealAsset ? id => studio.revealAsset!(project, id) : undefined} onActiveSelection={setDockSelection} project={project} commit={commit} open={contentOpen && !playOpen && library !== 'assets'} onClose={() => setContentOpen(false)} assetUrl={assetUrl} onOpen={openContent} onDuplicateUiPage={duplicateResourceUiPage} onImport={(options, spine) => importAssets(spine, true, options)} onDropFiles={dropResourceFiles} onCreateBlueprint={createResourceBlueprint} busy={!!busy} />}
+      {(contentOpen || dockOpened) && <ContentBrowser {...resourceFileActions} onOpenWindow={studio.openContentWindow ? resourceWindow.openWindow : undefined} onOpenExtension={id => openExtensions(id)} onRevealAsset={studio.revealAsset ? id => studio.revealAsset!(project, id) : undefined} onActiveSelection={setDockSelection} project={project} commit={commit} open={contentOpen && !playOpen && library !== 'assets'} onClose={() => setContentOpen(false)} assetUrl={assetUrl} onOpen={openContent} onDuplicateUiPage={duplicateResourceUiPage} onImport={(options, spine) => importAssets(spine, true, options)} onDropFiles={dropResourceFiles} onCreateItemTable={createTable} onCreateBlueprint={createResourceBlueprint} busy={!!busy} />}
       {problemsOpen && (
         <section className="problems-panel" id="workbench-problems" aria-label="问题与运行结果">
           <div className="problems-header">
@@ -2398,6 +2418,7 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
         </IconButton>
       </footer>
       {projectBrowser && <ProjectBrowser bridge={studio} initialSection={projectBrowser} closing={closing} onBusyChange={value => { projectBrowserBusy.current = value; }} onReturn={() => setProjectBrowser(undefined)} onOpen={session => { adopt(session); setProjectBrowser(undefined); }} />}
+      {tableFocus && <DataTableEditor key={tableFocus} project={project} id={tableFocus} commit={commit} onClose={() => setTableFocus(undefined)} onOpenPage={id => { setTableFocus(undefined); openUiPageContent(id); }} />}
       {editorPageCreate === 'preset' && <GamePresetLibrary project={project} commit={commitUi} onUse={useGamePreset} onClose={() => setEditorPageCreate(false)} />}
       {editorPageCreate === true && <EditorPageCreate project={project} commit={commit} onClose={() => setEditorPageCreate(false)}
         onOpenUi={() => changeView('ui')} onExtensions={() => openExtensions()}

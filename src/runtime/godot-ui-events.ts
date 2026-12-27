@@ -198,7 +198,7 @@ export function godotUiEvents(project: Project, confirm?: (call: NonNullable<UiC
         const target = pending.get(statement.graphId) ?? helpers.get(statement.graphId);
         if (!target) throw new Error('找不到被调用的界面蓝图');
         if (timed.has(target)) timed.add(program);
-      } else if (statement.kind === 'effect' && !['setVariable', 'setOutput', 'writeUiProperties', 'writePageOutputs', 'preventPageClose'].includes(statement.effectId)) {
+      } else if (statement.kind === 'effect' && !['writeTable', 'setVariable', 'setOutput', 'writeUiProperties', 'writePageOutputs', 'preventPageClose'].includes(statement.effectId)) {
         throw new Error('界面事件只支持写入参数、组件属性和输出，请将舞台演出放入剧情');
       }
     }

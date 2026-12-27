@@ -9,6 +9,7 @@ import type { LoweredBlueprintGraph, IrDataOrigin, IrDataType, IrExpr, IrStmt, I
 /** The host owns external state; call-local state never escapes its invocation. */
 export interface BlueprintIrVmHost {
   readonly readState?: (scope: string, key: string, page?: IrValue) => IrValue | undefined;
+  readonly writeTable?: (request: IrValue) => boolean;
   readonly writeState?: (scope: string, key: string, value: IrValue, page?: IrValue) => void | boolean;
   readonly effect?: (effectId: string, args: readonly IrValue[], scope?: string) => void | boolean
     | { readonly suspend: 'time'; readonly duration: number }
@@ -135,6 +136,9 @@ export function createBlueprintIrVm(program: Program, host: BlueprintIrVmHost = 
     if (type === 'number') number(value);
     else if (type === 'boolean') boolean(value);
     else if (type === 'uiTransform') { if (!isUiTransform(value)) throw new Error('界面变换字段超出有效范围。'); }
+    else if (type === 'tableRow') {
+      if (!value || typeof value !== 'object' || !('tableId' in value) || typeof value.tableId !== 'string' || !('rowId' in value) || typeof value.rowId !== 'string') throw new Error('需要数据行引用。');
+    }
     else if (type === 'list') { if (!Array.isArray(value)) throw new Error('需要列表值。'); }
     else text(value);
     return value;
@@ -162,6 +166,7 @@ export function createBlueprintIrVm(program: Program, host: BlueprintIrVmHost = 
       case 'readLocal': return expr.fallback !== undefined && !own(frame.locals, expr.slot) ? jsonValue(expr.fallback) : valueAt(frame.locals, expr.slot);
       case 'readArg': return valueAt(frame.args, expr.inputId);
       case 'readState': {
+        if (expr.scope === 'table' && expr.memberExpr) return jsonValue(host.readState?.('table', expr.key, evalExpr(expr.memberExpr, frame)));
         if (expr.memberExpr && expr.scope !== 'preference' || expr.pageExpr && expr.scope === 'preference') throw new Error('状态读取与作用域不匹配。');
         const key = expr.memberExpr ? `${expr.key}:${text(evalExpr(expr.memberExpr, frame))}` : expr.key;
         const page = expr.pageExpr && evalExpr(expr.pageExpr, frame);
@@ -245,6 +250,10 @@ export function createBlueprintIrVm(program: Program, host: BlueprintIrVmHost = 
           case 'effect': {
             const args = stmt.args.map(e => evalExpr(e, f));
             if (stmt.effectId === 'setOutput') f.outputs[text(args[0])] = assertType(args[1], stmt.valueType ?? graph.outputTypes?.[text(args[0])]);
+            else if (stmt.effectId === 'writeTable') {
+              if (!host.writeTable || !stmt.resultSlot) throw new Error('当前环境不支持数据表事务。');
+              f.locals[stmt.resultSlot] = host.writeTable(args[0]);
+            }
             else if (stmt.effectId === 'setVariable' || stmt.effectId === 'writeState') {
               const scope = stmt.capabilityScope ?? text(args[0]); const offset = stmt.capabilityScope ? 0 : 1;
               const slot = text(args[offset]), value = assertType(args[offset + 1], stmt.valueType), member = args[offset + 2];

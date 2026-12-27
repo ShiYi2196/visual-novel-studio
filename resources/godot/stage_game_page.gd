@@ -32,7 +32,24 @@ func _init(style: StageStyle, assets: Assets, canvas: Vector2, page: Dictionary,
 		if not image.is_empty():
 			_background = _surface(image, Color.TRANSPARENT, size, "cover", {})
 	for layer: Dictionary in page.layers:
-		add_layer(layer, "", _interactive)
+		if not layer.has("tableRepeat"):
+			add_layer(layer, "", _interactive)
+			continue
+		var source: Dictionary = layer.tableRepeat
+		var table: Dictionary = _context._state.tables.definitions[source.tableId]
+		for index in table.order.size():
+			var copy := layer.duplicate(true)
+			var row: String = table.order[index]
+			copy.templateId = layer.id
+			copy.tableRow = {"tableId": source.tableId, "rowId": row}
+			for key in ["id", "owner", "actionOwner"]:
+				if copy.has(key):
+					copy[key] += ":" + row
+			copy.frame.matrix[5] += source.stride * index
+			copy.frame.erase("layoutId")
+			if copy.frame.matrix[5] >= canvas.y:
+				break
+			add_layer(copy, "", _interactive)
 	if confirm:
 		_add_confirm()
 	if not _interactive:
@@ -86,7 +103,10 @@ func _dispatch(action: String) -> void:
 
 
 func _origin(id: String, local: Dictionary, phase: String, step: String = "") -> Dictionary:
-	var origin := {"button": id, "phase": phase, "tooltip": local.get("tooltip", "")}
+	var layer: Dictionary = _inputs[id].layer
+	var origin := {"button": layer.get("templateId", id), "phase": phase, "tooltip": local.get("tooltip", "")}
+	if layer.has("tableRow"):
+		origin.tableRow = layer.tableRow
 	if phase == "steps":
 		origin.step = step
 		origin.choices = local.choices.duplicate()
@@ -94,15 +114,18 @@ func _origin(id: String, local: Dictionary, phase: String, step: String = "") ->
 
 
 func story_return(origin: Dictionary, route: Dictionary) -> Callable:
-	if not origin.has("button") or not _inputs.has(origin.button):
+	var id: String = origin.get("button", "")
+	if origin.has("tableRow"):
+		id += ":" + origin.tableRow.rowId
+	if not _inputs.has(id):
 		return Callable()
 	var local := _local.duplicate(true)
 	local.tooltip = origin.get("tooltip", "")
 	local.choices = origin.get("choices", []).duplicate()
 	match origin.phase:
-		"beforeConfirmation": return _after_prefix.bind(origin.button, local)
-		"events": return _after_events.bind(origin.button, local)
-		"steps": return _run_steps.bind(origin.button, local, route.frames)
+		"beforeConfirmation": return _after_prefix.bind(id, local)
+		"events": return _after_events.bind(id, local)
+		"steps": return _run_steps.bind(id, local, route.frames)
 	return Callable()
 
 

@@ -141,6 +141,15 @@ export function BlueprintTrialPanel({ project, graph, startOpen = false, locateN
             <output aria-label={`试算结果 · ${pin.name}`}>{displayValue(result.outputs[pin.id])}</output>
           </div>) : <span>已运行完成，没有公开输出。</span>}
           {result.steps.some(step => step.waitSeconds !== undefined) && <span>累计跳过等待 · {seconds(result.waitSeconds)}</span>}
+          {result.tableWrites && <div className="blueprint-trial-writes"><span>数据表改动 · 仅本次试算</span>
+            {result.tableWrites.map(({ tableId, rowId, columnId, value }) => {
+              const table = project.dataTables?.find(item => item.id === tableId);
+              const column = table?.structure.columns.find(item => item.id === columnId);
+              const index = table?.rows.findIndex(item => item.id === rowId) ?? -1;
+              const text = column?.enumeration?.options.find(item => item.id === value)?.name ?? displayValue(value);
+              return <output key={[tableId, rowId, columnId].join('/')} title={rowId}>{table?.name} · 第 {index + 1} 行 · {column?.name} → {text}</output>;
+            })}
+          </div>}
           {result.writes.length > 0 && <div className="blueprint-trial-writes"><span>变量改动 · 仅本次试算</span>
             {result.writes.map(write => {
               const variable = project.variables.find(item => item.id === write.variableId);

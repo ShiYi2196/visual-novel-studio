@@ -48,6 +48,8 @@ import { uiControllerRouteKey } from '../core/ui-controller-routes';
 import { uiBehaviorRouteChoices } from './ui-behavior-authoring';
 import { UiControllerSourceSelect } from './UiControllerSourceSelect';
 import { type BlueprintGraph, type BlueprintNode, type BlueprintPin, type Project, type VariableValue } from '../core/model';
+import { isDataTableNode } from '../core/data-table-schema';
+import { configureTableNode } from '../core/data-table-blueprint';
 import { blueprintInputValue, blueprintKeyNames, blueprintPlaybackModes, blueprintTypeNames, defaultBlueprintValue, type BlueprintDataType } from '../core/blueprint';
 import { uiProperties, uiPropertyApplies, type UiProperty } from '../core/ui';
 import { uiPropertySources } from '../core/ui-properties';
@@ -140,12 +142,21 @@ export function blueprintActorMotionFields({ project, graph, node, edit }: Bluep
 }
 export function BlueprintInlineValue({ project, graph, node, pin, edit, label: labelOverride, inputOptions, onLocateComponent, surface = 'inspector' }: BlueprintFieldProps & { pin: BlueprintPin; label?: string; surface?: 'card' | 'inspector'; onLocateComponent?: (id: string) => void; inputOptions?: { type?: BlueprintDataType; fallback?: BlueprintValue; assetKind?: 'image' | 'audio'; min?: number; max?: number; step?: number | 'any' } }) {
   if (node.type === 'uiComponentRoute' && pin.id === 'target') return <small>连接“读取输入”的组件输出</small>;
+  if (pin.dataType === 'tableRow') return <small>连接“读取数据行”</small>;
+  if (node.type === 'tableRow' && pin.id === 'rows') return <small>连接“查询数据表”</small>;
   if (pin.dataType === 'uiObject') return <small>需要对象连线</small>;
   const uiIndex = () => immutableAuthoringIndex.ui(project);
   const key = pin.id === 'first_index' ? 'firstIndex' : pin.id === 'last_index' ? 'lastIndex' : pin.id;
   const value = blueprintInputValue(node, pin.id) ?? inputOptions?.fallback, label = labelOverride ?? `${node.name} · ${pin.name}`;
   if (isInteractionBlueprintNode(node.type)) return <BlueprintInteractionValue project={project} graph={graph} node={node} pin={pin} edit={edit} label={label} compact={surface === 'card'} />;
   const change = (value: BlueprintValue | undefined) => edit(target => { if (value === undefined) delete target.properties[key]; else target.properties[key] = value; if (key === 'componentId' && target.type === 'setUiControlRange') { const component = authoringItem(uiIndex().byId, value), range = component && uiControlDefinition(project,component)?.range; if (range) Object.assign(target.properties, {minimum:range.min,maximum:range.max,step:range.step}); } if (key === 'characterId') target.properties.expressionId = ''; if (key === 'pageId' && ['getVariable', 'setVariable'].includes(target.type) && blueprintStateScope(project, target) === 'page') { const variable = blueprintStateVariables(project, graph, 'page', String(value ?? ''))[0]; target.properties.variableId = variable?.id ?? ''; if (target.type === 'setVariable') target.properties.value = variable?.initial ?? 0; } });
+  if (node.type === 'setTableField' && key === 'value') {
+    const column = project.dataTables?.find(table => table.id === node.properties.tableId)?.structure.columns.find(column => column.id === node.properties.columnId);
+    if (column?.enumeration) return <select aria-label={label} value={String(value)} onChange={event => change(event.target.value)}>
+      {column.enumeration.options.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}
+    </select>;
+    if (column?.type === 'asset') return <AssetReferenceInput project={project} kind="image" label={label} value={String(value ?? '')} empty="无图片" onChange={id => change(id ?? '')} />;
+  }
   if (pin.dataType === 'uiTransform') return <UiTransformInput label={label} summaryLabel={surface === 'card' ? '变换' : undefined} value={isUiTransform(node.properties[key]) ? node.properties[key] : undefined} fallback={isUiTransform(pin.defaultValue) ? pin.defaultValue : undefined} onChange={change} />;
   if (node.type === 'setUiProperty' && blueprintUiPropertyRowForPin(node, pin.id)) return <BlueprintUiPropertyValue project={project} graph={graph} node={node} pin={pin} edit={edit} label={label} surface={surface} />;
   if (node.type === 'setSpineSpeed' && pin.id === 'speed') {
@@ -239,6 +250,10 @@ export function BlueprintNodeFields({ project, graph, node, edit, surface = 'car
   const propertyControls = blueprintUiPropertyAnalysis(project);
   const set = (key: string, value: BlueprintValue) => edit(target => {
     target.properties[key] = value;
+    if (isDataTableNode(target.type) && ['tableId', 'columnId', 'mode'].includes(key)) {
+      const table = project.dataTables?.find(item => item.id === target.properties.tableId);
+      configureTableNode(target, table, key === 'columnId' ? table?.structure.columns.find(item => item.id === value) : undefined);
+    }
     if (key === 'variableId' && target.type === 'setVariable') target.properties.value = project.variables.find(variable => variable.id === value)?.initial ?? 0;
     if (key === 'preference' && target.type === 'setPlayerPreference') target.properties.value = playerPreferences[value as keyof typeof playerPreferences]?.initial ?? 1;
   });
@@ -291,6 +306,25 @@ export function BlueprintNodeFields({ project, graph, node, edit, surface = 'car
   if (node.type === 'compare') fields.push(select('operator', '比较', blueprintComparisonOperations(node.pins.find(pin => pin.id === 'a')?.dataType ?? 'number'), 'eq'));
   if (isBlueprintFlowControl(node.type)) fields.push(<BlueprintFlowControlFields key="flowControl" project={project} graph={graph} node={node} edit={edit} />);
   if (['getVariable', 'setVariable'].includes(node.type)) fields.push(<BlueprintStateFields key="state" project={project} graph={graph} node={node} edit={edit} />);
+  if (isDataTableNode(node.type)) {
+    const table = project.dataTables?.find(item => item.id === node.properties.tableId);
+    const columns = table?.structure.columns ?? [];
+    fields.push(select('tableId', '数据表', list(project.dataTables ?? [])));
+    if (node.type === 'tableRow') {
+      fields.push(select('mode', '行来源', { fixed: '指定行', index: '列表序号', ...(graph.uiPageId && { current: '重复列表当前行' }) }));
+      if (node.properties.mode === 'fixed') {
+        const title = columns.find(column => column.type === 'string');
+        fields.push(select('rowId', '指定行', Object.fromEntries((table?.rows ?? []).flatMap((row, i) =>
+          row.enabled ? [[row.id, (i + 1) + ' · ' + (title ? row.cells[title.id] ?? title.defaultValue : row.id)]] : []))));
+      }
+    } else if (node.type === 'tableField' || node.type === 'setTableField') {
+      fields.push(select('columnId', '字段', list(columns.filter(column => node.type === 'tableField' || column.state))));
+    } else if (node.type === 'purchaseItem') {
+      fields.push(select('priceId', '单价', list(columns.filter(column => column.type === 'number' && !column.state))),
+        select('quantityId', '持有数量', list(columns.filter(column => column.type === 'number' && column.state))),
+        select('variableId', '余额', list(project.variables.filter(item => item.type === 'number' && !item.source && !item.persistent))));
+    }
+  }
   if (node.type === 'getGameData') fields.push(<label key="gameData" className="blueprint-inline-field"><span>游戏数据</span><select aria-label={node.name + ' · 游戏数据'} value={String(node.properties.field ?? '')} onChange={event => edit(target => { target.properties.field = event.target.value; })}><option value="">选择只读数据</option>{gameDataGroups(gameData.filter(entry => !entry.list)).map(group => <optgroup key={group.name} label={group.name}>{group.entries.map(entry => <option key={entry.key} value={entry.key}>{entry.name}</option>)}</optgroup>)}</select></label>);
   if (node.type === 'getInput') fields.push(select('inputId', '输入参数', list(graph.exposedInputs)));
   if (node.type === 'setOutput') fields.push(select('outputId', '输出参数', list(graph.exposedOutputs)));

@@ -539,7 +539,7 @@ func add_layer(layer: Dictionary, prompt := "", focusable := false) -> Dictionar
 		_faces.get_or_add(input_id, []).append(item)
 	if kind in ["spine", "video"]:
 		_mount_media(item)
-	elif kind == "progress" or layer.has("assetId") or layer.has("states") or layer.get("thumbnail", false) or layer.get("bindings", {}).has("image"):
+	elif kind == "progress" or kind == "image" and layer.get("tableRepeat", {}).has("fieldId") or layer.has("assetId") or layer.has("states") or layer.get("thumbnail", false) or layer.get("bindings", {}).has("image"):
 		var face := Panel.new()
 		face.mouse_filter = MOUSE_FILTER_IGNORE
 		face.size = tile.size
@@ -645,6 +645,9 @@ func _update_bindings() -> void:
 		var bindings: Dictionary = item.layer.get("bindings", {})
 		for key: String in bindings:
 			values[key] = _context.read(bindings[key], "", _local)
+		if item.layer.has("tableRow") and item.layer.tableRepeat.has("fieldId"):
+			var key := "image" if item.layer.kind == "image" else "text"
+			values[key] = _context._state.tables.display(item.layer.tableRow, item.layer.tableRepeat.fieldId)
 		if item.get("content") is UiVideo and values.has("video"):
 			var video: UiVideo = item.content
 			video.set_asset(str(values.video), str(item.layer.get("videoFallbackId", "")))
@@ -779,6 +782,7 @@ func _button_event(id: String, trigger: String) -> bool:
 	var events: Array = triggers.get("handlers", {}).get(trigger, [])
 	if events.is_empty():
 		return true
+	events = StoryRoute.row_events(events, _inputs[id].layer)
 	if not _context.button_event.is_valid() or not _context.button_event.call(triggers.pageId, events, panel_instance):
 		return false
 	return _can_activate(id)

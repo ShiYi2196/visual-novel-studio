@@ -43,6 +43,8 @@ var interface_visible := true:
 			interface_visible = value
 			interface_changed.emit()
 var player_notice := ""
+const DataTables = preload("res://data_tables.gd")
+var tables := DataTables.new({})
 var variables: Dictionary = {}
 var current_page := PageInstance.new()
 var page_id: String:
@@ -89,6 +91,7 @@ func setup(book: Dictionary) -> void:
 	hud_properties.setup(hud)
 	interface_visible = true
 	open_page({})
+	tables = DataTables.new(book, _commit_table)
 	variables = book.get("variables", {}).duplicate()
 	unlocked_assets = {}
 	presented_images = {}
@@ -597,7 +600,14 @@ func commit_blueprint_outputs(bindings: Dictionary, results: Dictionary) -> Stri
 	return commit_variables(changes)
 
 
-func commit_variables(changes: Dictionary, changed_keys: Array[String] = [], page_changes: Dictionary = {}, properties: PageProperties = null, panel: PageInstance = null) -> String:
+func _commit_table(writes: Dictionary, staged: DataTables) -> String:
+	return commit_variables(writes, [], {}, null, null, staged)
+
+
+func commit_variables(changes: Dictionary, changed_keys: Array[String] = [], page_changes: Dictionary = {}, properties: PageProperties = null, panel: PageInstance = null, staged: DataTables = null) -> String:
+	var table_changed := staged != null and staged.revision > 0
+	if staged != null and (table_changed or staged.read_state) and staged.base_revision != tables.revision:
+		return "数据表状态已更新，请重新操作。"
 	var affected := {}
 	for key: String in changes:
 		var problem := check_write(key, changes[key])
@@ -608,6 +618,9 @@ func commit_variables(changes: Dictionary, changed_keys: Array[String] = [], pag
 		for slot: Dictionary in _uses.get(key, []):
 			affected[slot.identity] = slot
 	var target := current_page if panel == null else panel
+	if table_changed:
+		tables.changes = staged.changes
+		tables.revision += 1
 	var page_changed := target.apply(page_changes, properties)
 	variables.merge(changes, true)
 	for key in changed_keys:
@@ -617,7 +630,7 @@ func commit_variables(changes: Dictionary, changed_keys: Array[String] = [], pag
 		_update(affected.values())
 	if page_changed and panel != null:
 		panel.changed.emit()
-	if page_changed and panel == null:
+	if table_changed or page_changed and panel == null:
 		variable_changed.emit("")
 	elif variable_changed.has_connections():
 		for key in changed_keys:

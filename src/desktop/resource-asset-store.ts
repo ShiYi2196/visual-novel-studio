@@ -17,10 +17,11 @@ export const resourceAssetStorageVersion = 6;
 export const resourceAssetDiskFormat = 27;
 const rootName = '工程资源';
 const categories = {
+  dataTable: '数据表',
   uiPage: '界面蓝图', parameterSet: '参数集', character: '角色', blueprint: '蓝图', component: '组件', timeline: '时间轴预设',
   prefab: '控件预制体', animationPreset: '界面动画预设', editorPage: '编辑页', gameRuntime: '游戏运行时常驻对象', folder: '资源文件夹', asset: '素材', packageGraph: '扩展页面逻辑',
 } satisfies Record<ResourceAssetType, string>;
-const resourceTypes = ['parameterSet', 'character', 'blueprint', 'component', 'timeline', 'prefab', 'animationPreset', 'editorPage', 'gameRuntime', 'folder'] as const;
+const resourceTypes = ['parameterSet', 'dataTable', 'character', 'blueprint', 'component', 'timeline', 'prefab', 'animationPreset', 'editorPage', 'gameRuntime', 'folder'] as const;
 const fileEntry = z.strictObject({ file: z.string().max(512), sha256: z.string().regex(/^[a-f0-9]{64}$/), bytes: z.number().int().positive().max(MAX_PROJECT_BYTES) });
 const identity = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/);
 const pageId = z.string().max(80).refine(id => id.startsWith('ui:') ? Object.hasOwn(builtinUiPages, id.slice(3)) : identity.safeParse(id).success);

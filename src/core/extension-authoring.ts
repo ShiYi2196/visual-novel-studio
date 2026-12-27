@@ -14,7 +14,7 @@ import { retainResourceOrigins } from './extension-provenance';
 import { pageAndBindingFormat, requireProjectFormat } from './project-format';
 import { editorPageIdSchema, editorPageLimit } from './editor-page-schema';
 
-export interface ExtensionSelection { pages: ExtensionPageSlot[]; blueprints: string[]; components?: string[]; themes?: ExtensionThemeSlot[]; flowStyles?: string[]; animationPresets?: string[]; clickPlans?: string[]; prefabs?: string[]; gamePresets?: string[]; editorPages?: string[] }
+export interface ExtensionSelection { pages: ExtensionPageSlot[]; blueprints: string[]; components?: string[]; themes?: ExtensionThemeSlot[]; flowStyles?: string[]; animationPresets?: string[]; clickPlans?: string[]; prefabs?: string[]; gamePresets?: string[]; dataTables?: string[]; editorPages?: string[] }
 export interface ExtensionMetadata { id: string; name: string; version: string; author: string; license: string; description?: string }
 export const extensionMetadataSchema = z.strictObject({
   id: packageIdSchema, name: z.string().trim().min(1).max(120), version: extensionVersionSchema,
@@ -30,6 +30,7 @@ export const extensionSelectionSchema = z.strictObject({
   clickPlans: z.array(z.string().regex(/^[a-z][a-z0-9_]{0,63}$/)).max(128).refine(ids => ids.length === new Set(ids).size, '不能重复选择同一个点击步骤预设。').optional(),
   prefabs: z.array(z.string().regex(/^[a-z][a-z0-9_]{0,63}$/)).max(128).refine(ids => ids.length === new Set(ids).size, '不能重复选择同一个预制体。').optional(),
   gamePresets: z.array(z.string().regex(/^[a-z][a-z0-9_]{0,63}$/)).max(128).refine(ids => ids.length === new Set(ids).size, '不能重复选择同一个玩法预设。').optional(),
+  dataTables: z.array(z.string().regex(/^[a-z][a-z0-9_]{0,63}$/)).max(128).refine(ids => ids.length === new Set(ids).size, '不能重复选择同一张数据表。').optional(),
   editorPages: z.array(editorPageIdSchema).max(editorPageLimit).refine(ids => ids.length === new Set(ids).size, '不能重复选择同一个编辑页。').optional(),
 }).refine(selection => {
   const selectedGraphIds = [...selection.blueprints, ...selection.components ?? []];
@@ -129,6 +130,7 @@ export function draftExtension(project: Project, selection: ExtensionSelection, 
     ...(chosen.data.clickPlans ?? []).map(id => ({ kind: 'clickPlan' as const, id, name: project.ui.clickPlans?.find(plan => plan.id === id)?.name ?? id })),
     ...(chosen.data.prefabs ?? []).map(id => ({ kind: 'prefab' as const, id, name: project.ui.prefabs?.find(prefab => prefab.id === id)?.name ?? id })),
     ...(chosen.data.gamePresets ?? []).map(id => ({ kind: 'gamePreset' as const, id, name: project.gamePresets?.find(preset => preset.id === id)?.name ?? id })),
+    ...(chosen.data.dataTables ?? []).map(id => ({ kind: 'dataTable' as const, id, name: project.dataTables?.find(table => table.id === id)?.name ?? id })),
     ...(chosen.data.editorPages ?? []).map(id => ({ kind: 'editorPage' as const, id, name: project.editorPages?.find(page => page.id === id)?.name ?? id })),
   ];
   const manifest = (bindings: ExtensionManifest['bindings']) => ({ format: 'vns-extension' as const, formatVersion: 2 as const, ...described.data, dependencies: [], bindings, provides });
@@ -214,6 +216,7 @@ export function buildExtension(project: Project, selection: ExtensionSelection, 
       if (logic?.animations.length) (built.ui.animations ??= []).push(...logic.animations);
       if (prefabInstances?.length) (built.ui.prefabInstances ??= []).push(...prefabInstances);
     } else if (resource.kind === 'gamePreset') (built.gamePresets ??= []).push(structuredClone(resource.content));
+    else if (resource.kind === 'dataTable') (built.dataTables ??= []).push(structuredClone(resource.content));
     else if (resource.kind === 'editorPage') (built.editorPages ??= []).push(structuredClone(resource.content));
     else if (resource.kind === 'theme') writeThemeSetting(built.ui, resource.slot, resource.content);
     else if (resource.kind === 'flowStyle') (built.ui.flowStyles ??= []).push(structuredClone(resource.content));

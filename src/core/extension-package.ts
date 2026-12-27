@@ -8,6 +8,7 @@
 import { assetFiles, createProject, effectiveUiComponents, effectiveUiTheme, uiPrefabInternalIds, type Asset, type BlueprintGraph, type FlowStyle, type GameDataKey, type Project, type UiComponent, type UiPageInterface, type UiPageParameter, type UiPrefab, type Variable } from './model';
 import type { ExtensionBinding, ExtensionGamePage, ExtensionManifest, ExtensionOrigin, ExtensionPageContent, ExtensionPageLogic, ExtensionPageSlot } from './extension-state';
 import { gamePresetProblem, type GamePreset } from './game-presets';
+import { dataTableProblems, type DataTable } from './data-table';
 import { sceneOwnedClickPlan } from './blueprint-interaction';
 import { editorPageProblem, type EditorPage } from './editor-pages';
 import { extensionOriginKey, packageResourceOrigins } from './extension-provenance';
@@ -19,7 +20,7 @@ import { isTimelineResource, projectGraphs } from './project-resources';
 import {
   collectReferences, componentShape, flowStyleShape, graphShape, list, pageInterfaceShape, pageSettingsShape, pageVariableShape, projectIdentities, referenceContext, referenceKindNames, referenceScopes,
   rewriteReferences, uiAnimationShape, undescribedIdentities, type CollectedReference, type ReferenceKind,
-  customPageShape, editorPageShape, gamePresetShape, uiPrefabShape, uiPrefabSnapshotShape,
+  customPageShape, dataTableShape, editorPageShape, gamePresetShape, uiPrefabShape, uiPrefabSnapshotShape,
 } from './project-references';
 import { uiEventInActiveInstance } from './ui-logic';
 import { uiPageTheme } from './ui-page-settings';
@@ -54,6 +55,7 @@ export type PackageResource = (
   | { kind: 'animationPreset'; id: string; name: string; content: UiAnimationPreset }
   | { kind: 'clickPlan'; id: string; name: string; content: UiClickPlan }
   | { kind: 'gamePreset'; id: string; name: string; content: GamePreset }
+  | { kind: 'dataTable'; id: string; name: string; content: DataTable }
   | { kind: 'editorPage'; id: string; name: string; content: EditorPage }
   | { kind: 'gamePage'; id: string; name: string; content: ExtensionGamePage }
   | { kind: 'prefab'; id: string; name: string; content: UiPrefab }
@@ -165,6 +167,7 @@ export function packageContents(source: ExtensionSource, authoring = false): Pac
   const animationPresets = new Map(project.ui.animationPresets?.map(preset => [preset.id, preset]));
   const clickPlans = new Map(project.ui.clickPlans?.map(plan => [plan.id, plan]));
   const gamePresets = new Map(project.gamePresets?.map(preset => [preset.id, preset]));
+  const dataTables = new Map(project.dataTables?.map(table => [table.id, table]));
   const editorPages = new Map(project.editorPages?.map(page => [page.id, page]));
   const variables = new Map(project.variables.map(variable => [variable.id, variable]));
   const actualAccess = new Map<string, ExtensionBinding['access']>();
@@ -174,7 +177,8 @@ export function packageContents(source: ExtensionSource, authoring = false): Pac
       : kind === 'character' ? project.characters : kind === 'scene' ? project.scenes : kind === 'node' ? project.nodes : kind === 'customPage' ? project.ui.customPages
       : kind === 'uiScheme' ? project.ui.instances : kind === 'effect' ? project.effects : kind === 'textPreset' ? project.textPresets : kind === 'minigame' ? project.minigames
       : kind === 'flowStyle' ? project.ui.flowStyles : kind === 'uiAnimation' ? project.ui.animations : kind === 'uiAnimationPreset' ? project.ui.animationPresets
-      : kind === 'uiClickPlan' ? project.ui.clickPlans : kind === 'chapter' ? project.chapters : kind === 'gamePreset' ? project.gamePresets : kind === 'editorPage' ? project.editorPages : undefined;
+      : kind === 'uiClickPlan' ? project.ui.clickPlans : kind === 'chapter' ? project.chapters : kind === 'gamePreset' ? project.gamePresets : kind === 'editorPage' ? project.editorPages
+      : kind === 'dataTable' ? project.dataTables : undefined;
     return `${referenceKindNames[kind]}“${named?.find(item => item.id === id)?.name || id}”`;
   };
   const add = (resource: PackageResource) => {
@@ -202,6 +206,14 @@ export function packageContents(source: ExtensionSource, authoring = false): Pac
       problems.add(`清单里的点击步骤预设名称“${offeredName}”与扩展内的“${checked.data.name}”不一致。`); return;
     }
     add({ kind: 'clickPlan', id, name: checked.data.name, content: checked.data });
+  };
+  const includeDataTable = (id: string, missing: string, offeredName?: string) => {
+    const table = dataTables.get(id);
+    if (!table) { problems.add(missing); return; }
+    if (!authoring && offeredName !== undefined && table.name !== offeredName) {
+      problems.add(`清单里的数据表名称“${offeredName}”与扩展内的“${table.name}”不一致。`); return;
+    }
+    add({ kind: 'dataTable', id, name: table.name, content: structuredClone(table) });
   };
   const includeGamePreset = (id: string, missing: string, offeredName?: string) => {
     const preset = gamePresets.get(id);
@@ -272,6 +284,10 @@ export function packageContents(source: ExtensionSource, authoring = false): Pac
     if (add({ kind: 'page', id: offered.id, name: offered.name, slot: offered.slot, content })) pageControls.set(offered.id, controls);
   }
   for (const offered of manifest.provides) {
+    if (offered.kind === 'dataTable') {
+      includeDataTable(offered.id, `扩展里找不到清单提供的数据表“${offered.name}”（${offered.id}）。`, offered.name);
+      continue;
+    }
     if (offered.kind === 'gamePreset') {
       includeGamePreset(offered.id, `扩展里找不到清单提供的玩法预设“${offered.name}”。`, offered.name);
       continue;
@@ -376,6 +392,10 @@ export function packageContents(source: ExtensionSource, authoring = false): Pac
     }
     if (found.kind === 'uiClickPlan') {
       if (byId.get(found.id)?.kind !== 'clickPlan') includeClickPlan(found.id, `${owner}使用的${target}不存在。`);
+      return;
+    }
+    if (found.kind === 'dataTable') {
+      if (byId.get(found.id)?.kind !== 'dataTable') includeDataTable(found.id, `${owner}使用的${target}不存在（${found.path.join('.')}）。`);
       return;
     }
     if (found.kind === 'customPage' && byId.get(found.id)?.kind === 'gamePage') return;
@@ -576,6 +596,15 @@ export function packageContents(source: ExtensionSource, authoring = false): Pac
         if (scopedPort(owner, found)) continue;
         if (found.kind === 'customPage') includeGamePage(owner, found.id);
         else if (referenceScopes[found.kind] === 'project' && found.kind !== 'component') include(owner, found);
+      }
+    } else if (resource.kind === 'dataTable') {
+      const issues = dataTableProblems({ dataTables: [resource.content], assets: project.assets });
+      if (issues.length) {
+        for (const issue of issues) problems.add(issue.message);
+        continue;
+      }
+      for (const found of collectReferences(resource.content, dataTableShape, context)) {
+        if (found.kind === 'asset') include(`数据表“${resource.name}”`, found);
       }
     } else if (resource.kind === 'editorPage') {
       for (const id of resource.content.presetIds) includeGamePreset(id, `编辑页“${resource.name}”引用的玩法预设“${id}”不存在。`);
@@ -834,6 +863,7 @@ export type PlacedResource = (
   | { kind: 'animationPreset'; id: string; name: string; projectId: string; baseline: UiAnimationPreset }
   | { kind: 'clickPlan'; id: string; name: string; projectId: string; baseline: UiClickPlan }
   | { kind: 'gamePreset'; id: string; name: string; projectId: string; baseline: GamePreset }
+  | { kind: 'dataTable'; id: string; name: string; projectId: string; baseline: DataTable }
   | { kind: 'editorPage'; id: string; name: string; projectId: string; baseline: EditorPage }
   | { kind: 'gamePage'; id: string; name: string; projectId: string; baseline: ExtensionGamePage }
   | { kind: 'prefab'; id: string; name: string; projectId: string; baseline: UiPrefab }
@@ -870,6 +900,7 @@ export function placePackage(source: ExtensionSource, contents: PackageContents,
     if (found.kind === 'flowStyle') return carried.get(found.id) === 'flowStyle' ? idFor(found.id) : undefined;
     if (found.kind === 'customPage') return carried.get(found.id) === 'gamePage' ? idFor(found.id) : undefined;
     if (found.kind === 'gamePreset') return carried.get(found.id) === 'gamePreset' ? idFor(found.id) : undefined;
+    if (found.kind === 'dataTable') return carried.get(found.id) === 'dataTable' ? idFor(found.id) : undefined;
     if (found.kind === 'editorPage') return carried.get(found.id) === 'editorPage' ? idFor(found.id) : undefined;
     if (found.kind === 'graphNode') return scope.graph ? idFor(`${scope.graph}/node/${found.id}`) : undefined;
     if (found.kind === 'pageVariable' && found.owner?.kind === 'page') {
@@ -974,6 +1005,7 @@ export function placePackage(source: ExtensionSource, contents: PackageContents,
     if (resource.kind === 'animationPreset') return { ...common, kind: 'animationPreset', baseline: { ...structuredClone(resource.content), id: common.projectId } };
     if (resource.kind === 'clickPlan') return { ...common, kind: 'clickPlan', baseline: rewriteReferences(resource.content, uiClickPlanShape, rename({}), context) };
     if (resource.kind === 'editorPage') return { ...common, kind: 'editorPage', baseline: rewriteReferences(resource.content, editorPageShape, rename({}), context) };
+    if (resource.kind === 'dataTable') return { ...common, kind: 'dataTable', baseline: rewriteReferences(resource.content, dataTableShape, rename({}), context) };
     if (resource.kind === 'gamePreset') {
       const { pageId, scene } = resource.content;
       const outside = rename({ page: pageId });

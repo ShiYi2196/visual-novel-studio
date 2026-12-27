@@ -17,7 +17,7 @@ type Restart = { videos?: GodotVideoCache; spine?: GodotSpineCache; previous?: G
 type MediaEntry = { kind: string; path: string; video?: GodotVideoInfo; imagePixels?: number };
 
 export function godotQuickSave(userData: string, directory: string, projectId: string, book: Story['book'], mediaDigest: string) {
-  const { sessionId, debug, breakpoints, name, lineId, interactionId, ...content } = book;
+  const { sessionId, debug, breakpoints, name, lineId, interactionId, dataTables, ...content } = book;
   const location = path.resolve(directory);
   const identity = [process.platform === 'win32' ? location.toLowerCase() : location, projectId, book.entryId];
   if (book.title) identity.push(book.startup?.entry === 'newGame' ? 'newGame' : 'title');
@@ -126,7 +126,7 @@ export async function createGodotSession(userData?: string, releaseId?: string, 
         }
       }
       const preparedBook = videos.length ? resolveGodotLineTiming(story.book, assets) : story.book;
-      const quickSave = releaseId ? { signature: createHash('sha256').update(JSON.stringify([releaseId, preparedBook, mediaHash.digest('hex')])).digest('hex') }
+      const quickSave = releaseId ? { signature: createHash('sha256').update(JSON.stringify([releaseId, { ...preparedBook, dataTables: undefined }, mediaHash.digest('hex')])).digest('hex') }
         : userData ? godotQuickSave(userData, directory, project.id, preparedBook, mediaHash.digest('hex')) : undefined;
       const staged = embedded ? book + '.pending' : book;
       await fs.writeFile(staged, JSON.stringify({ ...preparedBook, title, pageSpines, quickSave, assets: Object.fromEntries(assets) }), { flag: 'wx', signal });

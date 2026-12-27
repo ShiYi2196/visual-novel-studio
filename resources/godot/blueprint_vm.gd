@@ -4,7 +4,7 @@ const SUPPORT := {
 	"irVersion": 1,
 	"statements": ["checkpoint", "evalToLocal", "effect", "branch", "switch", "jump", "pushSuccessors", "callGraph", "return", "suspend", "fail"],
 	"expressions": ["const", "readLocal", "readArg", "readState", "callPureOp", "lazyBranch", "selectByKey", "unary", "binary", "formatText", "makeRecord", "getField"],
-	"effects": ["setVariable", "writeState", "setOutput", "showBackground", "playMusic", "stopMusic", "playSound", "setMusicVolume", "savedAction", "stageAction", "sendComponentMessage", "writeUiProperties", "writePageOutputs", "preventPageClose"],
+	"effects": ["writeTable", "setVariable", "writeState", "setOutput", "showBackground", "playMusic", "stopMusic", "playSound", "setMusicVolume", "savedAction", "stageAction", "sendComponentMessage", "writeUiProperties", "writePageOutputs", "preventPageClose"],
 	"stateScopes": ["call", "project", "player", "preference", "component"],
 	"suspendKinds": ["time", "confirm", "story", "page"],
 	"pureOps": ["core.numeric.clamp", "core.numeric.abs", "core.numeric.round", "core.numeric.inRange", "core.numeric.nearlyEqual", "core.numeric.mapRange", "core.numeric.lerp"],
@@ -29,6 +29,7 @@ const STAGE_INPUT_TYPES := {
 
 var _programs: Dictionary = {}
 var _variables: Dictionary = {}
+var tables: RefCounted
 var _write_variable := Callable()
 var _read_preference := Callable()
 var _write_preference := Callable()
@@ -51,6 +52,7 @@ var _timed := false
 
 func configure(programs: Dictionary, variables: Dictionary, breakpoints: Array, write_variable: Callable = Callable(),
 		read_preference: Callable = Callable(), write_preference: Callable = Callable(), story_pages: Dictionary = {}, timed := false) -> void:
+	tables = null
 	_programs = programs
 	_variables = variables
 	_page_id = ""
@@ -90,6 +92,7 @@ func configure_component(programs: Dictionary, variables: Dictionary, write_vari
 
 func _begin(step_limit: int) -> void:
 	_run = Run.new(_variables)
+	_run.tables = tables
 	_run.page_id = _page_id
 	_run.page_values = _page_values
 	_run.page_properties = _page_properties
@@ -698,6 +701,11 @@ func _effect(frame: Dictionary, graph: Dictionary, statement: Dictionary) -> voi
 		if _run.status == "failed":
 			return
 	match effect_id:
+		"writeTable":
+			if tables == null or not _write_variable.is_valid() or arguments.size() != 1 or not arguments[0] is Dictionary or not statement.has("resultSlot"):
+				_run.fail("当前环境不支持数据表事务。")
+				return
+			frame.locals[statement.resultSlot] = tables.write(arguments[0], _run, _write_variable)
 		"preventPageClose":
 			if statement.get("capabilityScope") != "page" or arguments.size() != 1 or not _run.has_page(arguments[0]) or _run.page_call == null or not _run.page_call.close_requested:
 				_run.fail("只能在当前页面请求关闭时阻止本次关闭。")

@@ -50,11 +50,12 @@ function resourceBody(project: Project, doc: ResourceAssetDocument): ResourceSha
     case 'prefab': return { ui: { prefabs: [doc.data] } };
     case 'animationPreset': return { ui: { animationPresets: [doc.data] } };
     case 'editorPage': return { editorPages: [doc.data] };
+    case 'dataTable': return { dataTables: [doc.data] };
     case 'gameRuntime': return { gameRuntime: doc.data };
   }
 }
 
-const bodyLists = ['assets', 'characters', 'parameterSets', 'variables', 'blueprints', 'timelinePresets', 'effects', 'textPresets', 'gamePresets', 'editorPages'] as const;
+const bodyLists = ['assets', 'characters', 'parameterSets', 'variables', 'blueprints', 'timelinePresets', 'effects', 'textPresets', 'gamePresets', 'dataTables', 'editorPages'] as const;
 const uiLists = ['components', 'customPages', 'prefabs', 'prefabInstances', 'animations', 'animationPresets', 'clickPlans', 'flowStyles'] as const;
 export function appendShareBody(target: ResourceShareBody, source: ResourceShareBody) {
   if (source.gameRuntime) target.gameRuntime = source.gameRuntime;

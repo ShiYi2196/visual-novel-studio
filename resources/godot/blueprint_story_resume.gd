@@ -73,14 +73,17 @@ static func resolve(program: Dictionary, helpers: Dictionary, saved: Variant, ow
 						return {}
 					if item.kind == "suspend" and stop == "cueTime" and item.has("resumeTarget"):
 						return _position(program, saved, slots, results, pending, item.resumeTarget, item, remaining)
-					if item.kind != "effect" or stop != "cueEffect" or item.effectId in ["setVariable", "writeState", "setOutput"]:
+					if item.kind != "effect" or stop != "cueEffect" or item.effectId in ["setVariable", "writeState", "writeTable", "setOutput"]:
 						return {}
 					var position := _position(program, saved, slots, results, pending, block, item, remaining)
 					if not position.is_empty():
 						position.offset = offset + 1
 					return position
 			match item.kind:
-				"checkpoint", "effect": pass
+				"checkpoint": pass
+				"effect":
+					if item.effectId == "writeTable":
+						slots[item.resultSlot] = "boolean"
 				"evalToLocal": slots[item.slot] = "number"
 				"callGraph":
 					if stop != "story":

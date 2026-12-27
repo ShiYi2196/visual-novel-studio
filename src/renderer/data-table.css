@@ -1,0 +1,19 @@
+.data-table-editor[open] { width: min(1120px, 94vw); max-height: 88vh; display: flex; flex-direction: column; gap: 14px; padding: 18px; overflow: hidden; }
+.data-table-editor :is(header, footer, .table-tools), .data-table-editor label, .table-options { display: flex; align-items: center; gap: 8px; }
+.data-table-editor :is(header, footer) { flex-wrap: wrap; }
+.data-table-editor h2 { font-size: 16px; margin: 0; }
+.data-table-editor :is(header, footer) span { flex: 1; color: var(--muted); }
+.data-table-editor .table-tools input { min-width: 80px; flex: 1; }
+.data-table-editor button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; white-space: nowrap; }
+.data-table-editor button[aria-pressed=true] { font-weight: 600; box-shadow: inset 0 -2px currentColor; }
+.data-table-editor .table-grid { overflow: auto; border: 1px solid var(--border); border-radius: 6px; overscroll-behavior: contain; }
+.data-table-editor table { width: 100%; border-collapse: collapse; }
+.data-table-editor :is(th,td) { padding: 8px; text-align: left; white-space: nowrap; }
+.data-table-editor th { font-weight: 600; }
+.data-table-editor td { border-top: 1px solid var(--border); }
+.data-table-editor small { font-weight: normal; display: block; color: var(--muted); margin-top: 3px; }
+.data-table-editor td :is(input:not([type=checkbox]), select) { width: 100%; min-width: 105px; }
+.data-table-editor td input[type=number] { min-width: 80px; }
+.data-table-editor .table-options { flex-wrap: wrap; }
+.data-table-editor .table-options input { flex: 1 1 120px; }
+.data-table-editor [role=alert] { margin: 0; color: var(--danger); }

@@ -24,7 +24,7 @@ export function newGameProblems(project: Project, options: NewGameOptions, wired
   if (graph) {
     for (const key of Object.keys(options.inputs ?? {})) if (!graph.exposedInputs.some(pin => pin.id === key)) problems.push(`初始化蓝图已没有输入「${key}」。`);
     for (const pin of graph.exposedInputs) {
-      if (pin.dataType === 'uiObject' || pin.dataType === 'stageObject' || pin.dataType === 'exec' || pin.dataType === 'list') { problems.push(`初始化输入「${pin.name}」不能使用${pin.dataType === 'uiObject' || pin.dataType === 'stageObject' ? '旧实例的对象引用' : '此类型'}；新游戏只接收数值、文字、开关、资源编号或界面变换。`); continue; }
+      if (pin.dataType === 'uiObject' || pin.dataType === 'stageObject' || pin.dataType === 'exec' || pin.dataType === 'tableRow' || pin.dataType === 'list') { problems.push(`初始化输入「${pin.name}」不能使用${pin.dataType === 'uiObject' || pin.dataType === 'stageObject' ? '旧实例的对象引用' : '此类型'}；新游戏只接收数值、文字、开关、资源编号或界面变换。`); continue; }
       if (wiredInputs.has(pin.id)) continue;
       const value = options.inputs?.[pin.id] ?? pin.defaultValue;
       if (value === undefined) { if (pin.required) problems.push(`请填写初始化输入「${pin.name}」。`); continue; }

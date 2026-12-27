@@ -1,5 +1,7 @@
 extends RefCounted
 
+var tables: RefCounted
+
 const MAX_STEPS := 100000
 const MAX_DEPTH := 32
 const PACKET_SIZE := 128
