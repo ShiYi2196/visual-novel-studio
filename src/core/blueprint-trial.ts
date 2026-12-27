@@ -44,6 +44,7 @@ export interface BlueprintTrialResult {
   writtenOutputs: string[];
   steps: BlueprintTrialStep[];
   writes: { scope: 'project' | 'player'; variableId: string; initial: VariableValue; value: VariableValue }[];
+  tableWrites?: { tableId: string; rowId: string; columnId: string; value: VariableValue }[];
   waitSeconds: number;
 }
 
@@ -204,5 +205,10 @@ export function runBlueprintTrial(request: BlueprintTrialRequest): BlueprintTria
     const value = staged.get(variable.id);
     if (value !== undefined && value !== variable.initial) writes.push({ scope: variable.persistent ? 'player' : 'project', variableId: variable.id, initial: variable.initial, value });
   }
-  return { outputs: result.outputs as Record<string, BlueprintValue>, writtenOutputs: [...writtenOutputs], steps, writes, waitSeconds };
+  const tableWrites = [...tables.changes].map(([key, value]) => {
+    const [tableId, rowId, columnId] = key.split('/');
+    return { tableId, rowId, columnId, value };
+  });
+  return { outputs: result.outputs as Record<string, BlueprintValue>, writtenOutputs: [...writtenOutputs], steps, writes, waitSeconds,
+    ...(tableWrites.length && { tableWrites }) };
 }

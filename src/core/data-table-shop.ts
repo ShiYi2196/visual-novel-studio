@@ -34,11 +34,13 @@ export function createTableShop(project: Project, tableId: string, openAtStart =
   Object.assign(close, { x: .76, y: .83, width: .15, height: .09 });
   const titleText = uiObjectMembers(page.components, title.id)[0];
   titleText.style = { fontSize: 36, textColor: '#ffdc9b', align: 'left' };
-  const exit = uiObjectMembers(page.components, close.id).find(item => item.kind === 'button')!;
-  exit.text = '离开商店';
-  exit.style = { fontSize: 22, textColor: '#f2eee2', background: '#314960', radius: 8 };
-  const background = page.components.find(item => item.kind === 'image');
-  if (background) background.style = { background: page.background };
+  const exit = uiObjectMembers(page.components, close.id);
+  const caption = exit.find(item => item.kind === 'text')!;
+  caption.text = '离开商店';
+  caption.style = { ...caption.style, fontSize: 22, textColor: '#f2eee2' };
+  exit.find(item => item.kind === 'image')!.style = { background: '#314960', radius: 8 };
+  const background = page.components.find(item => item.objectRoot && item.name === '页面背景')!;
+  uiObjectMembers(page.components, background.id).find(item => item.kind === 'image')!.style = { background: page.background };
   function add(kind: 'text' | 'button' | 'image', patch: Partial<UiComponent>) {
     const root = insertUiObject(project, page.id, kind, patch);
     return uiObjectMembers(page.components, root.id).find(item => item.kind === kind)!;

@@ -653,7 +653,9 @@ func _restore(candidate: Array, slot: int = -1) -> void:
 	if _refresh_dialogue.is_valid():
 		_refresh_dialogue.call()
 	_position(true)
-	if slot == StorySlots.AUTOMATIC:
+	if not _snapshots.table_notice.is_empty():
+		_stage.notice(_snapshots.table_notice)
+	elif slot == StorySlots.AUTOMATIC:
 		_stage.notice("已读取自动存档")
 	elif slot >= 0:
 		_stage.notice("已读取快存" if slot == 0 else "已读取存档 %02d" % slot)
@@ -1014,7 +1016,7 @@ func _return_to_game_page() -> void:
 	_pages.returning = false
 	_page_call = frame.get("pageCall", {}).duplicate()
 	var page := PageStack.source_page(_book, frame)
-	var route := PageStack.StoryRoute.resolve(page, frame.origin)
+	var route := PageStack.StoryRoute.resolve(page, frame.origin, _state.tables.definitions)
 	_reading.stop()
 	_select_dialogue()
 	_clear_line()
@@ -1948,7 +1950,7 @@ func _ui_click(events: Array, continuation: Callable, origin: Dictionary = {}, r
 	if _ui_blocked(panel):
 		return false
 	if events.is_empty() and panel == null and _waiting == "gamePage":
-		var route := PageStack.StoryRoute.resolve(_current_page(), origin)
+		var route := PageStack.StoryRoute.resolve(_current_page(), origin, _state.tables.definitions)
 		_enter_page_story(route.get("playback", -1), origin)
 		return false
 	var changed_keys: Array[String] = []
@@ -1957,6 +1959,7 @@ func _ui_click(events: Array, continuation: Callable, origin: Dictionary = {}, r
 		origin = origin.duplicate()
 		origin.detached = true
 	var task := UiEvent.new(panel, origin.get("hud", false), _detached_call(panel) if detached else null)
+	events = PageStack.StoryRoute.row_events(events, origin)
 	var problem := task.execute(_state, _book.get("uiEvents", {}), events, changed_keys, true, returning)
 	if detached:
 		return _start_detached_event(task, panel, problem, changed_keys)

@@ -137,10 +137,23 @@ static func _steps(page: Dictionary, plan: Dictionary, origin: Dictionary) -> Di
 	return {}
 
 
-static func resolve(page: Dictionary, origin: Variant) -> Dictionary:
+static func row_events(entries: Array, origin: Dictionary) -> Array:
+	if not origin.has("tableRow"):
+		return entries
+	var events := []
+	for entry in entries:
+		var event: Dictionary = entry.duplicate() if entry is Dictionary else {"entry": entry}
+		event.tableRow = origin.tableRow
+		events.append(event)
+	return events
+
+
+static func resolve(page: Dictionary, origin: Variant, tables: Dictionary = {}) -> Dictionary:
 	if not origin is Dictionary:
 		return {}
 	if origin.get("key") is String:
+		if origin.has("tableRow"):
+			return {}
 		var entries: Array = page.get("keys", {}).get(origin.key, [])
 		return {"entries": entries} if not entries.is_empty() else {}
 	if not origin.get("button") is String or not origin.get("tooltip", "") is String:
@@ -148,6 +161,13 @@ static func resolve(page: Dictionary, origin: Variant) -> Dictionary:
 	for layer: Dictionary in page.get("layers", []):
 		if layer.id != origin.button or not layer.has("button"):
 			continue
+		if layer.has("tableRepeat"):
+			var ref: Variant = origin.get("tableRow")
+			var id: String = layer.tableRepeat.tableId
+			if not ref is Dictionary or ref.get("tableId") != id or not tables.get(id, {}).get("rows", {}).has(ref.get("rowId")):
+				return {}
+		elif origin.has("tableRow"):
+			return {}
 		var button: Dictionary = layer.button
 		match origin.get("phase"):
 			"beforeConfirmation", "events":

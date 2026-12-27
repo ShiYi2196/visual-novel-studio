@@ -16,6 +16,7 @@ func start(story, action: Dictionary) -> void:
 		return
 	machine.configure(story._book.programs, story._variables, [] if story._seeking else story.trace.points,
 		story._state.write, story._state.read_preference, story._state.write_preference, {}, true)
+	machine.tables = story._state.tables
 	if action.kind == "cueResume":
 		var route := PageCall.machine_route(story._book, source, action.machine)
 		advance(story, machine.resume_timed(action.machine, route))

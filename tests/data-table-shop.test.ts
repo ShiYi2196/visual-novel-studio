@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { blueprintNodeDefaults, blueprintPin, connectBlueprintPins, createBlueprintGraph, synchronizeBlueprintSignatures } from '../src/core/blueprint';
+import { configureTableNode } from '../src/core/data-table-blueprint';
+import { prepareBlueprintTrial } from '../src/core/blueprint-trial-contract';
+import { runBlueprintTrial } from '../src/core/blueprint-trial';
 import { createProject, newNode, projectSchema, type Project } from '../src/core/model';
 import { createItemTableResource, removeContentSelection } from '../src/core/content-browser';
 import { createTableShop } from '../src/core/data-table-shop';
@@ -121,4 +125,55 @@ test('无效枚举、素材和列类型可定位，阻止删除被引用的表',
   quantity.type = 'string'; quantity.defaultValue = '';
   for (const item of table.rows) item.cells.quantity = '';
   assert.ok(validateProject(project).some(issue => issue.message.includes('quantity') && issue.severity === 'error'));
+});
+test('编辑器试算按启用顺序查询列表、写入状态、回读同一行，不影响工程默认值', () => {
+  const project = createProject();
+  createItemTableResource(project);
+  const table = project.dataTables![0];
+  table.rows[0].enabled = false;
+  const graph = createBlueprintGraph('function', '按顺序取行');
+  project.blueprints.push(graph);
+  const rows = blueprintNodeDefaults('tableRows'), row = blueprintNodeDefaults('tableRow');
+  row.properties.mode = 'index';
+  const write = blueprintNodeDefaults('setTableField'), read = blueprintNodeDefaults('tableField');
+  const column = table.structure.columns.find(item => item.id === 'quantity')!;
+  for (const node of [rows, row, write, read]) configureTableNode(node, table, column);
+  write.properties.value = 3;
+  const output = blueprintNodeDefaults('setOutput');
+  output.properties.outputId = 'amount';
+  graph.exposedOutputs.push(blueprintPin('amount', '数量', 'output', 'number', 0));
+  graph.nodes.push(rows, row, write, read, output);
+  synchronizeBlueprintSignatures(project);
+  const event = graph.nodes.find(item => item.type === 'event')!;
+  for (const [from, source, to, target] of [
+    [event, 'exec', write, 'exec_in'], [write, 'exec_out', output, 'exec_in'],
+    [rows, 'rows', row, 'rows'], [row, 'row', write, 'row'], [row, 'row', read, 'row'], [read, 'value', output, 'value'],
+  ] as const) assert.equal(connectBlueprintPins(graph, from.id, source, to.id, target), undefined);
+  assert.deepEqual(validateProject(project).filter(issue => issue.severity === 'error'), []);
+  const result = runBlueprintTrial(prepareBlueprintTrial(project, graph.id, {}));
+  assert.deepEqual(result.outputs, { amount: 3 });
+  assert.deepEqual(result.tableWrites, [{ tableId: table.id, rowId: table.rows[1].id, columnId: column.id, value: 3 }]);
+  assert.equal(table.rows[1].cells.quantity, undefined);
+  assert.equal(column.defaultValue, 0);
+  row.properties.index = 2;
+  assert.throws(() => runBlueprintTrial(prepareBlueprintTrial(project, graph.id, {})), /越界/);
+});
+test('素材列默认值和停用行的图片随表复制，普通文字仍是原值', () => {
+  const project = createProject();
+  const id = createItemTableResource(project);
+  const table = project.dataTables![0];
+  const icon = table.structure.columns.find(column => column.id === 'icon')!;
+  project.assets.push(...['first', 'second'].map(id => ({ id, kind: 'image' as const, name: id, path: 'assets/' + id + '.png' })));
+  icon.defaultValue = 'first';
+  table.rows[2].enabled = false;
+  Object.assign(table.rows[2].cells, { title: 'second', icon: 'second' });
+  const plan = planResourceShare(project, ['dataTable:' + id]);
+  assert.ok(plan.data, plan.problems.join());
+  const copy = mergeResourceShare(createProject(), plan.data).project;
+  const mapped = copy.dataTables![0];
+  assert.equal(copy.assets.length, 2);
+  assert.equal(mapped.structure.columns.find(column => column.id === 'icon')!.defaultValue, copy.assets.find(item => item.name === 'first')!.id);
+  assert.equal(mapped.rows[2].cells.icon, copy.assets.find(item => item.name === 'second')!.id);
+  assert.equal(mapped.rows[2].cells.title, 'second');
+  assert.deepEqual(dataTableProblems(copy), []);
 });

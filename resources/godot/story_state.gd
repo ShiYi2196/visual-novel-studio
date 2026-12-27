@@ -91,7 +91,7 @@ func setup(book: Dictionary) -> void:
 	hud_properties.setup(hud)
 	interface_visible = true
 	open_page({})
-	tables = DataTables.new(book)
+	tables = DataTables.new(book, _commit_table)
 	variables = book.get("variables", {}).duplicate()
 	unlocked_assets = {}
 	presented_images = {}
@@ -600,9 +600,13 @@ func commit_blueprint_outputs(bindings: Dictionary, results: Dictionary) -> Stri
 	return commit_variables(changes)
 
 
+func _commit_table(writes: Dictionary, staged: DataTables) -> String:
+	return commit_variables(writes, [], {}, null, null, staged)
+
+
 func commit_variables(changes: Dictionary, changed_keys: Array[String] = [], page_changes: Dictionary = {}, properties: PageProperties = null, panel: PageInstance = null, staged: DataTables = null) -> String:
 	var table_changed := staged != null and staged.revision > 0
-	if table_changed and staged.base_revision != tables.revision:
+	if staged != null and (table_changed or staged.read_state) and staged.base_revision != tables.revision:
 		return "数据表状态已更新，请重新操作。"
 	var affected := {}
 	for key: String in changes:

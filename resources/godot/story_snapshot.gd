@@ -14,6 +14,7 @@ const CHECKPOINTS := ["line", "choice", "interaction", "gamePage", "exploration"
 const INVALID := "快存文件损坏，已跳过读取"
 
 var history: Array = []
+var table_notice := ""
 
 
 func checkpoint(story) -> void:
@@ -71,13 +72,14 @@ func previous(waiting: String) -> Array:
 
 func restore(story, candidate: Array, loading: bool) -> String:
 	var book: Dictionary = story._book
-	for entry in candidate:
-		if entry is Dictionary and entry.has("tableState"):
-			var issue := StoryState.DataTables.problem(book, entry.tableState, loading)
-			if not issue.is_empty():
-				return issue
-	if not valid_history(book, candidate):
-		return "存档数据损坏，已保留当前进度"
+	table_notice = ""
+	var details := {"warnings": {}}
+	if not valid_history(book, candidate, details):
+		return details.get("error", "存档数据损坏，已保留当前进度")
+	if loading and not details.warnings.is_empty():
+		table_notice = details.warnings.keys()[0]
+		for message in details.warnings:
+			push_warning(message)
 	var point: Dictionary = candidate.back().duplicate()
 	if point.waiting == "choice":
 		var values: Dictionary = story._state.with_player_values(point.variables)
@@ -434,7 +436,7 @@ static func _valid_stage(book: Dictionary, point: Dictionary) -> bool:
 		and _valid_timeline(book, point) and StageState.valid(book, point)
 
 
-static func valid_history(book: Dictionary, history: Array) -> bool:
+static func valid_history(book: Dictionary, history: Array, details: Dictionary = {}) -> bool:
 	if history.is_empty() or history.size() > MAX_HISTORY:
 		return false
 	var stages := []
@@ -444,8 +446,11 @@ static func valid_history(book: Dictionary, history: Array) -> bool:
 		for key in ["variables", "components", "interaction"]:
 			if not point.get(key) is Dictionary:
 				return false
-		if point.has("tableState") and not StoryState.DataTables.problem(book, point.tableState).is_empty():
-			return false
+		if point.has("tableState"):
+			var issue := StoryState.DataTables.problem(book, point.tableState, details.get("warnings", {}))
+			if not issue.is_empty():
+				details.error = issue
+				return false
 		if not StoryState.valid_variables(book, point.variables, false) or not _valid_stage(book, point):
 			return false
 		stages.append(point)

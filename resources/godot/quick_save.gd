@@ -101,7 +101,9 @@ func _read_file() -> Array:
 		history.append(point)
 		offset += length
 	history.reverse()
-	if not Snapshot.valid_history(_book, history):
+	var details := {}
+	if not Snapshot.valid_history(_book, history, details):
+		notice = details.get("error", INVALID)
 		return []
 	notice = ""
 	return history

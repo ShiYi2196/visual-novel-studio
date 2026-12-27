@@ -86,7 +86,7 @@ static func line_style(book: Dictionary, line: Dictionary, page_id: String) -> D
 
 
 static func _valid_origin(book: Dictionary, page: Dictionary, frame: Dictionary) -> bool:
-	var route := StoryRoute.resolve(page, frame.get("origin"))
+	var route := StoryRoute.resolve(page, frame.get("origin"), book.get("dataTables", {}))
 	if route.is_empty() or not frame.get("event") is Dictionary:
 		return false
 	var event: Dictionary = frame.event

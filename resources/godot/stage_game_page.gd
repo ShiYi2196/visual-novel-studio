@@ -40,6 +40,7 @@ func _init(style: StageStyle, assets: Assets, canvas: Vector2, page: Dictionary,
 		for index in table.order.size():
 			var copy := layer.duplicate(true)
 			var row: String = table.order[index]
+			copy.templateId = layer.id
 			copy.tableRow = {"tableId": source.tableId, "rowId": row}
 			for key in ["id", "owner", "actionOwner"]:
 				if copy.has(key):
@@ -102,7 +103,10 @@ func _dispatch(action: String) -> void:
 
 
 func _origin(id: String, local: Dictionary, phase: String, step: String = "") -> Dictionary:
-	var origin := {"button": id, "phase": phase, "tooltip": local.get("tooltip", "")}
+	var layer: Dictionary = _inputs[id].layer
+	var origin := {"button": layer.get("templateId", id), "phase": phase, "tooltip": local.get("tooltip", "")}
+	if layer.has("tableRow"):
+		origin.tableRow = layer.tableRow
 	if phase == "steps":
 		origin.step = step
 		origin.choices = local.choices.duplicate()
@@ -110,15 +114,18 @@ func _origin(id: String, local: Dictionary, phase: String, step: String = "") ->
 
 
 func story_return(origin: Dictionary, route: Dictionary) -> Callable:
-	if not origin.has("button") or not _inputs.has(origin.button):
+	var id: String = origin.get("button", "")
+	if origin.has("tableRow"):
+		id += ":" + origin.tableRow.rowId
+	if not _inputs.has(id):
 		return Callable()
 	var local := _local.duplicate(true)
 	local.tooltip = origin.get("tooltip", "")
 	local.choices = origin.get("choices", []).duplicate()
 	match origin.phase:
-		"beforeConfirmation": return _after_prefix.bind(origin.button, local)
-		"events": return _after_events.bind(origin.button, local)
-		"steps": return _run_steps.bind(origin.button, local, route.frames)
+		"beforeConfirmation": return _after_prefix.bind(id, local)
+		"events": return _after_events.bind(id, local)
+		"steps": return _run_steps.bind(id, local, route.frames)
 	return Callable()
 
 
