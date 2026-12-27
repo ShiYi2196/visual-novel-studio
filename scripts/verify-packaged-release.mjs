@@ -99,7 +99,7 @@ async function checkGodotResources(application) {
   const required = [
     ...Object.keys(distribution.licenses).map(name => godotLicenseDirectory + '/' + name),
     ...binaries, 'godot/project.godot', 'godot/main.tscn', 'godot/player.gd', 'godot/story.gd',
-    'godot/blueprint_vm.gd', 'godot/tools/pack.gd', 'CONTENT-NOTICES.md',
+    'godot/blueprint_vm.gd', 'godot/tools/canvas.gd', 'godot/tools/pack.gd', 'CONTENT-NOTICES.md',
   ];
   for (const relative of required) {
     const info = await fs.stat(path.join(resources, relative));

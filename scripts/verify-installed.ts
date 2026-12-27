@@ -37,7 +37,8 @@ export async function verificationEnvironment(home: string) {
 
 export async function packagedBinaries(directory: string) {
   const files = ['Visual Novel Studio.exe', 'resources/app.asar', 'resources/resources/godot-bin/Godot_v' + godotVersion + '-stable_win64.exe',
-    template, 'resources/resources/godot/tools/pack.gd', 'resources/resources/godot/player.gd'];
+    template, 'resources/resources/godot/tools/canvas.gd', 'resources/resources/godot/tools/pack.gd',
+    'resources/resources/godot/player.gd'];
   const hashes: Record<string, string> = {};
   for (const file of files) {
     const location = path.join(directory, file);
