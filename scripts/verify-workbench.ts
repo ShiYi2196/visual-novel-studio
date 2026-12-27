@@ -5,6 +5,7 @@ import { createServer } from 'vite';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { flowNodeIds, gameFlowConnections } from '../src/core/game-flow-graph';
 import { projectSchema, type Project } from '../src/core/model';
 import type { StudioBridge } from '../src/core/bridge';
 import { validateProject } from '../src/core/validate';
@@ -37,10 +38,12 @@ await page.addInitScript((initial: Project) => {
   }; window.studio = bridge;
 }, initial);
 const snapshot = () => page.evaluate(() => window.__workbench.snapshot!().project);
+const projectReady = () => expect(page.locator('.project-title strong')).toHaveText(initial.name, { timeout: 45000 });
+const blueprintResource = page.getByLabel('蓝图资源', { exact: true });
 const graph = async () => (await snapshot()).blueprints.find(graph => graph.id === 'ai_bp_caution')!;
 const edgeLocator = (id: string) => page.locator(`.react-flow__edge[data-id="${id}"]`);
-async function settleCanvas() {
-  await page.locator('.generic-blueprint-workspace .react-flow__viewport').evaluate(element => new Promise<void>((resolve, reject) => {
+async function settleCanvas(workspace = '.generic-blueprint-workspace') {
+  await page.locator(workspace + ' .react-flow__viewport').evaluate(element => new Promise<void>((resolve, reject) => {
     let previous = '', stable = 0, frames = 0;
     const check = () => {
       const transform = getComputedStyle(element).transform;
@@ -50,15 +53,14 @@ async function settleCanvas() {
   }));
 }
 async function openGraph(id = 'ai_bp_caution') {
-  await page.getByRole('button', { name: '蓝图', exact: true }).click();
-  const type = page.getByLabel('蓝图类型'); if (await type.count()) await type.selectOption('graph');
-  await page.getByLabel('演出目标').selectOption('graph:' + id);
+  await page.locator('[data-workspace-tab="blueprint"]').click();
+  await blueprintResource.selectOption('graph:' + id);
   await page.getByRole('button', { name: '框选全部节点', exact: true }).click();
   await expect(page.locator('.generic-blueprint-workspace .react-flow__node')).not.toHaveCount(0);
 }
-async function edgePoint(id: string, offset = 0) {
-  await settleCanvas();
-  return edgeLocator(id).locator('.react-flow__edge-path').evaluate((element, offset) => {
+async function clickEdge(id: string, offset = 0, workspace?: string) {
+  await settleCanvas(workspace);
+  const point = await edgeLocator(id).locator('.react-flow__edge-path').evaluate((element, offset) => {
     const path = element as SVGPathElement;
     const matrix = path.getScreenCTM()!;
     let fallback: { x: number; y: number } | undefined;
@@ -75,22 +77,25 @@ async function edgePoint(id: string, offset = 0) {
     }
     return fallback!;
   }, offset);
-}
-async function clickEdge(id: string, offset = 0) {
-  const point = await edgePoint(id, offset);
   await page.mouse.click(point.x, point.y); await expect(edgeLocator(id)).toHaveClass(/selected/);
 }
 async function moveEndpoint(id: string, target: string, pin: string) {
   await settleCanvas();
-  const updater = edgeLocator(id).locator('.react-flow__edgeupdater-target');
-  const from = await updater.boundingBox(), to = await page.locator(`.react-flow__node[data-id="${target}"] .react-flow__handle[data-handleid="${pin}"]`).boundingBox();
-  if (!from || !to) throw new Error('Missing reconnect target');
-  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2); await page.mouse.down();
-  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 15 }); await page.mouse.up();
+  const link = (await graph()).links.find(link => link.id === id);
+  if (!link) throw new Error('Missing wire: ' + id);
+  const handle = (nodeId: string, pinId: string) => page.locator(`.react-flow__node[data-id="${nodeId}"] .react-flow__handle[data-handleid="${pinId}"]`);
+  const to = await handle(target, pin).boundingBox();
+  if (!to) throw new Error('Missing reconnect target: ' + target + '/' + pin);
+  // The invisible edge updaters ignore pointer input. Start at the connected pin.
+  await handle(link.toNodeId, link.toPinId).hover();
+  await page.mouse.down();
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 15 });
+  await page.mouse.up();
 }
 
 try {
-  await page.goto(`http://127.0.0.1:${address.port}`); await expect(page.locator('.project-title strong')).toHaveText(initial.name);
+  await page.goto(`http://127.0.0.1:${address.port}`);
+  await projectReady();
   await openGraph(); await expect(page.locator('.blueprint-palette')).not.toBeVisible();
   // The template's compact saved positions can place a short data wire under a
   // node. Arrange before checking the canvas's exposed wire hit area.
@@ -101,7 +106,7 @@ try {
   // An offset click exercises the invisible target rather than the drawn 2 px line.
   await clickEdge('ai_bp_caution_l2', 10);
   await expect(page.locator('.connection-label')).toHaveCount(0);
-  await expect(edgeLocator('ai_bp_caution_l2')).toHaveAttribute('aria-label', '连线：作品状态 · 谨慎 → 比较 · 第一个值');
+  await expect(edgeLocator('ai_bp_caution_l2')).toHaveAttribute('aria-label', '连线：作品参数 · 谨慎 → 比较 · 第一个值');
   expect(await edgeLocator('ai_bp_caution_l2').locator('.react-flow__edgeupdater').evaluateAll(elements => elements.every(element => getComputedStyle(element).opacity === '0'))).toBe(true);
   await page.keyboard.press('Delete');
   await expect.poll(async () => (await graph()).links.length).toBe(before.links.length - 1);
@@ -165,31 +170,36 @@ try {
   expect((await snapshot()).contentBrowser!.favorites).toContain('asset:ai_story_home');
   checks.push('资源搜索、预览、文件夹创建、移动、重命名和收藏均生效；移动与重命名保留物理路径及引用。');
 
-  await openContentFilters(page); await page.getByLabel('筛选图片', { exact: true }).check(); await search.fill('');
-  await homeCard.click(); await page.locator('[data-content-key="asset:ai_story_boat"]').click({ modifiers: ['Control'] });
+  await openContentFilters(page); await page.getByLabel('筛选图片', { exact: true }).check();
+  // Keep both images in the same search result page for Ctrl selection.
+  await search.fill('方院 ·');
+  await homeCard.click(); await page.locator('[data-content-key="asset:ai_story_shelter"]').click({ modifiers: ['Control'] });
   await expect(page.locator('.content-details')).toContainText('已选 2 项');
   await page.getByLabel('移动所选资源到文件夹').selectOption(folder.id);
-  expect((await snapshot()).contentBrowser!.assignments['asset:ai_story_boat']).toBe(folder.id);
+  expect((await snapshot()).contentBrowser!.assignments['asset:ai_story_shelter']).toBe(folder.id);
   await search.fill('方院 · 雨天'); await homeCard.click();
   const canvas = page.locator('.generic-blueprint-workspace .flow-container');
   await homeCard.dragTo(canvas, { targetPosition: { x: 130, y: 90 } });
-  await expect.poll(async () => (await graph()).nodes.some(node => node.type === 'showBackground' && node.properties.assetId === 'ai_story_home')).toBe(true);
+  await expect.poll(async () => (await graph()).nodes.some(node => node.type === 'literal' && node.properties.assetKind === 'image' && node.properties.value === 'ai_story_home')).toBe(true);
   await page.getByRole('button', { name: '删除选中节点', exact: true }).click();
   // Blueprints are one of the content type filters.
-  await openContentFilters(page); await page.getByLabel('筛选图片', { exact: true }).uncheck(); await page.getByLabel('筛选蓝图', { exact: true }).check(); await search.fill('');
+  await openContentFilters(page); await page.getByLabel('筛选图片', { exact: true }).uncheck(); await page.getByLabel('筛选蓝图', { exact: true }).check();
+  await search.fill('收束 · 音乐淡出');
   const macroCard = page.locator('[data-content-key="blueprint:ai_bp_end"]');
   const cardBounds = await macroCard.boundingBox(), captionBounds = await macroCard.locator('strong').boundingBox();
   expect(captionBounds!.width).toBeGreaterThan(30); expect(captionBounds!.y + captionBounds!.height).toBeLessThan(cardBounds!.y + cardBounds!.height);
   await macroCard.dragTo(canvas, { targetPosition: { x: 130, y: 90 } });
   await expect.poll(async () => (await graph()).nodes.some(node => node.type === 'callMacro' && node.properties.graphId === 'ai_bp_end')).toBe(true);
   await page.getByRole('button', { name: '删除选中节点', exact: true }).click();
-  await macroCard.dblclick(); await expect(page.getByLabel('演出目标')).toHaveValue('graph:' + 'ai_bp_end');
-  checks.push('Ctrl 多选可以批量移动；拖入图片生成背景节点，拖入用户蓝图生成调用节点，双击直接打开蓝图。');
+  await macroCard.dblclick();
+  await expect(blueprintResource).toHaveValue('graph:ai_bp_end');
+  checks.push('Ctrl 多选可以批量移动；拖入图片生成素材引用节点，拖入用户蓝图生成调用节点，双击直接打开蓝图。');
 
   await page.getByRole('button', { name: '保存工程', exact: true }).click();
   const saved = await snapshot(); projectSchema.parse(saved);
   expect(validateProject(saved).filter(issue => issue.severity === 'error')).toEqual([]);
-  await page.reload(); await expect(page.locator('.project-title strong')).toHaveText(initial.name);
+  await page.reload();
+  await projectReady();
   const reopened = await snapshot(); expect(reopened.contentBrowser).toEqual(saved.contentBrowser);
   expect(reopened.assets.find(asset => asset.id === 'ai_story_home')?.name).toBe('方院 · 雨天（归档）');
   await openGraph('ai_bp_banquet'); await expect(page.locator('.blueprint-palette')).not.toBeVisible();
@@ -220,12 +230,25 @@ try {
   await page.getByRole('button', { name: '收起剧情目录', exact: true }).click(); await expect(page.locator('.story-directory')).not.toBeVisible();
   // The story graph uses the same edge interaction and controlled selection.
   await page.locator('[data-workspace-tab="flowchart"]').click();
+  await page.getByRole('button', { name: '适应全图', exact: true }).click();
   const storyBefore = await snapshot();
-  await page.locator('.react-flow__edge[data-id="flow:launch:next"]').click({ force: true });
+  const connections = gameFlowConnections(storyBefore);
+  const launchEdge = flowNodeIds.launch + ':next';
+  expect(connections[flowNodeIds.launch]).toBeDefined();
+  await clickEdge(launchEdge, 0, '.unified-flow-workspace');
   await expect(page.locator('.story-connections, .connection-label')).toHaveCount(0);
   await page.keyboard.press('Delete');
-  expect((await snapshot()).nodes.length).toBe(storyBefore.nodes.length);
-  await page.keyboard.press('Control+z'); expect((await snapshot()).nodes).toEqual(storyBefore.nodes);
+  await expect(edgeLocator(launchEdge)).toHaveCount(0);
+  const disconnected = { ...connections };
+  delete disconnected[flowNodeIds.launch];
+  const storyAfter = await snapshot();
+  expect(gameFlowConnections(storyAfter)).toEqual(disconnected);
+  expect(storyAfter.nodes).toEqual(storyBefore.nodes);
+  await page.keyboard.press('Control+z');
+  await expect(edgeLocator(launchEdge)).toBeVisible();
+  const storyRestored = await snapshot();
+  expect(gameFlowConnections(storyRestored)).toEqual(connections);
+  expect(storyRestored.nodes).toEqual(storyBefore.nodes);
   expect(errors).toEqual([]);
   checks.push('1024 / 1280 / 1600 下资源抽屉与画布均可用；高度、导航可调，剧情图断线与撤销不误删节点。');
   await fs.writeFile(path.join(output, 'report.json'), JSON.stringify({ status: 'passed', checks, errors }, null, 2));
