@@ -5,8 +5,9 @@ import { addLineTrack, createLinePerformance, putLineCue } from '../src/core/lin
 import { createMediaVisual } from '../src/core/media-command';
 import { createProject, hotspotSchema, newNode, projectSchema, type Project } from '../src/core/model';
 import { projectDraftSchema } from '../src/core/project-draft-schema';
-import { interactionObjectProjectFormat, pageAndBindingFormat, UnsupportedProjectFormatError, withAuthorWorkflowFormat } from '../src/core/project-format';
+import { dataTableProjectFormat, interactionObjectProjectFormat, pageAndBindingFormat, sceneInteractionObjectProjectFormat, UnsupportedProjectFormatError, withAuthorWorkflowFormat } from '../src/core/project-format';
 import { projectReferences, rewriteScopedProjectIdentity } from '../src/core/project-references';
+import { stageObjectMountSchema } from '../src/core/stage-object-schema';
 import { applyTextScript, projectToText } from '../src/core/text-script';
 import { validateProject } from '../src/core/validate';
 import { parseProject } from '../src/desktop/project-store';
@@ -71,7 +72,7 @@ test('角色首个实例规范化，非法序号和混用两种目标的工程�
   const { project, node } = fixture();
   const hotspot = node.hotspots[0];
   const first = hotspotSchema.parse({ ...hotspot, objectTarget: { ...actor, instanceId: '1' } });
-  assert.equal(first.objectTarget?.instanceId, undefined);
+  assert.deepEqual(first.objectTarget, { kind: 'actor', characterId: actor.characterId, instanceId: undefined });
   project.schemaVersion = interactionObjectProjectFormat;
   for (const objectTarget of [{ ...actor, instanceId: '02' }, { ...actor, instanceId: 2 }, { ...visual, characterId: 'traveler' }, { kind: 'visual' }]) {
     const invalid = { ...hotspot, objectTarget };
@@ -110,6 +111,40 @@ test('在场角色和绑定角色分别登记，视觉对象重命名不改同�
   assert.deepEqual(hotspots[0], { ...node.hotspots[0], objectTarget: { ...actor, characterId: 'guest' } });
   assert.deepEqual(hotspots[1].objectTarget, { ...visual, instanceId: 'notice' });
   assert.deepEqual(hotspots[2].objectTarget, { kind: 'actor', characterId: 'guest', instanceId: 'sign' });
+});
+
+test('场景实体绑定用格式 61 往返正式工程、恢复稿和剧本文本，场景与实体标识都参与重映射', () => {
+  const { project, node, passage } = fixture();
+  const scene = project.scenes.find(item => item.id === passage.sceneId)!;
+  scene.objects = [{ id: 'sign', name: '站牌', x: 300, y: 100, overrides: {} }];
+  const target = { kind: 'scene', sceneId: scene.id, entityId: 'sign' } as const;
+  node.hotspots[0].objectTarget = target;
+  node.hotspots[1].objectTarget = visual;
+  project.schemaVersion = dataTableProjectFormat;
+  assert.equal(pageAndBindingFormat(project), sceneInteractionObjectProjectFormat);
+  assert.equal(sceneInteractionObjectProjectFormat, 61);
+  assert.throws(() => parseProject(project), UnsupportedProjectFormatError);
+  assert.equal(projectDraftSchema.safeParse(project).success, false);
+  const upgraded = withAuthorWorkflowFormat(project);
+  assert.deepEqual(interaction(projectDraftSchema.parse(upgraded)).hotspots, node.hotspots);
+  assert.deepEqual(interaction(parseProject(upgraded, 'recovery').project).hotspots, node.hotspots);
+  const saved = parseProject(JSON.parse(JSON.stringify(upgraded))).project;
+  const restored = applyTextScript(saved, projectToText(saved));
+  assert.deepEqual(restored.issues, []);
+  assert.deepEqual(interaction(restored.project).hotspots, node.hotspots);
+  assert.equal(restored.project.schemaVersion, sceneInteractionObjectProjectFormat);
+  assert.equal(stageObjectMountSchema.safeParse({ target, components: [] }).success, false);
+  assert.equal(hotspotSchema.safeParse({ ...node.hotspots[0], objectTarget: { kind: 'scene', sceneId: scene.id } }).success, false);
+
+  const references = projectReferences(saved).filter(({ role, path }) => role === 'use' && path.includes('objectTarget'));
+  assert.deepEqual(references.map(({ kind, id }) => [kind, id]), [['scene', scene.id], ['sceneObject', 'sign'], ['visualInstance', 'sign']]);
+  const moved = rewriteScopedProjectIdentity(saved, { kind: 'scene', id: scene.id }, 'station');
+  const renamed = rewriteScopedProjectIdentity(moved, { kind: 'sceneObject', id: 'sign' }, 'station_sign');
+  const next = interaction(renamed);
+  assert.equal(next.sceneId, 'station');
+  assert.deepEqual(next.hotspots[0].objectTarget, { kind: 'scene', sceneId: 'station', entityId: 'station_sign' });
+  assert.deepEqual(next.hotspots[1].objectTarget, visual);
+  assert.deepEqual(validateProject(renamed).filter(issue => issue.severity === 'error'), []);
 });
 
 test('从效果预设的文字指令和视觉动作、本句演出的角色轨道发现绑定对象', () => {

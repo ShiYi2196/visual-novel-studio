@@ -19,7 +19,9 @@ import { blueprintInputBindingProblem, hasBoundBlueprintInputs } from '../core/b
 import { objectEventBlueprintCandidate, storyBlueprintLiteralProblem } from '../core/story-event-blueprint';
 import { projectGraphs } from '../core/project-resources';
 import { projectStageObjects } from '../core/stage-object-projection';
-import { stageObjectId, stageObjectTargetKey, stageObjectTargetSchema } from '../core/stage-object-schema';
+import { stageObjectId, stageObjectTargetKey } from '../core/stage-object-schema';
+import { interactionObjectTargetSchema } from '../core/story-object-schema';
+import { sceneInteractionTargetProblem } from '../core/interaction-objects';
 import { performancePlayback, standaloneChapter } from '../core/standalone-performance';
 import { storyCallMembers, storyCallScopeProblem } from '../core/story-call-scope';
 import { retiredScriptDiagnostics } from '../core/validate';
@@ -397,8 +399,13 @@ export function compileGodotStory(project: Project, options: PreviewOptions, ses
             || hotspot.x + hotspot.width > 1.001 || hotspot.y + hotspot.height > 1.001) problem(`互动区域「${hotspot.name}」超出了画面边界。`);
           validateCondition(hotspot.condition);
           if (!hotspot.objectTarget) return hotspot;
-          const parsed = stageObjectTargetSchema.safeParse(hotspot.objectTarget);
+          const parsed = interactionObjectTargetSchema.safeParse(hotspot.objectTarget);
           if (!parsed.success) { problem(`互动区域「${hotspot.name}」跟随的对象标识无效。`); return hotspot; }
+          if (parsed.data.kind === 'scene') {
+            const issue = sceneInteractionTargetProblem(project, node.sceneId, parsed.data);
+            if (issue) problem(`互动区域「${hotspot.name}」${issue}`);
+            return { ...hotspot, objectTarget: parsed.data };
+          }
           const objectId = stageObjectId(parsed.data);
           objectIds ??= new Set(projectStageObjects(project).map(item => stageObjectTargetKey(item.target)));
           if (!objectIds.has(stageObjectTargetKey(parsed.data))) problem(`互动区域「${hotspot.name}」跟随的对象已不存在，请重新点选对象。`);

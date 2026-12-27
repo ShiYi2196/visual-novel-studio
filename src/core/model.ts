@@ -14,7 +14,7 @@ import { blueprintInputBindingsSchema, maxBlueprintInputs } from './blueprint-in
 import { gamePresetInputSchema, gamePresetOutputSchema, gamePresetSchema } from './game-preset-schema';
 import { editorPageLibrarySchema } from './editor-page-schema';
 import { gameRuntimeSchema } from './game-runtime-schema';
-import { checkStoryObjectIdentities, storyObjectsSchema } from './story-object-schema';
+import { checkStoryObjectIdentities, interactionObjectTargetSchema, storyObjectsSchema } from './story-object-schema';
 import { sceneObjectsSchema, scenePrefabsSchema, sceneWorldProblems } from './scene-world';
 import { sceneMovementSchema } from './scene-movement';
 import { convertPlayerSettingsToGameRuntime } from './game-runtime';
@@ -45,7 +45,7 @@ import { blueprintValueSchema } from './ui-transform-value';
 import { baseConfirmationInterface, confirmationComponentProblem, confirmBeforeClickSchema, defaultConfirmationPageId, dialogMotionSchema, transformInputSchema } from './ui-confirmation-schema';
 import { buildUiConfirmationLayout } from './ui-confirmation-layout';
 import { applyBlankSystemPrefabs } from './ui-system-prefabs';
-import { stageObjectMountsSchema, stageObjectTargetSchema } from './stage-object-schema';
+import { stageObjectMountsSchema } from './stage-object-schema';
 import { validUiPrefabFieldPath } from './ui-prefab-field-path';
 
 export { blueprintValueSchema, uiTransformSchema, type BlueprintValue, type PageValue, type UiTransform } from './ui-transform-value';
@@ -335,7 +335,7 @@ const next = id.optional();
 export const hotspotSchema = z.object({
   id, name: z.string(), x: z.number().finite(), y: z.number().finite(),
   width: z.number().nonnegative(), height: z.number().nonnegative(),
-  objectTarget: stageObjectTargetSchema.optional(), characterId: id.optional(), condition: conditionSchema.optional(), target: next,
+  objectTarget: interactionObjectTargetSchema.optional(), characterId: id.optional(), condition: conditionSchema.optional(), target: next,
 });
 export type InteractionHotspot = z.infer<typeof hotspotSchema>;
 export const externalScriptSchema = z.object({

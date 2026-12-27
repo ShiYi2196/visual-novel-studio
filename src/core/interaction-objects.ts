@@ -1,11 +1,20 @@
 import type { HotspotRect } from './interaction-stage-edit';
-import type { Asset, VisualObject } from './model';
+import type { Asset, Project, VisualObject } from './model';
 import { portraitGeometry } from './portrait';
+import type { InteractionObjectTarget } from './story-object-schema';
 import { uiClipPolygon, uiMultiply, uiPolygonBounds, uiRectPolygon, uiTransformPoint, uiTranslate, type UiMatrix, type UiPixelRect } from './ui-layout';
 
 type Canvas = { width: number; height: number };
 type Transform = { x: number; y: number; rotation: number };
 type ObjectPose = Transform & { scale: number; scaleX?: number; scaleY?: number; opacity?: number; visible?: boolean };
+
+export function sceneInteractionTargetProblem(project: Project, sceneId: string, target: Extract<InteractionObjectTarget, { kind: 'scene' }>) {
+  if (target.sceneId === sceneId && project.scenes.find(scene => scene.id === sceneId)?.objects?.some(item => item.id === target.entityId)) return;
+  if (target.sceneId !== sceneId || project.scenes.some(scene => scene.id !== sceneId && scene.objects?.some(item => item.id === target.entityId))) {
+    return '绑定的场景对象属于其他场景，请重新选择本场景的对象。';
+  }
+  return '绑定的场景对象已不存在，请重新选择本场景的对象。';
+}
 
 export function interactionActorBounds(canvas: Canvas, asset?: Asset) {
   const { width, height, bounds } = portraitGeometry(asset, canvas.width * .35, canvas.height);

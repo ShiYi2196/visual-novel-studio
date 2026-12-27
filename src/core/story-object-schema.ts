@@ -3,11 +3,12 @@ import { uiScriptBehaviorSchema } from './behavior-script-schema';
 import { componentIdentitySchema } from './component-v2-schema';
 import { stageObjectTargetKey, stageObjectTargetSchema } from './stage-object-schema';
 
-export const storyObjectTargetSchema = z.union([
-  stageObjectTargetSchema,
-  z.strictObject({ kind: z.literal('scene'), sceneId: componentIdentitySchema, entityId: componentIdentitySchema.optional() }),
-]);
+const sceneEntityTargetSchema = z.strictObject({ kind: z.literal('scene'), sceneId: componentIdentitySchema, entityId: componentIdentitySchema });
+export const storyObjectTargetSchema = z.union([stageObjectTargetSchema, sceneEntityTargetSchema.partial({ entityId: true })]);
 export type StoryObjectTarget = z.infer<typeof storyObjectTargetSchema>;
+
+export const interactionObjectTargetSchema = z.union([stageObjectTargetSchema, sceneEntityTargetSchema]);
+export type InteractionObjectTarget = z.infer<typeof interactionObjectTargetSchema>;
 
 export function storyObjectKey(target: StoryObjectTarget) {
   if (target.kind === 'scene' && target.entityId) return 'sceneObject:' + JSON.stringify([target.sceneId, target.entityId]);

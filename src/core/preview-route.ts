@@ -166,7 +166,7 @@ export function previewRoute(project: Project, targetId: string, preferences: Pr
       branch(node.exits.map(exit => ({ id: exit.id, label: node.name + '：' + exit.name, target: exit.target })));
     }
     else if (node.kind === 'interaction') {
-      const objects = stage && interactionPreviewObjects(project, stage);
+      const objects = stage && interactionPreviewObjects(project, stage, node.sceneId);
       branch([
         ...node.hotspots.filter(hotspot => (!hotspot.condition || matches(hotspot.condition, context.variables))
           && (!hotspot.characterId || [...context.actors.values()].some(actor => actor.characterId === hotspot.characterId))

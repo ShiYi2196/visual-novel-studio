@@ -540,6 +540,7 @@ func object_area(hotspot: Dictionary) -> Rect2:
 	match target.kind:
 		"actor": return _world.actor_bounds(hotspot.objectId, to_view, _style.view)
 		"visual": return _visuals.object_bounds(target.instanceId, to_view, _style.view)
+		"scene": return _world.scene_object_bounds(target.sceneId, target.entityId, to_view, _style.view)
 	return Rect2()
 
 

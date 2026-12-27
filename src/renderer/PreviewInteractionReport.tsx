@@ -41,7 +41,9 @@ export function PreviewInteractionReport({ project, interaction, position, onLoc
         </button> : <span>{region?.name ?? '未知区域'}</span>}
         <span>{item.status === 'object' ? '跟随的对象不可见' : item.status === 'character' ? `${character || '角色'}未在场` : item.status === 'condition' ? '条件未满足' : `前往 ${target?.name ?? '未连接'}`}</span>
         {item.status === 'condition' && region?.condition && <ConditionReport project={project} condition={region.condition} samples={position.variables} />}
-        {item.status === 'object' && region?.objectTarget && <div className="play-hotspot-detail">请检查「{interactionObjectLabel(project, region.objectTarget)}」的出场和离场时间。</div>}
+        {item.status === 'object' && region?.objectTarget && <div className="play-hotspot-detail">
+          请检查「{interactionObjectLabel(project, region.objectTarget)}」{region.objectTarget.kind === 'scene' ? '是否位于当前画面内' : '的出场和离场时间'}。
+        </div>}
       </li>;
     })}</ul>
   </div>;

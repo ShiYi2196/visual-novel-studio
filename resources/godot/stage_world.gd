@@ -37,6 +37,12 @@ func actor_bounds(identifier: String, to_view: Transform2D, view: Vector2) -> Re
 	return portrait.projected_bounds(to_view, view) if portrait != null else Rect2()
 
 
+func scene_object_bounds(scene_id: String, entity_id: String, to_view: Transform2D, view: Vector2) -> Rect2:
+	if _scene_layer == null or _scene_layer.scene_id != scene_id:
+		return Rect2()
+	return _scene_layer.object_bounds(entity_id, to_view, view)
+
+
 func show_scene_world(saved: Dictionary) -> Array[String]:
 	var scene_id: String = saved.get("sceneId", "")
 	if _scene_layer != null and _scene_layer.scene_id != scene_id:

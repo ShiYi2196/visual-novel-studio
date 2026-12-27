@@ -107,7 +107,7 @@ function hasVisibleLayer(project: Project, { viewport, content }: StageViewportM
     { x: 0, y: 0, width: project.width, height: project.height }, state.camera))) return true;
   return interactionPreviewObjects(project, state).some(({ rect, target }) => {
     if (!visible(rect)) return false;
-    if (target.kind === 'visual') return true;
+    if (target.kind !== 'actor') return true;
     const actor = state.actors.get(actorKey(target));
     return actor && !/^#[\da-f]{6}00$/i.test(previewActorLook(actor, state.lineActorAppearance).tint ?? '');
   });

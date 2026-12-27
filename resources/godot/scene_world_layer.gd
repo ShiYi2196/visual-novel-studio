@@ -1,6 +1,7 @@
 extends Control
 
 const Assets = preload("stage_assets.gd")
+const StageProjection = preload("stage_projection.gd")
 
 class Item:
 	var area: Rect2
@@ -18,6 +19,7 @@ class MovingGroup:
 var scene_id: String
 var missing: Array[String] = []
 var _items: Array[Item] = []
+var _items_by_id: Dictionary[String, Item] = {}
 var _groups: Dictionary[String, MovingGroup] = {}
 
 
@@ -51,6 +53,14 @@ func _init(identity: String, objects: Array, assets: Assets) -> void:
 			if item.texture == null and asset_id not in missing:
 				missing.append(asset_id)
 		_items.append(item)
+		_items_by_id[entity.id] = item
+
+
+func object_bounds(identifier: String, to_view: Transform2D, view: Vector2) -> Rect2:
+	var item: Item = _items_by_id.get(identifier)
+	if item == null or not is_visible_in_tree():
+		return Rect2()
+	return StageProjection.clipped_bounds(to_view * get_global_transform() * item.pose, item.area, view)
 
 
 func _group_objects(objects: Array) -> void:
