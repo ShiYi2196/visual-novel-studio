@@ -1,4 +1,5 @@
 import type { Project, UiComponent } from './model';
+import type { DataTable } from './data-table';
 import { uiClickComponentHasOwnAppearance } from './ui-click-component';
 import { uiComponentCatalog } from './ui-component-catalog';
 import { uiComponentHasRegion } from './ui-component-region';
@@ -30,6 +31,7 @@ export interface UiInspectorSection {
 }
 
 interface UiInspectorMemberContext {
+  table?: DataTable;
   pageId?: string;
   peers?: readonly UiComponent[];
   display?: UiComponent;
@@ -40,6 +42,10 @@ interface UiInspectorMemberContext {
 
 function memberSummary(project: Project, component: UiComponent, context: UiInspectorMemberContext) {
   const display = context.display ?? component;
+  if (component.tableFieldId) {
+    const column = context.table?.structure.columns.find(item => item.id === component.tableFieldId);
+    return column ? context.table?.name + ' · ' + column.name : '重复行字段已失效';
+  }
   const { stageDisplay, audioSource, dialogueIndicator } = component;
   if (stageDisplay) {
     const source = stageDisplay.source === 'story' ? '当前剧情' : isUiStageDisplayActive(display) ? '原接线' : '尚未关联';
@@ -107,7 +113,9 @@ export function uiInspectorMemberDescription(project: Project, component: UiComp
       const editors: UiInspectorEditor[] = ['content'];
       if (fields.imageMode === 'image') editors.push('image-icons');
       if (uiInspectorUsesTextSection(component)) editors.push('text-style');
-      sections.push({ id: 'content', group: 'content', title: uiInspectorContentTitle(component) ?? type, summary, inline: true, editors });
+      const tableField = component.tableFieldId || context.table && (component.kind === 'text' || fields.imageMode === 'image');
+      sections.push({ id: 'content', group: 'content', title: uiInspectorContentTitle(component) ?? type, summary, inline: true, editors,
+        keywords: tableField ? ['数据表', '重复行字段', '绑定字段', context.table?.name ?? ''] : undefined });
     }
     if (style) {
       sections.push({

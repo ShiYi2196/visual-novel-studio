@@ -6,6 +6,7 @@ import { uiRepeatGrowingText, uiRepeatPageSize, uiRepeatParts, uiRepeatProblem, 
 import { uiInspectorObjectGroups } from '../core/ui-inspector-search';
 import { addUiRepeatContent } from '../core/ui-repeat-authoring';
 import { systemRowPageSizeLimit } from '../core/ui-system-list-schema';
+import { uiTableSystemRepeatProblem } from '../core/ui-table-authoring';
 import { Field } from './components';
 import { NumberInput } from './NumberInput';
 import { UiPropertyGroup } from './UiPropertyGroup';
@@ -25,6 +26,7 @@ export function UiRepeatFields({ project, component, peers, edit, commit, assetU
   const outer = !repeat ? uiRepeatRow(peers, component) : undefined;
   const problem = repeat ? uiRepeatProblem(peers, component) : undefined;
   const hasParentPanel = peers.some(item => !item.objectId && item.id === component.parentId && item.kind === 'panel');
+  const tableProblem = component.page === 'custom' ? uiTableSystemRepeatProblem(peers, component) : undefined;
   const values = list ? gameListData(list.key) : [];
   const parts = repeat ? uiRepeatParts(peers, component).filter(part => part.id !== component.id) : [];
   const reads = new Set(project.variables.filter(variable => values.some(entry => entry.key === variable.source)).map(variable => variable.id));
@@ -45,6 +47,9 @@ export function UiRepeatFields({ project, component, peers, edit, commit, assetU
     <Field label="数据来源" hint="选择后，这个对象代表列表的一行，父对象的范围决定列表的显示区域。游戏为每条记录绘制一行，超出的内容可以滚动查看。">
       <select aria-label="按数据重复的数据来源" value={repeat?.source ?? ''} disabled={!repeat && !!outer} onChange={event => edit((c, draft) => {
         if (event.target.value) {
+          const page = draft.ui.customPages.find(item => item.components.includes(c));
+          const conflict = page && uiTableSystemRepeatProblem(page.components, c);
+          if (conflict) throw new Error(conflict);
           c.repeat = { ...c.repeat, source: event.target.value as GameListKey };
           if (c.repeat.source === 'choices') { delete c.repeat.limit; requireProjectFormat(draft, 12); }
           if (uiSystemRepeat(c.repeat.source)) { delete c.repeat.limit; requireProjectFormat(draft, uiControllerReuseProjectFormat); }
@@ -53,9 +58,10 @@ export function UiRepeatFields({ project, component, peers, edit, commit, assetU
         else delete c.repeat;
       })}>
         <option value="">不重复</option>
-        {gameLists.filter(entry => !entry.page || component.page === entry.page || repeat?.source === entry.key).map(entry => <option key={entry.key} value={entry.key}>{entry.name}</option>)}
+        {gameLists.filter(entry => !entry.page || component.page === entry.page || repeat?.source === entry.key).map(entry => <option key={entry.key} value={entry.key} disabled={!!tableProblem && repeat?.source !== entry.key}>{entry.name}</option>)}
       </select>
     </Field>
+    {tableProblem && <p className="ui-field-help">{tableProblem}</p>}
     {!repeat && outer && <p className="ui-field-help">{component.objectRoot ? '这个对象' : '这个面板'}已经在按数据重复的「{outer.name || (outer.objectRoot ? '对象' : '面板')}」里，会随它每行显示一份。</p>}
     {repeat && list && <>
       <p className="ui-field-help" data-ui-repeat-source={list.key}>{list.description}行内对象及组件的属性（右键属性名称 → 关联参数）和显示条件可以读取这一条记录：{values.map(entry => `「${entry.name}」`).join('、')}。其余设置每一行都相同。</p>

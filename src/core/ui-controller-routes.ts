@@ -5,7 +5,7 @@ import { blueprintResources, isTimelineResource, projectGraphs } from './project
 import { uiActionInfo } from './ui-action-authoring';
 import { uiActionAvailable, uiActionHostProblem } from './ui-availability';
 import { uiComponentCatalog, uiContentBindings } from './ui-component-catalog';
-import { uiActions, uiControllerDisplayProperties, uiControllerOwnerProblem, uiControllerViews, uiTextBindings, type UiControllerRoute } from './ui-controller-schema';
+import { uiActions, uiControllerDisplayProperties, uiControllerOwnerProblem, uiControllerViews, uiControllerWritesContent, uiTextBindings, type UiControllerRoute } from './ui-controller-schema';
 import { resolveUiLayout, uiLayoutProblem, uiLayoutPropertyFields, uiLayoutValues } from './ui-layout';
 import { componentName, uiStageDisplayName } from './ui-names';
 import { confirmationSlot } from './ui-native-confirmation';
@@ -293,6 +293,7 @@ function targetProblem(project: Project, route: RouteLike, component: UiComponen
 }
 
 export function uiControllerTargetMatches(project: Project, route: RouteLike, component: UiComponent, components: readonly UiComponent[], pageId = controllerPageId(project, component.page, components)): boolean {
+  if (component.tableFieldId && uiControllerWritesContent(route, component)) return false;
   return !targetProblem(project, route, component, pageComponentsById(components), undefined, pageId);
 }
 
