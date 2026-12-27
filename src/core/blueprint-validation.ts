@@ -24,8 +24,9 @@ import { blueprintDataCycleNode } from './blueprint-data-ports';
 import { blueprintFlowControlInputs, blueprintFlowControlPageId, blueprintFlowControlScope, isBlueprintFlowControl } from './blueprint-flow-control';
 import { blueprintStaticInput, unknownBlueprintValue, type StaticValueContext } from './blueprint-static-values';
 import { blueprintStatePageId, blueprintStateScope, blueprintStateScopes, blueprintStateVariable, validBlueprintStateValue } from './blueprint-state';
-import { uiPage, uiPageOpenProblem } from './ui-pages';
-import { blueprintPageOpening, uiPageOpeningProblem } from './ui-page-opening';
+import { uiPage } from './ui-pages';
+import { uiPageOpeningProblem } from './ui-page-opening';
+import { analyzeBlueprintPageOpening } from './blueprint-page-opening';
 import { uiPropertyValueProblem } from './ui-properties';
 import { uiBlueprintPathDiagnostics } from './blueprint-execution-analysis';
 import { uiPageComponents } from './ui-logic';
@@ -326,22 +327,20 @@ export function validateBlueprints(project: Project): Diagnostic[] {
         }
       }
       if (node.type === 'event' && !node.pins.some(pin => pin.direction === 'output' && pin.dataType === 'exec')) problem(node, '缺少开始执行连接点。');
-      if (['eventKey', 'eventTimer', 'showUiPage', 'closeUiPage'].includes(node.type) && !linked(node, 'pageId') && !uiPage(project, String(blueprintInputValue(node, 'pageId') ?? ''))) problem(node, '请选择有效的页面；内置模板和新增页面使用同一页面目录。');
-      if (node.type === 'showUiPage' && !linked(node, 'pageId')) {
-        const reason = uiPageOpenProblem(project, String(blueprintInputValue(node, 'pageId') ?? ''), linked(node, 'wait') ? undefined : blueprintInputValue(node, 'wait') !== false, linked(node, 'modalMode') ? undefined : String(blueprintInputValue(node, 'modalMode') ?? 'page'));
-        if (reason) problem(node, reason);
+      if (['eventKey', 'eventTimer', 'closeUiPage'].includes(node.type) && !linked(node, 'pageId') && !uiPage(project, String(blueprintInputValue(node, 'pageId') ?? ''))) problem(node, '请选择有效的页面；内置模板和新增页面使用同一页面目录。');
+      if (node.type === 'showUiPage') {
+        const opening = analyzeBlueprintPageOpening(staticValues, node);
+        if (opening.problem) problem(node, opening.problem);
+        if (opening.pageId === 'ui:save') {
+          const mode = blueprintStaticInput(staticValues, node, 'saveMode') ?? 'load';
+          if (mode !== unknownBlueprintValue && mode !== 'save' && mode !== 'load') problem(node, '请选择保存或读取作为页面用途。');
+        }
       }
       if (node.type === 'eventKey' && !Object.hasOwn(blueprintKeyNames, String(node.properties.key))) problem(node, '请选择有效的按键。');
-      if (node.type === 'showUiPage' && !linked(node, 'modalMode') && !['page', 'modal', 'modeless', 'passthrough'].includes(String(blueprintInputValue(node, 'modalMode') ?? 'page'))) problem(node, '请选择有效的底层输入设置。');
-      if (node.type === 'showUiPage' && !['pageId', 'wait', 'modalMode'].some(pin => linked(node, pin))) {
-        const pageId = String(blueprintInputValue(node, 'pageId') ?? '');
-        if (uiPage(project, pageId)) { const openingProblem = uiPageOpeningProblem(project, pageId, blueprintPageOpening(project, pageId, node)); if (openingProblem) problem(node, openingProblem); }
-      }
       if (node.type === 'closeUiPage' && !linked(node, 'pageId')) {
         const page = uiPage(project, String(blueprintInputValue(node, 'pageId') ?? ''));
         if (page?.template && !page.menuScreen && page.id !== defaultConfirmationPageId) problem(node, '此模板的生命周期由系统操作管理，不能直接关闭。');
       }
-      if (node.type === 'showUiPage' && node.properties.pageId === 'ui:save' && !linked(node, 'saveMode') && !['save', 'load'].includes(String(blueprintInputValue(node, 'saveMode') ?? 'load'))) problem(node, '请选择保存或读取作为页面用途。');
       if (node.type === 'closeUiPage' && !linked(node, 'reason') && !['completed', 'cancelled'].includes(String(blueprintInputValue(node, 'reason') ?? 'completed'))) problem(node, '请选择完成或取消作为关闭原因。');
       if (node.type === 'eventTimer' && (typeof node.properties.interval !== 'number' || !Number.isFinite(node.properties.interval) || node.properties.interval <= 0)) problem(node, '定时间隔需要大于 0 秒。');
       if (['eventTimer','eventKey','eventPage'].includes(node.type) && node.properties.uiInstanceId && node.properties.uiInstanceId !== 'base' && !project.ui.instances?.some(instance => instance.id === node.properties.uiInstanceId)) problem(node, '界面事件引用的方案不存在，请重新选择作用范围。');

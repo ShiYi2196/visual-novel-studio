@@ -5,6 +5,7 @@ import { createUiPagePreviewFixture } from '../scripts/lib/ui-page-preview-fixtu
 import { uiStageFixture } from '../scripts/lib/ui-stage-fixture';
 import { previewUiLogic, type UiPreviewEvent } from '../src/core/ui-logic-preview';
 import { synchronizeBlueprintSignatures } from '../src/core/blueprint';
+import { setBlueprintPageOpening } from '../src/core/ui-page-opening';
 
 const click = (componentId: string): UiPreviewEvent => ({ kind: 'click', componentId });
 const advance = (seconds: number): UiPreviewEvent => ({ kind: 'advance', seconds });
@@ -79,7 +80,8 @@ test('page-owned animation continuations stop on close and a new instance starts
 });
 
 test('an external animation waiter resumes once when its target page closes', () => {
-  const f = fixture(); f.open.properties.wait = false; f.project.ui.customPages[0].modal = false;
+  const f = fixture();
+  setBlueprintPageOpening(f.open, { presentation: 'overlay', wait: false, input: 'controls', lifetime: 'owner' });
   const external = f.addGraph('外部动画等待');
   const animate = f.add(external, 'animateUiProperty', { componentId: 'nested_button', property: 'opacity', value: 0, duration: 1, wait: true });
   f.chain(external, external.nodes[0], animate); f.increment(external, animate, 'base_clicks');
@@ -193,7 +195,8 @@ test('closing and reopening rejects the old gesture, keyboard activation and pen
 });
 
 test('repeated nonwaiting opens report alreadyOpen without replaying initialization', () => {
-  const f = fixture(); f.open.properties.wait = false; f.project.ui.customPages[0].modal = false;
+  const f = fixture();
+  setBlueprintPageOpening(f.open, { presentation: 'overlay', wait: false, input: 'controls', lifetime: 'owner' });
   const write = f.opener.nodes.find(n => n.type === 'setVariable' && n.properties.variableId === 'result')!;
   f.opener.links = f.opener.links.filter(link => link.toNodeId !== write.id || link.toPinId !== 'value');
   f.link(f.opener, f.open, 'reason', write, 'value');

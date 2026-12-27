@@ -87,7 +87,7 @@ test('a title-host receiver renders only its own page-instance event and reopeni
   const target = addUiObjectStageDisplay(project, page.id, host.id);
   assert.equal(target.stageDisplay?.source, 'story');
   project.assets.push({ id: 'curtain', name: '幕布', kind: 'image', path: 'curtain.png' });
-  connectPageToButton(project, page.id, 'ui:main', button.id, 'replace', false, true);
+  connectPageToButton(project, page.id, 'ui:main', button.id, 'replace', true, true);
   const graph = createUiEventGraph(project, page.id, '舞台事件'), event = ensureUiClickEvent(project, graph, play.id, page.id);
   const background = blueprintNodeDefaults('showBackground'); background.properties = { assetId: 'curtain', transition: 'none' };
   graph.nodes.push(background); synchronizeBlueprintSignatures(project);

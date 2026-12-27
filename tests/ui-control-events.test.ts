@@ -20,7 +20,7 @@ test('programmatic writes and preview test parameters do not emit control events
 });
 test('hidden, disabled and modally covered controls reject user changes',()=>{
  for(const property of ['visible','enabled']){const f=controlEventFixture(),set=f.node('setUiProperty',{componentId:'level_control',property,value:false});f.link(f.graph.nodes[0],'exec',set,'exec_in');const result=preview(f,[{kind:'control',componentId:'level_control',value:50}]);assert.equal(result.variables.level,10);assert.equal(result.variables.level_control_count,0);}
- const f=controlEventFixture();f.project.ui.customPages.push({id:'modal',name:'覆盖页',modal:true,components:[]});const open=f.node('showUiPage',{pageId:'modal',wait:false});f.link(f.graph.nodes[0],'exec',open,'exec_in');assert.equal(preview(f,[{kind:'control',componentId:'level_control',value:50}]).variables.level_control_count,0);
+ const f=controlEventFixture();f.project.ui.customPages.push({id:'modal',name:'覆盖页',modal:true,opening:{presentation:'overlay'},components:[]});const open=f.node('showUiPage',{pageId:'modal',wait:false});f.link(f.graph.nodes[0],'exec',open,'exec_in');assert.equal(preview(f,[{kind:'control',componentId:'level_control',value:50}]).variables.level_control_count,0);
 });
 test('event values remain the input snapshot even if handlers rewrite the setting',()=>{
  const f=controlEventFixture(),entry=f.entries.get('level_control')!,write=f.node('setVariable',{variableId:'level',value:90});const first=f.graph.links.find(l=>l.fromNodeId===entry.id&&l.fromPinId==='exec')!;const target=f.graph.nodes.find(n=>n.id===first.toNodeId)!;f.graph.links=f.graph.links.filter(l=>l!==first);f.link(entry,'exec',write,'exec_in');f.link(write,'exec_out',target,'exec_in');

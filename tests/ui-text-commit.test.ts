@@ -16,7 +16,7 @@ test('text edits and refreshes do not commit; explicit Enter and blur submit the
 });
 test('text commits reject unavailable controls, enumerated strings and other setting types',()=>{
  for(const property of ['visible','enabled']){const f=textCommitFixture(),set=f.node('setUiProperty',{componentId:'name_control',property,value:false});f.link(f.graph.nodes[0],'exec',set,'exec_in');assert.equal(preview(f,[{kind:'textCommit',componentId:'name_control',method:'enter'}]).variables.commit_count,0);}
- const f=textCommitFixture(),open=f.node('showUiPage',{pageId:'commit_modal',wait:false});f.link(f.graph.nodes[0],'exec',open,'exec_in');assert.equal(preview(f,[{kind:'textCommit',componentId:'name_control',method:'focusLost'}]).variables.commit_count,0);
+ const f=textCommitFixture(),open=f.node('showUiPage',{pageId:'commit_modal',wait:true});f.link(f.graph.nodes[0],'exec',open,'exec_in');assert.equal(preview(f,[{kind:'textCommit',componentId:'name_control',method:'focusLost'}]).variables.commit_count,0);
  for(const id of ['level_control','mode_control','voice_control','name_control_text'])assert.equal(uiTextInput(f.project,f.project.ui.components.find(c=>c.id===id)),false);
  assert.throws(()=>ensureUiTextCommittedEvent(f.project,f.graph,'mode_control','ui:preferences'),/文字/);
 });

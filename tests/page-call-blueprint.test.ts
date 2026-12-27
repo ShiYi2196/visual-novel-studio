@@ -132,7 +132,8 @@ test('拒绝重复、失效、只读、类型错配、未等待及缺少必填�
     [{ outputVariables: { fare: 'used' } }, /同类型/],
     [{ resultVariableId: 'speaker' }, /同类型/],
     [{ resultVariableId: 'hint' }, /多个结果/],
-    [{ opening: { wait: false } }, /需要等待/],
+    [{ opening: { wait: false } }, /需要使用覆盖层/],
+    [{ opening: { presentation: 'overlay', wait: false } }, /需要等待/],
   ];
   for (const [patch, problem] of invalid) {
     assert.throws(() => connectPageToStory(project, page.id, passage.id, undefined, undefined, undefined, { ...options, ...patch }), problem);
@@ -162,7 +163,7 @@ test('在同一条历史内新建接收参数、入口和剧情调用，失败�
   const history = new ProjectEditHistory(project, { allow: () => true, reset() {} }, () => {});
   const save = (valid: boolean) => history.commitUi('添加页面使用位置', draft => {
     const receivers = createPageReceivers(draft, page.id, { fare: newPageReceiver, used: newPageReceiver }, newPageReceiver);
-    connectPageToStory(draft, page.id, passage.id, undefined, undefined, undefined, { ...options, ...receivers, opening: { wait: valid } });
+    connectPageToStory(draft, page.id, passage.id, undefined, undefined, undefined, { ...options, ...receivers, opening: valid ? { wait: true } : { presentation: 'overlay', wait: false } });
   }, { separate: true, storyEdit: 'performance' });
   assert.throws(() => save(false), /需要等待/);
   assert.equal(history.project, project);

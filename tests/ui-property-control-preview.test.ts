@@ -232,7 +232,7 @@ test('unopened controls do not veto parameter writes and their incompatible sour
   fixture.project.ui.customPages.push({ id: 'later_page', name: '稍后页面', modal: true, background: '#172334', components: [
     { id: 'later_input', page: 'custom', kind: 'preferenceChoice', text: '短输入', parameterId: 'later_text', input: { maxLength: 2 }, x: .1, y: .1, width: .5, height: .1, propertyControls: { stringValue: { mode: 'sync', parameterId: 'later_text' } } },
   ] });
-  action(fixture, 'open_later', 'showUiPage', { pageId: 'later_page', wait: false });
+  action(fixture, 'open_later', 'showUiPage', { pageId: 'later_page', wait: true });
   const write: UiPreviewEvent = { kind: 'parameter', id: 'later_text', value: '超过输入长度' };
   const closed = sample(fixture, [write]);
   assert.equal(closed.incomplete, false); assert.equal(closed.variables.later_text, '超过输入长度');

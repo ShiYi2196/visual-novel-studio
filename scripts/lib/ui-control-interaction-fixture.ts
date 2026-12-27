@@ -29,7 +29,7 @@ export function createUiControlInteractionFixture() {
     ...actions.map(([id,text],i): UiComponent=>({id:'act_'+id,page:'custom',kind:'button',text,x:.035+i%4*.245,y:.37+Math.floor(i/4)*.098,width:.23,height:.08,style:{fontSize:22},...(id==='close'?{action:'return' as const}:{})})),
   ];
   const page = { id:'interaction_page',name:'范围与焦点',modal:true,background:'#14222c',components };
-  const child = { id:'interaction_child',name:'焦点子页',modal:true,background:'#304554',components:[
+  const child = { id:'interaction_child',name:'焦点子页',modal:true,opening:{presentation:'overlay' as const},background:'#304554',components:[
     {id:'child_input',page:'custom',kind:'preferenceChoice',text:'子页输入',parameterId:'input_b',x:.2,y:.25,width:.6,height:.12},
     {id:'child_close',page:'custom',kind:'button',text:'关闭遮挡',action:'return',x:.3,y:.55,width:.4,height:.1},
   ] as UiComponent[] };
@@ -106,11 +106,11 @@ export function createUiControlInteractionFixture() {
   }
   let locked=assign(action('readonly'),'focus_a_input','readOnly',true);locked=focus(locked,'focus_a_input',true,'readonly_accepted');locked=assign(locked,'focus_a_input','readOnly',false);
   done(record(wait(locked),'focus_a_input','focused','readonly_after'),'readonly');
-  let modal=focus(action('modal'),'focus_a_input',true,'modal_accepted');modal=step(modal,'showUiPage',{pageId:child.id,wait:false,modal:'modal'});modal=step(modal,'closeUiPage',{pageId:child.id});
+  let modal=focus(action('modal'),'focus_a_input',true,'modal_accepted');modal=step(modal,'showUiPage',{pageId:child.id,wait:false,modalMode:'modal'});modal=step(modal,'closeUiPage',{pageId:child.id});
   done(record(wait(modal),'focus_a_input','focused','modal_after'),'modal');
-  let reopen=step(action('reopen'),'showUiPage',{pageId:child.id,wait:false,modal:'modal'});reopen=focus(reopen,'child_input',true,'child_accepted');reopen=step(reopen,'closeUiPage',{pageId:child.id});
-  reopen=step(reopen,'showUiPage',{pageId:child.id,wait:false,modal:'modal'});done(record(wait(reopen),'child_input','focused','child_reopened_focus'),'reopen');
-  let fresh=step(action('fresh'),'showUiPage',{pageId:child.id,wait:false,modal:'modal'});fresh=focus(fresh,'child_input',true,'fresh_accepted');
+  let reopen=step(action('reopen'),'showUiPage',{pageId:child.id,wait:false,modalMode:'modal'});reopen=focus(reopen,'child_input',true,'child_accepted');reopen=step(reopen,'closeUiPage',{pageId:child.id});
+  reopen=step(reopen,'showUiPage',{pageId:child.id,wait:false,modalMode:'modal'});done(record(wait(reopen),'child_input','focused','child_reopened_focus'),'reopen');
+  let fresh=step(action('fresh'),'showUiPage',{pageId:child.id,wait:false,modalMode:'modal'});fresh=focus(fresh,'child_input',true,'fresh_accepted');
   fresh=record(fresh,'child_input','focused','fresh_immediate');record(wait(fresh),'child_input','focused','fresh_after');
   step(action('native'),'showUiPage',{pageId:'ui:preferences',wait:true});
   const nativeGraph=createUiEventGraph(project,'ui:preferences','模板页面焦点');

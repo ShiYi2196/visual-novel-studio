@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createUiPagePreviewFixture } from '../scripts/lib/ui-page-preview-fixture';
 import { previewUiLogic, type UiPreviewEvent } from '../src/core/ui-logic-preview';
 import { expandPreviewActions, previewActionContext } from '../src/core/preview-actions';
+import { setBlueprintPageOpening } from '../src/core/ui-page-opening';
 
 const click = (componentId: string): UiPreviewEvent => ({ kind: 'click', componentId });
 function fixture() {
@@ -49,7 +50,8 @@ test('escape and explicit cancellation return cancellation, while stale pages ca
 });
 
 test('nonwaiting pages continue immediately, permit lower input when nonmodal and do not duplicate initialization', () => {
- const { project, open, sample } = fixture(); open.properties.wait = false; project.ui.customPages[0].modal = false;
+ const { open, sample } = fixture();
+ setBlueprintPageOpening(open, { presentation: 'overlay', wait: false, input: 'controls', lifetime: 'owner' });
  const shown = sample([click('open_button')]); assert.equal(shown.variables.after, 1); assert.equal(shown.variables.result, ''); assert.deepEqual(shown.waitingPages, []); assert.equal(shown.layers[0].interactive, true);
  const repeated = sample([click('open_button'), click('open_button'), click('base_button'), { kind: 'key', key: 'K_e' }]);
  assert.equal(repeated.layers.length, 2); assert.equal(repeated.variables.opens, 1); assert.equal(repeated.variables.after, 2); assert.equal(repeated.variables.base_clicks, 2);

@@ -135,6 +135,7 @@ test('structural errors in disconnected nodes are still validated', () => {
 
 test('callable summaries include surviving nonwaiting page events but not synchronously closed pages', () => {
   const p = createProject(), page = createCustomUiPage(p, '延后显示'), events = pageGraph(p, page.id), bad = node(events, 'startDialogue');
+  page.opening = { presentation: 'overlay' };
   wire(p, events, events.nodes[0], bad);
   const g = graph(p, '打开覆盖页'), open = node(g, 'showUiPage', { pageId: page.id, wait: false }); wire(p, g, g.nodes[0], open);
   assert.ok(blueprintRequiredCapabilities(p, g).includes('dialogue'));
