@@ -11,6 +11,16 @@ export function createTableRow(table: DataTable): DataRow {
   return { id: makeId('row'), enabled: true, cells: {} };
 }
 
+export function createEmptyDataTable(): DataTable {
+  return {
+    id: makeId('table'), name: '数据表', version: 1, description: '',
+    structure: { id: makeId('struct'), name: '数据行', columns: [
+      { id: makeId('column'), name: '名称', type: 'string', state: false, defaultValue: '' },
+    ] },
+    rows: [],
+  };
+}
+
 export function createItemTable(name = '物品表'): DataTable {
   const table: DataTable = {
     id: makeId('table'), name, version: 1, description: '价格按单件计算，持有数量随本局进度保存。',

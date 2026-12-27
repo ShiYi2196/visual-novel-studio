@@ -1,4 +1,5 @@
 import { blueprintNodeDefaults, connectBlueprintPins, synchronizeBlueprintNodeValuePins } from './blueprint';
+import type { DataTable } from './data-table';
 import { configureTableNode } from './data-table-blueprint';
 import { createCustomUiPage } from './game-flow';
 import { makeGamePreset, saveGamePreset } from './game-presets';
@@ -7,15 +8,20 @@ import { ensureUiClickEvent } from './ui-logic';
 import { insertUiObject, uiObjectMembers } from './ui-objects';
 import { dataTableProjectFormat, requireProjectFormat } from './project-format';
 
+export function tableShopProblem(table: DataTable) {
+  for (const [id, type] of Object.entries({ title: 'string', category: 'enum', price: 'number', quantity: 'number', quest: 'boolean' })) {
+    const column = table.structure.columns.find(item => item.id === id);
+    if (column?.type !== type || column.state !== (id === 'quantity')) return '生成商店需要物品表中的列 ' + id + '（' + type + '）。';
+  }
+}
+
 /** Author ordinary, editable page objects and graph nodes in one project transaction. */
 export function createTableShop(project: Project, tableId: string, openAtStart = false) {
   const table = project.dataTables?.find(item => item.id === tableId);
   if (!table) throw new Error('所选物品表已不存在。');
+  const problem = tableShopProblem(table);
+  if (problem) throw new Error(problem);
   const columns = new Map(table.structure.columns.map(column => [column.id, column]));
-  for (const [id, type] of Object.entries({ title: 'string', category: 'enum', price: 'number', quantity: 'number', quest: 'boolean' })) {
-    const column = columns.get(id);
-    if (column?.type !== type || column.state !== (id === 'quantity')) throw new Error('生成商店需要物品表中的列 ' + id + '（' + type + '）。');
-  }
   requireProjectFormat(project, dataTableProjectFormat);
   let name = '旅行商店';
   for (let i = 2; project.ui.customPages.some(page => page.name === name); i++) name = '旅行商店 ' + i;

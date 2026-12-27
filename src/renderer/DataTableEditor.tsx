@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import { createTableRow, dataCell, type DataCell, type DataColumn, type DataTable } from '../core/data-table';
-import { createTableShop } from '../core/data-table-shop';
+import { createTableShop, tableShopProblem } from '../core/data-table-shop';
 import { makeId, type Project } from '../core/model';
 import type { Commit } from './editor';
 import { IconButton } from './components';
@@ -125,7 +125,7 @@ export function DataTableEditor({ project, id, commit, onClose, onOpenPage }: Pr
           <button disabled={columns.length >= 128} onClick={addColumn}><Plus size={14} />添加列</button></>
           : <button disabled={table.rows.length >= 4096} onClick={() => edit('添加数据行', target => { target.rows.push(createTableRow(target)); }, true)}><Plus size={14} />添加行</button>}
         <span>Ctrl+S 保存工程</span>
-        {page ? <button onClick={() => onOpenPage(page.id)}>打开{page.name}</button> : <>
+        {page ? <button onClick={() => onOpenPage(page.id)}>打开{page.name}</button> : !tableShopProblem(table) && <>
           {!project.scriptText && <label><input type="checkbox" checked={start} onChange={event => setStart(event.target.checked)} />新游戏时打开</label>}
           <button className="primary" onClick={shop}>生成商店玩法</button>
         </>}

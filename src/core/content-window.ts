@@ -1,7 +1,7 @@
 import { Immer, enablePatches, type Patch } from 'immer';
 import { z } from 'zod';
 import { assetCategorySchema, projectSchema, type Project } from './model';
-import { removeContentSelection, uiPageContentKeyPrefix } from './content-browser';
+import { dataTableTemplates, removeContentSelection, uiPageContentKeyPrefix } from './content-browser';
 import { graphResourceKey, projectGraphs } from './project-resources';
 import { mutateProject } from './project-mutation';
 import { resourceContentLocationSchema, resourceShareInspectionSchema, resourceShareOptionsSchema } from './resource-sharing-bridge';
@@ -34,7 +34,7 @@ export const contentWindowOperationSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('renameUiPage'), pageId: key, name: z.string().trim().min(1).max(120) }),
   z.strictObject({ kind: z.literal('import'), options: importOptions.optional(), spine: z.boolean().optional() }),
   z.strictObject({ kind: z.literal('create'), graphKind: z.enum(['function', 'macro', 'effect', 'timeline']), folderId: key.optional() }),
-  z.strictObject({ kind: z.literal('createItemTable'), folderId: key.optional() }),
+  z.strictObject({ kind: z.literal('createDataTable'), template: z.enum(dataTableTemplates), folderId: key.optional() }),
   z.strictObject({ kind: z.literal('reveal'), assetId: key }),
   z.strictObject({ kind: z.literal('locateContent'), key, reveal: z.boolean() }),
   z.strictObject({ kind: z.literal('exportResources'), keys: z.array(key).min(1).max(65536), includeAssets: z.boolean() }),

@@ -8,7 +8,7 @@ import { categoryAcceptsKind, folderCategory, projectAssetRootId } from './asset
 import { blueprintCallName, renameBlueprint, blueprintCommandReference } from './blueprint-names';
 import { collectReferences, dataTableShape, projectIdentities, projectShape, referenceContext, rewriteReferences, type ReferenceKind, type ReferencePath } from './project-references';
 import { dataTableProjectFormat, requireProjectFormat } from './project-format';
-import { createItemTable, type DataTable } from './data-table';
+import { createEmptyDataTable, createItemTable, type DataTable } from './data-table';
 import { packageGraphContent, packagePageGraphs } from './content-package-page-graphs';
 import { renameUiPage, uiPageContentKey } from './ui-pages';
 import { uiAuthoringPages } from './ui-page-authoring-visibility';
@@ -185,8 +185,15 @@ function addTableResource(project: Project, table: DataTable, folderId?: string)
   return table.id;
 }
 
+export const dataTableTemplates = ['blank', 'items'] as const;
+export type DataTableTemplate = typeof dataTableTemplates[number];
+
+export function createDataTableResource(project: Project, template: DataTableTemplate, folderId?: string) {
+  return addTableResource(project, template === 'items' ? createItemTable() : createEmptyDataTable(), folderId);
+}
+
 export function createItemTableResource(project: Project, folderId?: string) {
-  return addTableResource(project, createItemTable(), folderId);
+  return createDataTableResource(project, 'items', folderId);
 }
 
 export function copyAssetSelection(project: Project, source: Project, keys: string[], destination?: string): string[] {
