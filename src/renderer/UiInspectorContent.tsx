@@ -95,8 +95,8 @@ export function UiInspectorContent({ project, component, peers, edit, assetUrl, 
     {component.kind === 'staffRoll' && <Field label="名单文字" hint="保留换行、空行和缩进；游戏中可滚动查看。">
       <textarea aria-label="名单文字" rows={6} value={component.text} onChange={event => edit(c => { c.text = event.target.value; })} />
     </Field>}
-    {imageMode && <UiImageModeFields component={component} imageMode={imageMode} edit={edit} />}
-    {assetKind && imageMode !== 'color' && <>
+    {imageMode && !component.tableFieldId && <UiImageModeFields component={component} imageMode={imageMode} edit={edit} />}
+    {assetKind && imageMode !== 'color' && !component.tableFieldId && <>
       {fields.thumbnail && <Field label="本行缩略图" hint="游戏中显示这个条目的截图或已解锁图片；没有缩略图时使用下方备用图片。"><input aria-label="使用本行缩略图" type="checkbox" checked={!!component.recordImage} disabled={!component.recordImage && (!!component.assetParameterId || !!mediaControl)} onChange={event => edit((target, draft) => { target.recordImage = event.target.checked ? 'thumbnail' : undefined; if (target.recordImage) requireProjectFormat(draft, uiControllerReuseProjectFormat); }, { separate: true })} /></Field>}
       {!mediaDriven && !component.recordImage && assetKind === 'image' && component.assetParameterId && <p className="ui-inspector-source" role="note">
         {mediaControl ? '图片属性关联优先；保留的旧素材参数' : '旧素材参数'}：{boundAsset?.name ?? '已失效'}。

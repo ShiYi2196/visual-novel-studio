@@ -7,6 +7,8 @@ import { isUiPageMedia, uiPageMediaFields, uiPageMediaNames } from '../core/ui-p
 import { uiBuiltinAdapter } from '../core/ui-builtin-components';
 import { hasUiPresenterWiring } from '../core/ui-system-presenters';
 import { resolveUiControllerPage } from '../core/ui-controller-routes';
+import type { uiTableAuthoring } from '../core/ui-table-authoring';
+import { UiTableField } from './UiTableRepeatFields';
 import { uiInspectorMemberSearch } from '../core/ui-inspector-search';
 import { uiInspectorMemberDescription, type UiInspectorEditor } from '../core/ui-inspector-sections';
 import { uiInspectorViewComponent } from '../core/ui-inspector-collection';
@@ -136,6 +138,7 @@ interface InlineCardsProps {
   onEnableScroll: () => void;
   onEnableRepeat: () => void;
   controllerProjection?: ReturnType<typeof resolveUiControllerPage>;
+  tableAuthoring?: ReturnType<typeof uiTableAuthoring>;
   controllerTitle: string;
   previewComponent?: UiComponent;
   previewSceneRows?: readonly UiHierarchyRow[];
@@ -147,7 +150,7 @@ export function UiInlineObjectCards({
   project, root, peers, pageId, memberLabels, focusedMemberId, focusSequence = 0, query, commit,
   makeMemberCommit, makeMemberEdit, disabled, assetUrl, state, onStateChange, onSelect, onOpenGraph, onOpenDefinition, onReveal, sourceActions,
   onParameter, onCapabilities, scriptOptions, describedBuiltins, onAddScript, onCreateScript, arrangeEnabled, scrollEnabled, repeatEnabled,
-  onEnableArrange, onEnableScroll, onEnableRepeat, controllerProjection, controllerTitle, previewComponent, previewSceneRows,
+  onEnableArrange, onEnableScroll, onEnableRepeat, controllerProjection, tableAuthoring, controllerTitle, previewComponent, previewSceneRows,
   navigateFlow, active = true,
 }: InlineCardsProps) {
   const members = useMemo(() => uiObjectMembers(peers, root.id).filter(item => item.objectId === root.id), [peers, root.id]);
@@ -265,6 +268,7 @@ export function UiInlineObjectCards({
         handle={handle}
         project={project}
         member={member}
+        tableAuthoring={tableAuthoring}
         display={display}
         peers={peers}
         presentationPeers={presentationPeers}
@@ -317,13 +321,14 @@ export function UiInlineObjectCards({
 }
 
 function UiInlineMemberCard({
-  project, member, display, peers, presentationPeers, pageId, playbackHint, displayName, paintOrder, focused, focusReveal, defaultOpen,
+  project, member, tableAuthoring, display, peers, presentationPeers, pageId, playbackHint, displayName, paintOrder, focused, focusReveal, defaultOpen,
   disabled, commit, edit, assetUrl, state, onStateChange, onSelect, onOpenGraph, onOpenDefinition, onParameter, sourceActions,
   onCapabilities, controllerProjection, controllerTitle, previewComponent, previewSceneRows, navigateFlow, active,
   removalProblem, canMove, aheadProblem, behindProblem, onMove, onRemove, handle,
 }: {
   project: Project;
   member: UiComponent;
+  tableAuthoring?: ReturnType<typeof uiTableAuthoring>;
   display: UiComponent;
   peers: UiComponent[];
   presentationPeers: UiComponent[];
@@ -373,8 +378,13 @@ function UiInlineMemberCard({
   const memberLocked = !!member.editor?.locked;
   const cardDisabled = disabled || memberLocked;
   const inactiveSource = useMemo(() => uiInspectorInactiveSource(project, member, peers), [project, member, peers]);
+  const table = member.kind === 'text' || member.kind === 'image' ? tableAuthoring?.tableFor(member) : undefined;
   const controllerLinks = useMemo(() => uiPageControllerLinks(project, peers, member.id, controllerProjection), [project, peers, member.id, controllerProjection]);
-  const controllerProperties = useMemo(() => uiPageControllerProperties(member, controllerLinks), [member, controllerLinks]);
+  const controllerProperties = useMemo(() => {
+    const properties = uiPageControllerProperties(member, controllerLinks);
+    if (member.tableFieldId && (member.kind === 'text' || member.kind === 'image')) properties.push(member.kind);
+    return properties;
+  }, [member, controllerLinks]);
   const viewDriven = controllerLinks.some(({ route }) => route.kind === 'view');
   const sourceView = viewDriven ? display : member;
   const viewMember = useMemo(() => uiInspectorViewComponent(project, sourceView, peers, previewSceneRows), [project, sourceView, peers, previewSceneRows]);
@@ -389,10 +399,10 @@ function UiInlineMemberCard({
       return route.kind !== 'stage' && route.kind !== 'action' && !((route.kind === 'display' || route.kind === 'pageInput') && route.property === 'visible');
     });
     return uiInspectorMemberDescription(project, presentationMember, {
-      display, peers, pageId, source: source?.label, driven: controllerProperties,
+      display, peers, pageId, table, source: source?.label, driven: controllerProperties,
       visibilitySource: controllerProperties.includes('visible') ? '来自' + controllerTitle : undefined,
     });
-  }, [project, presentationMember, display, peers, pageId, controllerLinks, controllerProperties, controllerTitle, member.kind]);
+  }, [project, presentationMember, display, peers, pageId, table, controllerLinks, controllerProperties, controllerTitle, member.kind]);
   const { summary, click: clickReceiver, collection } = panel;
   const searching = !!useUiInspectorContext()?.query.trim();
   const search = useMemo(() => searching ? uiInspectorMemberSearch(project, presentationMember, panel) : undefined, [searching, project, presentationMember, panel]);
@@ -430,8 +440,11 @@ function UiInlineMemberCard({
       case 'indicator': return <UiPageMediaFields project={project} component={member} peers={peers} pageId={pageId} edit={edit} assetUrl={assetUrl} embedded />;
       case 'flow': return <UiFlowInspector project={project} component={member} previewComponent={previewComponent} commit={commit} edit={edit} assetUrl={assetUrl} target={{ kind: 'map' }} active={active} onNavigate={target => navigateFlow?.(target, member.id)} />;
       case 'container': return <p className="ui-object-help">此容器不绘制外观。需要颜色、边框或图片时，请添加图像组件。</p>;
-      case 'content': return <UiInspectorContent project={project} component={member.kind === 'image' ? member : presentationMember} peers={peers}
-        previewRows={previewSceneRows} state={state} edit={edit} assetUrl={assetUrl} onParameter={onParameter} fields={panel.fields} controlledInput={controlledInput} />;
+      case 'content': return <>
+        {tableAuthoring && <UiTableField table={table} pageId={pageId} member={member} authoring={tableAuthoring} edit={edit} />}
+        <UiInspectorContent project={project} component={member.kind === 'image' ? member : presentationMember} peers={peers}
+          previewRows={previewSceneRows} state={state} edit={edit} assetUrl={assetUrl} onParameter={onParameter} fields={panel.fields} controlledInput={controlledInput} />
+      </>;
       case 'image-icons': return <UiObjectInteractionImages project={project} component={member} peers={peers} assetUrl={assetUrl} edit={edit} />;
       case 'text-style': return <UiTextStyleFields project={project} component={presentationMember} edit={edit} assetUrl={assetUrl} state={state} onStateChange={onStateChange} />;
       case 'collection-content':

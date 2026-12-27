@@ -45,6 +45,8 @@ import { UiPageControllerInspector, UiPageControllerLinkNotice, uiPageController
 import { resolveUiControllerPage } from '../core/ui-controller-routes';
 import { hasUiBehaviorRoutes } from '../core/ui-behavior-routes';
 import { UiRepeatFields } from './UiRepeatFields';
+import { UiTableRepeatFields } from './UiTableRepeatFields';
+import { uiTableAuthoring } from '../core/ui-table-authoring';
 import { UiCollectionPartInspector } from './UiCollectionInspector';
 import { useCollectionEditing } from './UiCollectionEditing';
 import { UiAnchorPresetGrid, UiLayoutFields, UiLayoutTransformLink } from './UiLayoutFields';
@@ -99,6 +101,7 @@ export function ThemeInspector({ project, id, selectionRequest, pageContext, com
   const candidate = customCandidate?.components.find(item => item.id === id) ?? all.find(item => item.id === id);
   const selection = candidate && (candidate.objectRoot || candidate.objectId) && (!pageContext || uiComponentPageId(project, candidate) === pageContext.pageId) ? candidate : undefined;
   const custom = selection ? customCandidate : undefined;
+  const tableAuthoring = useMemo(() => custom && uiTableAuthoring(project, custom), [project, custom]);
   const peers = useMemo(() => {
     const components = custom?.components ?? all.filter(item => item.page === selection?.page);
     return components.filter(item => item.objectRoot || item.objectId);
@@ -518,7 +521,8 @@ export function ThemeInspector({ project, id, selectionRequest, pageContext, com
       {showScroll && <UiPropertyGroup {...uiInspectorObjectGroups.scroll} icon={<Layers size={15} />} summary={scrollSummary} defaultOpen={!!panelToggleState.scroll}>
         <UiLayoutFields project={project} component={component} components={hierarchyPeers} edit={editComponent} select={selectUi} section="scroll" />
       </UiPropertyGroup>}
-      {showRepeat && <UiRepeatFields project={project} component={component} peers={peers} edit={editComponent} commit={scopedCommit} assetUrl={assetUrl} defaultOpen={!!panelToggleState.repeat || hasRepeat} onFocusParent={focusParentField} />}
+      {showRepeat && <UiRepeatFields project={project} component={component} peers={custom?.components ?? peers} edit={editComponent} commit={scopedCommit} assetUrl={assetUrl} defaultOpen={!!panelToggleState.repeat || hasRepeat} onFocusParent={focusParentField} />}
+      {custom && tableAuthoring && <UiTableRepeatFields project={project} page={custom} component={component} authoring={tableAuthoring} edit={editComponent} />}
   </>;
   const prefab = component?.objectRoot && <UiPrefabInspector project={project} component={component} pageId={pageId} commit={scopedCommit} onSelect={selectUi} />;
   const inlineObjectCards = component?.objectRoot && <UiInlineObjectCards
@@ -555,6 +559,7 @@ export function ThemeInspector({ project, id, selectionRequest, pageContext, com
     onEnableScroll={() => enableObjectPanel('scroll')}
     onEnableRepeat={() => enableObjectPanel('repeat')}
     controllerProjection={controllerProjection}
+    tableAuthoring={tableAuthoring}
     controllerTitle={controllerTitle}
     previewComponent={pageContext?.previewComponent}
     previewSceneRows={sceneRows}

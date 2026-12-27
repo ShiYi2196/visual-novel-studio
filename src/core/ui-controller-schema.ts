@@ -68,6 +68,14 @@ export const uiControllerSchema = z.strictObject({ version: z.literal(1), enable
 export type UiControllerRoute = z.infer<typeof uiControllerRouteSchema>;
 export type UiController = z.infer<typeof uiControllerSchema>;
 
+export function uiControllerWritesContent(route: UiControllerSlotSource, component: UiComponent) {
+  if (route.kind === 'text') return component.kind === 'text';
+  if (route.kind === 'display' || route.kind === 'pageInput') {
+    return component.kind === 'text' && route.property === 'text' || component.kind === 'image' && route.property === 'asset';
+  }
+  return false;
+}
+
 export function uiControllerSlotSource({ targetId: _targetId, ...source }: UiControllerRoute): UiControllerSlotSource { return source; }
 
 export function uiControllerOwnerProblem(component: { controller?: UiController; objectRoot?: boolean; kind: string; objectId?: string }): string | undefined {
