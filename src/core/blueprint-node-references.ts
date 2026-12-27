@@ -32,9 +32,14 @@ export const pinShape = by('dataType', Object.fromEntries(Object.entries(typedVa
 const pageSettings = { pageId: pageValue, interfacePageId: pageValue };
 const controlEvent = { componentId: component };
 const call = { graphId: graph };
+const table = { tableId: use('dataTable'), mode: none('数据表行选择方式'), columnType: none('数据表列类型') };
+const tableMember = none('数据表内部的行或列标识');
+const tableField = { ...table, rowId: tableMember, columnId: tableMember };
 const actorMotion = json(object({ id: use('actorMotion') }));
 const fixed: Readonly<Record<string, Readonly<Record<string, ReferenceShape>>>> = {
   getGameData: { field: none('引擎只读数据字段，不是工程参数或资源标识') },
+  tableRows: table, tableRow: { ...table, rowId: tableMember }, tableField, setTableField: tableField,
+  purchaseItem: { ...table, rowId: tableMember, priceId: tableMember, quantityId: tableMember, variableId: writes('variable') },
   eventClick: controlEvent, eventButton: controlEvent, eventValueChanged: controlEvent, eventTextCommitted: controlEvent, eventImage: controlEvent, eventVideo: controlEvent, eventSpine: controlEvent,
   eventKey: pageSettings, eventTimer: pageSettings, eventPage: pageSettings, preventPageClose: pageSettings, showUiPage: pageSettings, closeUiPage: pageSettings,
   confirmMessage: { pageId: pageAddress },

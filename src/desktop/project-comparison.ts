@@ -10,7 +10,7 @@ const groups: { name: string; fields: string[] }[] = [
   { name: '界面、组件与预制体', fields: ['ui'] },
   { name: '素材与资源管理', fields: ['assets', 'resourceSettings', 'contentBrowser'] },
   { name: '角色与演出', fields: ['characters', 'effects', 'timelinePresets', 'textPresets'] },
-  { name: '蓝图与玩法', fields: ['blueprints', 'minigames', 'gamePresets', 'editorPages'] },
+  { name: '蓝图与玩法', fields: ['blueprints', 'minigames', 'dataTables', 'gamePresets', 'editorPages'] },
   { name: '变量与玩家设置', fields: ['variables', 'parameterSets', 'playerDefaults', 'playerPreferenceSettings'] },
   { name: '扩展与导出设置', fields: ['extensions', 'runtimeExtensions', 'exportSettings'] },
 ];

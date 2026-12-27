@@ -71,6 +71,7 @@ export function blueprintStaticOutput(context: StaticValueContext, source: Bluep
     case 'getPageInput': case 'getPageOutput': read('pageId'); return unknown;
     case 'getVariable': return source.properties.scope === 'call' && pinId === 'value'
       ? context.locals?.get(String(source.properties.variableId)) ?? unknown : unknown;
+    case 'tableRows': case 'tableRow': case 'tableField':
     case 'getGameData': case 'getMinigameValue': case 'getComponentState': case 'getComponentVariable': case 'getComponentEventValue': case 'eventComponentMessage': case 'eventPage': case 'eventValueChanged': case 'eventTextCommitted': case 'eventImage': case 'eventVideo': case 'eventSpine': return unknown;
     case 'focusUiComponent': case 'startTask': case 'debounce': case 'cancelTask': case 'waitTask': case 'callFunction': case 'callMacro': case 'showUiPage': case 'confirmMessage': case 'openDataDialog': case 'runClickPlan': case 'forLoop':
       // Reading an output does not execute the source node or its module.

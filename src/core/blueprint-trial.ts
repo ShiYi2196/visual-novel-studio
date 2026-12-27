@@ -1,3 +1,4 @@
+import { dataTablePreview } from './data-table-preview';
 import { lowerBlueprintGraph } from './blueprints/lowering';
 import { createBlueprintIrVm } from './blueprints/ir-vm';
 import type { IrValue } from './blueprints/ir';
@@ -90,9 +91,12 @@ export function runBlueprintTrial(request: BlueprintTrialRequest): BlueprintTria
   let stop: BlueprintTraceEntry | undefined;
   let checkpoint: BlueprintTrialStep | undefined;
   let invocation: number | undefined;
+  const tables = dataTablePreview(request.dataTables ?? [], staged);
   const vm = createBlueprintIrVm(programs, {
     maxSteps: 10000,
-    readState: (scope, key) => {
+    writeTable: tables.write,
+    readState: (scope, key, request) => {
+      if (scope === 'table') return tables.read(key, request);
       const variable = declarations.get(key);
       if (variable && scope === (variable.persistent ? 'player' : 'project')) return staged.get(key);
     },

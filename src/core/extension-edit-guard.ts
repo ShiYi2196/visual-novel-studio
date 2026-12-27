@@ -43,7 +43,7 @@ function folderBranchesChanged(before: Project, next: Project) {
 }
 
 function guardBranchesChanged(before: Project, next: Project) {
-  return before.extensions !== next.extensions || before.assets !== next.assets || before.ui !== next.ui || before.gamePresets !== next.gamePresets || before.editorPages !== next.editorPages
+  return before.extensions !== next.extensions || before.assets !== next.assets || before.ui !== next.ui || before.dataTables !== next.dataTables || before.gamePresets !== next.gamePresets || before.editorPages !== next.editorPages
     || graphBranchesChanged(before, next) || folderBranchesChanged(before, next);
 }
 
@@ -99,6 +99,7 @@ function resourceBranchesChanged(before: Project, next: Project, packageId: stri
   if (resource.kind === 'animationPreset') return before.ui.animationPresets !== next.ui.animationPresets && before.ui.animationPresets?.find(preset => preset.id === resource.projectId) !== next.ui.animationPresets?.find(preset => preset.id === resource.projectId);
   if (resource.kind === 'clickPlan') return before.ui.clickPlans !== next.ui.clickPlans && before.ui.clickPlans?.find(plan => plan.id === resource.projectId) !== next.ui.clickPlans?.find(plan => plan.id === resource.projectId);
   if (resource.kind === 'prefab') return before.ui.prefabs !== next.ui.prefabs && before.ui.prefabs?.find(prefab => prefab.id === resource.projectId) !== next.ui.prefabs?.find(prefab => prefab.id === resource.projectId);
+  if (resource.kind === 'dataTable') return before.dataTables?.find(item => item.id === resource.projectId) !== next.dataTables?.find(item => item.id === resource.projectId);
   if (resource.kind === 'gamePreset') return before.gamePresets?.find(item => item.id === resource.projectId) !== next.gamePresets?.find(item => item.id === resource.projectId);
   if (resource.kind === 'editorPage') return before.editorPages?.find(page => page.id === resource.projectId) !== next.editorPages?.find(page => page.id === resource.projectId);
   if (resource.kind === 'gamePage') return before.ui !== next.ui || graphBranchesChanged(before, next);
@@ -129,6 +130,7 @@ function resourceValue(project: Project, packageId: string, resource: ManagedExt
   if (resource.kind === 'animationPreset') return project.ui.animationPresets?.find(preset => preset.id === resource.projectId);
   if (resource.kind === 'clickPlan') return project.ui.clickPlans?.find(plan => plan.id === resource.projectId);
   if (resource.kind === 'prefab') return project.ui.prefabs?.find(prefab => prefab.id === resource.projectId);
+  if (resource.kind === 'dataTable') return project.dataTables?.find(item => item.id === resource.projectId);
   if (resource.kind === 'gamePreset') return project.gamePresets?.find(preset => preset.id === resource.projectId);
   if (resource.kind === 'editorPage') return project.editorPages?.find(page => page.id === resource.projectId);
   if (resource.kind === 'gamePage') return selfContainedGamePage(project, resource.projectId);
@@ -144,7 +146,7 @@ function resourceLocations(project: Project, packageId: string, resource: Manage
   const keys = resource.kind === 'page' ? pageGraphs(project, packageId, resource).map(graphResourceKey)
     : resource.kind === 'gamePage' ? projectGraphs(project).filter(graph => graph.uiPageId === resource.projectId).map(graphResourceKey)
     : resource.kind === 'blueprint' ? [graphResourceKey(projectGraphs(project).find(graph => graph.id === resource.projectId) ?? resource.baseline)]
-    : resource.kind === 'asset' || resource.kind === 'flowStyle' || resource.kind === 'prefab' || resource.kind === 'editorPage' ? [`${resource.kind}:${resource.projectId}`] : [];
+    : resource.kind === 'asset' || resource.kind === 'flowStyle' || resource.kind === 'prefab' || resource.kind === 'dataTable' || resource.kind === 'editorPage' ? [`${resource.kind}:${resource.projectId}`] : [];
   return keys.sort().map(key => {
     const folderId = project.contentBrowser?.assignments[key];
     return { key, folderId, trail: resourceFolderTrail(project, folderId).map(folder => ({ id: folder.id, name: folder.name, parentId: folder.parentId })) };
@@ -164,7 +166,7 @@ function resourceLocationsChanged(before: Project, next: Project, packageId: str
 
 function resourceKindName(resource: ManagedExtensionResource) {
   if (resource.kind === 'blueprint') return isTimelineResource(resource.baseline) ? '时间轴预设' : '蓝图';
-  return { asset: '素材', page: '页面', theme: '基础主题', flowStyle: '节点外观预设', animationPreset: '界面动画预设', clickPlan: '点击步骤预设', prefab: '预制体', gamePage: '游戏页面', gamePreset: '玩法预设', editorPage: '编辑页' }[resource.kind];
+  return { asset: '素材', page: '页面', theme: '基础主题', flowStyle: '节点外观预设', animationPreset: '界面动画预设', clickPlan: '点击步骤预设', prefab: '预制体', gamePage: '游戏页面', dataTable: '数据表', gamePreset: '玩法预设', editorPage: '编辑页' }[resource.kind];
 }
 
 function collectExtensionEditImpacts(before: Project, next: Project, permissions?: (packageId: string, resource: ManagedExtensionResource) => number): ExtensionEditImpact[] {

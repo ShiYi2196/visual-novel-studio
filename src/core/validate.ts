@@ -38,6 +38,8 @@ import { assetFiles, characterFeatureActions, effectiveCharacter, effectiveUiCom
 import { textCommandAction } from './text-script';
 import { uiAssetBinding, uiAssetBindingProblem } from './ui-asset-binding';
 import { validateBlueprints } from './blueprint-validation';
+import { dataTableProblems } from './data-table';
+import { uiTableProblems } from './ui-table-repeat';
 import { gameFlowDiagnostics } from './game-flow';
 import { resolveUiControllerProject } from './ui-controller-project';
 import { uiControllerPageInputs } from './ui-controller-page-ports';
@@ -525,7 +527,7 @@ export function validatePlaybackProject(project: Project): Diagnostic[] {
       }
     }
   }
-  out.push(...validateBlueprints(project), ...gameFlowDiagnostics(project));
+  out.push(...dataTableProblems(project), ...uiTableProblems(project), ...validateBlueprints(project), ...gameFlowDiagnostics(project));
   for (const c of project.chapters) unique(c.id, c.name);
   for (const s of project.scenes) {
     unique(s.id, s.name);

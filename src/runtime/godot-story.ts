@@ -66,6 +66,8 @@ function runtimeSceneObjects(objects: ResolvedSceneEntity[]): RuntimeSceneEntity
   return objects.map(({ worldRotation, worldScale, ...legacy }) => legacy);
 }
 
+import { compileDataTables } from './godot-data-tables';
+
 export function compileGodotStory(project: Project, options: PreviewOptions, sessionId: string) {
   const entryId = options.entryId ?? project.entryId;
   const reachable = new Set([entryId]);
@@ -131,6 +133,7 @@ export function compileGodotStory(project: Project, options: PreviewOptions, ses
   if (fontAssetId) requireMedia(fontAssetId, 'font');
   const { bindPreferences, ...settings } = prepareGodotSettings(project, variables, problem);
   const warnings: Diagnostic[] = [];
+  const dataTables = compileDataTables(project, diagnostics, requireMedia);
   const confirmations = godotConfirmations(project, variables, requireMedia);
   const mediaPages = uiPlaybackSystemPages(project);
   const uiEvents = { ...godotUiEvents(project, confirmations.confirm, mediaPages),
@@ -588,7 +591,7 @@ export function compileGodotStory(project: Project, options: PreviewOptions, ses
       ...(dialogues.size && { dialogues: Object.fromEntries(dialogues) }),
       ...(dialoguePage ? { dialogue: dialoguePage } : {}), ...(choice ? { choice } : {}) }, entryId, lineId: options.lineId,
     ...(recordPages ? { recordPages, saveChapters } : {}), interactionId: options.interactionId, transitions: Object.fromEntries(transitions),
-    nodes: Object.fromEntries(story), scenes: Object.fromEntries(scenes), variables, programs: Object.fromEntries(library.programs),
+    ...(dataTables && { dataTables }), nodes: Object.fromEntries(story), scenes: Object.fromEntries(scenes), variables, programs: Object.fromEntries(library.programs),
     ...(sceneObjects.size ? { sceneObjects: Object.fromEntries(sceneObjects) } : {}),
     ...(explorationScenes.length ? { explorationScenes } : {}),
     ...(sceneInput.size ? { sceneInput: Object.fromEntries(sceneInput) } : {}),

@@ -9,6 +9,7 @@ import { joinUiPageDocuments, splitUiPageDocuments, uiPageAssetDocumentSchema, t
 import { uiPageContentKey, uiPages } from './ui-pages';
 import { editorPageLimit, editorPageSchema } from './editor-page-schema';
 import { gameRuntimeDisplayName, gameRuntimeSchema } from './game-runtime-schema';
+import { dataTableSchema } from './data-table-schema';
 
 const identity = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/);
 const folderSchema = projectSchema.shape.contentBrowser.unwrap().shape.folders.removeDefault().element;
@@ -19,6 +20,7 @@ export const resourceAssetDocumentSchema = z.discriminatedUnion('type', [
   resource('uiPage', uiPageAssetDocumentSchema),
   resource('parameterSet', z.strictObject({ set: parameterSetSchema, stored: z.boolean(), variables: z.array(variableSchema) })),
   resource('character', characterSchema),
+  resource('dataTable', dataTableSchema),
   resource('blueprint', blueprintGraphSchema),
   resource('component', blueprintGraphSchema),
   resource('timeline', blueprintGraphSchema),
@@ -44,6 +46,7 @@ export const resourceAssetOrderSchema = z.strictObject({
   parameterSets: collection.max(128).optional(), variables: z.array(z.tuple([identity, z.number().int().nonnegative()])),
   prefabs: collection.max(256).optional(), animationPresets: collection.max(256).optional(), folders: collection.max(512).optional(),
   editorPages: collection.max(editorPageLimit).optional(),
+  dataTables: collection.max(256).optional(),
   gameRuntime: header.shape.key.optional(),
 });
 export type ResourceAssetOrder = z.infer<typeof resourceAssetOrderSchema>;
@@ -109,6 +112,10 @@ export function splitResourceAssetDocuments(source: Project) {
   project.blueprints = [];
   project.characters = [];
   project.variables = [];
+  if (source.dataTables !== undefined) {
+    order.dataTables = source.dataTables.map(table => add(envelope('dataTable', 'dataTable:' + table.id, table), table.name));
+    project.dataTables = [];
+  }
   if (shared.timelinePresets !== undefined) { order.timelinePresets = graphs(shared.timelinePresets); project.timelinePresets = []; }
   if (source.parameterSets !== undefined) { order.parameterSets = source.parameterSets.map(set => `parameterSet:${set.id}`); project.parameterSets = []; }
   if (source.ui.prefabs !== undefined) {
@@ -168,6 +175,7 @@ const shellSchema = z.object({
   blueprints: emptyCollection, timelinePresets: emptyCollection.optional(), characters: emptyCollection, variables: emptyCollection,
   parameterSets: emptyCollection.optional(), ui: z.object({ prefabs: emptyCollection.optional(), animationPresets: emptyCollection.optional() }),
   editorPages: emptyCollection.optional(),
+  dataTables: emptyCollection.optional(),
   gameRuntime: z.never().optional(),
   contentBrowser: z.object({ folders: emptyCollection }).optional(),
 });
@@ -195,6 +203,7 @@ export function joinResourceAssetDocuments(input: { project: unknown; documents:
   project.blueprints = order.blueprints.map(key => take(key, 'blueprint', 'component', 'timeline'));
   if (shared.timelinePresets !== undefined || order.timelinePresets !== undefined) project.timelinePresets = optional(order.timelinePresets, shared.timelinePresets, '时间轴', key => take(key, 'blueprint', 'component', 'timeline'));
   project.characters = order.characters.map(key => take(key, 'character'));
+  if (shared.dataTables !== undefined || order.dataTables !== undefined) project.dataTables = optional(order.dataTables, shared.dataTables, '数据表', key => take(key, 'dataTable'));
   const groups = new Map<string, Extract<ResourceAssetDocument, { type: 'parameterSet' }>['data']>();
   for (const document of docs.values()) if (document.type === 'parameterSet') groups.set(document.data.set.id, document.data);
   const stored = optional(order.parameterSets, shared.parameterSets, '参数集', key => {

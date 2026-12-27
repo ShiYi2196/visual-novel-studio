@@ -1,16 +1,18 @@
+import { dataTableNodeTypes } from './data-table-schema';
 import { validBlueprintInput } from './blueprint-input';
 import { blueprintStateScope, validBlueprintStateValue } from './blueprint-state';
 import { isBlueprintCalculation } from './blueprints/value-registry';
 import { isReusableBlueprint, projectGraphs } from './project-resources';
 import { variableAssetKind, type BlueprintGraph, type BlueprintValue, type Project, type VariableValue } from './model';
 
-const trialNodes = new Set(['comment', 'event', 'setOutput', 'setVariable', 'branch', 'switchValue', 'sequence', 'forLoop', 'delay',
+const trialNodes = new Set([...dataTableNodeTypes, 'comment', 'event', 'setOutput', 'setVariable', 'branch', 'switchValue', 'sequence', 'forLoop', 'delay',
   'return', 'callFunction', 'callMacro', 'literal', 'getInput', 'getVariable']);
 
 export interface BlueprintTrialRequest {
   graphId: string;
   blueprints: BlueprintGraph[];
   variables: Project['variables'];
+  dataTables?: Project['dataTables'];
   inputs: Record<string, BlueprintValue>;
 }
 
@@ -35,7 +37,7 @@ export function blueprintTrialEligibility(project: Project, graphId: string): El
       if (!trialNodes.has(node.type) && !isBlueprintCalculation(node.type)) {
         return issue(node.id, `试算不执行「${graph.name}」里的「${node.name}」，请在游戏里试玩。`);
       }
-      if (node.type === 'getVariable' || node.type === 'setVariable') {
+      if (node.type === 'getVariable' || node.type === 'setVariable' || node.type === 'purchaseItem') {
         const scope = blueprintStateScope(project, node);
         if (scope === 'page') return issue(node.id, `「${graph.name}」里的「${node.name}」需要页面变量，请打开对应页面试玩。`);
         if (scope !== 'call') {
@@ -79,5 +81,7 @@ export function prepareBlueprintTrial(project: Project, graphId: string, inputs:
     }
     return { ...variable, initial };
   });
-  return { graphId, blueprints: eligibility.blueprints, variables, inputs: Object.fromEntries(values) };
+  const tables = new Set(eligibility.blueprints.flatMap(graph => graph.nodes.map(node => node.properties.tableId)));
+  const dataTables = project.dataTables?.filter(table => tables.has(table.id));
+  return { graphId, blueprints: eligibility.blueprints, variables, ...(dataTables?.length && { dataTables }), inputs: Object.fromEntries(values) };
 }

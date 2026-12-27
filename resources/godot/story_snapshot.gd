@@ -71,6 +71,11 @@ func previous(waiting: String) -> Array:
 
 func restore(story, candidate: Array, loading: bool) -> String:
 	var book: Dictionary = story._book
+	for entry in candidate:
+		if entry is Dictionary and entry.has("tableState"):
+			var issue := StoryState.DataTables.problem(book, entry.tableState, loading)
+			if not issue.is_empty():
+				return issue
 	if not valid_history(book, candidate):
 		return "存档数据损坏，已保留当前进度"
 	var point: Dictionary = candidate.back().duplicate()
@@ -117,6 +122,7 @@ func restore(story, candidate: Array, loading: bool) -> String:
 	story._manual = false
 	story._broken = false
 	story._cover_wait = false
+	story._state.tables.restore(point.get("tableState", {}))
 	story._state.restore(point.variables, _page(book, point), point.get("pageValues", {}), point.get("pageTimers", []), point.get("pageProperties", {}), point.get("pageOutputs", {}))
 	story.trace.reset()
 	story._configure_machine()
@@ -175,6 +181,8 @@ static func capture(story) -> Dictionary:
 	point.merge({"node": story._node_id, "index": story._line_index, "line": story._line, "waiting": story._waiting,
 		"stack": story._stack.duplicate(), "sceneId": story._scene_id, "variables": story._state.snapshot(),
 		"components": story._components.snapshot(), "interaction": story._interaction.snapshot() if story._waiting == "interaction" else {}})
+	if not story._state.tables.changes.is_empty():
+		point.tableState = story._state.tables.changes.duplicate(true)
 	story._pages.capture(point)
 	if not story._page_call.is_empty():
 		point.pageCall = story._page_call.duplicate()
@@ -436,6 +444,8 @@ static func valid_history(book: Dictionary, history: Array) -> bool:
 		for key in ["variables", "components", "interaction"]:
 			if not point.get(key) is Dictionary:
 				return false
+		if point.has("tableState") and not StoryState.DataTables.problem(book, point.tableState).is_empty():
+			return false
 		if not StoryState.valid_variables(book, point.variables, false) or not _valid_stage(book, point):
 			return false
 		stages.append(point)

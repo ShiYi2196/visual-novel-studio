@@ -17,12 +17,14 @@ import { behaviorScriptBlueprintCalls, compileBehaviorScript, remapBehaviorScrip
 import { uiAttachedBuiltinDescription } from './ui-builtin-description';
 import { componentIdentitySchema } from './component-v2-schema';
 import type { ManagedListControl, ManagedListSlot } from './ui-managed-list-schema';
+import type { DataTable } from './data-table-schema';
 import { graphOwners, inPageScope, interactionLinkShape, interactionReferenceContext, pageOwners, uiActionModuleShape, uiClickPlanBaselineShape, uiClickPlanShape, uiConfirmationRouteShape, uiDialogActionShape, uiValueStackShape, withGraphReferenceScope } from './ui-interaction-references';
 
 export * from './reference-shapes';
 export { uiClickPlanShape, uiClickPlanBaselineShape, uiValueStackShape } from './ui-interaction-references';
 
 export const referenceKindNames = {
+  dataTable: '数据表',
   project: '作品', asset: '素材', character: '角色', expression: '表情', characterFeature: '角色功能', displayPreset: '站位预设', framingPreset: '立绘构图', actorMotion: '角色动画',
   variable: '参数', parameterSet: '参数集', effect: '演出效果', textPreset: '文字预设', minigame: '小游戏', gamePreset: '玩法预设', editorPage: '编辑页', gameRuntime: '游戏运行时常驻对象', gameObject: '常驻对象', storyObject: '在场对象', folder: '资源文件夹',
   chapter: '章节', scene: '小章节', node: '剧情节点', line: '台词', port: '剧情出口', storyGroup: '剧情组', flowGroup: '剧情图分组',
@@ -44,6 +46,7 @@ export type ReferenceKind = keyof typeof referenceKindNames;
  */
 export type ReferenceScope = 'project' | 'owner' | 'contract' | 'engine';
 export const referenceScopes: Record<ReferenceKind, ReferenceScope> = {
+  dataTable: 'project',
   project: 'project', asset: 'project', character: 'project', variable: 'project', parameterSet: 'project', effect: 'project', textPreset: 'project',
   minigame: 'project', gamePreset: 'project', editorPage: 'project', folder: 'project', chapter: 'project', scene: 'project', node: 'project', storyGroup: 'project', graph: 'project',
   sceneObject: 'project', scenePrefab: 'project',
@@ -177,6 +180,7 @@ export const uiScriptBehaviorShape = inTargetGraph(object({ id: define('uiScript
   })) }), 'graphId');
 export const componentShape = object({
   id: define('component'), parentId: component, objectId: component, assetId: asset, posterId: asset, skin,
+  tableRepeat: object({ tableId: use('dataTable') }), tableFieldId: none('重复行所用数据表内部的列标识'),
   active: none('对象或组件的启用开关'), visible: none('对象或组件的显隐开关'),
   audioSource: object({ assetId: asset }), dialogueIndicator: object({ assetId: asset, parameterId: variable, targetId: component }),
   controller: object({ enabled: none('控制器启用开关'), routes: list(by('kind', controllerSources, object({ targetId: component }))), openSlots: list(by('kind', controllerSources)) }),
@@ -394,7 +398,7 @@ const contentKey: ReferenceShape = { t: 'custom', visit(value, path, walk, repla
   const at = value.indexOf(':');
   if (at < 0) return;
   const prefix = value.slice(0, at), id = value.slice(at + 1);
-  const kind: ReferenceKind | undefined = prefix === 'asset' ? 'asset' : prefix === 'character' ? 'character' : prefix === 'prefab' ? 'uiPrefab' : prefix === 'blueprint' || prefix === 'timeline' ? 'graph' : prefix === 'variable' ? 'variable' : prefix === 'clickPlan' ? 'uiClickPlan' : prefix === 'editorPage' ? 'editorPage' : undefined;
+  const kind: ReferenceKind | undefined = prefix === 'asset' ? 'asset' : prefix === 'character' ? 'character' : prefix === 'prefab' ? 'uiPrefab' : prefix === 'blueprint' || prefix === 'timeline' ? 'graph' : prefix === 'variable' ? 'variable' : prefix === 'clickPlan' ? 'uiClickPlan' : prefix === 'editorPage' || prefix === 'dataTable' ? prefix : undefined;
   if (kind && id) walk.visit({ kind, id, role: 'use', path, replace: next => replace(prefix + ':' + next) });
 } };
 
@@ -485,6 +489,29 @@ export const gamePresetShape = withGamePresetInputs(object({
 }), 'inputs');
 const editorPageFields = { presetIds: list(use('gamePreset')), description: none('编辑页的说明文字') };
 export const editorPageShape = object({ id: define('editorPage'), ...editorPageFields });
+
+// Each table owns its structure, column, row and enum IDs. Only asset columns
+// (including defaults and disabled rows) point outside it.
+const tableLocal = none('数据表内的标识或普通值');
+const tableStructure = object({ id: tableLocal, name: tableLocal, columns: list(by('type', {
+  asset: object({ defaultValue: asset }), string: object({ defaultValue: tableLocal }), enum: object({ defaultValue: tableLocal }),
+}, object({ id: tableLocal, name: tableLocal, type: tableLocal,
+  enumeration: object({ id: tableLocal, name: tableLocal, options: list(object({ id: tableLocal, name: tableLocal })) }),
+}))) });
+function tableShape(id: ReferenceShape): ReferenceShape {
+  return { t: 'custom', shape: object({ id, name: tableLocal, description: tableLocal, structure: tableStructure,
+    rows: list(object({ id: tableLocal, cells: record(tableLocal) })),
+  }), visit(value, path, walk) {
+    const table = value as DataTable;
+    const media = new Set(table.structure?.columns?.filter(column => column.type === 'asset').map(column => column.id));
+    table.rows?.forEach(({ cells }, index) => {
+      for (const key of Object.keys(cells)) {
+        visitShape(media.has(key) ? asset : tableLocal, cells[key], [...path, 'rows', index, 'cells', key], walk, next => { cells[key] = String(next); });
+      }
+    });
+  } };
+}
+export const dataTableShape = tableShape(define('dataTable'));
 export const gameRuntimeShape = object({ id: define('gameRuntime'), pageId: use('customPage'), objects: list(object({ id: define('gameObject'), uiObjectId: use('component'), components: list(object({
   id: define('uiScriptBehavior'), behavior: uiScriptBehaviorShape,
   builtin: object({ characterId: character, fields: record(undefined, by('source', { parameter: object({ parameterId: writes('variable') }), constant: object({ value: none('引擎设置的固定值') }) })),
@@ -506,7 +533,7 @@ const extensionStateShape = object({
   installed: list(withReferenceContext(object({
     manifest: packageManifestShape,
     development: object({ release: packageManifestShape }),
-    idMap: record(undefined, maybe('asset', 'graph', 'component', 'graphNode', 'uiScheme', 'uiScriptBehavior', 'uiAnimation', 'uiAnimationPreset', 'uiClickPlan', 'pageVariable', 'uiAnimationTrack', 'uiAnimationKey', 'flowStyle', 'uiPrefab', 'customPage', 'gamePreset', 'editorPage')),
+    idMap: record(undefined, maybe('asset', 'graph', 'component', 'graphNode', 'uiScheme', 'uiScriptBehavior', 'uiAnimation', 'uiAnimationPreset', 'uiClickPlan', 'pageVariable', 'uiAnimationTrack', 'uiAnimationKey', 'flowStyle', 'uiPrefab', 'customPage', 'gamePreset', 'editorPage', 'dataTable')),
     bindings: record(packageName, variable),
     // Game values the content reads, by the work's parameter that supplies each.
     gameData: object({ parameters: record(packageName, variable), added: list(variable) }),
@@ -521,6 +548,7 @@ const extensionStateShape = object({
       clickPlan: object({ projectId: use('uiClickPlan'), baseline: uiClickPlanBaselineShape }),
       gamePreset: object({ projectId: use('gamePreset'), baseline: gamePresetShape }),
       editorPage: object({ projectId: use('editorPage'), baseline: object({ id: use('editorPage'), ...editorPageFields }) }),
+      dataTable: object({ projectId: use('dataTable'), baseline: tableShape(use('dataTable')) }),
       gamePage: object({ projectId: use('customPage'), baseline: gamePageShape }),
       asset: object({ projectId: asset, baseline: assetShape }),
     }, object({ sources: list(object({ id: none('来源包的编号') })) }))),
@@ -529,7 +557,7 @@ const extensionStateShape = object({
   adoptions: list(inPageScope(object({ schemeId: maybe('uiScheme'),
     interfaceChanges: object({ inputs: list(ownedIdentity('pageInput', pageOwners)), outputs: list(ownedIdentity('pageOutput', pageOwners)) }),
     previous: object({ components: list(componentShape), maskedIds: list(component), settings: pageSettingsShape, effective: managedPage, logic: pageLogicShape, prefabInstances: list(uiPrefabInstanceShape) }) }), stored => typeof stored.slot === 'string' ? 'ui:' + stored.slot : undefined)),
-  credits: list(object({ id: none('来源包的编号'), resourceIds: list(maybe('asset', 'graph', 'component', 'uiAnimation', 'uiAnimationPreset', 'uiClickPlan', 'flowStyle', 'uiPrefab', 'customPage', 'gamePreset', 'editorPage')),
+  credits: list(object({ id: none('来源包的编号'), resourceIds: list(maybe('asset', 'graph', 'component', 'uiAnimation', 'uiAnimationPreset', 'uiClickPlan', 'flowStyle', 'uiPrefab', 'customPage', 'gamePreset', 'editorPage', 'dataTable')),
     pages: list(object({ schemeId: maybe('uiScheme'), slot: none('页面槽位') })), themes: list(none('基础主题项')) })),
 });
 
@@ -556,6 +584,7 @@ export const projectShape = object({
     stageObjects: list(object({ target: stageObjectTargetShape, components: list(uiScriptBehaviorShape) })),
     script: object({ assetId: asset, entry: none('外接脚本里的入口名称'), args: record(none('外接脚本的参数名称')) }) })),
   gamePresets: list(gamePresetShape),
+  dataTables: list(dataTableShape),
   editorPages: list(editorPageShape),
   gameRuntime: gameRuntimeShape,
   storyObjects: storyObjectsShape,

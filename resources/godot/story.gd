@@ -182,6 +182,7 @@ func _apply_preferences(audio: bool, reading: bool, opacity: bool) -> void:
 func _configure_machine() -> void:
 	_machine.configure(_book.programs, _variables, [] if _seeking else trace.points, _state.write,
 		_state.read_preference, _state.write_preference, _book.get("pageCalls", {}))
+	_machine.tables = _state.tables
 
 
 func restart() -> void:
@@ -242,6 +243,7 @@ func _reset(destination: Destination, replay_id := "", frames: Array = [], game:
 	_resuming_page = false
 	_waiting = ""
 	_state.interface_visible = true
+	_state.tables.restore({})
 	_state.restore(game.get("values", _book.variables))
 	_scene_world.restore({})
 	_scene = _motion.initial_scene()

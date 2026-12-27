@@ -47,6 +47,7 @@ interface Props extends ContentShareActions {
   onActiveSelection?: (keys: string[]) => void;
   variant?: 'dock' | 'workspace' | 'window'; busy?: boolean;
   onCreateBlueprint: (kind: BlueprintGraph['kind'] | 'timeline', folderId?: string) => void;
+  onCreateItemTable?: (folderId?: string) => void;
   onRevealAsset?: (id: string) => Promise<void>;
   onLocateContent?: (key: string, reveal: boolean) => Promise<ResourceContentLocation | null>;
   onOpenExtension?: (packageId?: string) => void;
@@ -54,7 +55,7 @@ interface Props extends ContentShareActions {
   onDock?: () => void;
   contextRevision?: number;
 }
-const icons = { image: Image, audio: AudioLines, video: Film, font: Type, spine: Bone, script: FileCode2, blueprint: GitBranch, component: Puzzle, timeline: Clapperboard, character: UserRound, variable: SlidersHorizontal, parameterSet: SlidersHorizontal, prefab: Package, uiPage: PanelsTopLeft, editorPage: LayoutGrid, gameRuntime: Puzzle };
+const icons = { image: Image, audio: AudioLines, video: Film, font: Type, spine: Bone, script: FileCode2, blueprint: GitBranch, component: Puzzle, timeline: Clapperboard, character: UserRound, variable: SlidersHorizontal, parameterSet: SlidersHorizontal, dataTable: LayoutGrid, prefab: Package, uiPage: PanelsTopLeft, editorPage: LayoutGrid, gameRuntime: Puzzle };
 const minimumTileSize = 96, maximumTileSize = 192, tileSizeStep = 16;
 const blueprintChoices = [
   { kind: 'function', label: '通用蓝图', description: '编排可调用的逻辑流程' },
@@ -66,13 +67,14 @@ const readHeight = () => { try { return Number(localStorage.getItem('vns:content
 const readTileSize = () => { try { return clampTileSize(Number(localStorage.getItem('vns:content-tile-size')) || 128); } catch { return 128; } };
 const contentOrder = new Intl.Collator('zh-CN', { numeric: true });
 const emptyFolders: NonNullable<Project['contentBrowser']>['folders'] = [];
+const canCopyKey = (key: string) => /^(asset|folder|dataTable):/.test(key);
 
 export function ContentBrowser(props: Props) {
   const session = useStoryAssetSession(props.project);
   return <ContentBrowserSession key={session} {...props} storyAssetSession={session} />;
 }
 
-function ContentBrowserSession({ project, commit, open, onClose, assetUrl, onOpen, onDuplicateUiPage, onRenameUiPage, onImport, onDropFiles, onCreateBlueprint, onRevealAsset, onLocateContent, onExportResources, onInspectResourceShare, onImportResourceShare, onOpenExtension, onOpenWindow, onDock, contextRevision, variant = 'dock', busy, onActiveSelection, focus, officialFocus, onCopyOfficialResource, storyAssetSession }: Props & { storyAssetSession: string }) {
+function ContentBrowserSession({ project, commit, open, onClose, assetUrl, onOpen, onDuplicateUiPage, onRenameUiPage, onImport, onDropFiles, onCreateBlueprint, onCreateItemTable, onRevealAsset, onLocateContent, onExportResources, onInspectResourceShare, onImportResourceShare, onOpenExtension, onOpenWindow, onDock, contextRevision, variant = 'dock', busy, onActiveSelection, focus, officialFocus, onCopyOfficialResource, storyAssetSession }: Props & { storyAssetSession: string }) {
   const official = useOfficialBaseSource(open);
   const [officialExpanded, setOfficialExpanded] = useState(false), [officialPreview, setOfficialPreview] = useState<string>();
   const [officialCapability, setOfficialCapability] = useState<string>();
@@ -402,7 +404,7 @@ function ContentBrowserSession({ project, commit, open, onClose, assetUrl, onOpe
     } catch (error) { setDeleteError(error instanceof Error ? error.message : String(error)); }
   };
   const copy = () => {
-    const keys = selection.filter(key => key.startsWith('asset:') || key.startsWith('folder:'));
+    const keys = selection.filter(canCopyKey);
     if (!keys.length) return;
     setCopied({ project: cloneData(project), keys }); setCut([]); setNotice(`已复制 ${keys.length} 项`);
   };
@@ -452,7 +454,7 @@ function ContentBrowserSession({ project, commit, open, onClose, assetUrl, onOpe
     if (busy) return;
     if (packageView) { setNotice('扩展包中不能粘贴新内容。请切换到“项目资源”，复制或归档到项目目录。'); return; }
     if (copied) {
-      try { let keys: string[] = []; if (cancelledCommit(commit('粘贴复制的素材', draft => { keys = copyAssetSelection(draft, copied.project, copied.keys, projectDestination); }))) return; setSelection(keys); setNotice(`已粘贴 ${keys.length} 项，可撤销`); }
+      try { let keys: string[] = []; if (cancelledCommit(commit('粘贴复制的资源', draft => { keys = copyAssetSelection(draft, copied.project, copied.keys, projectDestination); }))) return; setSelection(keys); setNotice(`已粘贴 ${keys.length} 项，可撤销`); }
       catch (error) { setNotice(error instanceof Error ? error.message : String(error)); }
       return;
     }
@@ -463,7 +465,7 @@ function ContentBrowserSession({ project, commit, open, onClose, assetUrl, onOpe
     const keys = selection.includes(item.key) ? editableSelection : [item.key];
     setSelection(keys); event.dataTransfer.effectAllowed = 'copyMove';
     event.dataTransfer.setData('application/vns-content', JSON.stringify(keys));
-    if (keys.length === 1 && item.kind !== 'uiPage' && item.kind !== 'parameterSet') {
+    if (keys.length === 1 && item.kind !== 'uiPage' && item.kind !== 'parameterSet' && item.kind !== 'dataTable') {
       event.dataTransfer.setData(item.kind === 'prefab' ? 'application/vns-prefab' : item.kind === 'timeline' ? 'application/vns-timeline' : item.kind === 'blueprint' || item.kind === 'component' ? 'application/vns-blueprint' : item.kind === 'character' ? 'application/vns-character' : item.kind === 'variable' ? 'application/vns-variable' : 'application/vns-asset', item.id);
       if (item.kind === 'image' || item.kind === 'audio') writeStoryAssetDrag(event.dataTransfer, storyAssetSession, item.id);
     }
@@ -532,6 +534,7 @@ function ContentBrowserSession({ project, commit, open, onClose, assetUrl, onOpe
           {packageView && <small className="content-create-note">新内容将添加到项目资源</small>}
           <button type="button" onClick={createFolderInProject}><FolderPlus size={14} />文件夹</button>
           <button type="button" onClick={() => createBlueprintInProject('timeline')}><Clapperboard size={14} />时间轴预设</button>
+          {onCreateItemTable && <button type="button" onClick={() => { if (packageView) navigate(); setToolbarMenu(undefined); onCreateItemTable(projectDestination); }}><LayoutGrid size={14} />物品表</button>}
           {blueprintChoices.map(({ kind, label, description }) => <button type="button" key={kind} aria-label={label} aria-describedby={`${createMenuId}-${kind}`} onClick={() => createBlueprintInProject(kind)}><GitBranch size={14} /><span>{label}<small id={`${createMenuId}-${kind}`}>{description}</small></span></button>)}
         </div>}</div>
         <div className="content-create"><button type="button" className="small-button" disabled={busy} aria-expanded={toolbarMenu === 'import'} aria-controls={toolbarMenu === 'import' ? importMenuId : undefined} onClick={() => setToolbarMenu(toolbarMenu === 'import' ? undefined : 'import')}><Upload size={14} />导入<ChevronDown size={12} /></button>{toolbarMenu === 'import' && <div className="content-create-menu content-import-menu" id={importMenuId} role="group" aria-label="导入资源">
@@ -643,7 +646,7 @@ function ContentBrowserSession({ project, commit, open, onClose, assetUrl, onOpe
       {activeOfficialKey && <button role="menuitem" disabled={selection.length !== 1 || busy || !onCopyOfficialResource} onClick={() => void copyOfficialSelection()}>复制到项目</button>}
       {onExportResources && <button role="menuitem" disabled={!selection.length || busy || officialSelection} title={officialSelection ? '复制到项目后可导出资源包' : undefined} onClick={exportSelection}>导出资源包…</button>}
       <hr />
-      <button role="menuitem" disabled={!selection.some(key => key.startsWith('asset:') || key.startsWith('folder:'))} onClick={copy}>复制<span>Ctrl+C</span></button>
+      <button role="menuitem" disabled={!selection.some(canCopyKey)} onClick={copy}>复制<span>Ctrl+C</span></button>
       <button role="menuitem" disabled={!editableSelection.length} onClick={cutSelection}>剪切<span>Ctrl+X</span></button>
       <button role="menuitem" disabled={!cut.length && !copied || !!busy || packageView} title={packageView ? '请切换到项目资源后粘贴' : undefined} onClick={paste}>粘贴到此处<span>Ctrl+V</span></button>
       <button role="menuitem" onClick={() => setSelection(selectableKeys)}>全选<span>Ctrl+A</span></button>

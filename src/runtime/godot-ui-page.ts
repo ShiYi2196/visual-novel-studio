@@ -12,6 +12,7 @@ import { uiCornerBadgeForHost, uiCornerBadgeStyle } from '../core/ui-builtin-com
 import type { BuiltinUiPage } from '../core/ui-page-catalog';
 import { uiPageTheme } from '../core/ui-page-settings';
 import { uiPage } from '../core/ui-pages';
+import { uiTablePage } from '../core/ui-table-repeat';
 import { uiPlaybackComponent, uiPlaybackLocations, uiPlayerLayerSupported, uiSupportsPlayback, type UiPlayerSurface } from '../core/ui-player-capabilities';
 import { uiClickSound, uiHoverSound } from '../core/ui-sound';
 import { godotUiAudioSources, type GodotUiAudioScope } from './godot-ui-audio';
@@ -35,6 +36,7 @@ export function godotPanelBackground(project: Project, pageId: string, role: Bui
 }
 
 export interface GodotUiLayer {
+  tableRepeat?: { tableId: string; stride: number; fieldId?: string };
   id: string;
   kind: 'image' | 'panel' | 'text' | 'button' | 'progress' | 'spine' | 'video' | 'preference' | 'preferenceChoice' | 'staffRoll';
   frame: Frame;
@@ -135,6 +137,8 @@ export function projectGodotPage(project: Project, pageId: string, purpose: UiPl
   const theme = uiPageTheme(project, pageId);
   const { components, problems } = projection;
   const settings = purpose === 'preferences' || purpose === 'voiceSettings';
+  const customPage = purpose === 'gamePage' && project.ui.customPages.find(item => item.id === pageId);
+  const templates = customPage && uiTablePage(project, customPage, components).templates;
   const originals = new Map(components.map(item => [item.id, item]));
   const componentLocation = (component?: UiComponent) => page && ({ page: page.kind, componentId: component?.id,
     ...(!page.template ? { customPageId: pageId } : {}) });
@@ -328,6 +332,12 @@ export function projectGodotPage(project: Project, pageId: string, purpose: UiPl
         bindings: Object.keys(bindings).length ? bindings : undefined,
         style: { ...style, background, imageFit, fontAssetId, fontSize, textColor: uiTextColor(component, theme, 'idle'),
           align: style.align ?? (kind === 'button' ? 'center' : undefined) } };
+      const template = templates && templates.get(id);
+      if (template) {
+        const owner = byId.get(template.owner.id);
+        const height = owner?.geometry?.height ?? template.owner.height * project.height;
+        layer.tableRepeat = { tableId: template.table.id, stride: height + (template.owner.tableRepeat?.gap ?? 0), fieldId: template.fields.get(id)?.id };
+      }
       if (thumbnail) layer.thumbnail = true;
       if (video) {
         const source = purpose === 'gamePage' ? undefined : componentLocation(component);

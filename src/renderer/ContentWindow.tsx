@@ -108,6 +108,7 @@ export function ContentWindow() {
           onRenameUiPage={(pageId, name) => run({ kind: 'renameUiPage', pageId, name })}
           onOpen={(item, pageView) => void run({ kind: 'open', key: item.key, pageView })} onDuplicateUiPage={pageId => void run({ kind: 'duplicateUiPage', pageId })} onImport={(options, spine) => void run({ kind: 'import', options, spine })}
           onCreateBlueprint={(kind, folderId) => { if (kind === 'timeline' || kind === 'effect' || kind === 'function' || kind === 'macro') void run({ kind: 'create', graphKind: kind, folderId }); }}
+          onCreateItemTable={folderId => void run({ kind: 'createItemTable', folderId })}
           onDropFiles={(transfer, options) => { const paths = [...transfer.files].map(file => studio?.pathForFile?.(file) ?? '').filter(Boolean); if (paths.length) void run({ kind: 'import', options: { ...options, paths } }); else setError('未取得本地文件路径，请使用导入按钮。'); }}
           onOpenExtension={packageId => void run({ kind: 'extension', packageId })} onRevealAsset={async assetId => { await run({ kind: 'reveal', assetId }); }}
           onLocateContent={async (key, reveal) => (await required({ kind: 'locateContent', key, reveal })).location ?? null}

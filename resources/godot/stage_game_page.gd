@@ -32,7 +32,23 @@ func _init(style: StageStyle, assets: Assets, canvas: Vector2, page: Dictionary,
 		if not image.is_empty():
 			_background = _surface(image, Color.TRANSPARENT, size, "cover", {})
 	for layer: Dictionary in page.layers:
-		add_layer(layer, "", _interactive)
+		if not layer.has("tableRepeat"):
+			add_layer(layer, "", _interactive)
+			continue
+		var source: Dictionary = layer.tableRepeat
+		var table: Dictionary = _context._state.tables.definitions[source.tableId]
+		for index in table.order.size():
+			var copy := layer.duplicate(true)
+			var row: String = table.order[index]
+			copy.tableRow = {"tableId": source.tableId, "rowId": row}
+			for key in ["id", "owner", "actionOwner"]:
+				if copy.has(key):
+					copy[key] += ":" + row
+			copy.frame.matrix[5] += source.stride * index
+			copy.frame.erase("layoutId")
+			if copy.frame.matrix[5] >= canvas.y:
+				break
+			add_layer(copy, "", _interactive)
 	if confirm:
 		_add_confirm()
 	if not _interactive:

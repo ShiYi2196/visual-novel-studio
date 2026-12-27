@@ -15,7 +15,7 @@ import { validateProject } from './validate';
 import { mapShareAssetFiles, parseResourceShareData, shareContextProject, type ResourceShareBody } from './resource-share-data';
 import type { ResourceShareData, ResourceShareImportOptions, ResourceShareImportResult } from './resource-share-types';
 
-const keyKinds: Record<string, ReferenceKind> = { asset: 'asset', blueprint: 'graph', timeline: 'graph', character: 'character', parameterSet: 'parameterSet', prefab: 'uiPrefab', 'ui-page': 'customPage', clickPlan: 'uiClickPlan', animationPreset: 'uiAnimationPreset', textPreset: 'textPreset', gamePreset: 'gamePreset', editorPage: 'editorPage', flowStyle: 'flowStyle', effect: 'effect', folder: 'folder' };
+const keyKinds: Record<string, ReferenceKind> = { asset: 'asset', blueprint: 'graph', timeline: 'graph', character: 'character', parameterSet: 'parameterSet', prefab: 'uiPrefab', 'ui-page': 'customPage', clickPlan: 'uiClickPlan', animationPreset: 'uiAnimationPreset', textPreset: 'textPreset', gamePreset: 'gamePreset', dataTable: 'dataTable', editorPage: 'editorPage', flowStyle: 'flowStyle', effect: 'effect', folder: 'folder' };
 const pair = (kind: ReferenceKind, id: string) => kind + ':' + id;
 const reserved = new Set(['__proto__', 'constructor', 'prototype']);
 
@@ -145,6 +145,7 @@ export function prepareResourceShareImport(project: Project, input: ResourceShar
   appendNamed(candidate.effects, remapped.effects);
   if (remapped.textPresets?.length) appendNamed(candidate.textPresets ??= [], remapped.textPresets);
   if (remapped.gamePresets?.length) appendNamed(candidate.gamePresets ??= [], remapped.gamePresets);
+  if (remapped.dataTables?.length) appendNamed(candidate.dataTables ??= [], remapped.dataTables);
   if (remapped.editorPages?.length) appendNamed(candidate.editorPages ??= [], remapped.editorPages);
   if (remapped.gameRuntime) {
     if (candidate.gameRuntime) {

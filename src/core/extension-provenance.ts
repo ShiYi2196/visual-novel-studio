@@ -139,7 +139,7 @@ export function retainResourceOrigins(project: Project, resource: PackageResourc
 }
 
 export function shippedExtensionOrigins(project: Project): ExtensionOrigin[] {
-  const shipped = new Set([...project.assets, ...projectGraphs(project), ...allUiComponents(project), ...project.ui.customPages, ...(project.gamePresets ?? []), ...(project.editorPages ?? []), ...(project.ui.flowStyles ?? []), ...(project.ui.animations ?? []), ...(project.ui.animationPresets ?? []), ...(project.ui.clickPlans ?? [])].map(item => item.id));
+  const shipped = new Set([...project.assets, ...projectGraphs(project), ...allUiComponents(project), ...project.ui.customPages, ...(project.dataTables ?? []), ...(project.gamePresets ?? []), ...(project.editorPages ?? []), ...(project.ui.flowStyles ?? []), ...(project.ui.animations ?? []), ...(project.ui.animationPresets ?? []), ...(project.ui.clickPlans ?? [])].map(item => item.id));
   for (const instance of project.ui.prefabInstances ?? []) if (shipped.has(instance.rootId)) shipped.add(instance.prefabId);
   const sources: ExtensionOrigin[] = [];
   for (const record of project.extensions?.installed ?? []) for (const resource of record.resources) {

@@ -539,7 +539,7 @@ func add_layer(layer: Dictionary, prompt := "", focusable := false) -> Dictionar
 		_faces.get_or_add(input_id, []).append(item)
 	if kind in ["spine", "video"]:
 		_mount_media(item)
-	elif kind == "progress" or layer.has("assetId") or layer.has("states") or layer.get("thumbnail", false) or layer.get("bindings", {}).has("image"):
+	elif kind == "progress" or kind == "image" and layer.has("tableRepeat") or layer.has("assetId") or layer.has("states") or layer.get("thumbnail", false) or layer.get("bindings", {}).has("image"):
 		var face := Panel.new()
 		face.mouse_filter = MOUSE_FILTER_IGNORE
 		face.size = tile.size
@@ -645,6 +645,9 @@ func _update_bindings() -> void:
 		var bindings: Dictionary = item.layer.get("bindings", {})
 		for key: String in bindings:
 			values[key] = _context.read(bindings[key], "", _local)
+		if item.layer.has("tableRow") and item.layer.tableRepeat.has("fieldId"):
+			var key := "image" if item.layer.kind == "image" else "text"
+			values[key] = _context._state.tables.display(item.layer.tableRow, item.layer.tableRepeat.fieldId)
 		if item.get("content") is UiVideo and values.has("video"):
 			var video: UiVideo = item.content
 			video.set_asset(str(values.video), str(item.layer.get("videoFallbackId", "")))
@@ -1016,6 +1019,10 @@ func _run_steps(id: String, local: Dictionary, frames: Array) -> void:
 
 
 func _run_events(entries: Array, continuation: Callable, origin: Dictionary = {}) -> bool:
+	var button: Dictionary = _inputs.get(origin.get("button", ""), {})
+	if not button.is_empty() and button.layer.has("tableRow"):
+		var row: Dictionary = button.layer.tableRow
+		entries = entries.map(func(event): return event.merged({"tableRow": row}) if event is Dictionary else {"entry": event, "tableRow": row})
 	if not _context.dispatch.is_valid():
 		feedback.emit("当前界面事件尚未就绪。")
 		return false

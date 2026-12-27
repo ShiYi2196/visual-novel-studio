@@ -7,6 +7,7 @@ export const blueprintMemberTypes: Record<BlueprintDataType, {
   description: string;
   example: string;
 }> = {
+  tableRow: { name: '数据行', group: '对象引用', description: '数据表和行的稳定引用。', example: '读取数据行 → 读取行字段。' },
   boolean: { name: '开关', group: '基础值', description: '只有“是”和“否”两种状态，用于条件判断。', example: '例如：是否看过开场、是否显示提示。' },
   number: { name: '数值', group: '基础值', description: '可以计算和比较的数值，也可填写小数。', example: '例如：好感度、音量、等待秒数。' },
   string: { name: '文字', group: '基础值', description: '一段文字，用于显示内容或比较文字是否相同。', example: '例如：玩家姓名、提示内容。' },

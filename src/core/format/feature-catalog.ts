@@ -5,7 +5,7 @@ import { uiInteractionNodeTypes } from '../ui-interaction-stack-schema';
 
 export type ProjectBranchKey =
   | 'ui' | 'blueprints' | 'timelinePresets' | 'variables' | 'nodes' | 'scenes' | 'characters'
-  | 'effects' | 'minigames' | 'gameFlow' | 'extensions' | 'gamePresets' | 'editorPages'
+  | 'effects' | 'minigames' | 'gameFlow' | 'extensions' | 'gamePresets' | 'dataTables' | 'editorPages'
   | 'gameRuntime' | 'storyObjects' | 'scenePrefabs' | 'scriptText' | 'exportSettings' | 'chapters' | 'textPresets';
 
 export type ProjectFeatureId =

@@ -1,3 +1,5 @@
+import { tableNodeProblem } from '../data-table-blueprint';
+import { isDataTableNode, type DataTable } from '../data-table-schema';
 import { numericNodeDefinition } from './numeric-registry';
 import { isBlueprintCalculation, valueNodeDefinition, valuePinContractType } from './value-registry';
 import { numericSemanticVersion, type BlueprintExecutionProfile } from './contracts';
@@ -11,7 +13,7 @@ import { deepFreezeIr, type IrExpr, type IrStmt, type IrBasicBlock, type IrEntry
 /** Structural read-only frontend types keep this module independent of the model's initialization. */
 export interface AuthoringPin { readonly id: string; readonly name?: string; readonly direction: 'input' | 'output'; readonly dataType: IrDataType; readonly required?: boolean; readonly defaultValue?: IrValue }
 export interface AuthoringNode { readonly id: string; readonly type: string; readonly name?: string; readonly x?: number; readonly y?: number; readonly collapsed?: boolean; readonly properties: Readonly<Record<string, unknown>>; readonly pins: readonly AuthoringPin[] }
-export interface AuthoringVariable { readonly id: string; readonly type?: IrDataType; readonly initial: IrValue; readonly persistent?: boolean }
+export interface AuthoringVariable { readonly id: string; readonly type?: IrDataType; readonly initial: IrValue; readonly persistent?: boolean; readonly source?: unknown }
 export interface AuthoringLink { readonly id: string; readonly fromNodeId: string; readonly fromPinId: string; readonly toNodeId: string; readonly toPinId: string }
 export interface AuthoringGraph {
   readonly id: string; readonly kind?: string; readonly name?: string; readonly uiPageId?: string; readonly uiInstanceId?: string;
@@ -19,7 +21,7 @@ export interface AuthoringGraph {
   readonly timeline?: unknown; readonly timelineComponent?: boolean; readonly visualComposition?: boolean; readonly compositionContainer?: boolean;
   readonly nodes: readonly AuthoringNode[]; readonly links: readonly AuthoringLink[]; readonly exposedInputs?: readonly AuthoringPin[]; readonly exposedOutputs?: readonly AuthoringPin[]; readonly localVariables?: readonly AuthoringVariable[];
 }
-export interface AuthoringProject { readonly blueprints?: readonly AuthoringGraph[]; readonly timelinePresets?: readonly AuthoringGraph[]; readonly variables?: readonly AuthoringVariable[]; readonly ui?: { readonly pageVariables?: Readonly<Record<string, readonly AuthoringVariable[]>> } }
+export interface AuthoringProject { readonly dataTables?: readonly DataTable[]; readonly blueprints?: readonly AuthoringGraph[]; readonly timelinePresets?: readonly AuthoringGraph[]; readonly variables?: readonly AuthoringVariable[]; readonly ui?: { readonly pageVariables?: Readonly<Record<string, readonly AuthoringVariable[]>> } }
 export interface PreferenceSlot { readonly key: string; readonly type: 'number' | 'boolean' | 'string'; readonly characterInput?: boolean }
 export interface StoryPageSlot {
   readonly key: string;
@@ -66,7 +68,7 @@ export function computeBlueprintSemanticHash(graph: AuthoringGraph): string {
   return `ir1:${(a >>> 0).toString(16).padStart(8, '0')}${(b >>> 0).toString(16).padStart(8, '0')}`;
 }
 const graphCalls = new Set(['callFunction', 'callMacro']);
-const execTypes = new Set(['event', 'setOutput', 'setVariable', 'branch', 'switchValue', 'sequence', 'forLoop', 'delay', ...graphCalls, 'return']);
+const execTypes = new Set(['event', 'setTableField', 'purchaseItem', 'setOutput', 'setVariable', 'branch', 'switchValue', 'sequence', 'forLoop', 'delay', ...graphCalls, 'return']);
 const callSlot = (node: AuthoringNode, outputId: string) => `call:${node.id}:${outputId}`;
 const mathOps = new Set(['add', '+', 'subtract', 'sub', '-', 'multiply', 'mul', '*', 'divide', 'div', '/', 'modulo', 'mod', '%', 'min', 'max']);
 const compareOps = new Set(['eq', 'ne', 'gt', 'gte', 'lt', 'lte']);
@@ -135,7 +137,7 @@ export function lowerBlueprintGraph(project: AuthoringProject, graph: AuthoringG
   const uiSlots = godotFlow && graph.kind === 'ui' && graph.uiPageId && !graph.componentDefinition ? options.uiPropertySlots : undefined;
   const pageSlots = godotFlow && graph.kind === 'ui' && graph.uiPageId && !graph.componentDefinition ? options.uiPageSlots : undefined;
   const storyPages = godotFlow && !graph.uiPageId && !graph.componentDefinition && !graph.timeline && !graph.timelineComponent ? options.storyPageSlots : undefined;
-  const hasDataExpression = (type: string) => type === 'literal' || type === 'getInput' || type === 'getVariable' || isBlueprintCalculation(type)
+  const hasDataExpression = (type: string) => ['tableRows', 'tableRow', 'tableField'].includes(type) || type === 'literal' || type === 'getInput' || type === 'getVariable' || isBlueprintCalculation(type)
     || !!pageSlots && (type === 'getPageInput' || type === 'getPageOutput')
     || !!uiSlots && (type === 'getUiProperty' || type === 'getUiDefault')
     || !!preferenceSlots && type === 'getPlayerPreference'
@@ -154,6 +156,9 @@ export function lowerBlueprintGraph(project: AuthoringProject, graph: AuthoringG
     if (new Set(node.pins.map(pin => pin.id)).size !== node.pins.length) diagnostic('duplicatePin', '节点引脚稳定标识重复。', node.id);
     if (transaction && node.type === 'delay') diagnostic('unsupportedProfileNode', '同步事务 Profile 不允许等待节点。', node.id);
     if (node.type === 'callMacro' && (transaction || graph.componentDefinition)) diagnostic('unsupportedProfileNode', '组件只能调用已声明的同步蓝图函数，不能调用用户节点。', node.id);
+    const tableProblem = tableNodeProblem(project, graph, node);
+    if (tableProblem) diagnostic('invalidDataTable', tableProblem, node.id);
+    if (transaction && isDataTableNode(node.type)) diagnostic('unsupportedProfileNode', '组件事务不支持数据表。', node.id);
     const actionInputs = stageActionInputs(node.type);
     if (actionInputs) {
       requirePin(node, 'exec_in', 'input', 'exec');
@@ -409,10 +414,22 @@ export function lowerBlueprintGraph(project: AuthoringProject, graph: AuthoringG
     }
     return { ...constant(jsonClone(inputValue(node, pinId)) as IrValue, pin.dataType), expectedType: pin.dataType };
   };
+  const tableRequest = (node: AuthoringNode, operation: string): IrExpr => {
+    const fields: Record<string, IrExpr> = { operation: constant(operation, 'string') };
+    for (const key of ['tableId', 'rowId', 'columnId', 'mode', 'priceId', 'quantityId', 'variableId']) {
+      if (typeof node.properties[key] === 'string') fields[key] = constant(node.properties[key], 'string');
+    }
+    for (const pin of node.pins) {
+      if (pin.direction === 'input' && pin.dataType !== 'exec') fields[pin.id] = makeInput(node, pin.id);
+    }
+    return { kind: 'makeRecord', schemaId: 'tableRequest', fields };
+  };
   const makeOutput = (node: AuthoringNode, pinId: string): IrExpr => {
     const numeric = numericNodeDefinition(node.type);
     if (numeric) return { kind: 'callPureOp', opId: numeric.id, semanticVersion: numeric.semanticVersion, args: numeric.pins.filter(pin => pin.direction === 'input').map(pin => makeInput(node, pin.id)), config: { mode: String(node.properties.mode ?? numeric.propertyDefaults.mode ?? 'nearest') }, originId: origin(node) };
     switch (node.type) {
+      case 'tableRows': case 'tableRow': case 'tableField':
+        return { kind: 'readState', scope: 'table', key: String(node.properties.tableId), memberExpr: tableRequest(node, pinId), dataType: pinOf(node, pinId)!.dataType };
       case 'literal': return { ...constant(jsonClone(node.properties.value) as IrValue, pinOf(node, pinId)!.dataType), expectedType: pinOf(node, pinId)!.dataType };
       case 'getInput': return { kind: 'readArg', inputId: String(node.properties.inputId), dataType: inputs.get(String(node.properties.inputId))!.dataType };
       case 'event': return { kind: 'readArg', inputId: `event:${node.id}:${pinId}`, dataType: pinOf(node, pinId)!.dataType };
@@ -540,6 +557,14 @@ export function lowerBlueprintGraph(project: AuthoringProject, graph: AuthoringG
         if (slot.characterInput) args.push(makeInput(node, 'characterId'));
         statements.push({ kind: 'effect', effectId: 'setVariable', capabilityScope: 'preference', args, valueType: slot.type, originId },
           { kind: 'jump', target: target(node, 'exec_out') });
+        break;
+      }
+      case 'setTableField': case 'purchaseItem': {
+        const resultSlot = 'table:' + node.id;
+        statements.push({ kind: 'effect', effectId: 'writeTable', args: [tableRequest(node, node.type)], resultSlot, originId });
+        if (node.type === 'purchaseItem') {
+          statements.push({ kind: 'branch', cond: read(resultSlot, 'boolean'), trueTarget: target(node, 'exec_out'), falseTarget: target(node, 'blocked'), truePinId: 'exec_out', falsePinId: 'blocked', originId });
+        } else statements.push({ kind: 'jump', target: target(node, 'exec_out') });
         break;
       }
       case 'setVariable': { const s = state.get(node.id)!; statements.push({ kind: 'effect', effectId: 'setVariable', capabilityScope: s.scope, args: [constant(s.variable.id, 'string'), makeInput(node, 'value'), ...(s.pageId ? [constant(s.pageId, 'ui')] : [])], valueType: s.variable.type, originId }, { kind: 'jump', target: target(node, 'exec_out') }); break; }

@@ -7,7 +7,7 @@ export type IrDataType = BlueprintPinType;
 export interface IrConst { readonly kind: 'const'; readonly value: IrValue; readonly dataType: IrDataType }
 export interface IrReadLocal { readonly kind: 'readLocal'; readonly slot: string; readonly dataType?: IrDataType; readonly fallback?: IrValue }
 export interface IrReadArg { readonly kind: 'readArg'; readonly inputId: string; readonly dataType?: IrDataType }
-export interface IrReadState { readonly kind: 'readState'; readonly scope: 'call' | 'page' | 'project' | 'player' | 'component' | 'gameData' | 'preference' | 'uiProperty' | 'pageInput' | 'pageOutput'; readonly key: string; readonly memberExpr?: IrExpr; readonly pageExpr?: IrExpr; readonly dataType?: IrDataType }
+export interface IrReadState { readonly kind: 'readState'; readonly scope: 'call' | 'page' | 'project' | 'player' | 'component' | 'table' | 'gameData' | 'preference' | 'uiProperty' | 'pageInput' | 'pageOutput'; readonly key: string; readonly memberExpr?: IrExpr; readonly pageExpr?: IrExpr; readonly dataType?: IrDataType }
 export interface IrCallPureOp { readonly kind: 'callPureOp'; readonly opId: string; readonly semanticVersion: { readonly id: string; readonly version: number }; readonly args: readonly IrExpr[]; readonly config?: IrValue; readonly originId?: string }
 export interface IrLazyBranch { readonly kind: 'lazyBranch'; readonly condExpr: IrExpr; readonly thenExpr: IrExpr; readonly elseExpr: IrExpr }
 export interface IrSelectByKey { readonly kind: 'selectByKey'; readonly keyExpr: IrExpr; readonly cases: Readonly<Record<string, IrExpr>>; readonly defaultExpr: IrExpr; readonly keyType?: IrDataType; readonly valueType?: IrDataType }
@@ -21,7 +21,7 @@ export type IrExpr = (IrConst | IrReadLocal | IrReadArg | IrReadState | IrCallPu
 
 export interface IrCheckpoint { readonly kind: 'checkpoint'; readonly originId: string; readonly execPinId?: string }
 export interface IrEvalToLocal { readonly kind: 'evalToLocal'; readonly slot: string; readonly expr: IrExpr; readonly originId?: string }
-export interface IrEffect { readonly kind: 'effect'; readonly effectId: string; readonly semanticVersion?: { readonly id: string; readonly version: number }; readonly args: readonly IrExpr[]; readonly capabilityScope?: string; readonly originId?: string; readonly valueType?: IrDataType }
+export interface IrEffect { readonly kind: 'effect'; readonly effectId: string; readonly resultSlot?: string; readonly semanticVersion?: { readonly id: string; readonly version: number }; readonly args: readonly IrExpr[]; readonly capabilityScope?: string; readonly originId?: string; readonly valueType?: IrDataType }
 export interface IrBranch { readonly kind: 'branch'; readonly cond: IrExpr; readonly trueTarget: string; readonly falseTarget: string; readonly originId?: string; readonly truePinId?: string; readonly falsePinId?: string }
 export interface IrSwitch { readonly kind: 'switch'; readonly key: IrExpr; readonly table: Readonly<Record<string, string>>; readonly defaultTarget: string; readonly originId?: string; readonly casePinIds?: Readonly<Record<string, string>>; readonly keyType?: IrDataType }
 export interface IrJump { readonly kind: 'jump'; readonly target: string }

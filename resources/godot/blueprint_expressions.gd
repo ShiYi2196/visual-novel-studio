@@ -86,6 +86,9 @@ func check_type(value: Variant, data_type: Variant) -> bool:
 		"boolean":
 			if not (value is bool):
 				_run.fail("需要开关值。")
+		"tableRow":
+			if not value is Dictionary or not value.get("tableId") is String or not value.get("rowId") is String:
+				_run.fail("需要数据行引用。")
 		"list":
 			if not (value is Array):
 				_run.fail("需要列表值。")
@@ -157,6 +160,11 @@ func _evaluate(expression: Dictionary) -> Variant:
 			return _read(frame.args, expression.get("inputId"))
 		"readState":
 			var scope: Variant = expression.get("scope")
+			if scope == "table":
+				var request: Variant = evaluate(expression.get("memberExpr"))
+				if _run.tables == null or not request is Dictionary or request.get("tableId") != expression.key or _run.status == "failed":
+					return _run.fail("数据表读取请求无效。")
+				return _run.tables.read(request, _run)
 			if scope in ["pageInput", "pageOutput"]:
 				if _run.page_call == null or not expression.has("pageExpr") or not _run.has_page(evaluate(expression.pageExpr)):
 					return _run.fail("只能读取本次调用的页面接口。")

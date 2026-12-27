@@ -6,7 +6,7 @@ type SourceResource = Pick<PackageResource, 'id' | 'name' | 'kind' | 'sources'> 
 type SourceEntry = { resource: SourceResource; kind: keyof typeof resourceNames; direct: boolean; inherited: boolean };
 type SourceGroup = { origin: ExtensionOrigin; resources: Map<string, SourceEntry> };
 
-const resourceNames = { page: '页面', blueprint: '蓝图', component: '组件', asset: '素材', theme: '基础主题', flowStyle: '节点外观预设', animationPreset: '界面动画预设', clickPlan: '点击步骤组合', prefab: '控件预制体', gamePage: '玩法页面', gamePreset: '玩法预设', editorPage: '编辑器页面' } as const;
+const resourceNames = { page: '页面', blueprint: '蓝图', component: '组件', asset: '素材', theme: '基础主题', flowStyle: '节点外观预设', animationPreset: '界面动画预设', clickPlan: '点击步骤组合', prefab: '控件预制体', gamePage: '玩法页面', dataTable: '数据表', gamePreset: '玩法预设', editorPage: '编辑器页面' } as const;
 const sourceKey = (origin: ExtensionOrigin) => JSON.stringify([origin.id, origin.name, origin.version, origin.author, origin.license]);
 
 export function ExtensionSources({ resources, installed }: { resources: readonly SourceResource[]; installed?: InstalledExtension }) {

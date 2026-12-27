@@ -19,6 +19,7 @@ export function developmentSettingsFromSource(source: ExtensionSource) {
   const components = source.manifest.provides.flatMap(item => item.kind === 'component' ? [item.id] : []);
   const animationPresets = source.manifest.provides.flatMap(item => item.kind === 'animationPreset' ? [item.id] : []);
   const clickPlans = source.manifest.provides.flatMap(item => item.kind === 'clickPlan' ? [item.id] : []);
+  const dataTables = source.manifest.provides.flatMap(item => item.kind === 'dataTable' ? [item.id] : []);
   const editorPages = source.manifest.provides.flatMap(item => item.kind === 'editorPage' ? [item.id] : []);
   const selection: ExtensionSelection = {
     pages: pages.map(item => item.slot),
@@ -28,6 +29,7 @@ export function developmentSettingsFromSource(source: ExtensionSource) {
     flowStyles: source.manifest.provides.flatMap(item => item.kind === 'flowStyle' ? [item.id] : []),
     ...(animationPresets.length ? { animationPresets } : {}),
     ...(clickPlans.length ? { clickPlans } : {}),
+    ...(dataTables.length ? { dataTables } : {}),
     prefabs: source.manifest.provides.flatMap(item => item.kind === 'prefab' ? [item.id] : []),
     gamePresets: source.manifest.provides.flatMap(item => item.kind === 'gamePreset' ? [item.id] : []),
     ...(editorPages.length ? { editorPages } : {}),

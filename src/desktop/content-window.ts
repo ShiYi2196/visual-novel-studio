@@ -87,7 +87,7 @@ export class ContentWindowController {
       if (!this.context || editor.isDestroyed() || editor.webContents.isCrashed()) throw new Error('主编辑器未就绪。');
       assertContentWindowRevision(this.context, request);
       if (this.pending) throw new Error('请先完成上一个资源操作。');
-      if (['edit', 'remove', 'open', 'create', 'import', 'dock', 'duplicateUiPage'].includes(request.operation.kind)) {
+      if (['edit', 'remove', 'open', 'create', 'createItemTable', 'import', 'dock', 'duplicateUiPage'].includes(request.operation.kind)) {
         if (editor.isMinimized()) editor.restore();
         editor.show(); editor.focus();
       }

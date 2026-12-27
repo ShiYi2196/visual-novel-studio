@@ -4,6 +4,8 @@ const Machine = preload("res://blueprint_vm.gd")
 const StoryState = preload("res://story_state.gd")
 
 var _state: StoryState
+var _tables: StoryState.DataTables
+var _initial: Dictionary
 var _changes := {}
 var _values: Dictionary
 var _owner: StoryState.PageInstance
@@ -49,7 +51,9 @@ func execute(state: StoryState, library: Dictionary, events: Array, changed: Arr
 	if events.is_empty() or events.size() > 32:
 		return "界面事件数量无效。"
 	_state = state
-	_values = state.variables.duplicate()
+	_tables = state.tables.fork()
+	_initial = state.variables.duplicate()
+	_values = _initial.duplicate()
 	_owner = state.current_page
 	var page := _owner if _panel == null else _panel
 	_page_id = state.hud_id if _on_hud else page.id
@@ -147,7 +151,11 @@ func advance(delta: float, changed: Array[String], answer: Variant = null) -> St
 		if not problem.is_empty():
 			cancel()
 			return problem
-	var problem := _state.commit_variables(_changes, changed) if _on_hud else _state.commit_variables(_changes, changed, _page_values, _properties, _panel)
+	for key in _tables.balances:
+		if _initial[key] != _state.variables[key]:
+			cancel()
+			return "余额已更新，请重新操作。"
+	var problem := _state.commit_variables(_changes, changed, _page_values, null if _on_hud else _properties, _panel, _tables)
 	if _properties != null and _properties.motion != null:
 		if problem.is_empty():
 			_channel.motion = _properties.motion
@@ -185,6 +193,8 @@ func _start_entry(entries: Array, event: Variant) -> Dictionary:
 	programs[program.graphId] = program
 	_machine = Machine.new()
 	_machine.configure_ui(programs, _values, _write, _page_id, _page_values, _properties, _call)
+	_tables.current = event.get("tableRow", {}) if event is Dictionary else {}
+	_machine.tables = _tables
 	var saved := _returning
 	_returning = {}
 	return _machine.start(program.graphId, saved.frame.args if not saved.is_empty() else inputs, {}, "", _remaining, saved)

@@ -28,6 +28,7 @@ import { uiPage, uiPageOpenProblem } from './ui-pages';
 import { blueprintPageOpening, uiPageOpeningProblem } from './ui-page-opening';
 import { uiPropertyValueProblem } from './ui-properties';
 import { uiBlueprintPathDiagnostics } from './blueprint-execution-analysis';
+import { tableNodeProblem } from './data-table-blueprint';
 import { uiPageComponents } from './ui-logic';
 import { projectGraphs } from './project-resources';
 import { isBlueprintLogicType } from './blueprint-logic';
@@ -187,6 +188,7 @@ export function validateBlueprints(project: Project): Diagnostic[] {
         interfaceIds.add(pin.id);
         if (pin.direction !== direction) add(`蓝图“${graph.name}”的${direction === 'input' ? '输入' : '输出'}方向无效。`, graph.nodes[0]?.id);
         if (pin.dataType === 'uiObject') add(`蓝图“${graph.name}”的“${pin.name}”是页面实例引用，不能用作公开接口。`, graph.nodes[0]?.id);
+        if (pin.dataType === 'tableRow') add('数据行引用只能在蓝图内使用。', graph.nodes[0]?.id);
         if (pin.dataType === 'exec') add(`蓝图“${graph.name}”的接口“${pin.name}”应选择一种数据类型，执行接口会自动添加。`, graph.nodes[0]?.id);
         else if (!valueValid(pin.dataType, pin.defaultValue)) add(`蓝图“${graph.name}”的“${pin.name}”默认值需要有效的${blueprintTypeNames[pin.dataType]}。`, graph.nodes[0]?.id);
       }
@@ -412,6 +414,8 @@ export function validateBlueprints(project: Project): Diagnostic[] {
           if (pageId !== unknownBlueprintValue && (typeof pageId !== 'string' || !uiPage(project, pageId))) problem(node, '页面实例门控需要明确的有效页面，或连入运行时页面参数；不会自动使用编辑器当前页面。');
         }
       }
+      const tableProblem = tableNodeProblem(project, graph, node);
+      if (tableProblem) problem(node, tableProblem);
       if (node.type === 'getGameData') {
         if (!isGlobalGameDataKey(node.properties.field)) problem(node, '请选择有效的游戏数据字段；列表条目只能在对应的行内读取。');
         else if (node.pins.length !== 1 || node.pins[0].id !== 'value' || node.pins[0].direction !== 'output' || node.pins[0].dataType !== gameDataEntry(node.properties.field as GlobalGameDataKey).type) problem(node, '游戏数据输出类型与字段不符。');

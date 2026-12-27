@@ -75,7 +75,7 @@ function gameFlowReferenceDiagnostics(project: Project): AiProjectDiagnostic[] {
     if (pin.dataType === 'uiTransform') return isUiTransform(value);
     if (pin.dataType === 'number') return typeof value === 'number' && Number.isFinite(value);
     if (pin.dataType === 'string' || pin.dataType === 'boolean') return typeof value === pin.dataType;
-    if (pin.dataType === 'exec' || pin.dataType === 'list' || pin.dataType === 'uiObject' || typeof value !== 'string') return false;
+    if (pin.dataType === 'exec' || pin.dataType === 'list' || pin.dataType === 'uiObject' || pin.dataType === 'tableRow' || typeof value !== 'string') return false;
     if (value === '') return !pin.required;
     if (pin.dataType === 'ui') return Object.hasOwn(blueprintScreens, value) || !!uiPage(project, value);
     return resources[pin.dataType].has(value);

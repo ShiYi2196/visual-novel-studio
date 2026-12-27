@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isDataTableNode } from './data-table-schema';
 import type { ExportSettings } from './export-settings';
 import type { ProjectExtensions } from './extension-state';
 import type { BlueprintGraph, BlueprintNode, Character, EffectDefinition, MinigameDefinition, Scene, StageAction, StoryNode, TextPreset, UiAnimationClip, UiComponent, UiPageInterface, UiPageSettings, UiPrefab, UiPrefabInstance, UiTheme, Variable } from './model';
@@ -78,8 +79,9 @@ export const blueprintInputBindingsProjectFormat = 56;
 export const sceneWorldProjectFormat = 57;
 export const sceneBehaviorProjectFormat = 58;
 export const explorationProjectFormat = 59;
-export const latestProjectFormat = explorationProjectFormat;
-export const projectFormatVersion = z.literal([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, uiControllerProjectFormat, uiControllerReuseProjectFormat, uiStageDisplayProjectFormat, uiCaptionProjectFormat, uiBehaviorProjectFormat, authorWorkflowProjectFormat, uiPageMediaProjectFormat, uiPolishProjectFormat, uiConfirmationProjectFormat, componentV2ProjectFormat, uiAnimationPresetProjectFormat, uiInteractionProjectFormat, creatorWorkflowProjectFormat, systemPagesProjectFormat, lineAuthoringProjectFormat, actorMotionCompositionFormat, actorShowRotationFormat, managedUiListFormat, uiComponentRegionFormat, flowInvestigationAuthoringFormat, editorPageProjectFormat, sceneInteractionProjectFormat, headingParametersProjectFormat, gameRuntimeProjectFormat, persistentUiProjectFormat, characterVolumeListProjectFormat, structuredStoryProjectFormat, localComponentSourcesProjectFormat, uiComponentContextProjectFormat, editableDialogProjectFormat, storyEntryProjectFormat, uiActionSlotsProjectFormat, pageCallableProjectFormat, audioSourceProjectFormat, directGameDataProjectFormat, interactionObjectProjectFormat, objectActionEventProjectFormat, objectEventInputsProjectFormat, storyObjectsProjectFormat, startupBlueprintOutputsProjectFormat, storyBlueprintOutputsProjectFormat, blueprintInputBindingsProjectFormat, sceneWorldProjectFormat, sceneBehaviorProjectFormat, explorationProjectFormat]);
+export const dataTableProjectFormat = 60;
+export const latestProjectFormat = dataTableProjectFormat;
+export const projectFormatVersion = z.literal([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, uiControllerProjectFormat, uiControllerReuseProjectFormat, uiStageDisplayProjectFormat, uiCaptionProjectFormat, uiBehaviorProjectFormat, authorWorkflowProjectFormat, uiPageMediaProjectFormat, uiPolishProjectFormat, uiConfirmationProjectFormat, componentV2ProjectFormat, uiAnimationPresetProjectFormat, uiInteractionProjectFormat, creatorWorkflowProjectFormat, systemPagesProjectFormat, lineAuthoringProjectFormat, actorMotionCompositionFormat, actorShowRotationFormat, managedUiListFormat, uiComponentRegionFormat, flowInvestigationAuthoringFormat, editorPageProjectFormat, sceneInteractionProjectFormat, headingParametersProjectFormat, gameRuntimeProjectFormat, persistentUiProjectFormat, characterVolumeListProjectFormat, structuredStoryProjectFormat, localComponentSourcesProjectFormat, uiComponentContextProjectFormat, editableDialogProjectFormat, storyEntryProjectFormat, uiActionSlotsProjectFormat, pageCallableProjectFormat, audioSourceProjectFormat, directGameDataProjectFormat, interactionObjectProjectFormat, objectActionEventProjectFormat, objectEventInputsProjectFormat, storyObjectsProjectFormat, startupBlueprintOutputsProjectFormat, storyBlueprintOutputsProjectFormat, blueprintInputBindingsProjectFormat, sceneWorldProjectFormat, sceneBehaviorProjectFormat, explorationProjectFormat, dataTableProjectFormat]);
 export type ProjectFormatVersion = z.infer<typeof projectFormatVersion>;
 export const uiTemplateVersionMessage = '此工程使用了组件属性或默认字号，需要工程格式 2。请在支持该格式的编辑器中保存。';
 export const iconScaleVersionMessage = '此工程的游戏图标缩放超出 10%～200%，需要工程格式 3。请在支持该格式的编辑器中保存。';
@@ -92,6 +94,7 @@ export const uiControllerReuseVersionMessage = '此作品使用了待接控制�
 export const uiStageDisplayVersionMessage = '此作品使用了演出显示组件或联动槽位，需要工程格式 16。请使用支持该格式的编辑器。';
 
 type ProjectContent = {
+  dataTables?: readonly unknown[];
   ui: Pick<UiTheme, 'pages' | 'instances' | 'prefabs' | 'prefabInstances' | 'animationPresets' | 'clickPlans' | 'systemPageDefaults' | 'systemPageNames'> & Partial<Pick<UiTheme, 'components' | 'customPages' | 'confirmation' | 'animations' | 'pageInterfaces'>>;
   gameFlow?: GameFlow;
   extensions?: ProjectExtensions;
@@ -688,6 +691,10 @@ export function sceneWorldFormat(project: Pick<ProjectContent, 'scenePrefabs' | 
 }
 
 export const PROJECT_FORMAT_RULES: readonly ProjectFormatRule<ProjectContent, ProjectFormatVersion>[] = deepFreezeCatalog([
+  { id: 'format.60.dataTables', format: dataTableProjectFormat, includeInWorkflow: true, branches: ['dataTables', 'ui', 'blueprints', 'timelinePresets', 'extensions'],
+    detects: project => !!project.dataTables?.length || uiContentMatches(project, component => !!component.tableRepeat || !!component.tableFieldId,
+      { graph: graph => graph.nodes.some(node => isDataTableNode(node.type)) }),
+    message: '此作品使用玩法数据表，需要工程格式 60。请使用支持该格式的编辑器。' },
   { id: 'format.59.exploration', format: explorationProjectFormat, includeInWorkflow: true, branches: ['nodes'],
     detects: project => !!project.nodes?.some(node => node.kind === 'exploration'),
     message: '此作品使用自由探索节点，需要工程格式 59。请使用支持该格式的编辑器。' },
