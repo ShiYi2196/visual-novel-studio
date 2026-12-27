@@ -1,2 +1,4 @@
 *.cmd text eol=crlf
-resources/extensions/studio.aihong-interface-layout/*.vns.json text eol=lf
+# 扩展清单校验工程文件的原始字节，检出时保持 LF。
+resources/extensions/*/*.vns.json text eol=lf
+tests/fixtures/retired-extensions/*/*.vns.json text eol=lf
