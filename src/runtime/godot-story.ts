@@ -1,3 +1,4 @@
+import { compileDataTables } from './godot-data-tables';
 import type { PreviewOptions } from '../core/bridge';
 import { flowTransitionDuration, flowTransitionSchema, performanceFlowTransition, sceneFlowTransition, storyTransition, type FlowTransition } from '../core/flow-transitions';
 import { gameFlowPhaseNames } from '../core/game-flow-schema';
@@ -65,8 +66,6 @@ function runtimeSceneObjects(objects: ResolvedSceneEntity[]): RuntimeSceneEntity
   if (objects.some(object => object.rotation !== undefined || object.scale !== undefined)) return objects;
   return objects.map(({ worldRotation, worldScale, ...legacy }) => legacy);
 }
-
-import { compileDataTables } from './godot-data-tables';
 
 export function compileGodotStory(project: Project, options: PreviewOptions, sessionId: string) {
   const entryId = options.entryId ?? project.entryId;
@@ -591,7 +590,7 @@ export function compileGodotStory(project: Project, options: PreviewOptions, ses
       ...(dialogues.size && { dialogues: Object.fromEntries(dialogues) }),
       ...(dialoguePage ? { dialogue: dialoguePage } : {}), ...(choice ? { choice } : {}) }, entryId, lineId: options.lineId,
     ...(recordPages ? { recordPages, saveChapters } : {}), interactionId: options.interactionId, transitions: Object.fromEntries(transitions),
-    ...(dataTables && { dataTables }), nodes: Object.fromEntries(story), scenes: Object.fromEntries(scenes), variables, programs: Object.fromEntries(library.programs),
+    dataTables, nodes: Object.fromEntries(story), scenes: Object.fromEntries(scenes), variables, programs: Object.fromEntries(library.programs),
     ...(sceneObjects.size ? { sceneObjects: Object.fromEntries(sceneObjects) } : {}),
     ...(explorationScenes.length ? { explorationScenes } : {}),
     ...(sceneInput.size ? { sceneInput: Object.fromEntries(sceneInput) } : {}),
