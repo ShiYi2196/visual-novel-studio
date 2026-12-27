@@ -10,7 +10,7 @@ import { AudioLines, Bone, Boxes, ChevronDown, ChevronRight, Clapperboard, Copy,
 import { type AssetCategory, type BlueprintGraph, type Project } from '../core/model';
 import type { AssetImportOptions } from '../core/bridge';
 import { assetCategories, assetCategoryNames, assetGroupPath, categoryAcceptsKind, folderCategory, projectAssetRootId, setAssetCategory } from '../core/asset-library';
-import { canOrganizeContent, canRemoveContent, canRenameContent, contentKindNames, contentRemovalSelection, contentState, copyAssetSelection, createContentFolder, folderTrail, moveContentSelection, moveContentFolder, projectContent, removeContentSelection, renameContent, type ContentItem, type ContentKind, type UiPageContentView } from '../core/content-browser';
+import { canOrganizeContent, canRemoveContent, canRenameContent, contentKindNames, contentRemovalSelection, contentState, copyAssetSelection, createContentFolder, folderTrail, moveContentSelection, moveContentFolder, projectContent, removeContentSelection, renameContent, type ContentItem, type ContentKind, type DataTableTemplate, type UiPageContentView } from '../core/content-browser';
 import type { Commit } from './editor';
 import type { AssetUrl } from './StageEditor';
 import { IconButton } from './components';
@@ -47,7 +47,7 @@ interface Props extends ContentShareActions {
   onActiveSelection?: (keys: string[]) => void;
   variant?: 'dock' | 'workspace' | 'window'; busy?: boolean;
   onCreateBlueprint: (kind: BlueprintGraph['kind'] | 'timeline', folderId?: string) => void;
-  onCreateItemTable?: (folderId?: string) => void;
+  onCreateDataTable?: (template: DataTableTemplate, folderId?: string) => void;
   onRevealAsset?: (id: string) => Promise<void>;
   onLocateContent?: (key: string, reveal: boolean) => Promise<ResourceContentLocation | null>;
   onOpenExtension?: (packageId?: string) => void;
@@ -74,7 +74,7 @@ export function ContentBrowser(props: Props) {
   return <ContentBrowserSession key={session} {...props} storyAssetSession={session} />;
 }
 
-function ContentBrowserSession({ project, commit, open, onClose, assetUrl, onOpen, onDuplicateUiPage, onRenameUiPage, onImport, onDropFiles, onCreateBlueprint, onCreateItemTable, onRevealAsset, onLocateContent, onExportResources, onInspectResourceShare, onImportResourceShare, onOpenExtension, onOpenWindow, onDock, contextRevision, variant = 'dock', busy, onActiveSelection, focus, officialFocus, onCopyOfficialResource, storyAssetSession }: Props & { storyAssetSession: string }) {
+function ContentBrowserSession({ project, commit, open, onClose, assetUrl, onOpen, onDuplicateUiPage, onRenameUiPage, onImport, onDropFiles, onCreateBlueprint, onCreateDataTable, onRevealAsset, onLocateContent, onExportResources, onInspectResourceShare, onImportResourceShare, onOpenExtension, onOpenWindow, onDock, contextRevision, variant = 'dock', busy, onActiveSelection, focus, officialFocus, onCopyOfficialResource, storyAssetSession }: Props & { storyAssetSession: string }) {
   const official = useOfficialBaseSource(open);
   const [officialExpanded, setOfficialExpanded] = useState(false), [officialPreview, setOfficialPreview] = useState<string>();
   const [officialCapability, setOfficialCapability] = useState<string>();
@@ -332,6 +332,11 @@ function ContentBrowserSession({ project, commit, open, onClose, assetUrl, onOpe
   const newDialog = (next: NonNullable<typeof dialog>) => { confirmationBase.current = confirmationVersion; setDialog(next); setDialogError(''); setToolbarMenu(undefined); };
   const createFolderInProject = () => { if (packageView) navigate(); newDialog({ kind: 'folder', value: '新文件夹' }); };
   const createBlueprintInProject = (kind: BlueprintGraph['kind'] | 'timeline') => { if (packageView) navigate(); onCreateBlueprint(kind, projectDestination); setToolbarMenu(undefined); };
+  const createDataTableInProject = (template: DataTableTemplate) => {
+    if (packageView) navigate();
+    setToolbarMenu(undefined);
+    onCreateDataTable?.(template, projectDestination);
+  };
   const importToProject = (mode?: AssetImportOptions['mode'], spine?: boolean) => {
     setToolbarMenu(undefined);
     if (packageView) navigate();
@@ -534,7 +539,10 @@ function ContentBrowserSession({ project, commit, open, onClose, assetUrl, onOpe
           {packageView && <small className="content-create-note">新内容将添加到项目资源</small>}
           <button type="button" onClick={createFolderInProject}><FolderPlus size={14} />文件夹</button>
           <button type="button" onClick={() => createBlueprintInProject('timeline')}><Clapperboard size={14} />时间轴预设</button>
-          {onCreateItemTable && <button type="button" onClick={() => { if (packageView) navigate(); setToolbarMenu(undefined); onCreateItemTable(projectDestination); }}><LayoutGrid size={14} />物品表</button>}
+          {onCreateDataTable && <>
+            <button type="button" disabled={busy} onClick={() => createDataTableInProject('blank')}><LayoutGrid size={14} />空白数据表</button>
+            <button type="button" disabled={busy} onClick={() => createDataTableInProject('items')}><LayoutGrid size={14} />物品表</button>
+          </>}
           {blueprintChoices.map(({ kind, label, description }) => <button type="button" key={kind} aria-label={label} aria-describedby={`${createMenuId}-${kind}`} onClick={() => createBlueprintInProject(kind)}><GitBranch size={14} /><span>{label}<small id={`${createMenuId}-${kind}`}>{description}</small></span></button>)}
         </div>}</div>
         <div className="content-create"><button type="button" className="small-button" disabled={busy} aria-expanded={toolbarMenu === 'import'} aria-controls={toolbarMenu === 'import' ? importMenuId : undefined} onClick={() => setToolbarMenu(toolbarMenu === 'import' ? undefined : 'import')}><Upload size={14} />导入<ChevronDown size={12} /></button>{toolbarMenu === 'import' && <div className="content-create-menu content-import-menu" id={importMenuId} role="group" aria-label="导入资源">

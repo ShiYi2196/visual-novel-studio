@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AssetImportOptions, StudioBridge } from '../core/bridge';
-import { projectContent, type ContentItem, type UiPageContentView } from '../core/content-browser';
+import { projectContent, type ContentItem, type DataTableTemplate, type UiPageContentView } from '../core/content-browser';
 import { contentPackageCatalog } from '../core/content-packages';
 import { assertContentWindowRevision, checkedContentWindowEdit, checkedContentWindowRemoval, isContentWindowShortcut, type ContentWindowContext, type ContentWindowResult } from '../core/content-window';
 import type { BlueprintGraph, Project } from '../core/model';
@@ -20,7 +20,7 @@ interface Options {
   onImportResourceShare: (ticket: string, options: ResourceShareOptions) => Promise<boolean>;
   onCopyOfficialResource: (key: string, destinationFolderId?: string) => Promise<void>;
   onCreate: (kind: BlueprintGraph['kind'] | 'timeline', folderId?: string) => void; onExtension: (id?: string) => unknown;
-  onCreateItemTable: (folderId?: string) => ContentWindowResult;
+  onCreateDataTable: (template: DataTableTemplate, folderId?: string) => ContentWindowResult;
   onDock: () => void; onHideDock: () => void; onToggleDock: () => void; onUndo: () => void; onRedo: () => void;
 }
 
@@ -87,7 +87,7 @@ export function useContentWindow(options: Options) {
       }
       case 'import': return host.onImport(operation.options, operation.spine);
       case 'create': host.onCreate(operation.graphKind, operation.folderId); break;
-      case 'createItemTable': return host.onCreateItemTable(operation.folderId);
+      case 'createDataTable': return host.onCreateDataTable(operation.template, operation.folderId);
       case 'extension': await host.onExtension(operation.packageId); break;
       case 'reveal':
         if (!studio.revealAsset || !current.project.assets.some(asset => asset.id === operation.assetId)) throw new Error('所选素材已不存在。');
