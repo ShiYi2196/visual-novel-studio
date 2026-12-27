@@ -77,13 +77,18 @@ async function request() {
 }
 async function decide(response: number, closes: boolean, file?: string | null) {
   const current = app!, closed = closes ? current.waitForEvent('close', { timeout: 25000 }) : undefined;
-  await current.evaluate((_electron, data) => {
+  const answered = current.evaluate((_electron, data) => {
     const state = globalThis as any;
     if (data.file !== undefined) state.qaSaveChoices.push(data.file);
-    state.qaResolve(data.response);
+    // Let the evaluation return before the close flow can tear down Electron.
+    setImmediate(state.qaResolve, data.response);
   }, { response, file });
-  if (closed) { await closed; app = undefined; }
-  else { await expect.poll(() => current.evaluate(() => !!(globalThis as any).qaResolve)).toBe(false); await expect(page!.locator('.dirty-dot')).toHaveCount(1); }
+  if (closed) { await Promise.all([closed, answered]); app = undefined; }
+  else {
+    await answered;
+    await expect(page!.locator('.app-shell')).toHaveAttribute('aria-busy', 'false');
+    await expect(page!.locator('.dirty-dot')).toHaveCount(1);
+  }
 }
 
 try {
