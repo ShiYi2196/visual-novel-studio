@@ -2,27 +2,46 @@ import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { expect, type ElectronApplication, type Page } from '@playwright/test';
-import { createProject, projectSchema } from '../src/core/model';
+import { createProject } from '../src/core/model';
 import { exportSettings } from '../src/core/export-settings';
-import { launchDesktopFixture } from './lib/desktop-fixture';
+import { insertUiObject } from '../src/core/ui-objects';
+import { parseProject, saveProject } from '../src/desktop/project-store';
+import { draftWorkspaceFile } from '../src/desktop/project-working-directory';
+import { installedExecutable, launchDesktopFixture } from './lib/desktop-fixture';
+import { readSavedProjectSource } from './lib/saved-project-data';
 import { openStoryMode } from './lib/story-workspace';
+import { expectWorkbenchSaved, openUiDesignMemberCard } from './lib/ui-design-controls';
+import { cleanVerificationDirectories } from './lib/verification-cleanup';
 
 const root = path.resolve('.'), output = path.join(root, 'artifacts/close-save-export', new Date().toISOString().replaceAll(':', '-'));
 const directory = path.join(output, 'project'), profile = path.join(output, 'profile'), screenshots = path.join(output, 'screenshots');
+assert.ok(!installedExecutable, '关闭保存验收只使用本轮开发构建。');
+const temp = path.join(profile, 'temp');
+Object.assign(process.env, {
+  APPDATA: path.join(profile, 'roaming'), LOCALAPPDATA: path.join(profile, 'local'), USERPROFILE: profile,
+  TEMP: temp, TMP: temp, TMPDIR: temp, VNS_TEST_TEMP_ROOT: temp, VNS_CONTENT_ROOT: path.join(profile, 'content'),
+});
+// A test root would bypass the directory picker whose cancellation we verify.
+delete process.env.VNS_TEST_ROOT;
+for (const folder of [temp, process.env.APPDATA!, process.env.LOCALAPPDATA!, process.env.VNS_CONTENT_ROOT!]) await fs.mkdir(folder, { recursive: true });
 await fs.mkdir(directory, { recursive: true }); await fs.mkdir(screenshots);
 const project = createProject('关闭保存验收');
 project.nodes.find(node => node.kind === 'passage')!.lines[0].text = '已经保存的原始台词。';
-project.ui.components.push({ id: 'qa_music', kind: 'musicTrackList', page: 'musicRoom', text: '曲目', x: .1, y: .15, width: .8, height: .6, list: { assetIds: [] } });
+const music = insertUiObject(project, 'ui:musicRoom', 'musicTrackList', { text: '曲目', x: .1, y: .15, width: .8, height: .6, list: { assetIds: [] } });
+const trackList = project.ui.components.find(component => component.objectId === music.id && component.kind === 'musicTrackList')!;
 const projectFile = path.join(directory, 'project.vns.json');
-await fs.writeFile(projectFile, JSON.stringify(project));
+await saveProject(projectFile, project);
 const dialogLog = path.join(output, 'dialogs.jsonl'), checks: string[] = [], errors: string[] = [];
 let app: ElectronApplication | undefined, page: Page | undefined, phase = 'clean close';
-const saved = async (file = projectFile) => projectSchema.parse(JSON.parse(await fs.readFile(file, 'utf8')));
+const saved = async (file = projectFile) => parseProject((await readSavedProjectSource(file, output)).value).project;
 const dialogs = async () => (await fs.readFile(dialogLog, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
 async function launch(file = projectFile) {
   app = await launchDesktopFixture({ root, projectFile: file, profile, confirmClose: true }); page = await app.firstWindow();
   page.on('pageerror', error => errors.push(error.message));
   await expect(page.locator('.project-title strong')).toHaveText((await saved(file)).name, { timeout: 45000 });
+  await expect(page.locator('.project-title')).toHaveAttribute('title', file);
+  await expectWorkbenchSaved(page, 30_000);
+  await app.evaluate('void (globalThis.__name ??= value => value)');
   await app.evaluate(({ BrowserWindow, dialog, shell }, log) => {
     const io = process.getBuiltinModule('fs');
     BrowserWindow.getAllWindows()[0].setContentSize(1440, 960);
@@ -78,19 +97,28 @@ try {
   phase = 'cancel and save combined project/UI draft';
   await launch(); await edit('关闭时真正写入工程文件。'); await request();
   let messages = await dialogs(); const prompt = messages.at(-1);
-  assert.deepEqual(prompt.buttons, ['保存', '不保存', '取消']); assert.equal(prompt.cancelId, 2); assert.equal(prompt.defaultId, 0);
+  assert.deepEqual(prompt.buttons, ['保存并继续', '不保存继续', '取消']); assert.equal(prompt.cancelId, 2); assert.equal(prompt.defaultId, 2);
   await decide(2, false);
   assert.equal(await fs.readFile(projectFile, 'utf8'), original);
   await expect(page!.getByLabel('第1行对白', { exact: true })).toHaveValue('关闭时真正写入工程文件。');
   await page!.locator('[data-workspace-tab="ui"]').click();
+  await page!.getByLabel('界面编辑模式', { exact: true }).getByRole('button', { name: '设计', exact: true }).click();
   await page!.getByLabel('设计页面', { exact: true }).selectOption('musicRoom');
-  await page!.locator('[data-hierarchy-id="qa_music"]').click();
-  await page!.getByLabel('音乐列表曲目来源', { exact: true }).selectOption('automatic');
+  await page!.locator(`[data-hierarchy-id="${music.id}"] .ui-hierarchy-caption`).click();
+  const { card } = await openUiDesignMemberCard(page!, music.id, trackList.id);
+  await card.getByRole('button', { name: '管理音乐曲目', exact: true }).click();
+  const manager = page!.getByRole('dialog', { name: '管理音乐曲目', exact: true });
+  const source = manager.getByLabel('音乐列表曲目来源', { exact: true });
+  await expect(source).toHaveValue('selected');
+  await source.selectOption('automatic');
+  await expect(source).toHaveValue('automatic');
+  await manager.getByRole('button', { name: '完成', exact: true }).click();
+  assert.deepEqual((await saved()).ui.components.find(component => component.id === trackList.id)!.list?.assetIds, []);
   await page!.screenshot({ path: path.join(screenshots, 'combined-unsaved-changes.png') });
   await request(); await decide(0, true);
   const combined = await saved();
   assert.equal(combined.nodes.find(node => node.kind === 'passage')!.lines[0].text, '关闭时真正写入工程文件。');
-  assert.equal(combined.ui.components.find(component => component.id === 'qa_music')!.list?.assetIds, undefined);
+  assert.equal(combined.ui.components.find(component => component.id === trackList.id)!.list?.assetIds, undefined);
   assert.equal((await dialogs()).filter(message => message.title === '保存工程').length, 2, 'One prompt per close attempt, including UI drafts');
   await assert.rejects(fs.access(projectFile + '.autosave'), { code: 'ENOENT' });
   checks.push('取消保留窗口与修改；项目和界面草稿共用一次询问，保存后真实文件包含两者。');
@@ -111,15 +139,23 @@ try {
 
   phase = 'save-as cancel and save';
   await page!.getByRole('button', { name: '新建工程', exact: true }).click();
-  await page!.locator('.dialog').getByLabel('作品名称', { exact: true }).fill('未保存关闭验收');
+  await page!.getByRole('dialog', { name: '新建作品', exact: true }).getByLabel('作品名称', { exact: true }).fill('未保存关闭验收');
   await page!.getByRole('button', { name: '创建作品', exact: true }).click();
-  await edit('新工程保存分支。'); await request(); await decide(0, false, null);
+  await expect(page!.locator('.project-title strong')).toHaveText('未保存关闭验收', { timeout: 45_000 });
+  const unpublished = await page!.evaluate(() => window.studio!.getInitial());
+  assert.equal(unpublished.path, null);
+  const recoveryFile = draftWorkspaceFile(profile, unpublished.project.id) + '.autosave';
+  await edit('新工程保存分支。');
+  await expect.poll(() => fs.readFile(recoveryFile, 'utf8').catch(() => ''), { timeout: 10_000 }).toContain('新工程保存分支。');
+  await request(); await decide(0, false, null);
   await expect(page!.getByLabel('第1行对白', { exact: true })).toHaveValue('新工程保存分支。');
+  await fs.access(recoveryFile);
   const draftFile = path.join(output, 'saved-draft', 'project.vns.json');
   await request(); await decide(0, true, draftFile);
   const draft = await saved(draftFile); assert.equal(draft.name, '未保存关闭验收');
+  assert.equal(draft.id, unpublished.project.id);
   assert.equal(draft.nodes.find(node => node.kind === 'passage')!.lines[0].text, '新工程保存分支。');
-  await assert.rejects(fs.access(path.join(profile, 'draft.vns.json.autosave')), { code: 'ENOENT' });
+  await assert.rejects(fs.access(recoveryFile), { code: 'ENOENT' });
   checks.push('未保存新工程取消另存为后继续编辑，再次选择位置后保存并关闭，草稿恢复文件清理。');
 
   phase = 'save failure retains work';
@@ -138,6 +174,7 @@ try {
   phase = 'export cancel and invalid configuration';
   await launch(draftFile); const exporting = await saved(draftFile);
   exporting.exportSettings = exportSettings(exporting);
+  exporting.exportSettings.directory = '';
   const canceled = await page!.evaluate(project => window.studio!.exportGame(project), exporting);
   assert.equal(canceled, null);
   const invalid = structuredClone(exporting); invalid.version = 'bad';
@@ -148,12 +185,15 @@ try {
   const exportDirectory = path.join(output, 'exports');
   await page!.locator('.export-button').click();
   const settings = page!.getByRole('dialog', { name: '作品设置', exact: true });
+  await expect(settings.getByRole('combobox', { name: '导出平台', exact: true })).toHaveValue('windows');
+  await expect(settings.getByRole('combobox', { name: '打包格式' })).toHaveValue('pck');
   await settings.getByLabel('导出文件位置', { exact: true }).fill(path.join(exportDirectory, '关闭导出验收'));
   await settings.getByLabel('导出文件位置', { exact: true }).press('Tab');
   await expect(settings.getByRole('button', { name: '导出', exact: true })).toBeEnabled({ timeout: 30000 });
   await settings.getByRole('button', { name: '导出', exact: true }).click();
   const gameDirectory = path.join(exportDirectory, '关闭导出验收');
-  await expect.poll(() => app!.evaluate(() => (globalThis as any).qaOpened), { timeout: 180000, intervals: [1000, 2000] }).toEqual([gameDirectory]);
+  await expect(page!.locator('.status-message')).toHaveAttribute('title', '游戏已导出：' + gameDirectory, { timeout: 270_000 });
+  assert.deepEqual(await app!.evaluate(() => (globalThis as any).qaOpened), [gameDirectory]);
   const files = (await fs.readdir(gameDirectory)).sort();
   assert.deepEqual(files, ['关闭导出验收.exe', '关闭导出验收.pck']);
   for (const name of files) assert.ok((await fs.stat(path.join(gameDirectory, name))).size > 0);
@@ -166,5 +206,8 @@ try {
   await fs.writeFile(path.join(output, 'report.json'), JSON.stringify({ status: 'failed', phase, checks, error: String(error), errors, dialogs: await dialogs() }, null, 2)); throw error;
 } finally {
   await app?.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach(window => window.destroy())).catch(() => {});
-  await app?.close().catch(() => {}); console.log(output);
+  await app?.close().catch(() => {});
+  console.log(output);
+  const cleanup = await cleanVerificationDirectories(output, ['project', 'profile', 'saved-draft', 'exports']);
+  assert.deepEqual(cleanup.errors, []);
 }
