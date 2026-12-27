@@ -1,5 +1,5 @@
 import type { Project } from '../core/model';
-import { openingModalFromInput, resolveUiPageOpening, uiPageOpeningPresets, uiPageOpeningSummary, type UiPageOpening, type UiPageOpeningPreset } from '../core/ui-page-opening';
+import { openingModalFromInput, resolveUiPageOpening, uiPageOpeningPresets, uiPageOpeningProblem, uiPageOpeningSummary, type UiPageOpening, type UiPageOpeningPreset } from '../core/ui-page-opening';
 import { uiPage } from '../core/ui-pages';
 import { Field } from './components';
 import { NumberInput } from './NumberInput';
@@ -9,13 +9,25 @@ export function UiPageOpeningFields({ project, pageId, value, onChange, defaults
   waitOnly?: boolean;
 }) {
   const settings = resolveUiPageOpening(project, pageId, value), builtin = uiPage(project, pageId)?.template;
-  const change = (patch: UiPageOpening) => onChange({ ...value, ...patch, ...(patch.wait === true ? { lifetime: 'owner' } : {}), ...(patch.lifetime && patch.lifetime !== 'owner' ? { wait: false } : {}) });
+  const problem = !waitOnly && !dynamic && pageId && uiPageOpeningProblem(project, pageId, settings);
+  const change = (patch: UiPageOpening) => {
+    const next = { ...value, ...patch };
+    if (patch.wait === false || patch.lifetime && patch.lifetime !== 'owner') {
+      next.presentation = 'overlay';
+      next.wait = false;
+    } else if (patch.wait === true || patch.presentation === 'page' && !settings.wait && !dynamic) {
+      next.wait = true;
+      next.lifetime = 'owner';
+    }
+    onChange(next);
+  };
   const preset = Object.entries(uiPageOpeningPresets).find(([, item]) => Object.entries(item.value).every(([key, field]) => settings[key as keyof typeof settings] === field))?.[0] ?? '';
   return <section className="ui-page-opening" aria-label={label + '设置'}>
     <Field label={defaults ? '默认打开方式' : '打开方式'}><select aria-label={label + '预设'} value={preset} disabled={dynamic || builtin} onChange={event => onChange({ ...uiPageOpeningPresets[event.target.value as UiPageOpeningPreset].value })}>
       {!preset && <option value="" disabled>自定义组合</option>}{Object.entries(uiPageOpeningPresets).filter(([key, item]) => !waitOnly || item.value.wait || key === preset).map(([key, item]) => <option key={key} value={key} disabled={waitOnly && !item.value.wait}>{item.name}</option>)}
     </select></Field>
     <p className="ui-page-help">{uiPageOpeningSummary(settings)}</p>
+    {problem && <p className="ui-page-help" role="alert">{problem}</p>}
     {builtin ? <p className="ui-page-help">内置菜单等待关闭并接管输入。关闭后回到打开它的位置；成功读档会恢复存档。</p> : <details className="ui-page-opening-details"><summary>{waitOnly ? '显示和交互' : '显示、交互与保留范围'}</summary>
       <Field label="显示方式"><select aria-label={label + '显示方式'} value={settings.presentation} onChange={event => change({ presentation: event.target.value as UiPageOpening['presentation'] })}><option value="page">独立界面 · 显示页面背景</option><option value="overlay">覆盖层 · 保留底层画面</option></select></Field>
       {!waitOnly && <Field label="流程继续时机"><select aria-label={label + '继续时机'} disabled={dynamic} value={settings.wait ? 'wait' : 'continue'} onChange={event => change({ wait: event.target.value === 'wait' })}><option value="wait">等待界面关闭</option><option value="continue">显示后立即继续</option></select></Field>}
