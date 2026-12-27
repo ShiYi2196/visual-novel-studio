@@ -303,12 +303,15 @@ test('hide hooks diagnose forbidden closing work once and obey close prevention'
 
 test('a page synchronously closed before its first display does not invent show or hide events', () => {
   const { project, page } = fixture();
+  page.opening = { presentation: 'overlay' };
   const { graph, roots } = definition(project, 'unshown', ['show', 'hide']);
   for (const root of roots) wire(graph, root, node(graph, 'startDialogue'));
   mount(page, graph);
   const caller = createBlueprintGraph('function', '同步开关'); project.blueprints.push(caller);
   const open = node(caller, 'showUiPage', { pageId: page.id, wait: false }), close = node(caller, 'closeUiPage', { pageId: page.id });
-  wire(caller, caller.nodes[0], open); wire(caller, open, close);
+  wire(caller, caller.nodes[0], open);
+  assert.equal(callableBlueprintCapabilities(project, caller).required.includes('dialogue'), true);
+  wire(caller, open, close);
   assert.equal(callableBlueprintCapabilities(project, caller).required.includes('dialogue'), false);
 });
 
