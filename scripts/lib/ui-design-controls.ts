@@ -43,6 +43,19 @@ export async function createUiDesignObject(page: Page, kind: 'empty' | 'text' | 
   return id;
 }
 
+export async function openUiDesignMemberCard(page: Page, objectId: string, memberId?: string) {
+  const stack = page.locator('.ui-inspector-view:not([hidden])').locator(`[data-ui-object-components="${objectId}"]`);
+  const member = stack.locator(memberId ? `[data-ui-object-component="${memberId}"]` : '[data-ui-object-component]');
+  await expect(member).toHaveCount(1);
+  const id = await member.getAttribute('data-ui-object-component');
+  if (!id) throw new Error('所选组件没有独立身份');
+  const card = member.locator(':scope > details.ui-inline-component-card');
+  await openDisclosureAncestors(card);
+  if (await card.getAttribute('open') === null) await card.locator(':scope > summary').click();
+  await expect(card).toHaveJSProperty('open', true);
+  return { card, id };
+}
+
 export async function editUiDesignMember(page: Page, objectId: string, options: { name?: string; group?: 'content' | 'interaction' } = {}) {
   const inspector = page.locator('.ui-inspector');
   const openGroup = async (id: string) => {
