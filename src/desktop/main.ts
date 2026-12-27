@@ -17,6 +17,7 @@ import { registerPreviewHandlers } from './preview-ipc';
 import { PreviewService } from './preview-service';
 import { readPreviewHost } from './preview-viewport';
 import { GodotPreviewController } from './godot-preview-controller';
+import { GodotCanvas } from './godot-canvas';
 import { readTextDocument } from './text-import';
 import { exportText, type TextExportMode } from '../core/text-exchange';
 import { assetResponse, checkedAssetResponse } from './asset-response';
@@ -176,7 +177,8 @@ const errorMessage = (error: unknown) => error instanceof Error ? error.message 
 const previewController = new PreviewService(new GodotPreviewController({ resources, userData: app.getPath('userData'), development: !app.isPackaged, projectDirectory, emit: emitEvent,
     previewHost: () => readPreviewHost(window, screen),
     focusEditor: () => { if (window && !window.isDestroyed()) { window.show(); window.focus(); window.webContents.focus(); } } }));
-const stopPreviews = (notify = true) => previewController.stop(notify);
+const canvas = new GodotCanvas(resources, !app.isPackaged, captureWorkingProject);
+const stopPreviews = (notify = true) => Promise.all([previewController.stop(notify), canvas.stop()]);
 const aiConversations = new AiConversationStore(path.join(app.getPath('userData'),'ai-conversations'));
 const aiService = new AiService({
   chunk: (id,text)=>{for(const window of BrowserWindow.getAllWindows())if(!window.isDestroyed())window.webContents.send('studio:ai-chunk',{id,text});},
@@ -832,6 +834,9 @@ function registerHandlers() {
   aiWindow.registerHandlers();
   uiPreviewWindow.registerHandlers();
   registerPreviewHandlers(previewController, () => window, captureWorkingProject);
+  ipcMain.handle('studio:canvas-start', () => canvas.start());
+  ipcMain.handle('studio:canvas-render', (_event, request) => canvas.render(request));
+  ipcMain.handle('studio:canvas-stop', (_event, id) => typeof id === 'string' && canvas.stop(id));
   registerGameExportHandlers({ window: () => window, resources, testRoot, projectDirectory, captureWorkingProject, emit });
   contentWindow.registerHandlers();
   extensionWindow.registerHandlers();
