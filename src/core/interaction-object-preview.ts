@@ -4,19 +4,22 @@ import { interactionActorBounds, interactionObjectRect, interactionVisualBounds 
 import type { HotspotRect } from './interaction-stage-edit';
 import type { PreviewStage } from './line-preview';
 import { effectiveCharacter, type Project } from './model';
+import { previewSceneObjects } from './scene-world-preview';
 import { stageObjectId, type StageObjectTarget } from './stage-object-schema';
+import { storyObjectKey, type InteractionObjectTarget } from './story-object-schema';
 import { visualPose } from './visual-object';
 import { visualLifetime, visualPhasePose } from './visual-transitions';
 
-export type InteractionObject = { id: string; target: StageObjectTarget; label: string; layer: number; rect?: HotspotRect };
+export type InteractionObject = { id: string; target: InteractionObjectTarget; label: string; layer: number; rect?: HotspotRect };
 
-export function interactionObjectLabel(project: Project, target: StageObjectTarget) {
+export function interactionObjectLabel(project: Project, target: InteractionObjectTarget) {
   if (target.kind === 'visual') return '视觉对象';
+  if (target.kind === 'scene') return project.scenes.find(scene => scene.id === target.sceneId)?.objects?.find(item => item.id === target.entityId)?.name ?? '场景对象已缺失';
   const name = effectiveCharacter(project, target.characterId)?.name ?? '角色已缺失';
   return `${name} · ${actorInstanceLabel(target.instanceId)}`;
 }
 
-export function interactionPreviewObjects(project: Project, stage: PreviewStage) {
+export function interactionPreviewObjects(project: Project, stage: PreviewStage, sceneId?: string) {
   const objects: InteractionObject[] = [];
   for (const { object, elapsed, blend, skipEnter } of stage.visuals.values()) {
     if (blend?.exiting || elapsed < 0 || elapsed >= visualLifetime(object)) continue;
@@ -42,6 +45,15 @@ export function interactionPreviewObjects(project: Project, stage: PreviewStage)
     objects.push({ id: stageObjectId(target), target, label: interactionObjectLabel(project, target), layer: actor.layer, rect });
   }
   objects.sort((left, right) => left.layer - right.layer);
+  if (sceneId) {
+    const sceneObjects = previewSceneObjects(project, sceneId).sort((left, right) => left.layer - right.layer);
+    objects.unshift(...sceneObjects.map((object): InteractionObject => {
+      const target = { kind: 'scene', sceneId, entityId: object.id } as const;
+      const pose = { x: object.worldX / project.width, y: object.worldY / project.height, scale: object.worldScale, rotation: object.worldRotation };
+      const bounds = { x: -object.width / 2, y: -object.height / 2, width: object.width, height: object.height };
+      return { id: storyObjectKey(target), target, label: object.name, layer: object.layer, rect: interactionObjectRect(project, pose, bounds, stage.camera) };
+    }));
+  }
   const counts = new Map<string, number>(), positions = new Map<string, number>();
   for (const item of objects) counts.set(item.label, (counts.get(item.label) ?? 0) + 1);
   for (const item of objects) if (counts.get(item.label)! > 1) {
@@ -52,7 +64,7 @@ export function interactionPreviewObjects(project: Project, stage: PreviewStage)
   return objects;
 }
 
-export function interactionObjectFor(objects: InteractionObject[], target: StageObjectTarget) {
-  const id = stageObjectId(target);
-  return objects.find(item => item.id === id && (target.kind !== 'actor' || item.target.kind === 'actor' && item.target.characterId === target.characterId));
+export function interactionObjectFor(objects: InteractionObject[], target: InteractionObjectTarget) {
+  const key = storyObjectKey(target);
+  return objects.find(item => storyObjectKey(item.target) === key);
 }

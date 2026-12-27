@@ -7,13 +7,15 @@ import { interactionObjectFor, interactionPreviewObjects } from '../src/core/int
 import { interactionActorBounds, interactionObjectRect } from '../src/core/interaction-objects';
 import { bindStageHotspot } from '../src/core/interaction-stage-edit';
 import { linePreviewSnapshot } from '../src/core/line-preview';
-import { createAuthoringProject, type Project } from '../src/core/model';
+import { createAuthoringProject, type Project, type Scene } from '../src/core/model';
 import { previewRoute } from '../src/core/preview-route';
-import { interactionObjectProjectFormat } from '../src/core/project-format';
+import { interactionObjectProjectFormat, sceneInteractionObjectProjectFormat } from '../src/core/project-format';
 import { currentScriptText } from '../src/core/script-text';
 import { stageEditedProject } from '../src/core/stage-edit';
 import { applyTextScript, projectToText } from '../src/core/text-script';
+import { validateProject } from '../src/core/validate';
 import { createVisualObject } from '../src/core/visual-object';
+import { compileGodotStory } from '../src/runtime/godot-story';
 
 const canvas = { width: 1000, height: 500 };
 const camera = { zoom: 1, rotation: 0, x: 0, y: 0 };
@@ -103,4 +105,67 @@ test('互动自动参考只允许仍在场的指定实例和可见道具触发�
   passage.lines[0].actions.push({ kind: 'hideVisual', instanceId: 'book', wait: false });
   assert.equal(interactionObjectFor(snapshot(), propTarget), undefined);
   assert.equal(previewRoute(project, read.target!), undefined);
+});
+
+function sceneFixture() {
+  const { project, node, passage } = fixture();
+  Object.assign(project, { width: 1280, height: 720 });
+  const scene = project.scenes.find(item => item.id === node.sceneId)!;
+  const sail = { id: 'sail', name: '斜帆', x: -40, y: 0, parentId: 'boat', overrides: { width: 64, height: 16, rotation: -45, scale: .75 } };
+  scene.objects = [{ id: 'boat', name: '小船', x: 600, y: 300, overrides: { rotation: 90, scale: 2 } }, sail];
+  const target = { kind: 'scene', sceneId: scene.id, entityId: sail.id } as const;
+  return { project, node, passage, scene, target };
+}
+
+test('斜帆热区继承父级旋转与缩放，按镜头裁切，并让预演经过画面内的互动分支', () => {
+  const { project, node, passage, target } = sceneFixture();
+  bindStageHotspot(project, node, node.hotspots[0], target);
+  assert.equal(project.schemaVersion, sceneInteractionObjectProjectFormat);
+  const destination = node.hotspots[0].target!;
+  const stage = linePreviewSnapshot(project, { nodeId: node.id }).after;
+  const area = () => interactionObjectFor(interactionPreviewObjects(project, stage, node.sceneId), target)?.rect;
+  const extent = (64 + 16) * 1.5 / Math.sqrt(2);
+  function pixels(rect: NonNullable<ReturnType<typeof area>>) {
+    return [rect.x * 1280, rect.y * 720, rect.width * 1280, rect.height * 720].map(value => Number(value.toFixed(3)) || 0);
+  }
+  const expectedExtent = Number(extent.toFixed(3));
+  assert.deepEqual(pixels(area()!), [557.574, 177.574, expectedExtent, expectedExtent]);
+  assert.ok(previewRoute(project, destination)?.decisions.some(decision => decision.selected === 'hotspot:' + node.hotspots[0].id));
+
+  stage.camera.x = -600 / 1280;
+  assert.deepEqual(pixels(area()!), [0, 203.029, 42.426, 59.397]);
+  passage.lines[0].actions.push({ kind: 'camera', x: -.75, y: 0, zoom: 1, rotation: 0, duration: 0, easing: 'linear', wait: false });
+  stage.camera.x = -.75;
+  assert.equal(area(), undefined);
+  assert.equal(previewRoute(project, destination), undefined);
+  assert.equal(interactionObjectFor(interactionPreviewObjects(project, stage, 'another_scene'), target), undefined);
+});
+
+test('场景运行书保留实体目标，删除和跨场景都报告原互动节点并可重新绑定', () => {
+  const { project, node, passage, scene, target } = sceneFixture();
+  const hotspot = node.hotspots[0];
+  const other: Scene = { id: 'other_scene', chapterId: scene.chapterId, name: '另一场景', objects: [{ id: 'other_sail', name: '同名斜帆', x: 100, y: 100, overrides: {} }] };
+  project.scenes.push(other);
+  bindStageHotspot(project, node, hotspot, { kind: 'scene', sceneId: other.id, entityId: 'other_sail' });
+  assert.equal(hotspot.objectTarget, undefined);
+  bindStageHotspot(project, node, hotspot, target);
+  const compile = () => compileGodotStory(project, { entryId: passage.id }, 'sceneInteraction');
+  const compiled = compile();
+  assert.deepEqual(compiled.diagnostics, []);
+  assert.deepEqual(compiled.book.nodes[node.id]?.hotspots?.[0], { ...hotspot, objectTarget: target });
+
+  const sail = scene.objects!.pop()!;
+  const issuesAtHotspot = () => [...validateProject(project), ...compile().diagnostics]
+    .filter(issue => issue.nodeId === node.id && issue.severity === 'error' && issue.message.includes(hotspot.name));
+  const missing = issuesAtHotspot();
+  assert.equal(missing.length, 2);
+  assert.ok(missing.every(issue => issue.message.includes('已不存在')));
+  other.objects!.push({ ...sail, parentId: undefined });
+  const moved = issuesAtHotspot();
+  assert.equal(moved.length, 2);
+  assert.ok(moved.every(issue => issue.message.includes('属于其他场景')));
+  hotspot.objectTarget = { ...target, sceneId: other.id };
+  assert.ok(issuesAtHotspot().every(issue => issue.message.includes('属于其他场景')));
+  bindStageHotspot(project, node, hotspot, { kind: 'scene', sceneId: scene.id, entityId: 'boat' });
+  assert.deepEqual(issuesAtHotspot(), []);
 });

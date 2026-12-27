@@ -1,9 +1,10 @@
 import { commandSignature } from './command-parameters';
 import { setStoryTransition, storyTransition, storyTransitionPorts } from './flow-transitions';
+import { sceneInteractionTargetProblem } from './interaction-objects';
 import type { InteractionHotspot, Project, StoryNode } from './model';
 import { sameProjectValue } from './project-history';
-import { interactionObjectProjectFormat, requireProjectFormat } from './project-format';
-import { stageObjectTargetKey, type StageObjectTarget } from './stage-object-schema';
+import { interactionObjectProjectFormat, requireProjectFormat, sceneInteractionObjectProjectFormat } from './project-format';
+import { storyObjectKey, type InteractionObjectTarget } from './story-object-schema';
 import { argumentText, bindArguments } from './text-arguments';
 import { rewriteCommentedRows } from './text-comments';
 import { presetArgumentReference } from './text-script';
@@ -25,13 +26,14 @@ export function changeInteractionRequirement(node: InteractionNode, before: Inte
   }
 }
 
-export function bindStageHotspot(project: Project, node: InteractionNode, before: InteractionHotspot, target?: StageObjectTarget) {
+export function bindStageHotspot(project: Project, node: InteractionNode, before: InteractionHotspot, target?: InteractionObjectTarget) {
   const hotspot = node.hotspots.find(item => item.id === before.id);
-  const identity = (object?: StageObjectTarget) => object && stageObjectTargetKey(object);
+  const identity = (object?: InteractionObjectTarget) => object && storyObjectKey(object);
   if (!hotspot || identity(hotspot.objectTarget) !== identity(before.objectTarget) || identity(target) === identity(before.objectTarget)) return;
   if (!target) { delete hotspot.objectTarget; return; }
+  if (target.kind === 'scene' && sceneInteractionTargetProblem(project, node.sceneId, target)) return;
   hotspot.objectTarget = { ...target };
-  requireProjectFormat(project, interactionObjectProjectFormat);
+  requireProjectFormat(project, target.kind === 'scene' ? sceneInteractionObjectProjectFormat : interactionObjectProjectFormat);
 }
 
 export function addStageHotspot(node: InteractionNode, id: string, rect: HotspotRect) {

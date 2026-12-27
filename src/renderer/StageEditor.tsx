@@ -8,6 +8,7 @@ import { finishPreviewLine, linePreviewSnapshot, type PreviewCamera } from '../c
 import { IconButton, TargetSelect } from "./components";
 import { addStageHotspot, bindStageHotspot, changeInteractionRequirement, connectStageHotspot, hotspotLimit, removeStageHotspot, renameStageHotspot, type HotspotRect, type InteractionNode } from '../core/interaction-stage-edit';
 import { interactionObjectFor, interactionObjectLabel, interactionPreviewObjects, type InteractionObject } from '../core/interaction-object-preview';
+import { sceneInteractionTargetProblem } from '../core/interaction-objects';
 import { InteractionBlueprintAction } from './InteractionBlueprintAction';
 import { InteractionReplyFields } from './InteractionReplyFields';
 import { StageInteractionConditions } from './InteractionConditions';
@@ -74,9 +75,10 @@ export function InteractionStage({ project, node, preview, commit, assetUrl, mod
     field?.scrollIntoView({ block: 'center' });
     reveal.consumed();
   }, [reveal, node, selected?.id, editable, moduleStage?.busy]);
-  const objects = useMemo(() => interactionPreviewObjects(project, stage), [project, stage]);
+  const objects = useMemo(() => interactionPreviewObjects(project, stage, node.sceneId), [project, stage, node.sceneId]);
   const [picking, setPicking] = useState(false);
   const bound = selected?.objectTarget && interactionObjectFor(objects, selected.objectTarget);
+  const sceneBindingProblem = selected?.objectTarget?.kind === 'scene' && sceneInteractionTargetProblem(project, node.sceneId, selected.objectTarget);
   const canPick = editable && objects.some(object => object.rect);
   useEffect(() => setPicking(false), [node, referenceId, editable, selected?.id]);
   useEffect(() => {
@@ -126,7 +128,7 @@ export function InteractionStage({ project, node, preview, commit, assetUrl, mod
       <label title="只影响当前编辑预览，不修改游戏"><Image size={15} /><select aria-label="参考演出" value={referenceId === automaticReference ? automaticReference : reference?.id ?? ''} onChange={event => setReferenceId(event.target.value)}><option value={automaticReference}>{autoLabel}</option><option value="">无参考演出</option>{passages.map(passage => <option key={passage.id} value={passage.id}>{sceneNames.get(passage.sceneId)} / {passage.name}</option>)}</select></label>
       <select ref={areaSelect} aria-label="选择互动区域" value={selected?.id ?? ""} onChange={event => { gestures.cancel(); setSelectedId(event.target.value); }}>{node.hotspots.map(hotspot => <option key={hotspot.id} value={hotspot.id}>{hotspot.name}</option>)}</select>
       <div className="interaction-tools">
-        <button type="button" className="small-button" aria-pressed={picking} aria-describedby={hintId} disabled={!canPick} title={canPick ? '在画面中为当前区域选择跟随的角色或道具' : '请先让角色或道具出现在画面中'} onClick={() => { gestures.cancel(); setPicking(current => !current); }}><Scan size={15} />点选对象</button>
+        <button type="button" className="small-button" aria-pressed={picking} aria-describedby={hintId} disabled={!canPick} title={canPick ? '在画面中为当前区域选择跟随的对象' : '请先让对象出现在画面中'} onClick={() => { gestures.cancel(); setPicking(current => !current); }}><Scan size={15} />点选对象</button>
         <button type="button" className="small-button" aria-pressed={armed} aria-describedby={hintId} disabled={!canAdd} onClick={() => { setPicking(false); gestures.toggleDrawing(); }}><SquareDashedMousePointer size={15} />拖框新增</button>
         <IconButton title="添加互动区域" disabled={!canAdd} onClick={() => add(defaultRect)}><Plus size={16} /></IconButton>
         <IconButton title="删除当前互动区域" disabled={!selected || node.hotspots.length <= 1} onClick={() => edit('删除互动区域', (changed, target) => removeStageHotspot(changed, target, selected.id))}><Trash2 size={16} /></IconButton>
@@ -134,7 +136,7 @@ export function InteractionStage({ project, node, preview, commit, assetUrl, mod
       <div className="spacer" /><span className="resolution">{project.width} × {project.height}</span>
     </div>}
     {editable && <p className="story-stage-edit-hint" id={hintId}>
-      {picking ? `点击角色或道具，让「${selected.name}」跟随它。对象重叠时可用下方列表选择。按 Esc 取消。`
+      {picking ? `点击画面中的对象，让「${selected.name}」跟随它。对象重叠时可用下方列表选择。按 Esc 取消。`
         : armed ? '在画面任意位置拖框，松开新增区域，可与已有区域重叠。按 Esc 取消。'
         : selected?.objectTarget ? '区域跟随对象，离场后不可点击。选择「手绘区域」可恢复原来的位置和尺寸。'
         : <>{canAdd ? '在空白处拖框新增。' : `已达 ${hotspotLimit} 个区域上限。`}拖动或用方向键移动，拖右下角或按 Ctrl + 方向键调整大小。按 Esc 取消。</>}
@@ -200,7 +202,7 @@ export function InteractionStage({ project, node, preview, commit, assetUrl, mod
         <div className="actor-toolbar">
           {!editable && <span><MousePointer2 size={15} />{selected.name}</span>}
           {selectedGeometry ? <><span>位置 {Math.round(selectedGeometry.x * 100)}%, {Math.round(selectedGeometry.y * 100)}%</span>
-          <span>尺寸 {sizeText(selectedGeometry)}</span></> : <span role="status">对象在这幅参考画面中不可见，当前区域无法点击。</span>}
+          <span>尺寸 {sizeText(selectedGeometry)}</span></> : <span role="status">{sceneBindingProblem || '对象在这幅参考画面中不可见，当前区域无法点击。'}</span>}
           {!editable && <span>{selected.target ? nodeNames.get(selected.target) ?? '未连接' : '未连接'}</span>}
         </div>
       </Fragment>}

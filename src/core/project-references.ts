@@ -354,8 +354,9 @@ const stageObjectTargetShape = by('kind', {
   actor: object({ characterId: character, instanceId: none('角色实例位，在角色内保持不变') }),
   visual: object({ instanceId: use('visualInstance') }),
 }, object({ kind: none('舞台对象类型') }));
+const storyObjectTargetShape = by('kind', { scene: object({ sceneId: scene, entityId: use('sceneObject') }) }, stageObjectTargetShape);
 export const storyObjectsShape = list(object({ id: define('storyObject'),
-  target: by('kind', { scene: object({ sceneId: scene, entityId: use('sceneObject') }) }, stageObjectTargetShape), components: list(uiScriptBehaviorShape),
+  target: storyObjectTargetShape, components: list(uiScriptBehaviorShape),
 }));
 const storyNodeShape = withGamePresetInputs(withParameterValue(object({
   id: define('node'), sceneId: scene, flowchart, headingParameters: none('目录自定义参数是普通值，不是资源引用'), transitions: record(use('port')), next: storyNode, lines: list(lineShape),
@@ -368,7 +369,7 @@ const storyNodeShape = withGamePresetInputs(withParameterValue(object({
   condition: conditionShape, yes: storyNode, no: storyNode, variableId: writes('variable'), when: conditionShape, target: storyNode,
   sceneTransition: object({ fromSceneId: scene, toSceneId: scene }),
   backgroundId: asset, titleImageId: asset, soundId: asset,
-  hotspots: list(object({ id: define('port'), objectTarget: stageObjectTargetShape, characterId: character, condition: conditionShape, target: storyNode })),
+  hotspots: list(object({ id: define('port'), objectTarget: storyObjectTargetShape, characterId: character, condition: conditionShape, target: storyNode })),
   timeout: storyNode, cancel: storyNode, minigameId: use('minigame'), success: storyNode, failure: storyNode,
   presetId: use('gamePreset'), presetInputs: record(use('pageInput')), presetOutputs: record(use('pageOutput'), writes('variable')),
 })), 'presetInputs');

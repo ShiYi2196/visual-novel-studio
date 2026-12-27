@@ -24,6 +24,7 @@ import { gameRuntimeProblems } from './game-runtime';
 import { gameRuntimeBehaviorDispatch } from './game-runtime-dispatch';
 import { storyObjectProblems, storyObjectOptions } from './story-objects';
 import { sceneWorldProblems } from './scene-world';
+import { sceneInteractionTargetProblem } from './interaction-objects';
 import { explorationProblems } from './scene-exploration';
 import { storyObjectKey } from './story-object-schema';
 import { uiComponentRouteNodeProblems } from './ui-behavior-graph';
@@ -625,7 +626,10 @@ export function validatePlaybackProject(project: Project): Diagnostic[] {
           if (!hotspot.name.trim()) add('互动区域名称不能为空。', node.id);
           if (hotspot.x + hotspot.width > 1.001 || hotspot.y + hotspot.height > 1.001) add('互动区域超出了画面边界。', node.id);
           if (hotspot.characterId && !characters.has(hotspot.characterId)) add('互动区域关联的角色不存在。', node.id);
-          if (hotspot.objectTarget) {
+          if (hotspot.objectTarget?.kind === 'scene') {
+            const problem = sceneInteractionTargetProblem(project, node.sceneId, hotspot.objectTarget);
+            if (problem) add(`互动区域“${hotspot.name || hotspot.id}”${problem}`, node.id);
+          } else if (hotspot.objectTarget) {
             interactionObjectTargets ??= new Set(projectStageObjects(project).map(object => stageObjectTargetKey(object.target)));
             if (!interactionObjectTargets.has(stageObjectTargetKey(hotspot.objectTarget))) add(`互动区域“${hotspot.name || hotspot.id}”绑定的舞台对象已不存在，请重新选择角色实例或视觉对象。`, node.id);
           }

@@ -85,6 +85,7 @@ func refresh(actors: Dictionary, clips: Array, project_area: Callable) -> bool:
 				var pose: Dictionary = actors.get(hotspot.objectId, {})
 				present = pose.get("characterId") == target.characterId
 			"visual": present = visuals.has(target.instanceId)
+			"scene": present = project_area.is_valid()
 		if present and project_area.is_valid():
 			var area: Rect2 = project_area.call(hotspot)
 			present = area.has_area()
