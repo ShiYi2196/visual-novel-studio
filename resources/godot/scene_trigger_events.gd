@@ -66,7 +66,8 @@ static func dispatch(story, changes: Dictionary, spawning: bool = false) -> bool
 			sounds.append(sound.action)
 			packet = machine.resume()
 		remaining -= machine.steps_used()
-	var issue: String = story._state.commit_variables(writes, [], {}, null, null, tables)
+	var changed_keys: Array[String] = []
+	var issue: String = story._state.commit_variables(writes, changed_keys, {}, null, null, tables)
 	if not issue.is_empty():
 		story._fail("触发区写入故事参数失败：" + issue)
 		return false
