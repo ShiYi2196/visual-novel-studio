@@ -24,6 +24,7 @@ import { UiDesignerAnimationShelf, type DesignerAnimationTarget } from './UiDesi
 import { UiDesignerMotionProvider, useUiDesignerMotionMounts } from './UiDesignerMotionSlots';
 import { UiDesignerOverlayControls, UiDesignerPreviewTools, useUiDesignerPreview } from './UiDesignerPreview';
 import { useUiDesignerProjection, useUiDesignerRows } from './UiDesignerProjection';
+import { useGodotCanvas } from './useGodotCanvas';
 import { editableUiComponent, effectiveUiComponents, localUiComponents, uiComponentLimit, type Diagnostic, type Project, type UiComponent } from '../core/model';
 import { requireProjectFormat, uiConfirmationProjectFormat } from '../core/project-format';
 import type { UiAuthorStateProperty } from '../core/ui-author-state';
@@ -52,7 +53,7 @@ import { useUiViewport } from './useUiViewport';
 import { useStableCallbacks } from './useStableCallbacks';
 import { UiZoomControls } from './UiZoomControls';
 import { useUiEditorCommands } from './useUiEditorCommands';
-import { renderUiComponentRows, UiComponentContent, uiComponentPreviewStyle } from './UiComponentVisual';
+import { renderUiComponentRows, UiComponentContent, uiComponentHitStyle, uiComponentPreviewStyle } from './UiComponentVisual';
 import { uiImagePaintsPicture } from '../core/ui-image';
 import { UiOverlayReference } from './UiOverlayReference';
 import { nativeConfirmationSlots } from '../core/ui-native-confirmation';
@@ -338,6 +339,8 @@ export function UiEditor({ persistentCanvas, textPending = false, authoringSessi
     } catch (error) { setHierarchyError((error as Error).message); return false; }
   };
   const designRows = useUiDesignerRows(project, design, transform.preview);
+  const godot = useGodotCanvas(project, page === 'custom' && !advanced && !motionEditing && !overlayCanvas && !redirectPersistent
+    ? activePageId : undefined, designRows, transform.preview);
   const partScope = useMemo(() => uiCanvasPartScope(pageComponents, selectedId), [pageComponents, selectedId]);
   const openComponentPart = (event: React.MouseEvent<HTMLDivElement>) => {
     if (!partScope.owners.size || event.button !== 0 || event.altKey || event.ctrlKey || event.shiftKey || event.metaKey || (event.target as Element).closest('[data-resize-handle]')) return;
@@ -556,6 +559,7 @@ export function UiEditor({ persistentCanvas, textPending = false, authoringSessi
     <UiLogicEditor saving={saving} pageActions={pageSettingsPanel} pageSectionFocus={pageSectionFocus?.scope === viewKey ? pageSectionFocus : undefined} componentFocus={focus} onOpenPageAnimation={openPageAnimation} onOpenAnimationPresets={() => { selectMotion({ kind: 'preset', id: builtinUiAnimationPresets[0].id, editable: false }); setAdvanced(false); }} onLocateComponent={locateDesignComponent} session={authoringSession} onLocateUsage={onLocateUsage} openBlueprint={openBlueprint} blueprintFocus={pageSectionFocus?.scope === viewKey ? undefined : pageGraphFocus?.scope === viewKey ? pageGraphFocus.focus : blueprintFocus} onDesign={()=>setAdvanced(false)} onActiveBlueprint={onActiveBlueprint} selectedComponentId={selectedId} onComponentSelect={select} key={viewKey} project={project} components={pageComponents} pageId={activePageId ?? ''} commit={commit} assetUrl={assetUrl}/>
   </div></UiReferenceScope>;
   const canvasTools = <>
+    {godot.button}
     <UiZoomControls viewport={viewport} />
     {selectedFlow && <UiFlowPreviewControls key={flow.scope} project={project} component={selectedFlow} />}
     <UiDesignerPreviewTools key={viewKey} preview={preview} clearSelection={() => select(undefined)} />
@@ -599,7 +603,8 @@ export function UiEditor({ persistentCanvas, textPending = false, authoringSessi
     }}>
       {overlayCanvas && <UiOverlayReference project={project} page={preview.reference} assetUrl={assetUrl} scale={canvasScale} />}
       {page === 'chapterTitle' && <ChapterBackdrop presentation={chapter.presentation} assetUrl={assetUrl} />}
-      {!overlayCanvas && page !== 'chapterTitle' && previewBackground && <img className="stage-background" src={assetUrl(previewBackground)} alt="界面背景" draggable={false} style={{ opacity: pageSettings?.backgroundOpacity ?? 1 }} />}
+      {godot.surface}
+      {!godot.ready && !overlayCanvas && page !== 'chapterTitle' && previewBackground && <img className="stage-background" src={assetUrl(previewBackground)} alt="界面背景" draggable={false} style={{ opacity: pageSettings?.backgroundOpacity ?? 1 }} />}
       {page === 'main' && !customLayout && <>
         <div className="ui-menu-shade" />
         {!has('text', 'title') && nativeText('title', project.name, 'ui-title-native', { fontSize: Math.min(48, Math.max(28, effectiveTheme.fontSize + 8)) })}
@@ -631,15 +636,16 @@ export function UiEditor({ persistentCanvas, textPending = false, authoringSessi
       </div>}
       {specialPageKinds[page] && !customLayout && !has(specialPageKinds[page]!) && !(page === 'gallery' && uiHasSystemRepeat(projection.components, 'galleryEntries')) && native(uiPageNames[page], specialPageKinds[page]!, <SpecialPagePreview project={project} page={page} />, {}, 'ui-special-page-native')}
       {motionEditing && <div className="ui-designer-motion-surface" data-designer-motion-slot="surface" ref={mounts.setSurface}/>}
-      {(!motionEditing || !mounts.surface || mounts.painted !== mounts.surface) && renderUiComponentRows(designRows.filter(row => row.visible), { project: pageProject, assetUrl, scale: canvasScale, nativeBackgroundOwner }, ({ component: base, state, geometry }, deferBadge) => <UiDesignColorPreview key={base.id} project={project} component={base}>{component => {
+      {(!motionEditing || !mounts.surface || mounts.painted !== mounts.surface) && renderUiComponentRows(designRows.filter(row => row.visible), { project: pageProject, assetUrl, scale: canvasScale, nativeBackgroundOwner, interactionOnly: godot.ready }, ({ component: base, state, geometry }, deferBadge) => <UiDesignColorPreview key={base.id} project={project} component={base}>{component => {
         const values = design.snapshots.get(component.id)?.values;
-        const style = uiComponentPreviewStyle(project, component, canvasScale, state, component, geometry, effectiveTheme);
+        const style = godot.ready ? uiComponentHitStyle(project, component, canvasScale, geometry)
+          : uiComponentPreviewStyle(project, component, canvasScale, state, component, geometry, effectiveTheme);
         const behindNativeMenu = nativeBackgroundOwner && (component.id === nativeBackgroundOwner || component.objectId === nativeBackgroundOwner);
         return <div key={component.id} data-component-id={component.id} data-preview-state={state} className={`ui-component ${component.kind} ${selectedSet.has(component.id) ? 'selected' : ''} ${!marquee.previewIds && component.id === alignmentReferenceId ? 'alignment-reference' : ''} ${highlightedId === component.id ? 'highlighted' : ''} ${component.editor?.locked ? 'locked' : ''}`} style={behindNativeMenu ? { ...style, zIndex: -1 } : style}
           title={component.kind === 'button' ? uiTooltip(component) || undefined : undefined}
           {...design.hoverHandlers(component)}
           {...transform.handlers(component.id)}>
-          {component.stageDisplay && <>
+          {!godot.ready && <>{component.stageDisplay && <>
             {geometry && !geometry.clippedOut && designStage && <UiStageDisplaySurface project={project} component={component} width={geometry.width} height={geometry.height}><PlaybackStage project={project} sample={designStage} assetUrl={assetUrl} mapStage={false}/></UiStageDisplaySurface>}
             <div className="ui-stage-display-guide" data-connected={isUiStageDisplayActive(component)}><span>{isUiStageDisplayActive(component) ? '演出显示 · 剧本示例' : '演出显示 · 未连接'}</span></div>
           </>}
@@ -649,6 +655,7 @@ export function UiEditor({ persistentCanvas, textPending = false, authoringSessi
             : ['preference', 'preferenceChoice'].includes(component.kind) ? <AuthoredPreferencePreview project={pageProject} component={component} value={values?.numberValue ?? values?.booleanValue ?? values?.stringValue} assetUrl={assetUrl} scale={canvasScale} state={state} />
             : component.recordImage && !component.assetId && uiImagePaintsPicture(component) ? <span>本行缩略图</span>
             : <UiComponentContent project={pageProject} component={component} geometry={geometry} assetUrl={assetUrl} scale={canvasScale} state={state} theme={effectiveTheme} deferBadge={deferBadge} bindings={design.sampleBindings(layoutSelectedId === (component.objectId ?? component.id))} />}
+          </>}
         </div>;
       }}</UiDesignColorPreview>)}
       {!motionEditing && !collectionPart && !flowInternal && !marquee.previewIds && <UiParentGuide rows={designRows} selectedId={layoutSelectionIds.length === 1 ? layoutSelectionIds[0] : undefined} drop={hierarchyDrop} width={project.width} height={project.height} />}

@@ -82,6 +82,7 @@ test('secondary windows cannot bypass the main editor through initial, autosave,
   const protectedChannels = [
     'studio:initial', 'studio:autosave', 'studio:project-recover', 'studio:import-text', 'studio:save',
     'studio:preview', 'studio:preview-control', 'studio:preview-reading', 'studio:preview-viewport', 'studio:blueprint-debug-control',
+    'studio:canvas-start', 'studio:canvas-render', 'studio:canvas-stop',
     'studio:resources-import', 'studio:export-check', 'studio:editor-plugins-enable',
   ] as const;
   let executions = 0;

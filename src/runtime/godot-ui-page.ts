@@ -147,7 +147,7 @@ export function projectGodotPage(project: Project, pageId: string, purpose: UiPl
   };
   const eventProblem = scope.eventProblem ?? warn;
   const { pageDefaults, fields: pageFields, onShow, properties } = pageEventFields(project, pageId, events, reason => eventProblem(undefined, reason), purpose === 'hud');
-  const { compile, compileCondition } = godotUiBindings(project, pageId, values, warn, { ...scope, pageDefaults });
+  const { compile, compileCondition } = godotUiBindings(project, pageId, values, warn, { ...scope, pageDefaults: pageDefaults ?? scope.pageDefaults });
   const images = godotUiImageSources(project, values, scope.inputs);
   const videos = godotUiVideoSources(project, values, scope.inputs);
   const imageIds = new Set(project.assets.filter(asset => asset.kind === 'image').map(asset => asset.id));

@@ -1,5 +1,6 @@
 import type { BlueprintBreakpoint, BlueprintDebugRequest, BlueprintDebugPacket } from './blueprint-debug';
 import type { PreviewEngine, PreviewFlowStart } from './preview-engines';
+import type { GodotCanvasFrame, GodotCanvasRequest } from './godot-canvas';
 import type { PreviewComponentWatch } from './preview-component-watch';
 import type { UiPreviewAction, UiPreviewActionHandler, UiPreviewActionResult } from './ui-preview-actions';
 import type { AiConversation, AiConversationList } from './ai-conversations';
@@ -235,6 +236,9 @@ export interface StudioBridge {
   importText(path?: string): Promise<ImportedText | null>;
   exportText?(project: Project, mode: TextExportMode): Promise<string | null>;
   preview(project: Project, options?: PreviewOptions): Promise<RunResult>;
+  startGodotCanvas?(): Promise<string>;
+  renderGodotCanvas?(request: GodotCanvasRequest): Promise<GodotCanvasFrame>;
+  stopGodotCanvas?(sessionId: string): Promise<void>;
   controlPreview?(command: PreviewCommand): Promise<void>;
   controlPreviewReading?(request: PreviewReadingRequest): Promise<void>;
   controlBlueprintDebug?(request: BlueprintDebugRequest): Promise<{ revision: number }>;

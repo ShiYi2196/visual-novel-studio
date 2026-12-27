@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import { expect, type ElectronApplication, type Page } from '@playwright/test';
 import { PNG } from 'pngjs';
 import type { RuntimeEvent } from '../../src/core/bridge';
+import { readingActionVisible } from '../../src/core/preview-reading';
 import type { aihongInteraction } from './aihong-interaction';
 import { captureAuthorUiPage, closeAuthorUiElectron, launchAuthorUiElectron, readyAuthorUiWindow, type AuthorUiFixture, type AuthorUiProcess } from './author-ui-desktop-fixture';
 import { openStoryMode } from './story-workspace';
@@ -446,7 +447,7 @@ function observePlay(page: Page, events: RuntimeEvent[], probe: Probe) {
     await expect(controls).toBeVisible();
     const canLoad = previous !== undefined;
     await expect.poll(() => flags(session)?.canLoad).toBe(canLoad);
-    if (flags(session)?.menu === 'title' && !canLoad) await expect(reading('读快存')).toHaveCount(0);
+    if (!readingActionVisible(flags(session)!, 'load')) await expect(reading('读快存')).toHaveCount(0);
     else await expect(reading('读快存')).toBeEnabled({ enabled: canLoad });
     return session;
   }

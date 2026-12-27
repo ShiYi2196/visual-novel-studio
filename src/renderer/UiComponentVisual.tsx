@@ -33,6 +33,11 @@ function componentFrame(project: Project, component: UiComponent, scale: number,
   };
 }
 
+export function uiComponentHitStyle(project: Project, component: UiComponent, scale: number, geometry?: UiLayoutGeometry): CSSProperties {
+  if (component.audioSource || isUiPageMedia(component)) return { display: 'none' };
+  return componentFrame(project, component, scale, uiComponentBounds(component, project.width, project.height), geometry);
+}
+
 export function uiComponentPreviewStyle(project: Project, component: UiComponent, scale: number, state: UiButtonState = 'idle', point: { x: number; y: number } = component, geometry?: UiLayoutGeometry, resolvedTheme?: UiTheme): CSSProperties {
   if (component.audioSource || isUiPageMedia(component)) return { display: 'none', pointerEvents: 'none' };
   const theme = resolvedTheme ?? uiComponentTheme(project, component);
@@ -67,15 +72,16 @@ export function uiComponentPreviewStyle(project: Project, component: UiComponent
 }
 
 interface UiPaintContext {
+  interactionOnly?: boolean;
   project: Project; assetUrl: AssetUrl; scale: number; nativeBackgroundOwner?: string; origin?: { x: number; y: number };
 }
 
-export function renderUiComponentRows<Row extends UiHierarchyRow>(rows: readonly Row[], { project, assetUrl, scale, nativeBackgroundOwner, origin }: UiPaintContext,
+export function renderUiComponentRows<Row extends UiHierarchyRow>(rows: readonly Row[], { project, assetUrl, scale, nativeBackgroundOwner, origin, interactionOnly }: UiPaintContext,
   render: (row: Row, deferBadge: boolean) => ReactNode): ReactNode[] {
   const result: ReactNode[] = [];
   for (let index = 0; index < rows.length; index++) {
     const row = rows[index], { component, geometry } = row;
-    if (component.kind !== 'button' || !component.objectId || !component.scriptBehaviors?.length) {
+    if (interactionOnly || component.kind !== 'button' || !component.objectId || !component.scriptBehaviors?.length) {
       result.push(render(row, false));
       continue;
     }
